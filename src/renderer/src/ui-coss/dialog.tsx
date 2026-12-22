@@ -2,7 +2,8 @@
 // 砚的改动：两种对话框合在一个文件里，共用外框和遮罩样式；导入路径改为本地；层级改用 --z-modal，盖过设置弹窗；
 // 弹层容器带 data-react-aria-top-layer，旧的 react-aria 弹窗（设置窗口）打开时才不会把它设成 inert、抢回焦点或当成点在外面；
 // 打开时登记到 modalLayer，全局快捷键暂停、下层设置窗口变模糊；遮罩默认透明（设置窗口自己会变模糊），可用 backdropClassName 换掉；
-// 垂直居中（和旧对话框一致）；另加遮罩和引导窗口尺寸两个类名（Tailwind 只扫本目录）；过渡改用砚的时长与缓动令牌；外框 --r-box、--line2 细边、--shadow-pop-drop；去掉移动端贴底样式、右上角关闭按钮和 ScrollArea（Panel 改成普通滚动区）。
+// 垂直居中（和旧对话框一致）；另加遮罩和引导窗口尺寸两个类名（Tailwind 只扫本目录）；过渡改用砚的时长与缓动令牌；外框 --r-box、--line2 细边、--shadow-pop-drop；去掉移动端贴底样式、右上角关闭按钮和 ScrollArea（Panel 改成普通滚动区）；
+// 两种说明都用 text-balance：text-pretty 在中文里只挪一个字，末行仍会只剩两三个字。
 
 import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
@@ -119,7 +120,7 @@ export function AlertDialogTitle({ className, ...props }: AlertDialogPrimitive.T
 export function AlertDialogDescription({ className, ...props }: AlertDialogPrimitive.Description.Props): React.ReactElement {
   return (
     <AlertDialogPrimitive.Description
-      className={cn("m-0 whitespace-pre-line text-muted-foreground text-sm text-pretty", className)}
+      className={cn("m-0 whitespace-pre-line text-muted-foreground text-sm text-balance", className)}
       data-slot="alert-dialog-description"
       {...props}
     />

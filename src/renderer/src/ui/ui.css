@@ -784,6 +784,27 @@
     flex-direction: column;
     gap: var(--s-8);
   }
+  /* 双操作提示不侵入右栏。窄消息列里把按钮放到第二排，留足标题宽度。 */
+  .ui-toast-region:has(.ui-toast:not([data-limited]) > .ui-toast__action + .ui-toast__action) {
+    container: toast-stack / inline-size;
+    width: 27rem;
+    max-width: calc(100vw - var(--toast-inset-right, 0px) - var(--s-32));
+  }
+  @container toast-stack (width < 26rem) {
+    .ui-toast:not([data-limited], [data-has-desc]):has(> .ui-toast__action + .ui-toast__action):not(:has(.ui-toast__source)) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto auto;
+      align-content: center;
+      row-gap: var(--s-4);
+      height: auto;
+      min-height: calc(var(--toast-lines) + var(--s-8) * 2);
+
+      > .ui-toast__content { grid-area: 1 / 1 / 2 / 3; }
+      > .ui-toast__close { grid-area: 1 / 3; justify-self: end; }
+      > .ui-toast__action { grid-area: 2 / 2; }
+      > .ui-toast__action + .ui-toast__action { grid-column: 3; }
+    }
+  }
   .ui-toast {
     --toast-lines: calc(var(--t-body-lh) + 2px + var(--t-footnote-lh) * 2);
     position: relative;

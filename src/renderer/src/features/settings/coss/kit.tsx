@@ -393,7 +393,8 @@ export function SettingsSlider({
         onValueChange={(next) => onChange(first(next))}
         onValueCommitted={(next) => onChangeEnd?.(first(next))}
       />
-      <output className="min-w-10 shrink-0 whitespace-nowrap text-right text-muted-foreground text-xs tabular-nums">{format(value)}</output>
+      {/* 数值列按最宽的「0.85 秒」「160ms」留宽，同列滑轨右缘才对齐 */}
+      <output className="min-w-12 shrink-0 whitespace-nowrap text-right text-muted-foreground text-xs tabular-nums">{format(value)}</output>
       {reset ? (
         <Button
           variant="ghost"

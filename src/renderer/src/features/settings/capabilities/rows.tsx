@@ -93,7 +93,7 @@ export function Entry({
     ? parts.map((part, index) => (index < parts.length - 1 ? trimSentenceEnd(part as string) : part)).join(' · ')
     : undefined)
   const description = parts.length > 0 ? (
-    <span className={full ? 'block text-pretty [overflow-wrap:anywhere]' : 'line-clamp-2 text-pretty'} title={title}>
+    <span className={full ? 'block text-balance [overflow-wrap:anywhere]' : 'line-clamp-2 text-balance'} title={title}>
       {parts.map((part, index) => (
         <Fragment key={index}>
           {index > 0 && !joinsWithoutSeparator(part) ? <span aria-hidden="true"> · </span> : null}

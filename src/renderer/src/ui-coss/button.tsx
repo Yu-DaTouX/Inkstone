@@ -1,5 +1,5 @@
 // 源自 coss ui（https://github.com/cosscom/ui，提交 30e2d2bc，MIT 许可，Copyright (c) 2025 coss.com and Origin UI）。
-// 砚的改动：只留 default/outline/ghost/destructive-outline 四种样式和 default/sm/xs/2xs/icon-sm/icon-xs/icon-2xs 七种尺寸（xs、2xs 四种给主界面工具栏，高度跟随 --size-btn / --size-btn-sm，随界面密度变化，圆角与主界面按钮一致）；ghost 在 aria-pressed 时保持底色；去掉手形光标；去掉立体边与小阴影，圆角用 --r-ctl、边线用 --hair；导入路径改为本地。
+// 砚的改动：只留 default/outline/ghost/destructive-outline 四种样式和 default/sm/xs/2xs/icon-sm/icon-xs/icon-2xs 七种尺寸（xs、2xs 四种给主界面工具栏，高度跟随 --size-btn / --size-btn-sm，随界面密度变化，圆角与主界面按钮一致）；ghost 在 aria-pressed 时保持底色；去掉手形光标；去掉立体边与小阴影，圆角用 --r-ctl、边线用 --hair；悬停底色与文字色和阴影一起走 100ms 匀速过渡；导入路径改为本地。
 
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
@@ -9,7 +9,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import type * as React from "react";
 
 export const buttonVariants = cva(
-  "relative inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-(--r-ctl) border-[length:var(--hair,1px)] font-medium outline-none transition-shadow before:pointer-events-none before:absolute before:inset-0 before:rounded-[inherit] pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-64 data-loading:select-none data-loading:text-transparent text-sm [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:-mx-0.5 [&_svg]:shrink-0",
+  "relative inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-(--r-ctl) border-[length:var(--hair,1px)] font-medium outline-none transition-[color,background-color,border-color,box-shadow] motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-0 before:rounded-[inherit] pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-64 data-loading:select-none data-loading:text-transparent text-sm [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:-mx-0.5 [&_svg]:shrink-0",
   {
     defaultVariants: {
       size: "default",
