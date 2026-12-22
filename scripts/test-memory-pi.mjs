@@ -64,7 +64,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(!exposed(requests[0]) && !system(requests[0]).includes('long-term memory'),'未启用时不发记忆工具和指引')
     await memory.manage({action:'configure',enabled:true})
     await turn('以后都用中文回复',{action:'write',kind:'preference',scope:'global',title:'回复语言',text:'回复一律使用中文'})
-    ok(exposed(requests[1]) && system(requests[1]).includes("Keep the user's long-term memory current") && system(requests[1]).includes('Do NOT save self-noticed mistakes'), '开启后下一轮出现工具和收紧后的自动记忆指引', JSON.stringify(events).slice(-500))
+    ok(exposed(requests[1]) && system(requests[1]).includes("Keep the user's long-term memory current") && system(requests[1]).includes('Do NOT save self-noticed mistakes') && system(requests[1]).includes('are task requirements, not preferences'), '开启后下一轮出现工具和收紧后的自动记忆指引', JSON.stringify(events).slice(-500))
     const view=await memory.manage()
     const saved=view.items[0]
     ok(saved?.text==='回复一律使用中文' && saved.kind==='preference' && saved.scope==='global','模型按语义经鉴权写入偏好',JSON.stringify(requests.at(-1)?.messages.at(-1)).slice(-380))
