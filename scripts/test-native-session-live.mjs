@@ -127,6 +127,23 @@ try {
     const branchMarker = snapshot.entries.findLast(entry=>entry.customType==='inkstone.branch-selection')
     equal(branchMarker?.parentId, expected, 'pi persisted the selected parent, including a root rewind')
   }
+  const now = Date.now()
+  const external = await agent.nativeRuntime.appendAntigravityTurn({
+    sessionId: header.id, user: 'EXTERNAL', model: 'fixture', status: 'stop', startedAt: now, endedAt: now + 2,
+    steps: [{ text: 'STEP' }, { text: 'ANSWER' }]
+  })
+  const saved = await agent.sessionEntries()
+  equal(saved.entries.at(-1)?.id, external.assistantId, 'external turn keeps its exact resume head with branch persistence enabled')
+  equal(external.assistantIds.length, 2, 'both assistant steps are acknowledged')
+  const compact = await agent.nativeRuntime.appendAntigravityCompaction({
+    sessionId: header.id, summary: 'EXTERNAL SUMMARY', tokensBefore: 200, firstKeptEntryId: external.userId
+  })
+  await agent.stop()
+  agent = create(true)
+  check((await agent.start()).ok && (await agent.switchSession(file)).ok, 'reopen after external compaction')
+  const reopened = await agent.sessionEntries()
+  equal(reopened.entries.at(-1)?.id, compact.entryId, 'external compaction remains the persisted leaf without a marker')
+  equal(reopened.entries.filter(entry => entry.id === external.assistantId).length, 1, 'external answer is saved exactly once')
   const sessionRpc = agent.rpc
   const command = sessionRpc.command.bind(sessionRpc)
   sessionRpc.command = (type, ...args) => type === 'get_state' ? Promise.resolve({ success: false }) : command(type, ...args)
