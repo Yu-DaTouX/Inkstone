@@ -815,6 +815,8 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
   }, [empty, readOnly])
 
   useLayoutEffect(() => {
+    // 切换占位会把复用的滚动容器压回顶部，这次 scroll 不能覆盖目标会话的阅读位置。
+    settlingRef.current = switchLoading
     if (!identity || switchLoading) return undefined
     const snap = readScrollSnapshot(identity)
     const bottom = !snap || snap.bottom
@@ -1135,7 +1137,8 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
     fly({ destination, exact, landing, write: options.target && handle ? (top) => handle.scrollTo(top) : undefined, instant: options.instant, arrive: options.arrive ?? (() => revealTurn(turnId)), cancel: options.cancel })
   }, [fly, scrollBox, turnNode, revealTurn, virtual])
 
-  useEffect(() => () => {
+  // endNavigation 会清掉 settlingRef，必须在下一会话的布局恢复之前执行。
+  useLayoutEffect(() => () => {
     locateRequest.current = null
     endNavigation()
     const flash = flashRef.current
