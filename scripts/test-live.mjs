@@ -102,6 +102,7 @@ const CASES = {
   // YAN_TEST_SYNTHETIC_ONLY=1 运行：会显示窗口（隐藏窗口里退场动画常被跳过），只用合成数据与桩函数，不需要个人凭据
   'v3-command-surface-race': { probe: 'scripts/probe/v3-command-surface-race.js', delay: 9000, cost: 0, visible: true },
   'v3-queuestack': { probe: 'scripts/probe/v3-queuestack.js', delay: 9000, cost: 0 },
+  'v3-subagent-speed': { probe: 'scripts/probe/v3-subagent-speed.js', delay: 9000, cost: 0 },
   'v3-real-send': { probe: 'scripts/probe/v3-real-send.js', fixture: true, delay: 12000, cost: 1, budget: 300000 },
   'v3-subscription-schedule': { probe: 'scripts/probe/v3-subscription-schedule.js', fixture: true, fixtureSub: 'repo', delay: 9000, cost: 0 },
   'v3-context-compact-inline': { probe: 'scripts/probe/v3-context-compact-inline.js', delay: 9000, cost: 0 },

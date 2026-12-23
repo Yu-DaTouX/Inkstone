@@ -3,6 +3,8 @@ import { useShallow } from 'zustand/react/shallow'
 import { useI18n, useT, type MessageKey } from '../../i18n'
 import { useStore } from '../../state/store'
 import { thinkLevelLabel } from '../../state/think-label'
+import { FastBolt } from '../../t3/components/chat/ComposerModelMenuPanels'
+import { savedSpeed } from '../../../../shared/fast-mode'
 import { useRunsV3, phaseWord, runTone } from '../../state/runs-v3'
 import { findSubagentSnapshot, subagentLineModel, type SubagentLineModel } from './turn-lines'
 import { selectSubagentRuns, subagentRunsForTurnScope, type TurnSubagentScope } from '../../state/subagent-view'
@@ -184,7 +186,7 @@ function subagentContextUsage(
   return { tokens: usage.tokens, windowSize: usage.contextWindow, percent, tone }
 }
 
-function useSubagentModelParts(run: SubagentRun): { name: string | null; think: string | null } {
+function useSubagentModelParts(run: SubagentRun) {
   const t = useT()
   const sameModel = useStore((s) => sameAsSessionModel(run, s.session?.model, s.session?.thinkingLevel))
   const modelName = useSubagentModelName(run.model)
@@ -193,7 +195,18 @@ function useSubagentModelParts(run: SubagentRun): { name: string | null; think: 
   const level = run.thinkingLevel?.trim()
   // 模型本身不支持思考时，「Off」只是噪音，输入框那里也显示「不支持」
   const think = level && !(noReasoning && level === 'off') ? thinkLevelLabel(level) : null
-  return { name, think: [think, run.sideQuestion ? t('sa.sideQuestion') : run.fork ? 'fork' : null].filter(Boolean).join(' · ') || null }
+  const speed = savedSpeed(run.fastMode)
+  const speedLabel = speed ? t(speed === 'ultrafast' ? 'picker.speed.ultrafast' : 'picker.speed.fast') : null
+  const tail = [think, run.sideQuestion ? t('sa.sideQuestion') : run.fork ? 'fork' : null].filter(Boolean).join(' · ')
+  const tailLabel = !name && tail ? t('sa.thinkLevel', { level: tail }) : tail
+  const content = name || tail || speedLabel ? (
+    <>
+      {name ? <span className="v3-sa-model-name">{name}</span> : null}
+      {speedLabel ? <FastBolt ultra={speed === 'ultrafast'} label={speedLabel} /> : null}
+      {tailLabel ? <span className="v3-sa-model-tail" data-testid="v3-subagent-think">{name && !speedLabel ? `· ${tailLabel}` : tailLabel}</span> : null}
+    </>
+  ) : null
+  return { name, speedLabel, content }
 }
 
 function useAwaitingApproval(runId: string): boolean {
@@ -341,7 +354,7 @@ const SubagentRow = memo(function SubagentRow({ run, snapshot, index = 0 }: { ru
   const awaiting = useAwaitingApproval(run.id)
   const reviews = useModelReviews(run)
   const status = awaiting ? tt('awaitApproval') : phaseStatus
-  const { name: modelName, think: modelTail } = useSubagentModelParts(run)
+  const { name: modelName, speedLabel, content: modelInfo } = useSubagentModelParts(run)
   const live = row.state === 'starting' || row.state === 'running'
   const awaitingReview = !live && (run.review === 'pending' || run.review === 'conflict')
   const label = compactTaskPaths(live && row.description ? row.description : doneLabel(row, subagentRowLabel('done', '', rowLang(lang))))
@@ -362,7 +375,7 @@ const SubagentRow = memo(function SubagentRow({ run, snapshot, index = 0 }: { ru
       data-selected={selected ? '' : undefined}
       aria-current={selected ? 'true' : undefined}
       title={rowTitle}
-      aria-label={[label, status, activity || usage || (context ? summary : ''), time, modelName].filter(Boolean).join(', ')}
+      aria-label={[label, status, activity || usage || (context ? summary : ''), time, modelName, speedLabel].filter(Boolean).join(', ')}
       style={{ '--sa-index': index } as CSSProperties}
       onClick={() => openSubagentPane(run.id)}
     >
@@ -402,10 +415,9 @@ const SubagentRow = memo(function SubagentRow({ run, snapshot, index = 0 }: { ru
         {activity && activity !== label ? <span className="v3-sa-activity" data-testid="v3-subagent-activity">{activity}</span> : null}
         </span> : null}
       </span>
-      {modelName || modelTail ? (
+      {modelInfo ? (
         <span className="v3-sa-model" data-testid="v3-subagent-model" title={run.model}>
-          {modelName ? <span className="v3-sa-model-name">{modelName}</span> : null}
-          {modelTail ? <span className="v3-sa-model-tail" data-testid="v3-subagent-think">{modelName ? `· ${modelTail}` : t('sa.thinkLevel', { level: modelTail })}</span> : null}
+          {modelInfo}
         </span>
       ) : null}
       {context ? <ContextGauge usage={context} className="v3-sa-usage" data-testid="v3-subagent-context" /> : null}
@@ -425,7 +437,7 @@ export const SubagentTile = memo(function SubagentTile({ run, snapshot, index = 
   const { model, status: phaseStatus } = useSubagentView(run, snapshot)
   const row = useSubagentRow(run)
   const selected = useSubagentPaneActive(run.id)
-  const { name: modelName, think } = useSubagentModelParts(run)
+  const { name: modelName, speedLabel, content: modelInfo } = useSubagentModelParts(run)
   const reviews = useModelReviews(run)
   const live = row.state === 'starting' || row.state === 'running'
   const awaiting = useAwaitingApproval(run.id) && live
@@ -446,7 +458,7 @@ export const SubagentTile = memo(function SubagentTile({ run, snapshot, index = 
       data-selected={selected ? '' : undefined}
       aria-current={selected ? 'true' : undefined}
       title={[model.task, tt('subagentOpenPane')].filter(Boolean).join('\n')}
-      aria-label={[label, status, detail, time, modelName].filter(Boolean).join(', ')}
+      aria-label={[label, status, detail, time, modelName, speedLabel].filter(Boolean).join(', ')}
       style={{ '--sa-index': index } as CSSProperties}
       onClick={() => openSubagentPane(run.id)}
     >
@@ -463,10 +475,9 @@ export const SubagentTile = memo(function SubagentTile({ run, snapshot, index = 
         {time ? <span className="v3-sa-time">{time}</span> : null}
       </span>
       <span className="v3-sa-tile-detail" data-warning={warning ? '' : undefined} title={detail || undefined}>{detail}</span>
-      {modelName || think || awaitingReview || reviews ? (
+      {modelInfo || awaitingReview || reviews ? (
         <span className="v3-sa-tile-foot">
-          {modelName ? <span className="v3-sa-model-name">{modelName}</span> : null}
-          {think ? <span className="v3-sa-model-tail" data-testid="v3-subagent-think">{modelName ? `· ${think}` : t('sa.thinkLevel', { level: think })}</span> : null}
+          {modelInfo}
           {awaitingReview ? <Badge tone={run.review === 'conflict' ? 'stall' : 'ask'} className="v3-sa-review">{t('sa.reviewBadge')}</Badge> : null}
           {reviews ? (
             <Badge

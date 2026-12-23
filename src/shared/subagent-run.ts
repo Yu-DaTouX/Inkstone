@@ -1,3 +1,4 @@
+import type { FastMode } from './fast-mode'
 import type { SubagentBrief, SubagentResult } from './subagent-brief'
 import type { SessionContextUsage, UIMessage } from './ui-message'
 
@@ -59,6 +60,7 @@ export interface SubagentRun {
   modelPinned?: boolean
   mcp?: boolean
   thinkingLevel?: string
+  fastMode?: FastMode
   contextUsage?: SessionContextUsage
   status: 'starting' | 'running' | 'done' | 'error' | 'cancelled'
   startedAt: number

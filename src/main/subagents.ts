@@ -167,7 +167,7 @@ interface QuotaRecovery {
   failedAccount: Promise<string | undefined>
 }
 
-export type SubagentRun = SharedSubagentRun & { fastMode?: FastMode }
+export type SubagentRun = SharedSubagentRun
 
 function supportsFastMode(label?: string): boolean {
   const [provider, id] = modelWithoutThinking(label ?? '').split('/')
