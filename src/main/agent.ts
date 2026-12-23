@@ -113,6 +113,7 @@ import { TerminalNoticeDelivery } from './terminal-notice-delivery'
 import { PhoneAgentCommands } from './phone-agent'
 import { runRemoteCommand } from './agent-commands/remote-command'
 import { projectForSession, sendProjectMessage } from './remote-project'
+import { ProjectHandshakeTiming } from './project-handshake-timing'
 import { terminalAgentHost } from './terminal-agent-host'
 import { LookupCommands } from './lookup-commands'
 import { TurnTimingTracker } from './turn-timing-tracker'
@@ -1050,6 +1051,7 @@ export class AgentController extends EventEmitter {
   }
 
   private projectRouter?: string
+  private handshakeTiming?: ProjectHandshakeTiming
 
   remoteProjectReady(): boolean {
     return !!this.projectRouter && this.projectRouter === this.rpcInstanceId && !this.acp.connection
@@ -1282,6 +1284,7 @@ export class AgentController extends EventEmitter {
     let exited = false
     rpc.on('exit', (code) => {
       exited = true
+      handshakeTiming?.stop()
       if (this.rpc !== rpc) return
       logMainEvent('pi', `exit code=${code ?? 'null'} stopping=${this.stopping} ready=${this.startupReady} session=${this.state?.sessionId ?? '-'}`, code === 0 || this.stopping ? 'info' : 'error')
       this.operations.reset()
@@ -1330,6 +1333,9 @@ export class AgentController extends EventEmitter {
       this.handleEvent(evt)
     })
 
+    const handshakeTiming = rpc.launchOptions.env?.YAN_REMOTE_PROJECTS ? new ProjectHandshakeTiming() : undefined
+    this.handshakeTiming?.stop()
+    this.handshakeTiming = handshakeTiming
     rpc.spawn()
 
     this.startupReady = false
@@ -1351,6 +1357,8 @@ export class AgentController extends EventEmitter {
     }
     this.startupReady = true
     this.extensionSkipState = skipLaunch?.skip ?? null
+    const handshakePending = handshakeTiming?.pending()
+    if (handshakePending) logMainEvent('远程项目握手', handshakePending, 'warn')
 
     this.setConn('ready')
 
@@ -1650,6 +1658,8 @@ export class AgentController extends EventEmitter {
     if (command === 'remote.project' && params.action === 'ready') {
       if (!this.rpcInstanceId || params.instance !== this.rpcInstanceId) throw new Error('Remote project runner changed')
       this.projectRouter = this.rpcInstanceId
+      const report = this.handshakeTiming?.received(params.timing)
+      if (report) logMainEvent('远程项目握手', report.text, report.slow ? 'warn' : 'info')
       return { summary: { ready: true } }
     }
     if (command.startsWith('remote.')) return runRemoteCommand(this.commandHost, command, params, signal)

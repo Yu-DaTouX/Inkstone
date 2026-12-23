@@ -34,6 +34,14 @@ function postQuestion(url, { method, headers, body, signal }) {
   })
 }
 
+function callFailure(error, signal) {
+  if (error?.name === 'TimeoutError' || (signal?.aborted && signal.reason?.name === 'TimeoutError')) {
+    return { ok: false, cancelled: false, timedOut: true, error: 'the Inkstone main process did not respond in time' }
+  }
+  const cancelled = signal?.aborted === true || error?.name === 'AbortError'
+  return { ok: false, cancelled, error: cancelled ? 'cancelled' : String(error?.message ?? error) }
+}
+
 export async function callHostTool({ command, params, toolCallId, cwd, signal, env = process.env, fetchImpl = command === 'question.ask' ? postQuestion : fetch }) {
   if (!hostToolsAvailable(env)) return { ok: false, error: 'Inkstone host endpoint is not ready' }
   let response
@@ -51,13 +59,13 @@ export async function callHostTool({ command, params, toolCallId, cwd, signal, e
       signal
     })
   } catch (error) {
-    const cancelled = signal?.aborted === true || error?.name === 'AbortError'
-    return { ok: false, cancelled, error: cancelled ? 'cancelled' : String(error?.message ?? error) }
+    return callFailure(error, signal)
   }
   let payload
   try {
     payload = await response.json()
-  } catch {
+  } catch (error) {
+    if (signal?.aborted) return callFailure(error, signal)
     return { ok: false, error: 'host returned non-JSON' }
   }
   const data = readResult(payload?.resultFile)

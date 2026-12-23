@@ -1,5 +1,10 @@
 import { createHash } from 'node:crypto'
+import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { callHostTool, toolText } from './host-tool-call.js'
+
+const READY_TIMEOUT_MS = 5000
+const READY_RETRY_TIMEOUT_MS = 10000
+const READY_RETRY_DELAY_MS = 1000
 
 function external(scope, text) {
   return `<external-content source="ssh:${scope.alias}">\n${text.replace(/<(\/?)external-content/gi, '&lt;$1external-content')}\n</external-content>`
@@ -50,10 +55,39 @@ async function remoteFile(core, name, scope, run, args) {
   return factory(cwd, { operations }).execute(id, input, signal, update, ctx)
 }
 
+// Startup must not depend on a busy main process. Until the host records this
+// handshake it refuses to send in a bound session, and every tool call still
+// asks for the route first, so a late handshake never falls back to local.
+export async function announceReady(call, instance, { timeoutMs = READY_TIMEOUT_MS, retryTimeoutMs = READY_RETRY_TIMEOUT_MS, retryDelayMs = READY_RETRY_DELAY_MS } = {}) {
+  const lag = monitorEventLoopDelay({ resolution: 20 })
+  lag.enable()
+  const startedAt = Date.now()
+  let attempt = 0
+  const once = async (limit) => {
+    attempt += 1
+    const timing = { attempt, startedAt, sentAt: Date.now(), piLagMs: Math.round(lag.max / 1e6) }
+    const result = await call({ command: 'remote.project', params: { action: 'ready', instance, timing }, toolCallId: 'project-ready', signal: AbortSignal.timeout(limit) })
+    if (!result.ok && !result.timedOut) throw new Error(result.error || 'Remote project unavailable. No local fallback.')
+    return result.ok
+  }
+  const retry = async () => {
+    do await new Promise((resolve) => { setTimeout(resolve, retryDelayMs).unref() })
+    while (!await once(retryTimeoutMs))
+  }
+  let done = true
+  try {
+    done = await once(timeoutMs)
+  } finally {
+    if (done) lag.disable()
+  }
+  // Other failures mean the host is gone or runs another instance: stay not ready.
+  return { ready: done, settled: done ? Promise.resolve(true) : retry().then(() => true, () => false).finally(() => lag.disable()) }
+}
+
 export async function registerProjectTools(pi, core, shell, instance, call = callHostTool) {
   const request = async (params, ctx, toolCallId, signal) => {
     const sessionId = ctx?.sessionManager?.getSessionId()
-    if (!sessionId && params.action !== 'ready') throw new Error('Missing project session')
+    if (!sessionId) throw new Error('Missing project session')
     const result = await call({ command: 'remote.project', params: { ...params, sessionId }, cwd: ctx?.cwd, toolCallId, signal })
     if (!result.ok) throw new Error(result.error || 'Remote project unavailable. No local fallback.')
     return result
@@ -102,5 +136,5 @@ export async function registerProjectTools(pi, core, shell, instance, call = cal
       else delete sections.inkstone_remote_project
     } else if (text) return { systemPrompt: `${event.systemPrompt ?? ''}\n\n${text}` }
   })
-  await request({ action: 'ready', instance }, undefined, 'project-ready', AbortSignal.timeout(5000))
+  await announceReady(call, instance)
 }
