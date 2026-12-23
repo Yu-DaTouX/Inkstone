@@ -272,7 +272,9 @@ export async function runAccountQuotaTests(ok) {
     const started = Date.now()
     setTimeout(() => void rmdir(lockDir), 250)
     r = await m.switchCodexAccount('chatgpt:acct-b:user-b')
-    ok(r.ok && Date.now() - started >= 200, '锁：auth.json.lock 被占用时等待，不与 pi 的刷新交叉写')
+    const waited = Date.now() - started
+    const lockError = r.error?.match(/^([A-Z_]+):.*?, (\w+)/)?.slice(1).join(' ')
+    ok(r.ok && waited >= 200, `锁：auth.json.lock 被占用时等待，不与 pi 的刷新交叉写（${waited} ms，${r.ok ? 'ok' : lockError ?? '切换失败'}）`)
     ok((await readAuth())['openai-codex'].refresh === B2.refresh, '锁：放开后照常切换')
 
     await mkdir(lockDir)

@@ -171,12 +171,20 @@ async function lockMtimeMs(): Promise<number | null> {
 
 async function acquireAuthLock(): Promise<() => Promise<void>> {
   const deadline = Date.now() + AUTH_LOCK_WAIT_MS
+  let pendingDeleteRetries = 2
   for (;;) {
     try {
       await mkdir(AUTH_LOCK)
       break
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
+      const code = (e as NodeJS.ErrnoException).code
+      // Windows 删除锁目录尚未完成时，重建可能短暂返回 EPERM；不能据此判断锁已过期。
+      if (process.platform === 'win32' && code === 'EPERM' && pendingDeleteRetries > 0 && Date.now() < deadline) {
+        pendingDeleteRetries--
+        await new Promise((r) => setTimeout(r, AUTH_LOCK_POLL_MS))
+        continue
+      }
+      if (code !== 'EEXIST') throw e
     }
     const firstSeen = await lockMtimeMs()
     if (firstSeen !== null && Date.now() - firstSeen > AUTH_LOCK_STALE_MS) {

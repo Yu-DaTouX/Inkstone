@@ -1,5 +1,6 @@
 import './lib/test-isolate.mjs'
-import { mkdtemp, writeFile, readFile, stat } from 'node:fs/promises'
+import fs, { mkdtemp, writeFile, readFile, stat } from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -270,6 +271,27 @@ export async function runCredentialsTests(ok) {
 
   {
     const lockDir = join(dir, 'auth.json.lock')
+    if (process.platform === 'win32') {
+      const mkdir = fs.mkdir
+      let attempts = 0
+      let denied = false
+      const error = Object.assign(new Error('lock pending deletion'), { code: 'EPERM' })
+      fs.mkdir = async (path, ...args) => {
+        if (path === lockDir && (++attempts === 1 || denied)) throw error
+        return mkdir(path, ...args)
+      }
+      syncBuiltinESMExports()
+      try {
+        const held = await updateAuthFile(async () => ({ write: false, result: (await stat(lockDir)).isDirectory() }))
+        ok(attempts === 2 && held, 'Windows 锁目录删除期间 mkdir 短暂 EPERM：重新获取锁后才进入临界区')
+        denied = true
+        const failure = await updateAuthFile(() => ({ write: false, result: null })).catch(e => e)
+        ok(failure === error, '持续 EPERM 不绕过锁，仍返回原始错误')
+      } finally {
+        fs.mkdir = mkdir
+        syncBuiltinESMExports()
+      }
+    }
     let heldDuringWrite = false
     await updateAuthFile((auth) => {
       auth['lock-probe'] = { type: 'api_key', key: 'ONLY_SYNTHETIC_FIXTURE' }
