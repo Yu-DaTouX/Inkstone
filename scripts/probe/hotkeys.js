@@ -24,12 +24,18 @@
 
   const ta = document.querySelector('[data-testid="composer-input"]')
   window.__yanComposer.focus(ta)
-  out.push('  焦点: ' + (document.activeElement?.tagName ?? '-'))
+  // 后台窗口的 focus() 会更新 activeElement，但 Chromium 不发 focusin，快捷键守卫收不到焦点变化。
+  if (ta && document.activeElement === ta && !document.hasFocus()) {
+    ta.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+  }
+  const focusInfo = () => JSON.stringify({ document: document.hasFocus(), composer: document.activeElement === ta, target: document.activeElement?.className, modal: !!document.querySelector('[aria-modal="true"]') })
+  out.push('  按键前焦点: ' + focusInfo())
 
   out.push('')
-  out.push('=== 1. 真实按键（已由主进程在探针前发出）===')
+  out.push('=== 1. 真实按键（主进程在探针运行期间发出）===')
   await sleep(5500)
   out.push('  收到的动作: ' + JSON.stringify(seen))
+  out.push('  按键后焦点: ' + focusInfo())
   ok(seen.length > 0, '主进程拦到了按键并转成动作')
   ok(seen.includes('cycleModelBack'), 'Ctrl+Shift+P 转成 cycleModelBack（上一个模型）')
 

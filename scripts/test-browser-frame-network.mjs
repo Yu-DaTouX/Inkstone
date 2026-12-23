@@ -122,7 +122,9 @@ async function main() {
         state.messages.push({ role: 'bash', bash: { exitCode: 0 }, toolCalls: [{ status: 'ok', output }] })
       } })
       const probePath = fileURLToPath(new URL('./probe/browser-boundary.js', import.meta.url))
-      const probe = (await fs.readFile(probePath, 'utf8')).replaceAll('39873', String(server.address().port))
+      const helper = await fs.readFile(path.join(path.dirname(probePath), 'workspace-helper.js'), 'utf8')
+      const boundary = (await fs.readFile(probePath, 'utf8')).replaceAll('39873', String(server.address().port))
+      const probe = `${helper}\n${boundary}`
       const result = await vm.runInNewContext(probe, {
         window: { __yanBrowserFrameNetworkOnly: true, __yanStore: { getState: () => state }, yan: fixtureYan(browser) },
         document: { querySelector: () => null, querySelectorAll: () => [] }, localStorage: { setItem() {} }, setTimeout

@@ -35,14 +35,14 @@
     await sleep(250)
   }
   const original = { session: store.getState().session, messages: store.getState().messages }
-  out.push('=== 工作行：运行中静默显示「进行中」与用时，重试时显示活动行 ===')
+  out.push('=== 工作行：正文流显示活动，工具与思考不重复占位，重试可停止 ===')
 
   try {
     setState({ isStreaming: true, isAgentRunning: true }, { text: '流式输出' })
     ok(await until(() => !!stopButton()), '正文流时输入框主按钮是「停止」')
-    ok(await until(() => quiet()?.dataset.working === 'working' && !working()), '正文流时工作行静默占位（正文已在流出）', quiet()?.textContent ?? '')
+    ok(await until(() => working()?.dataset.working === 'working' && !quiet()), '正文流时显示运行中的工作行', working()?.textContent ?? '')
     const placeholder = () => q('[data-testid="composer-input"]')?.getAttribute('data-placeholder') ?? ''
-    ok(await until(() => placeholder().includes('Ctrl+Q') && !placeholder().includes('Alt+Enter')), '运行中占位只写「Enter 插话 · Ctrl+Q 排队」', placeholder())
+    ok(await until(() => /回车发给它|Enter to send/.test(placeholder()) && !placeholder().includes('Alt+Enter')), '运行中占位提示可用回车补充消息', placeholder())
     const picker = q('[data-chat-provider-model-picker]')
     ok(!!picker && getComputedStyle(picker).opacity === '1', '运行中模型名保持常态，不变灰', picker ? getComputedStyle(picker).opacity : '')
     const arc = q('[data-testid="composer-v3"] .t3-ctx-meter__arc')
@@ -51,8 +51,8 @@
     setState({ isStreaming: false, isAgentRunning: true }, {
       toolCalls: [{ id: 'working-probe', name: 'bash', args: { command: 'echo probe' }, status: 'running' }]
     })
-    ok(await until(() => !!quiet() && !working()), '工具执行期间工作行静默占位（运行中的过程行已显示工具）')
     ok(await until(() => !!runningTool('bash', 'echo probe')), '运行中的过程行带真实工具与命令', runningTool('bash', 'echo probe')?.textContent ?? '')
+    ok(!quiet() && !working(), '工具过程行显示时不重复显示工作行或占位')
 
     setState({ isStreaming: false, isAgentRunning: true }, { thinking: '再想想', thinkingLive: true })
     const thinkingText = () => q('[data-testid="v3-thinking"]')?.textContent ?? ''

@@ -1358,7 +1358,7 @@ export class AgentController extends EventEmitter {
     this.startupReady = true
     this.extensionSkipState = skipLaunch?.skip ?? null
     const handshakePending = handshakeTiming?.pending()
-    if (handshakePending) logMainEvent('远程项目握手', handshakePending, 'warn')
+    if (handshakePending) logMainEvent(pick('远程项目握手', 'Remote project handshake'), handshakePending, 'warn')
 
     this.setConn('ready')
 
@@ -1659,7 +1659,7 @@ export class AgentController extends EventEmitter {
       if (!this.rpcInstanceId || params.instance !== this.rpcInstanceId) throw new Error('Remote project runner changed')
       this.projectRouter = this.rpcInstanceId
       const report = this.handshakeTiming?.received(params.timing)
-      if (report) logMainEvent('远程项目握手', report.text, report.slow ? 'warn' : 'info')
+      if (report) logMainEvent(pick('远程项目握手', 'Remote project handshake'), report.text, report.slow ? 'warn' : 'info')
       return { summary: { ready: true } }
     }
     if (command.startsWith('remote.')) return runRemoteCommand(this.commandHost, command, params, signal)

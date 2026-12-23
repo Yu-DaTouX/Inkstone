@@ -1,6 +1,6 @@
+import { runSuite } from './lib/test-suite.mjs'
 import { createHash } from 'node:crypto'
 import { deflateRawSync } from 'node:zlib'
-import { runSuite } from './lib/test-suite.mjs'
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const security = await compile('src/shared/skill-security.ts', { platform: 'neutral' })

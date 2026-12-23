@@ -2651,6 +2651,29 @@ async function main() {
     }
     mkdirSync(join(sandboxRoot, 'downloads'), { recursive: true })
 
+    const pickerCases = names.filter((name) => name === 'hotkeys' || name === 'modelswitch')
+    if (SYNTHETIC_ONLY && pickerCases.length) {
+      const modelDir = join(sandboxRoot, 'pi-agent-model-picker')
+      mkdirSync(modelDir, { recursive: true })
+      writeFileSync(join(modelDir, 'settings.json'), JSON.stringify({ packages: [], enableMcp: false }))
+      writeFileSync(join(modelDir, 'models.json'), JSON.stringify({
+        providers: {
+          yanpicker: {
+            baseUrl: 'http://127.0.0.1:1/v1', api: 'openai-completions', apiKey: 'offline-fixture-only',
+            models: [
+              { id: 'plain', name: 'Plain', reasoning: false, input: ['text'], contextWindow: 32768, maxTokens: 512 },
+              { id: 'reason', name: 'Reason', reasoning: true, input: ['text'], contextWindow: 65536, maxTokens: 1024 },
+              { id: 'vision', name: 'Vision', reasoning: false, input: ['text', 'image'], contextWindow: 131072, maxTokens: 2048 }
+            ]
+          }
+        }
+      }))
+      for (const name of pickerCases) {
+        CASES[name].env = { ...CASES[name].env, YAN_PI_DIR: modelDir }
+        CASES[name].model = 'yanpicker/plain'
+      }
+    }
+
     if (names.includes('remoteroutes')) {
       try {
         remoteRouteProvider = await startRemoteRouteProvider()

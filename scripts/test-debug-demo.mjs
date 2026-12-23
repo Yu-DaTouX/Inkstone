@@ -24,7 +24,11 @@ const noFakeBox = createSandbox(newRunDir(`test-demo-no-fake-${Date.now()}`), { 
 importUserData(noFakeBox)
 assert.ok(!JSON.parse(readFileSync(join(noFakeBox.piDir, 'models.json'), 'utf8')).providers.fake)
 assert.ok(!readFileSync(join(noFakeBox.dataDir, 'desktop.json'), 'utf8').includes('synthetic-secret'))
-const demo = prepareDemo(box)
+const fixtureRoot = join(runDir, 'test-fixtures')
+for (const task of ['40-ledger-incident', '30-async-refactor']) {
+  demoFile(fixtureRoot, `${task}/fixture/package.json`, JSON.stringify({ name: task, private: true }))
+}
+const demo = prepareDemo(box, { fixtureRoot })
 const env = cleanEnv({ ...demoEnv(box), YAN_PROBE: 'demo-test', YAN_USER_DATA: box.userData })
 const initial = JSON.parse(readFileSync(demo.stateFile, 'utf8'))
 const state = () => JSON.parse(readFileSync(demo.stateFile, 'utf8'))
@@ -50,7 +54,7 @@ assert.deepEqual(settings.recentCwds, demo.projects)
 assert.equal(settings.theme, 'light')
 assert.equal(demo.sessions.length, 4)
 assert.ok(demo.sessions.every(s => readFileSync(s.file, 'utf8').includes('session_info')))
-assert.throws(() => prepareDemo(box), /已存在/)
+assert.throws(() => prepareDemo(box, { fixtureRoot }), /已存在/)
 
 function gh(args, input, extraEnv = {}, ok = true) {
   const result = spawnSync(process.execPath, [env.YAN_DEBUG_GH_SCRIPT, ...args], { cwd: demo.project, input, env: { ...env, ...extraEnv }, encoding: 'utf8', windowsHide: true, timeout: 30000 })

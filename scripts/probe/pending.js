@@ -206,12 +206,12 @@
     await sleep(150)
 
     out.push('')
-    out.push('=== 7. 回合在跑时的待定项：插话 / 排队 ===')
+    out.push('=== 7. 回合在跑时的待定项：改成插话 ===')
     sent.length = 0
     store.getState().holdSend('YAN-PENDING-RUNNING')
     busy()
     ok(await until(() => rowActions().includes('pending-steer')), '回合在跑时多出「插话」', JSON.stringify(rowActions()))
-    ok(/(排队|Queue)$/.test(rowButton('pending-follow')?.textContent ?? ''), '回合在跑时主按钮变成「排队」', JSON.stringify(rowButton('pending-follow')?.textContent))
+    ok(!rowButton('pending-follow') && /(插话|Steer)$/.test(rowButton('pending-steer')?.textContent ?? ''), '运行时「改成插话」替代空闲时的「发送」', JSON.stringify(rowButton('pending-steer')?.textContent))
     clickRowButton('pending-steer')
     ok(await until(() => sent.length === 1), '点「插话」投递一次', `投递记录 = ${JSON.stringify(sent)}`)
     ok(sent[0]?.mode === 'steer', '插话以 steer 投递')
@@ -220,19 +220,23 @@
     out.push('')
     out.push('=== 8. 投递失败：行留在原地，不假装成功 ===')
     sent.length = 0
+    idle()
     sendOk = false
     store.getState().holdSend('YAN-PENDING-FAIL')
-    await until(() => pendingRows().length === 1)
+    ok(await until(() => !!rowButton('pending-follow')), '回到空闲后可发送待定项')
     clickRowButton('pending-follow')
-    await sleep(400)
+    await until(() => sent.length === 1)
     note(`投递尝试 = ${JSON.stringify(sent)} · 剩余待定 = ${pending().length}`)
     ok(sent.length === 1, '确实尝试过投递')
     ok(pending().length === 1 && pendingRows().length === 1, '失败时行**留在原地**（用户能重试或撤回，而不是默默丢消息）')
     ok(!!rowButton('pending-follow'), '「发送」还在，可以再试一次')
+    sendOk = true
+    clickRowButton('pending-follow')
+    ok(await until(() => sent.length === 2 && !pending().length && !pendingRows().length), '重试成功后移除待定项')
+    ok(sent[1]?.text === 'YAN-PENDING-FAIL', '重试投递的是原消息')
 
     out.push('')
     out.push('=== 9. 收尾：清掉探针造的状态 ===')
-    sendOk = true
     for (const item of [...pending()]) store.getState().restoreSend(item.id)
     composer.set('', editor())
     await sleep(150)
