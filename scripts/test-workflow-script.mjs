@@ -57,6 +57,16 @@ return r
   ok(checkWorkflowScript(`export const meta = { name: 'a', description: 'b' }\nconst s = 'import x'\n// import y\nconst o = { important: 1 }\nconst re = /import/\nreturn \`import \${s}\``).ok, '字符串、注释、正则、模板里的 import 字样不误报')
   ok(forbiddenImportAt('a.import(1)') < 0, '属性名 .import 不算 import')
   ok(forbiddenImportAt('const x = `${ import("a") }`') >= 0, '模板插值里的 import() 仍会拦下')
+  for (const [label, code] of [
+    ['展开语法', `const list = [...import('node:fs').catch(() => [])]`],
+    ['自增后的除号', `let a = 1\nconst b = a++ / import('node:fs') / 1`],
+    ['对象字面量后的除号', `const c = {} / import('node:fs') / 1`],
+    ['除号后的引号', `let a = 1\na++ / '/'; import('node:fs') //'`],
+    ['属性名像关键字', `const a = { return: 1 }\na.return / import('node:fs') / 1`],
+    ['HTML 式注释里的反引号', 'const a = 1\n<!-- `\nimport("node:fs")\n<!-- `'],
+    ['中间夹注释', `const a = import/* x */('node:fs')`]
+  ]) ok(forbiddenImportAt(code) >= 0, `import() 藏在「${label}」后面也会拦下`)
+  ok(forbiddenImportAt(`const p = "用 import('x') 动态加载"\nconst re = /import\\('/\nreturn p.replace(re, '')`) < 0, '提示词和正则里提到 import() 不误报')
   ok(validateMeta({ name: ' a ', description: ' b ' }).ok, 'name 与 description 会去掉首尾空白')
 
   const call = normalizeAgentCall('  看一下  ', { label: '标题', model: 'openai/gpt-x', thinking: 'HIGH', readOnly: true, timeoutMinutes: 5, goal: 'g', deliverables: ['d1', ' '], sources: ['s'], boundary: 'b' })

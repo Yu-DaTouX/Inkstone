@@ -95,7 +95,7 @@ try {
   const mod = await bundle(entry, 'terminal-agent.mjs')
   const { noteTerminalUserInput } = mod
   const { listTerminalJobs, requestTerminalJobStop, markTerminalJobsStopping, clearFinishedTerminalJobs, resetTerminalJobs, terminalNoticeStep } = mod
-  const { createUntilMatcher, forgetTerminalAgentState, terminalAgentStateOf, keySequence, keysToSequence, planSubmission, stripTerminalControls, looksLikePrompt, lastNonEmptyLine, sliceSince, tailText, renderTerminalText, loadDangerRules, TerminalAgentCommands, resetTerminalAgentState, fallbackTerminalText, TERMINAL_FALLBACK_NOTICE } = mod
+  const { createUntilMatcher, forgetTerminalAgentState, terminalAgentStateOf, keySequence, keysToSequence, planSubmission, planUnseenEdits, stripTerminalControls, looksLikePrompt, lastNonEmptyLine, sliceSince, tailText, renderTerminalText, loadDangerRules, TerminalAgentCommands, resetTerminalAgentState, fallbackTerminalText, TERMINAL_FALLBACK_NOTICE } = mod
 
   const setup = (options = {}) => {
     resetTerminalAgentState()
@@ -132,6 +132,24 @@ try {
     assert.ok(scan(`yan terminal run --command 'ls'; reg delete "HKCU\\Software\\X" /f`).length > 0)
     assert.ok(scan('yan terminal list && rm -rf /').length > 0)
     assert.ok(scan(`yan terminal-x run --command 'reg delete "HKCU\\Software\\X" /f'`).length > 0)
+    for (const command of [
+      'yan terminal run --command "$(rm -rf /)"',
+      'yan terminal run --command "`rm -rf /`"',
+      'yan terminal write --id t1 --text <(rm -rf /)',
+      'X=$(rm -rf /) yan terminal run --command ls',
+      'yan terminal run --command "$(cat ~/.pi/agent/auth.json)"'
+    ]) assert.ok(scan(command).length > 0, command)
+    assert.deepEqual(scan(`yan terminal run --command 'echo $(reg delete "HKCU\\Software\\X" /f)'`), [])
+    const scanPs = (command) => guard.detectDanger('powershell', { command }, process.cwd())
+    for (const command of [
+      'yan terminal run --command "$(Remove-Item -Recurse -Force C:\\)"',
+      'yan terminal run --command (Get-Content ~/.pi/agent/auth.json)',
+      'yan terminal run --command @(Get-Content ~/.pi/agent/auth.json)'
+    ]) assert.ok(scanPs(command).length > 0, command)
+    for (const command of [
+      `yan terminal run --command 'reg delete "HKCU\\Software\\X" /f; echo $(date)'`,
+      'yan terminal run --command "Remove-Item -Recurse (Join-Path a b)"'
+    ]) assert.deepEqual(scanPs(command), [], command)
   })
 
   await check('按键映射：控制键、方向键、ctrl 组合与未知键', () => {
@@ -265,6 +283,68 @@ try {
     await commands.run('keys', { id: 'mine', keys: 'enter' })
     assert.equal(confirms.length, 0)
     await failsWith(commands.run('keys', { id: 'mine', keys: 'ctrl+c,f13' }), 'terminal_bad_keys')
+  })
+
+  await check('翻历史、补全或移动光标后的回车：看不到真正的命令，先问用户', async () => {
+    assert.deepEqual(planUnseenEdits(false, '\x1b[A\r'), { submitted: true, pending: false })
+    assert.deepEqual(planUnseenEdits(true, '\r'), { submitted: true, pending: false })
+    assert.deepEqual(planUnseenEdits(true, '\x03ls\r'), { submitted: false, pending: false })
+    assert.deepEqual(planUnseenEdits(false, 'cd sr\t'), { submitted: false, pending: true })
+    assert.deepEqual(planUnseenEdits(false, '\x1brm -rf /\r'), { submitted: true, pending: false }, 'Alt 组合键会吞掉跟踪到的首字母')
+    for (const plain of ['ls\r', '\x1b[200~git status\x1b[201~\r', '\x1b[I\x1b[12;40R\x1b[?1;2c\r', '\x1bOAx'.slice(3) + '\r']) assert.equal(planUnseenEdits(false, plain).submitted, false, JSON.stringify(plain))
+
+    for (const mode of ['danger', 'all']) {
+      const { host, confirms, commands } = setup({ allow: false, prefs: { mode, outsideWrites: false, allowRoots: [] } })
+      const term = host.adopt({ id: 'mine', owner: 'sid-a' })
+      await failsWith(commands.run('keys', { id: 'mine', keys: 'up,enter' }), 'terminal_split_keys')
+      assert.equal(confirms.length, 0, '卡片上还看不到命令时不让用户盲批')
+      assert.deepEqual(term.writes, [])
+      await commands.run('keys', { id: 'mine', keys: 'up' })
+      term.buffer += 'Remove-Item -Recurse -Force D:\\data'
+      await failsWith(commands.run('keys', { id: 'mine', keys: 'enter' }), 'terminal_blocked')
+      assert.equal(confirms.length, 1)
+      assert.match(confirms[0].detail, /Remove-Item -Recurse -Force D:\\data/)
+      assert.equal(confirms[0].critical === true, mode === 'all')
+      await failsWith(commands.run('keys', { id: 'mine', keys: 'enter' }), 'terminal_blocked')
+      assert.equal(confirms.length, 2, '被拒后命令行还在，再按回车仍要问')
+      assert.deepEqual(term.writes, ['\x1b[A'])
+    }
+
+    const completed = setup({ allow: false })
+    completed.host.adopt({ id: 'mine', owner: 'sid-a' })
+    await failsWith(completed.commands.run('write', { id: 'mine', text: 'rm sr\t', enter: true }), 'terminal_blocked')
+    assert.match(completed.confirms[0].detail, /rm sr/)
+
+    const menu = setup({ allow: false, children: 1 })
+    menu.host.adopt({ id: 'mine', owner: 'sid-a' })
+    await menu.commands.run('keys', { id: 'mine', keys: 'down,down,enter' })
+    await menu.commands.run('keys', { id: 'mine', keys: 'up' })
+    await menu.commands.run('keys', { id: 'mine', keys: 'enter' })
+    assert.equal(menu.confirms.length, 0, '程序菜单里的方向键和回车不问')
+
+    const user = setup({ allow: false })
+    const term = user.host.adopt({ id: 'mine', owner: 'sid-a' })
+    await noteTerminalUserInput('mine', '\x1b[A\x1b[Bq', process.cwd())
+    await user.commands.run('run', { id: 'mine', command: 'ls' })
+    assert.equal(user.confirms.length, 0, '用户在别的程序里按过方向键，提示符后是空的就不问')
+    await noteTerminalUserInput('mine', '\x1b[A', process.cwd())
+    term.buffer += 'rm -rf build'
+    await failsWith(user.commands.run('keys', { id: 'mine', keys: 'enter' }), 'terminal_blocked')
+  })
+
+  await check('并行的 run 不会挤进同一个终端，跑完后终端可以再用', async () => {
+    const { host, commands } = setup({ yieldSleep: true })
+    host.adopt({ id: 'mine', owner: 'sid-a' })
+    const results = await Promise.all(['one', 'two', 'three'].map((command) => commands.run('run', { command })))
+    assert.equal(new Set(results.map((result) => result.summary.id)).size, 3)
+    for (const term of host.terms.values()) assert.equal(term.writes.length, 1)
+    const again = await commands.run('run', { command: 'four' })
+    assert.equal(again.summary.created, false)
+
+    const denied = setup({ allow: false })
+    denied.host.adopt({ id: 'mine', owner: 'sid-a' })
+    await failsWith(denied.commands.run('run', { id: 'mine', command: 'rm -rf /' }), 'terminal_blocked')
+    await denied.commands.run('run', { id: 'mine', command: 'ls' })
   })
 
   await check('命令回显本身像提示符（以 $ 结尾）时不误判为已跑完', async () => {

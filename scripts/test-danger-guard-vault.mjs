@@ -47,6 +47,18 @@ await runSuite(import.meta.url, async (ok) => {
     asks('powershell', { command: 'Get-Content $env:YAN_DATA_DIR/oauth-accounts.json' }, 'PowerShell 用 $env:YAN_DATA_DIR')
     asks('bash', { command: 'cd ~/.pi/agent && cat yan/image-config.json | head' }, 'bash 先 cd 再读')
 
+    asks('grep', { pattern: 'key', path: '~/.pi/agent/yan/api-keys.json' }, 'grep 直接指定保险库文件')
+    asks('grep', { pattern: 'key', path: '~/.pi/agent/yan/api-keys.json', glob: '*.ts' }, 'grep 直接指定文件时 glob 不起筛选作用')
+    asks('grep', { pattern: 'key', path: '~/.pi/agent/yan' }, 'grep 搜数据目录')
+    asks('grep', { pattern: 'key', path: '~' }, 'grep 搜家目录')
+    asks('grep', { pattern: 'key' }, 'grep 不给路径、当前目录含数据目录', homedir())
+    asks('grep', { pattern: 'key', path: '~', glob: '*.json' }, 'grep 用 *.json 搜家目录')
+    asks('grep', { pattern: 'key', path: '~', glob: '*' }, 'grep 用 * 搜家目录')
+    quiet('grep', { pattern: 'key', path: '~', glob: '*.ts' }, 'grep 只搜 .ts，够不到凭据')
+    quiet('grep', { pattern: 'key' }, 'grep 搜当前项目')
+    quiet('grep', { pattern: 'key', path: 'src' }, 'grep 搜项目子目录')
+    quiet('grep', { pattern: 'key', path: '~/.pi/agent/yan/tmp' }, 'grep 搜数据目录里不含凭据的子目录')
+
     quiet('read', { path: `${PROJECT}/api-keys.json` }, '项目里的同名 api-keys.json')
     quiet('read', { path: 'config/search-config.json' }, '项目里相对路径的同名文件')
     quiet('bash', { command: 'cat api-keys.json' }, '项目里 bash 读同名文件')
@@ -59,6 +71,10 @@ await runSuite(import.meta.url, async (ok) => {
     const authFile = join(process.env.PI_CODING_AGENT_DIR, 'auth.json')
     ok(guard.criticalDanger('read', { path: authFile }, PROJECT).length > 0, '读 auth.json 在「不受限制」档仍按原样询问（现行为不变）')
     ok(guard.detectDanger('read', { path: authFile }, PROJECT).length > 0, '读 auth.json 在「危险操作询问」档仍询问')
+    for (const input of [{ path: authFile }, { path: process.env.PI_CODING_AGENT_DIR }, { path: '~' }, { path: '~', glob: '**/*.json' }]) {
+      ok(guard.criticalDanger('grep', { pattern: 'x', ...input }, PROJECT).length > 0, `grep 够得到 auth.json 时两档都询问：${JSON.stringify(input)}`)
+    }
+    ok(guard.criticalDanger('grep', { pattern: 'x', path: join(process.env.PI_CODING_AGENT_DIR, 'sessions') }, PROJECT).length === 0, 'grep 搜会话记录不算读凭据')
     ok(guard.detectDanger('write', { path: join(process.env.YAN_DATA_DIR, 'api-keys.json'), content: '{}' }, PROJECT).length > 0, '写凭据文件仍按改砚配置询问（不放松）')
   } finally {
     if (saved.agent === undefined) delete process.env.PI_CODING_AGENT_DIR

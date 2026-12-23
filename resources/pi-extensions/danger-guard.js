@@ -1336,6 +1336,17 @@ function scanCritical(command, reasons, depth, cwd, start, dialect = 'posix') {
 
 const CREDENTIAL_REASON = '访问 pi 与砚保存的模型凭据：'
 
+// grep 会输出命中行的内容，搜索目录里含凭据文件就等于读它。只按单一后缀筛选且够不到凭据文件时放行
+function grepReaches(input, cwd, files, dirs = []) {
+  const raw = fileToolPath(input?.path)
+  const roots = windowsAliases(resolveTarget(typeof raw === 'string' && raw.trim() ? raw : '.', cwd)).map((p) => p.replace(/\/$/, ''))
+  const direct = roots.find((root) => files.includes(root))
+  if (direct) return direct
+  const suffix = /^(?:\.\/)*(?:\*\*\/)?\*\.([a-z0-9]+)$/i.exec(String(input?.glob ?? '').trim())?.[1]?.toLowerCase()
+  if (suffix && suffix !== 'json' && suffix !== 'bak') return undefined
+  return [...files, ...dirs].find((target) => roots.some((root) => root === '' || target === root || target.startsWith(`${root}/`)))
+}
+
 // A fixed sessions directory and a JSONL-only leaf cannot glob auth.json.
 // Exclude each matching path separately, never the rest of the command.
 const SESSION_LOG_PATH = /sessions\/(?:[\p{L}\p{N}_-][\p{L}\p{N}_.-]*\/)?[a-z0-9_?*-]+\.jsonl(?=["']?(?:$|[\s;|&)<>]))/iu
@@ -1357,13 +1368,17 @@ export function credentialAccess(toolName, input, cwd) {
   const files = [...new Set([join(agentDir, 'auth.json'), join(legacyAgentDir, 'auth.json')].map(canonicalRoot))]
   if (name === 'bash' || name === 'powershell') {
     const command = String(input?.command ?? '')
-    if (hostScansTerminalInput(command)) return []
+    if (hostScansTerminalInput(command, toolDialect(name))) return []
     const text = command.replace(/\\+/g, '/').replace(/\/{2,}/g, '/').toLowerCase()
     const markers = [...dirs, '.pi/agent', '.inkstone/pi-agent', 'pi_coding_agent_dir']
     if (hasWildcardInDirs(text, markers, SESSION_LOG_PATH)) return [`${CREDENTIAL_REASON}${file}`]
     if (!/(?:^|[^\w.-])auth\.json(?![\w.-])/.test(text)) return []
     const near = text.includes('.pi/agent') || text.includes('.inkstone') || text.includes('pi_coding_agent_dir') || dirs.some((d) => text.includes(d)) || isInside(canonicalRoot(cwd || process.cwd()), dirs)
     return near ? [`${CREDENTIAL_REASON}${file}`] : []
+  }
+  if (name === 'grep') {
+    const reached = grepReaches(input, cwd, files)
+    return reached ? [`${CREDENTIAL_REASON}${reached}`] : []
   }
   if (name !== 'read') return []
   const raw = fileToolPath(input?.path ?? input?.file_path ?? input?.filePath)
@@ -1385,7 +1400,7 @@ export function vaultCredentialAccess(toolName, input, cwd) {
   const dir = dirs[0]
   if (name === 'bash' || name === 'powershell') {
     const command = String(input?.command ?? '')
-    if (hostScansTerminalInput(command)) return []
+    if (hostScansTerminalInput(command, toolDialect(name))) return []
     const text = command.replace(/\\+/g, '/').replace(/\/{2,}/g, '/').toLowerCase()
     const markers = [...dirs, '.inkstone/yan', '.pi/agent/yan', 'yan_data_dir']
     if (hasWildcardInDirs(text, markers)) return [`${VAULT_REASON}${dir}`]
@@ -1393,6 +1408,15 @@ export function vaultCredentialAccess(toolName, input, cwd) {
     if (!hit) return []
     const near = text.includes('.pi/agent') || text.includes('.inkstone') || dirs.some((d) => text.includes(d)) || text.includes('yan_data_dir') || isInside(canonicalRoot(cwd || process.cwd()), [...dirs, canonicalRoot(agentDir)])
     return near ? [`${VAULT_REASON}${dir}/${hit[1]}`] : []
+  }
+  if (name === 'grep') {
+    const raw = fileToolPath(input?.path)
+    const named = typeof raw === 'string' && raw.trim() ? windowsAliases(resolveTarget(raw, cwd)).filter((p) => {
+      const slash = p.lastIndexOf('/')
+      return slash > 0 && dirs.includes(p.slice(0, slash)) && VAULT_FILE.test(p.slice(slash + 1))
+    }) : []
+    const reached = grepReaches(input, cwd, named, dirs)
+    return reached ? [`${VAULT_REASON}${reached}`] : []
   }
   if (name !== 'read') return []
   const raw = fileToolPath(input?.path ?? input?.file_path ?? input?.filePath)
@@ -1409,7 +1433,7 @@ export function criticalDanger(toolName, input, cwd, options = {}) {
   const secrets = credentialAccess(name, input, cwd)
   if (name !== 'bash' && name !== 'powershell') return secrets
   const command = String(input?.command ?? '')
-  if (!command.trim() || hostScansTerminalInput(command)) return []
+  if (!command.trim() || hostScansTerminalInput(command, toolDialect(name))) return []
   const root = cwd || process.cwd()
   const reasons = []
   scanCritical(command, reasons, 0, root, options.base === undefined ? canonicalRoot(root) : options.base, toolDialect(name))
@@ -1744,9 +1768,16 @@ export function ruleText(command, dialect = 'posix') {
   return segments.map(({ text, sep }, i) => (shown ? shown[i] : text) + sep).join('')
 }
 
-export function hostScansTerminalInput(command) {
-  const segments = splitSegments(command).filter((part) => part.text.trim())
-  if (segments.length !== 1) return false
+// 双引号里的 $(…)、反引号和进程替换由本机 shell 先执行，终端那边只看得到结果；PowerShell 的括号表达式同理
+function expandsLocally(command, dialect) {
+  if (dialect !== 'powershell') return substitutions(command).length > 0
+  const bare = command.replace(/`[\s\S]/g, '  ').replace(/'(?:[^']|'')*'/g, "''")
+  return /[$@]\(/.test(bare) || bare.replace(/"[^"]*"/g, '""').includes('(')
+}
+
+export function hostScansTerminalInput(command, dialect = 'posix') {
+  const segments = splitSegments(command, dialect).filter((part) => part.text.trim())
+  if (segments.length !== 1 || expandsLocally(String(command), dialect)) return false
   const { head, args } = commandOf(segments[0].text)
   return /^yan(?:\.cmd|\.ps1)?$/.test(head) && args[0] === 'terminal' && ['run', 'write', 'keys'].includes(args[1])
 }
@@ -1860,7 +1891,7 @@ export function detectDanger(toolName, input, cwd, options = {}) {
   if (name === 'bash' || name === 'powershell') {
     const command = String(input?.command ?? '')
     const dialect = toolDialect(name)
-    if (!hostScansTerminalInput(command)) {
+    if (!hostScansTerminalInput(command, dialect)) {
       scanCommand(command, reasons, 0, cwd, options.base === undefined ? cwd : options.base, dialect)
       const scope = options.base === undefined ? undefined : { base: options.base, vars: new Map() }
       reasons.push(...projectRootRemovals(command, cwd, 0, scope, dialect))

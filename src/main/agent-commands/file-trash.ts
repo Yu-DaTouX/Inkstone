@@ -3,12 +3,22 @@ import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { CapabilityCommandError, type CapabilityCommandResult } from '../capability-server'
 import { getSettings } from '../settings'
-import { YAN_DIR } from '../paths'
+import { PI_AGENT_DIR, YAN_DIR, defaultInkstoneRoot, legacyPiAgentDir } from '../paths'
 import { DENIED_ACTION_GUIDANCE, DENIED_WITH_FEEDBACK_GUIDANCE } from '../../shared/approval'
 import type { DangerConfirmHost } from './danger-confirm'
 
 export interface FileTrashHost extends DangerConfirmHost {
   trashItem(): ((path: string) => Promise<void>) | undefined
+}
+
+function holds(parent: string, child: string): boolean {
+  const rel = relative(parent, child)
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))
+}
+
+// 只解析上级目录：移走一个链接不会动到它指向的位置
+async function placeOf(path: string): Promise<string> {
+  return join(await realpath(dirname(path)).catch(() => dirname(path)), basename(path))
 }
 
 export async function runFileTrashCommand(host: FileTrashHost, params: Record<string, unknown>, signal?: AbortSignal): Promise<CapabilityCommandResult> {
@@ -31,11 +41,8 @@ export async function runFileTrashCommand(host: FileTrashHost, params: Record<st
     ].map((root) => realpath(root).catch(() => resolve(root))))
     const outside: string[] = []
     for (const path of paths) {
-      const actual = join(await realpath(dirname(path)).catch(() => dirname(path)), basename(path))
-      if (!roots.some((root) => {
-        const rel = relative(root, actual)
-        return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))
-      })) outside.push(path)
+      const actual = await placeOf(path)
+      if (!roots.some((root) => holds(root, actual))) outside.push(path)
     }
     if (outside.length) {
       const answer = await host.confirmDanger({
@@ -53,14 +60,14 @@ export async function runFileTrashCommand(host: FileTrashHost, params: Record<st
     }
   }
   signal?.throwIfAborted()
-  const home = resolve(homedir()).toLowerCase()
+  const kept = (await Promise.all([homedir(), cwd, defaultInkstoneRoot(), legacyPiAgentDir(), PI_AGENT_DIR, YAN_DIR].map(async (dir) => [resolve(dir), await realpath(dir).catch(() => resolve(dir))]))).flat()
   const trashed: string[] = []
   const failed: { path: string; error: string }[] = []
   for (const abs of paths) {
     signal?.throwIfAborted()
-    const key = abs.toLowerCase().replace(/[\\/]+$/, '')
-    if (dirname(abs) === abs || key === home) {
-      failed.push({ path: abs, error: '拒绝把盘符根目录或家目录整体移到回收站' })
+    const place = await placeOf(abs)
+    if (dirname(abs) === abs || kept.some((dir) => holds(abs, dir) || holds(place, dir))) {
+      failed.push({ path: abs, error: '拒绝把盘符根目录、家目录、当前工作目录、砚与 pi 的数据目录或它们的上级移到回收站' })
       continue
     }
     try {

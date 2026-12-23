@@ -89,11 +89,12 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const phase = workflowPhaseStats({ ...view, declaredPhases: [] })
     ok(phase.length === 1 && phase[0].total === 3 && phase[0].done === 2 && phase[0].failed === 1, 'model() 计入运行卡的阶段进度条', JSON.stringify(phase))
     ok((await readFile(join(project, 'out', '0.txt'), 'utf8')) === 'EN 段0', '结果写进项目')
+    // get 读到终态会取消还没发出的通知，先等它发出来
+    for (let i = 0; i < 100 && !sent.length; i++) await delay(10)
     const got = await service.run('workflow.get', { id }, ctx)
     ok(got.summary.models?.done === 2 && got.summary.models.failed === 1, 'workflow get 摘要带 model() 计数', JSON.stringify(got.summary.models))
     const listed = await service.run('workflow.list', {}, ctx)
     ok(listed.summary.runs[0].models === 3 && listed.summary.runs[0].modelsDone === 2 && listed.summary.runs[0].modelsFailed === 1, 'workflow list 带 model() 计数', JSON.stringify(listed.summary.runs[0]))
-    for (let i = 0; i < 100 && !sent.length; i++) await delay(10)
     ok(sent.some((text) => /3 个 model\(\) 调用，完成 2，失败或停止 1/.test(text)), '完成通知写明 model() 计数', sent[0]?.slice(0, 200))
     const failedAt = view.models.cells?.indexOf('f') ?? -1
     ok(view.models.cells?.length === 3 && failedAt >= 0 && view.models.cells.replace('f', '') === 'dd', '运行视图带每次调用一格的状态串', view.models.cells)

@@ -105,6 +105,37 @@ export function planSubmission(pending: string, data: string): { submitted: stri
   return { submitted, pending: line }
 }
 
+const CSI_OR_SS3 = /^\x1b(?:\[([0-9;:?<=>!]*)[ -\/]*([@-~])|O([@-~]))/
+// 焦点、光标位置与设备属性等由终端自动回报，不是有人在编辑命令行
+const REPORT_FINALS = new Set(['I', 'O', 'R', 'c', 'n', 't', 'y'])
+// Tab 补全，Ctrl+N/P/R/S 翻历史，Ctrl+W/Y 删词与粘贴：之后行里是什么只有 shell 知道
+const LINE_EDIT_CONTROLS = new Set(['\t', '\x0e', '\x10', '\x12', '\x13', '\x17', '\x19'])
+
+/** 回车时，命令行是否被翻历史、补全或移动光标改过，以致跟踪到的文字不等于真正执行的命令。 */
+export function planUnseenEdits(pending: boolean, data: string): { submitted: boolean; pending: boolean } {
+  let edited = pending
+  let submitted = false
+  for (let i = 0; i < data.length; i++) {
+    const ch = data[i]
+    if (ch === '\x1b') {
+      const sequence = CSI_OR_SS3.exec(data.slice(i, i + 64))
+      if (!sequence) {
+        if (i + 1 < data.length) edited = true
+        continue
+      }
+      const [whole, params, final] = sequence
+      const paste = final === '~' && (params === '200' || params === '201')
+      if (!paste && !(final && REPORT_FINALS.has(final))) edited = true
+      i += whole.length - 1
+    } else if (ch === '\r' || ch === '\n') {
+      if (edited) submitted = true
+      edited = false
+    } else if (ch === '\x03') edited = false
+    else if (LINE_EDIT_CONTROLS.has(ch)) edited = true
+  }
+  return { submitted, pending: edited }
+}
+
 const ANSI_PATTERN = /\x1b\[[0-9;?<=>!]*[ -\/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[PX^_][^\x1b]*\x1b\\|\x1b[@-Z\\-_]/g
 
 export function stripTerminalControls(raw: string): string {
@@ -575,6 +606,9 @@ export function agentTerminalIds(): string[] {
   return [...agentTerminals]
 }
 const typedLines = new Map<string, string>()
+const unseenEdits = new Map<string, 'user' | 'agent'>()
+// 并行的 run 各自异步判断终端是否空闲；选中后立即占住，否则会把两条命令打进同一个终端
+const claimedTerminals = new Set<string>()
 const terminalLocations = new Map<string, string | null>()
 const lastUsed = new Map<string, string>()
 const backgroundJobs = new Map<string, AbortController>()
@@ -584,6 +618,8 @@ const userInputChains = new Map<string, Promise<void>>()
 export function forgetTerminalAgentState(id: string): void {
   agentTerminals.delete(id)
   typedLines.delete(id)
+  unseenEdits.delete(id)
+  claimedTerminals.delete(id)
   terminalLocations.delete(id)
   plainStreams.delete(id)
   truncatedPlains.delete(id)
@@ -593,6 +629,7 @@ export function forgetTerminalAgentState(id: string): void {
   if (pending) {
     void pending.then(() => {
       typedLines.delete(id)
+      unseenEdits.delete(id)
       terminalLocations.delete(id)
     })
   }
@@ -616,6 +653,8 @@ export function resetTerminalAgentState(): void {
   agentInterrupts.clear()
   agentTerminals.clear()
   typedLines.clear()
+  unseenEdits.clear()
+  claimedTerminals.clear()
   terminalLocations.clear()
   lastUsed.clear()
   userInputChains.clear()
@@ -665,11 +704,17 @@ export function userLocationAfterUserInput(rules: DangerRules, command: string, 
   return rules.shellLocationAfter(command, base)
 }
 
+function setUnseenEdits(id: string, edited: boolean, by: 'user' | 'agent'): void {
+  if (edited) unseenEdits.set(id, by)
+  else unseenEdits.delete(id)
+}
+
 export function noteTerminalUserInput(id: string, data: string, cwd: string): Promise<void> {
   const previous = userInputChains.get(id) ?? Promise.resolve()
   const next = previous.catch(() => undefined).then(async () => {
     const plan = planSubmission(typedLines.get(id) ?? '', data)
     typedLines.set(id, plan.pending)
+    setUnseenEdits(id, planUnseenEdits(unseenEdits.has(id), data).pending, 'user')
     if (!plan.submitted.length) return
     const rules = await loadDangerRules()
     const base = terminalLocations.has(id) ? (terminalLocations.get(id) ?? null) : cwd || null
@@ -801,16 +846,27 @@ export class TerminalAgentCommands {
   }
 
   private async busy(stream: TerminalStream): Promise<boolean> {
-    if (backgroundJobs.has(stream.info.id)) return true
+    if (backgroundJobs.has(stream.info.id) || claimedTerminals.has(stream.info.id)) return true
+    return this.programRunning(stream)
+  }
+
+  private async programRunning(stream: TerminalStream): Promise<boolean> {
     const count = stream.pid ? await this.host.childCount(stream.pid) : 0
     return programBusy(stream.info.status, count)
+  }
+
+  private async claimIdle(stream: TerminalStream): Promise<boolean> {
+    if (await this.busy(stream)) return false
+    if (claimedTerminals.has(stream.info.id)) return false
+    claimedTerminals.add(stream.info.id)
+    return true
   }
 
   private async pickForRun(params: Record<string, unknown>): Promise<{ stream: TerminalStream; created: boolean }> {
     if (stringParam(params, 'id').trim()) {
       const stream = this.target(params)
       if (!stream.info.alive) throw new CapabilityCommandError('terminal_exited', `终端已退出（退出码 ${stream.info.exitCode ?? '—'}），换一个或用 yan terminal start 新开`)
-      if (await this.busy(stream)) {
+      if (!(await this.claimIdle(stream))) {
         throw new CapabilityCommandError('terminal_busy', '这个终端里还有程序在运行；要和它交互用 write / keys，要另跑命令就不带 --id（会换空闲终端）或加 --new')
       }
       return { stream, created: false }
@@ -822,10 +878,12 @@ export class TerminalAgentCommands {
       alive.sort((a, b) => Number(b.id === preferred) - Number(a.id === preferred))
       for (const candidate of alive.slice(0, 2)) {
         const stream = this.host.stream(candidate.id)
-        if (stream && !(await this.busy(stream))) return { stream, created: false }
+        if (stream && (await this.claimIdle(stream))) return { stream, created: false }
       }
     }
-    return { stream: this.open(params), created: true }
+    const opened = this.open(params)
+    claimedTerminals.add(opened.info.id)
+    return { stream: opened, created: true }
   }
 
   private open(params: Record<string, unknown>): TerminalStream {
@@ -879,9 +937,40 @@ export class TerminalAgentCommands {
     throw new CapabilityCommandError('terminal_write_failed', '写入终端失败（终端可能已退出）')
   }
 
+  /** 只在 shell 提示符处才算提交命令；菜单、编辑器等程序里的方向键和回车不问。 */
+  private async guardUnseenEdits(stream: TerminalStream, data: string): Promise<boolean> {
+    const id = stream.info.id
+    const carried = unseenEdits.get(id)
+    if (!carried && !planUnseenEdits(false, data).submitted && !planUnseenEdits(false, data).pending) return false
+    const running = await this.programRunning(stream)
+    const line = lastNonEmptyLine(await this.host.render(stream.buffer, stream.info.cols))
+    this.ensureOpen(id)
+    if (running) return false
+    // 用户在 less、vim 里按过方向键也会留下记号；提示符后面是空的就说明没有残留的命令
+    const edits = planUnseenEdits(carried === 'agent' || (carried === 'user' && !looksLikePrompt(line)), data)
+    if (!edits.submitted) return edits.pending
+    // 同一次按键里既翻历史又回车，审批卡上还看不到将要执行的命令；先让它把命令行显示出来
+    if (planUnseenEdits(false, data.replaceAll('\t', '')).submitted) {
+      throw new CapabilityCommandError('terminal_split_keys', 'History, completion and cursor keys cannot be sent together with Enter. Send them without Enter first, check the command line shown in the result, then send Enter; or run the full command with yan terminal run.')
+    }
+    const { mode } = await this.host.prefs()
+    this.ensureOpen(id)
+    const reason = pick('回车会执行翻历史、补全或改动过的命令行，无法事先检查内容', 'Enter would run a command line changed by history, completion or cursor edits, so it cannot be checked first')
+    const base = terminalLocations.get(id)
+    const answer = await this.ctx.confirm({ detail: carried ? line : `${line}\n${data.replace(/\r/g, '\n')}`.trim(), reasons: [reason], outsideDirs: [], cwd: base === undefined ? stream.info.cwd || this.ctx.cwd() : base, ...(mode === 'all' ? { critical: true } : {}) })
+    this.ensureOpen(id)
+    if (!answer.allowed) {
+      const why = answer.feedback ? `The user declined this operation and said: ${answer.feedback}` : 'The user did not approve it'
+      throw new CapabilityCommandError('terminal_blocked', `Blocked: the command line was changed by history, completion or cursor keys and cannot be checked. ${why}. The line is still in the terminal; clear it with keys ctrl+c. If the user did not object to the command itself, send it in full with yan terminal run.`)
+    }
+    terminalLocations.set(id, null)
+    return edits.pending
+  }
+
   private async guard(stream: TerminalStream, data: string): Promise<void> {
     await pendingTerminalUserInput(stream.info.id)
     this.ensureOpen(stream.info.id)
+    const edited = await this.guardUnseenEdits(stream, data)
     const plan = planSubmission(typedLines.get(stream.info.id) ?? '', data)
     if (plan.submitted.length > 0) {
       const prefs = await this.host.prefs()
@@ -924,6 +1013,7 @@ export class TerminalAgentCommands {
       if (rules) terminalLocations.set(stream.info.id, rules.shellLocationAfter(command, base, shellToolName(stream.info)))
     }
     typedLines.set(stream.info.id, plan.pending)
+    setUnseenEdits(stream.info.id, edited, 'agent')
   }
 
   private async waitFor(
@@ -1033,6 +1123,20 @@ export class TerminalAgentCommands {
     const quietMs = secondsParam(params, 'quiet', TERMINAL_QUIET_MS, TERMINAL_RUN_TIMEOUT_MAX_MS)
     const background = flagParam(params, 'background')
     const { stream, created } = await this.pickForRun(params)
+    try {
+      return await this.runIn(stream, created, { command, until, timeoutMs, quietMs, background }, params, signal)
+    } finally {
+      claimedTerminals.delete(stream.info.id)
+    }
+  }
+
+  private async runIn(
+    stream: TerminalStream,
+    created: boolean,
+    { command, until, timeoutMs, quietMs, background }: { command: string; until: RegExp | null; timeoutMs: number; quietMs: number; background: boolean },
+    params: Record<string, unknown>,
+    signal?: AbortSignal
+  ): Promise<CapabilityCommandResult> {
     const id = stream.info.id
     await this.guard(stream, `${command}\r`)
     this.ensureOpen(id)
@@ -1156,7 +1260,7 @@ export class TerminalAgentCommands {
     const stream = this.target(params)
     if (!stream.info.alive) throw new CapabilityCommandError('terminal_exited', '终端已退出')
     const list = stringParam(params, 'keys').split(/[,\s]+/).filter(Boolean)
-    if (list.length === 0) throw new CapabilityCommandError('terminal_keys_required', '缺少 --keys，例如 --keys ctrl+c 或 --keys up,enter')
+    if (list.length === 0) throw new CapabilityCommandError('terminal_keys_required', '缺少 --keys，例如 --keys ctrl+c 或 --keys down,down')
     const { data, unknown } = keysToSequence(list)
     if (unknown.length > 0) {
       throw new CapabilityCommandError('terminal_bad_keys', `不认识的按键：${unknown.join(', ')}。可用：enter tab escape backspace delete up down left right home end pageup pagedown space ctrl+<字母> 或单个字母数字`)

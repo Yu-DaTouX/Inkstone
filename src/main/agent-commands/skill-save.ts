@@ -30,7 +30,7 @@ export async function runSkillSave(host: SkillSaveHost, params: Record<string, u
             message: [
               ...(warnings.length > 0 ? [`${pick(`内容审查发现 ${warnings.length} 类需要留意的写法：`, `Review found ${warnings.length} kinds of content to check:`)}\n${skillWarningText(warnings)}`] : []),
               description,
-              body.length > 4000 ? `${body.slice(0, 4000)}\n…` : body
+              body
             ].join('\n\n'),
             options: [option],
             placeholder: pick('或告诉 Agent 换个做法（不保存）', 'Or tell the Agent to do it another way (no save)'),

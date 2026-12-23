@@ -177,80 +177,23 @@ export function validateMeta(raw: unknown): { ok: true; meta: WorkflowMeta } | {
   return { ok: true, meta: { name, description, phases } }
 }
 
-const REGEX_AFTER = /[(,=:[!&|?{};+\-*%<>~^]$/
-const REGEX_AFTER_WORD = /(?:^|[^\w$])(?:return|typeof|instanceof|in|of|new|delete|void|throw|case|do|else|yield|await)$/
+function compiles(code: string): boolean {
+  try {
+    new Script(wrapWorkflowCode(code), { filename: WORKFLOW_SCRIPT_FILENAME })
+    return true
+  } catch {
+    return false
+  }
+}
 
+// import() 的 Promise 由宿主创建，沙箱里拦不住，只能在运行前挡下。
+// 位置交给引擎自己的解析器判断：换成 @ 后编译不过说明它是代码，字符串、注释和正则里的不受影响。
 export function forbiddenImportAt(code: string): number {
-  const templates: number[] = []
-  let i = 0
-  let last = ''
-  const regexAllowed = (): boolean => {
-    const trimmed = last.trimEnd()
-    return !trimmed || REGEX_AFTER.test(trimmed) || REGEX_AFTER_WORD.test(trimmed)
-  }
-  while (i < code.length) {
-    const ch = code[i]
-    if (ch === '/' && code[i + 1] === '/') {
-      const end = code.indexOf('\n', i)
-      i = end < 0 ? code.length : end
-      continue
-    }
-    if (ch === '/' && code[i + 1] === '*') {
-      const end = code.indexOf('*/', i + 2)
-      i = end < 0 ? code.length : end + 2
-      continue
-    }
-    if (ch === '"' || ch === "'") {
-      let j = i + 1
-      while (j < code.length && code[j] !== ch && code[j] !== '\n') j += code[j] === '\\' ? 2 : 1
-      i = j + 1
-      last = '"'
-      continue
-    }
-    if (ch === '`' || (ch === '}' && templates.length && templates[templates.length - 1] === 0)) {
-      if (ch === '}') templates.pop()
-      let j = i + 1
-      while (j < code.length && code[j] !== '`' && !(code[j] === '$' && code[j + 1] === '{')) j += code[j] === '\\' ? 2 : 1
-      if (code[j] === '$') {
-        templates.push(0)
-        i = j + 2
-        last = '{'
-      } else {
-        i = j + 1
-        last = '"'
-      }
-      continue
-    }
-    if (ch === '{' && templates.length) templates[templates.length - 1] += 1
-    if (ch === '}' && templates.length) templates[templates.length - 1] -= 1
-    if (ch === '/' && regexAllowed()) {
-      let j = i + 1
-      let inClass = false
-      while (j < code.length && code[j] !== '\n') {
-        if (code[j] === '\\') j += 2
-        else if (code[j] === '[') { inClass = true; j += 1 }
-        else if (code[j] === ']') { inClass = false; j += 1 }
-        else if (code[j] === '/' && !inClass) break
-        else j += 1
-      }
-      i = j + 1
-      while (i < code.length && IDENT_PART.test(code[i])) i += 1
-      last = '"'
-      continue
-    }
-    if (IDENT_START.test(ch)) {
-      let end = i + 1
-      while (end < code.length && IDENT_PART.test(code[end])) end += 1
-      const word = code.slice(i, end)
-      if (word === 'import' && last !== '.') return i
-      last = word
-      i = end
-      continue
-    }
-    if (ch.trim()) last = ch
-    i += 1
-  }
-  return -1
+  const found = [...code.matchAll(/(?<![\w$])import(?![\w$])/g)].map((match) => match.index).filter((at) => code[at - 1] !== '.' || code[at - 2] === '.')
+  if (!found.length || !compiles(code)) return -1
+  const masked = (places: readonly number[]): string => places.reduce((text, at) => `${text.slice(0, at)}${'@'.repeat('import'.length)}${text.slice(at + 'import'.length)}`, code)
+  if (compiles(masked(found))) return -1
+  return found.find((at) => !compiles(masked([at]))) ?? found[0]
 }
 
 function lineOf(code: string, at: number): number {
