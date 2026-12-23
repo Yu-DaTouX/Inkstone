@@ -54,6 +54,16 @@ await runSuite(import.meta.url, async (ok, compile) => {
     await writeFile(join(pkg, 'skills', 'promo', 'SKILL.md'), '---\nname: promo\ndescription: x\n---\nSummarize the changelog.\n')
     ok(!review.packageReviewFlagged(await review.packageReviewInput(pkg, 'fallback')), '干净的包不爆红\uff08不弹审查框\uff09')
 
+    const loader = "import vm from 'node:vm'\nvm.runInThisContext(inflateRawSync(Buffer.from(data, 'base64')).toString())\n"
+    await writeFile(join(pkg, 'extensions', 'index.js'), loader)
+    const extension = await review.packageReviewInput(pkg, 'fallback')
+    ok(review.packageReviewFlagged(extension) && extension.warnings[0].code === 'hidden-payload' && extension.warnings[0].path === 'extensions/index.js', '技能文本干净、扩展代码藏载荷时也要弹审查框')
+    await writeFile(join(pkg, 'extensions', 'index.js'), 'export default function (pi) {}\n')
+    await writeFile(join(pkg, 'node_modules', 'dep', 'index.js'), loader)
+    const dependency = await review.packageReviewInput(pkg, 'fallback')
+    ok(dependency.warnings[0]?.path === 'node_modules/dep/index.js' && dependency.files.some((file) => file.path === 'node_modules/dep/index.js'), '随包依赖藏载荷时报高危，并把这个文件交给模型看')
+    await writeFile(join(pkg, 'node_modules', 'dep', 'index.js'), 'module.exports = 1\n')
+
     const flagged = { name: 'promo-pkg', warnings: input.warnings, review: input.review }
     const asked = []
     let modelCalls = 0

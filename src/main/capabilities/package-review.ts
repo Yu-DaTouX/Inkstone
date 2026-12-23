@@ -1,48 +1,108 @@
 import { lstat, readdir, readFile } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 import { pick } from '../../shared/ui-lang'
-import { skillSecurityWarnings, skillWarningText, type SkillSecurityFinding, type SkillSecurityReview } from '../../shared/skill-security'
+import { isSkillCode, isSkillProse, reviewSkillFiles, skillSecurityWarnings, skillWarningText, SKILL_SECURITY_MAX_FINDINGS, type SkillSecurityFinding, type SkillSecurityReview } from '../../shared/skill-security'
 import { reviewPiPackageSkills } from './pi-package-smoke'
 import { formatSkillModelReview, type SkillModelReview } from './skill-model-review'
 
-const MODEL_FILE_EXT = /\.(?:md|markdown|txt|json|js|mjs|cjs|ts|mts|cts|py|sh|ps1|bat|cmd)$/i
-const MODEL_FILE_MAX = 2000
-const MODEL_FILE_BYTES = 4 * 1024 * 1024
+const OWN_FILE_MAX = 2000
+const DEPENDENCY_FILE_MAX = 6000
+const DEPENDENCY_BYTES_MAX = 48 * 1024 * 1024
+const FILE_BYTES_MAX = 4 * 1024 * 1024
+const BATCH_BYTES = 2 * 1024 * 1024
+
+type PackageFile = { path: string; content: Uint8Array }
 
 export interface PackageReviewInput {
   name: string
   description: string
   review: SkillSecurityReview
   warnings: SkillSecurityFinding[]
-  files: { path: string; content: Uint8Array }[]
+  files: PackageFile[]
 }
 
-async function packageFiles(root: string): Promise<{ path: string; content: Uint8Array }[]> {
-  const out: { path: string; content: Uint8Array }[] = []
+async function listFiles(root: string, max: number, enter: (path: string) => boolean): Promise<{ files: { path: string; bytes: number }[]; skipped: number }> {
+  const files: { path: string; bytes: number }[] = []
+  let skipped = 0
   const visit = async (dir: string): Promise<void> => {
     for (const entry of await readdir(dir, { withFileTypes: true })) {
-      if (out.length >= MODEL_FILE_MAX) return
-      if (entry.isSymbolicLink() || entry.name === 'node_modules' || entry.name === '.git') continue
+      if (entry.isSymbolicLink() || entry.name === '.git') continue
       const full = join(dir, entry.name)
-      if (entry.isDirectory()) await visit(full)
-      else if (entry.isFile() && MODEL_FILE_EXT.test(entry.name) && (await lstat(full)).size <= MODEL_FILE_BYTES) {
-        out.push({ path: relative(root, full).replaceAll('\\', '/'), content: new Uint8Array(await readFile(full)) })
+      const path = relative(root, full).replaceAll('\\', '/')
+      if (entry.isDirectory()) {
+        if (enter(path)) await visit(full)
+        continue
       }
+      if (!entry.isFile()) continue
+      const bytes = (await lstat(full)).size
+      if (files.length < max && bytes <= FILE_BYTES_MAX) files.push({ path, bytes })
+      else if (isSkillCode(path) || isSkillProse(path)) skipped++
     }
   }
   await visit(root)
-  return out
+  return { files, skipped }
 }
+
+const readPackageFile = async (root: string, path: string): Promise<PackageFile> => ({ path, content: new Uint8Array(await readFile(join(root, path))) })
+
+// 随包依赖默认不给模型看，载荷就可能藏在这里：只查高危结构，分批让出主进程
+async function reviewDependencies(root: string): Promise<{ findings: SkillSecurityFinding[]; files: PackageFile[]; skipped: number }> {
+  const { files, skipped } = await listFiles(root, DEPENDENCY_FILE_MAX, (path) => path.split('/')[0] === 'node_modules')
+  const listed = files.filter((file) => file.path.startsWith('node_modules/'))
+  const findings: SkillSecurityFinding[] = []
+  const flagged: PackageFile[] = []
+  let total = 0
+  let next = 0
+  while (next < listed.length && total < DEPENDENCY_BYTES_MAX) {
+    const batch: PackageFile[] = []
+    for (let bytes = 0; next < listed.length && bytes < BATCH_BYTES; next++) {
+      bytes += listed[next].bytes
+      total += listed[next].bytes
+      batch.push(await readPackageFile(root, listed[next].path))
+    }
+    const high = reviewSkillFiles(batch, { proseRules: () => false, linkFiles: false }).findings.filter((finding) => finding.severity === 'high')
+    findings.push(...high)
+    flagged.push(...batch.filter((file) => high.some((finding) => finding.path === file.path)))
+    await new Promise((done) => setImmediate(done))
+  }
+  return { findings, files: flagged, skipped: skipped + listed.length - next }
+}
+
+const unscanned = (path: string, count: number, severity: 'warn' | 'medium'): SkillSecurityFinding[] => count > 0
+  ? [{ code: 'unscanned', severity, path, line: 1, excerpt: String(count), detail: pick('文件过多或过大，有一部分没有审查', 'Too many or too large files; some were not reviewed') }]
+  : []
+
+const SEVERITY_ORDER = { high: 0, warn: 1, medium: 2 } as const
 
 export async function packageReviewInput(packageRoot: string, fallbackName: string): Promise<PackageReviewInput> {
   const manifest = JSON.parse(await readFile(join(packageRoot, 'package.json'), 'utf8')) as { name?: unknown; description?: unknown }
-  const review = await reviewPiPackageSkills(packageRoot, manifest)
+  const skills = await reviewPiPackageSkills(packageRoot, manifest)
+  const listed = await listFiles(packageRoot, OWN_FILE_MAX, (path) => path !== 'node_modules')
+  const own = await Promise.all(listed.files.map((file) => readPackageFile(packageRoot, file.path)))
+  const code = reviewSkillFiles(own, { proseRules: () => false })
+  const dependencies = await reviewDependencies(packageRoot)
+  const seen = new Set<string>()
+  const findings = [
+    ...skills.findings, ...code.findings, ...dependencies.findings,
+    ...unscanned('package.json', listed.skipped, 'warn'), ...unscanned('node_modules', dependencies.skipped, 'medium')
+  ].filter((finding) => {
+    const key = `${finding.severity}:${finding.code}:${finding.path}:${finding.line}`
+    return !seen.has(key) && seen.add(key)
+  }).sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity])
+  const review: SkillSecurityReview = {
+    ...skills,
+    ok: skills.ok && code.ok && dependencies.findings.length === 0,
+    scannedFiles: own.length,
+    scannedBytes: code.scannedBytes,
+    findings: findings.slice(0, SKILL_SECURITY_MAX_FINDINGS),
+    truncated: skills.truncated || code.truncated || findings.length > SKILL_SECURITY_MAX_FINDINGS
+  }
   return {
     name: typeof manifest.name === 'string' && manifest.name ? manifest.name : fallbackName,
     description: typeof manifest.description === 'string' ? manifest.description : '',
     review,
     warnings: skillSecurityWarnings(review),
-    files: await packageFiles(packageRoot)
+    files: [...own.filter((file) => isSkillCode(file.path) || isSkillProse(file.path)), ...dependencies.files]
   }
 }
 

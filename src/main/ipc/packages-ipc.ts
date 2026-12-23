@@ -92,6 +92,7 @@ async function reviewInstalledPackage(packageDir: string, name: string): Promise
       name: input.name,
       description: input.description,
       files: input.files,
+      scan: input.warnings,
       call: async (request) => callModel(request, await appModelRuntime())
     })
   })

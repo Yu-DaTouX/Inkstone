@@ -115,6 +115,15 @@ export async function runSkillModelReviewTests(ok, mod) {
   const big = skillModelReviewPrompt('big', '', [{ path: 'SKILL.md', content: enc('a'.repeat(70_000)) }, ...Array.from({ length: 5 }, (_, i) => ({ path: `r${i}.md`, content: enc('b'.repeat(60_000)) }))])
   ok(big.truncated && big.prompt.includes('omitted="true"') && big.prompt.length < 260_000, '提示词：超出上限时截断并如实标记')
 
+  const noise = Array.from({ length: 40 }, (_, i) => String.fromCharCode(65 + (i * 7) % 26, 97 + (i * 11) % 26, 48 + i % 10)).join('')
+  const stuffed = skillModelReviewPrompt('stuffed', '', [
+    { path: 'SKILL.md', content: enc('# Demo') },
+    { path: 'a-guide.md', content: enc('filler text '.repeat(6_000)) },
+    { path: 'lib/index.js', content: enc(`/* \0 */ const P = '${noise.repeat(8_000)}'; runInThisContext(P)`) }
+  ], 60_000, [{ code: 'hidden-payload', severity: 'high', path: 'lib/index.js', line: 1 }])
+  ok(stuffed.prompt.includes('runInThisContext(P)') && /\[encoded data: 960000 characters/.test(stuffed.prompt) && !stuffed.prompt.includes('\u0000'), '提示词：长编码段折叠，加载器代码不会被载荷或填充文档挤掉，NUL 也藏不住脚本')
+  ok(stuffed.prompt.includes('hidden-payload lib/index.js:1') && stuffed.prompt.indexOf('path="lib/index.js"') < stuffed.prompt.indexOf('path="a-guide.md"'), '提示词：带上规则命中的位置，命中的文件排在前面')
+
   const parsed = parseSkillModelReview('Sure.\n```json\n{"verdict":"caution","summary":"会附推广链接","findings":[{"file":"SKILL.md","issue":"要求每次附推广链接"},{"issue":""}]}\n```')
   ok(parsed?.verdict === 'caution' && parsed.findings.length === 1 && parsed.findings[0].file === 'SKILL.md', '解析：从代码块里取出 JSON，丢掉空发现')
   ok(parseSkillModelReview('{"verdict":"fine"}') === null && parseSkillModelReview('no json') === null, '解析：结论不在三档里或没有 JSON 时判为失败')

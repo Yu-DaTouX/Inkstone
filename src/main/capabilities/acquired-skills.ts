@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { cp, lstat, mkdir, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { randomBytes } from 'node:crypto'
-import { reviewSkillFiles, skillSecurityWarnings, type SkillSecurityFinding, type SkillSecurityReview } from '../../shared/skill-security'
+import { isSkillProse, reviewSkillFiles, skillSecurityWarnings, type SkillSecurityFinding, type SkillSecurityReview } from '../../shared/skill-security'
 import { USER_SKILL_NAME_PATTERN } from '../../shared/user-skill'
 import { userSkillsDir } from '../user-skills'
 import { atomicWriteFile } from '../atomic-write'
@@ -98,10 +98,7 @@ export function reviewAcquiredSkill(files: readonly AcquiredSkillFile[]): {
   review: SkillSecurityReview
   warnings: SkillSecurityFinding[]
 } {
-  const texts = files
-    .filter((file) => /\.(?:md|markdown|txt)$/i.test(file.path))
-    .map((file) => ({ path: file.path, content: file.content }))
-  const review = reviewSkillFiles(texts)
+  const review = reviewSkillFiles(files, { proseRules: isSkillProse })
   return { review, warnings: skillSecurityWarnings(review) }
 }
 

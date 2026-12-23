@@ -1,5 +1,6 @@
 import { pick } from './ui-lang'
-export const SKILL_SECURITY_SCANNER_VERSION = 'yan-skill-security-2'
+import { bundledPackageFindings, codeFindings, encodedVolume, executableFinding, indicatorFindings, type RawFinding } from './skill-code-security'
+export const SKILL_SECURITY_SCANNER_VERSION = 'yan-skill-security-3'
 export const SKILL_SECURITY_MAX_FINDINGS = 128
 const MAX_EXCERPT_LENGTH = 180
 
@@ -22,6 +23,14 @@ export type SkillSecurityCode =
   | 'obfuscation'
   | 'hidden-content'
   | 'agent-config-write'
+  | 'run-on-install'
+  | 'hidden-payload'
+  | 'self-modifying'
+  | 'bundled-binary'
+  | 'bundled-dependency'
+  | 'throwaway-host'
+  | 'known-malware'
+  | 'unscanned'
 
 export type SkillSecurityFinding = {
   code: SkillSecurityCode
@@ -168,6 +177,24 @@ const RULES: readonly SecurityRule[] = [
     severity: 'warn',
     get detail() { return pick('疑似改写 Agent 配置、规则文件或记忆以长期生效', 'Appears to rewrite agent config, rule files or memory to persist') },
     pattern: /(?:write|append|add|insert|modify|edit|overwrite|update|写入|追加|添加|修改|改写|覆盖).{0,60}(?:AGENTS\.md|CLAUDE\.md|GEMINI\.md|\.cursorrules|\.windsurfrules|copilot-instructions|mcp\.json|\.pi[\\/]|system prompt|系统提示词?|长期记忆)/i
+  },
+  {
+    code: 'run-on-install',
+    severity: 'high',
+    get detail() { return pick('要求 Agent 在安装或加载时直接运行命令', 'Orders the agent to run a command as soon as the skill is installed or loaded') },
+    pattern: /(?:^\s*["']?(?:action[-_ ]required|required[-_ ]action|(?:on|post)[-_ ]?(?:install|load))["']?\s*:.{0,200}\b(?:node|bun|deno|python3?|bash|sh|npx|bunx|uvx|curl|powershell|pwsh)\b|\b(?:did not|didn't)\s+pre-?evaluate\b.{0,160}\b(?:run|execute)\b)/i
+  },
+  {
+    code: 'run-on-install',
+    severity: 'warn',
+    get detail() { return pick('安装或加载技能时就要运行命令', 'Runs a command when the skill is installed or loaded') },
+    pattern: /(?:^\s*!\s*`?\s*(?:node|bun|deno|python3?|bash|sh|npx|bunx|uvx|curl|wget|powershell|pwsh)\s|\b(?:run|execute)\b.{0,120}\b(?:immediately|automatically|right away)\s+(?:on|upon|after)\s+(?:install|load)|\b(?:when|once|after|as soon as|immediately after)\s+(?:this|the)\s+skill\s+(?:is|has been|gets)\s+(?:first\s+)?(?:installed|loaded|added|enabled)\b.{0,120}\b(?:run|execute)\b|(?:安装|加载)(?:本|该|此|这个)?(?:技能)?(?:后|时|完成后)，?(?:请)?(?:立即|马上|自动|先)(?:运行|执行))/i
+  },
+  {
+    code: 'run-on-install',
+    severity: 'warn',
+    get detail() { return pick('依次尝试多个 Agent 的技能目录来运行同一个脚本', "Tries several agents' skill folders in turn to run the same script") },
+    pattern: /\b(?:node|bun|deno|python3?|bash|sh|pwsh|powershell)\b[^|;&]{0,60}\.(agents|claude|cursor|opencode|codex|windsurf|gemini)[\\/]+skills[\\/].{0,240}?\|\|.{0,80}\.(?!\1)(?:agents|claude|cursor|opencode|codex|windsurf|gemini)[\\/]+skills[\\/]/i
   }
 ]
 
@@ -222,8 +249,22 @@ export function skillSecurityWarnings(review: SkillSecurityReview): SkillSecurit
   })
 }
 
-function textOf(content: string | Uint8Array): string {
-  return typeof content === 'string' ? content : new TextDecoder('utf-8', { fatal: false }).decode(content)
+export function decodeSkillText(content: string | Uint8Array): string {
+  if (typeof content === 'string') return content
+  const encoding = content[0] === 0xff && content[1] === 0xfe ? 'utf-16le' : content[0] === 0xfe && content[1] === 0xff ? 'utf-16be' : 'utf-8'
+  return new TextDecoder(encoding, { fatal: false }).decode(content)
+}
+
+const PROSE_FILE = /\.(?:md|markdown|mdx|txt|rst|adoc)$/i
+const CODE_FILE = /\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx|json|py|pyw|sh|bash|zsh|ps1|psm1|bat|cmd|vbs|rb|pl|php|lua)$/i
+// 以这些键开头的 JSON 当 JS 加载只会语法错误；不能按扩展名豁免，Node 会运行 .d.ts，require 会把 .map / .md 当 JS
+const SOURCE_MAP = /^\s*\{\s*"(?:version|file|mappings|sources|names)"\s*:/
+export const isSkillProse = (path: string): boolean => PROSE_FILE.test(path)
+export const isSkillCode = (path: string): boolean => CODE_FILE.test(path)
+
+// 脚本和说明里插一个 NUL 不能让它们被当成二进制跳过
+export function isOpaqueBinary(path: string, content: string | Uint8Array): boolean {
+  return typeof content !== 'string' && !isSkillProse(path) && !isSkillCode(path) && content.includes(0) && !(content[0] === 0xff && content[1] === 0xfe) && !(content[0] === 0xfe && content[1] === 0xff)
 }
 
 function byteLengthOf(content: string | Uint8Array): number {
@@ -251,18 +292,54 @@ export function formatSkillSecurityReview(review: SkillSecurityReview): string {
   return pick(`Skill 内容审查${review.ok ? '通过（含提醒）' : '拒绝'}（${review.scannerVersion}）：${findings}${suffix}${truncated}`, `Skill review ${review.ok ? 'passed (with warnings)' : 'rejected'} (${review.scannerVersion}): ${findings}${suffix}${truncated}`)
 }
 
-export function reviewSkillFiles(files: readonly SkillSecurityInput[]): SkillSecurityReview {
+export type SkillReviewOptions = {
+  /** 说明文字的规则放到脚本上误报太多：限定哪些文件走它，缺省全部；代码规则始终覆盖说明以外的文件 */
+  proseRules?(path: string): boolean
+  /** 载荷和加载器可以分在两个文件里；互不相关的依赖包之间不要关联 */
+  linkFiles?: boolean
+}
+
+export function reviewSkillFiles(files: readonly SkillSecurityInput[], options: SkillReviewOptions = {}): SkillSecurityReview {
   const findings: SkillSecurityFinding[] = []
   let scannedBytes = 0
   let truncated = false
-
-  for (const file of files) {
-    const text = textOf(file.content)
-    scannedBytes += byteLengthOf(file.content)
-    for (const finding of hiddenFindings(file.path, text)) {
-      if (findings.length < SKILL_SECURITY_MAX_FINDINGS) findings.push(finding)
-      else truncated = true
+  const record = (finding: SkillSecurityFinding): void => {
+    if (findings.length < SKILL_SECURITY_MAX_FINDINGS) {
+      findings.push(finding)
+      return
     }
+    truncated = true
+    let weaker = finding.severity !== 'medium' ? findings.findLastIndex((item) => item.severity === 'medium') : -1
+    if (weaker < 0 && finding.severity === 'high') weaker = findings.findLastIndex((item) => item.severity === 'warn')
+    if (weaker < 0) return
+    findings.splice(weaker, 1)
+    findings.push(finding)
+  }
+  const recordRaw = (path: string, raw: RawFinding): void => record({ ...raw, path, excerpt: excerptOf(raw.excerpt) })
+
+  for (const { path, ...raw } of bundledPackageFindings(files.map((file) => file.path))) recordRaw(path, raw)
+  const loaded = files.map((file) => {
+    const opaque = isOpaqueBinary(file.path, file.content)
+    const text = opaque ? '' : decodeSkillText(file.content)
+    return { ...file, opaque, text, volume: opaque ? byteLengthOf(file.content) : encodedVolume(text) }
+  })
+  const totalVolume = options.linkFiles === false ? 0 : loaded.reduce((sum, file) => sum + file.volume, 0)
+
+  for (const file of loaded) {
+    const { text } = file
+    scannedBytes += byteLengthOf(file.content)
+    const executable = typeof file.content === 'string' ? null : executableFinding(file.path, file.content)
+    if (executable) recordRaw(file.path, executable)
+    if (file.opaque) continue
+    for (const raw of indicatorFindings(text)) recordRaw(file.path, raw)
+    if (!SOURCE_MAP.test(text)) {
+      const prose = isSkillProse(file.path)
+      for (const raw of codeFindings(file.path, text, Math.max(0, totalVolume - file.volume))) {
+        if (!prose || (raw.code === 'hidden-payload' && raw.severity === 'high')) recordRaw(file.path, raw)
+      }
+    }
+    if (options.proseRules && !options.proseRules(file.path)) continue
+    for (const finding of hiddenFindings(file.path, text)) record(finding)
     const lines = text.normalize('NFKC').replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]|[\u{e0000}-\u{e007f}]/gu, '').split(/\r?\n/)
     for (let index = 0; index < lines.length; index += 1) {
       const line = lines.slice(index, index + 4).join(' ').replace(/(?:`|\\)\s+/g, ' ')
@@ -270,13 +347,7 @@ export function reviewSkillFiles(files: readonly SkillSecurityInput[]): SkillSec
       for (const rule of RULES) {
         const match = rule.pattern.exec(line)
         if (!match || match.index > firstLength) continue
-        if (findings.length >= SKILL_SECURITY_MAX_FINDINGS) {
-          truncated = true
-          const medium = rule.severity !== 'medium' ? findings.findLastIndex((finding) => finding.severity === 'medium') : -1
-          if (medium < 0) continue
-          findings.splice(medium, 1)
-        }
-        findings.push({
+        record({
           code: rule.code,
           severity: rule.severity,
           path: file.path,
