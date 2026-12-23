@@ -10,7 +10,7 @@ import { withTestDir } from './lib/test-env.mjs'
 import { runSuite } from './lib/test-suite.mjs'
 
 await runSuite(import.meta.url, async (ok, compile) => {
-  const { piProxyRoute, servePiProxy } = await compile('src/main/net/pi-system-proxy.ts', { platform: 'node' })
+  const { keepHostDirect, piProxyRoute, servePiProxy } = await compile('src/main/net/pi-system-proxy.ts', { platform: 'node' })
   const route = (rule) => piProxyRoute('https://provider.invalid', async () => rule)
   for (const host of ['localhost', 'test.localhost', '127.0.0.1', '[::1]', '192.168.1.2', 'server.local']) {
     assert.equal(await piProxyRoute('http://' + host, async () => assert.fail('local lookup')), null)
@@ -22,6 +22,13 @@ await runSuite(import.meta.url, async (ok, compile) => {
   await assert.rejects(route('PROXY user:pass@localhost:1234'))
   await assert.rejects(piProxyRoute('https://provider.invalid/private', async () => 'DIRECT'))
   ok(true, '本地目标不查询代理，按系统首选路由，不接受路径或凭据')
+  const direct = (env) => { keepHostDirect(env); return env }
+  assert.deepEqual(direct({}), { NO_PROXY: '127.0.0.1,localhost' })
+  assert.deepEqual(direct({ NO_PROXY: '' }), { NO_PROXY: '127.0.0.1,localhost' })
+  assert.deepEqual(direct({ NO_PROXY: '*' }), { NO_PROXY: '*' })
+  assert.deepEqual(direct({ NO_PROXY: 'corp.invalid, LOCALHOST' }), { NO_PROXY: 'corp.invalid, LOCALHOST,127.0.0.1' })
+  assert.deepEqual(direct({ no_proxy: '127.0.0.1:80', NO_PROXY: 'a' }), { no_proxy: '127.0.0.1:80,127.0.0.1,localhost', NO_PROXY: 'a,127.0.0.1,localhost' })
+  ok(true, '连回砚的地址加进 NO_PROXY，保留用户原有条目与 "*"')
 
   const runtime = bundledPiRuntimeForTest('pi 系统代理')
   if (!runtime) return

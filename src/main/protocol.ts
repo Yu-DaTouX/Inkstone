@@ -11,7 +11,7 @@ import { killPidTree } from './git-service'
 import { piTreeRegistry, PI_TREE_FRESH_MS, PI_TREE_SNAPSHOT_CAP_MS, type ProcessTreeWatch } from './process-tree'
 import { nativeMcpSelector } from './mcp/native-process-match'
 import { PI_AGENT_DIR } from './paths'
-import { piSystemProxy, servePiProxy } from './net/pi-system-proxy'
+import { keepHostDirect, piSystemProxy, servePiProxy } from './net/pi-system-proxy'
 import { ignoresElectronRunAsNode, runtimeProbe, type PiRpcRuntime } from './pi-runtime-launch'
 
 export type { PiRpcRuntime }
@@ -342,6 +342,7 @@ export class PiRpc extends EventEmitter {
     delete env.ELECTRON_NO_ATTACH_CONSOLE
     delete env.ELECTRON_FORCE_IS_PACKAGED
     delete env.YAN_REMOTE_TOKEN
+    if (env.YAN_CLI_URL) keepHostDirect(env)
 
     const proxy = this.probe.source === 'bundled' && this.opts.inheritEnv !== false ? piSystemProxy() : undefined
     if (proxy) rpcArgs.push('--extension', proxy.extension)

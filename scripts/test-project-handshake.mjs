@@ -78,7 +78,8 @@ await runSuite(import.meta.url, async (ok, compile) => {
   await mkdir(local)
   Object.assign(process.env, { HOME: root, USERPROFILE: root, PI_OFFLINE: '1' })
   const pi = process.env.YAN_PI_DIR
-  await writeFile(join(pi, 'settings.json'), JSON.stringify({ packages: [], defaultProvider: 'fixture', defaultModel: 'one' }))
+  const settings = (extra = {}) => writeFile(join(pi, 'settings.json'), JSON.stringify({ packages: [], defaultProvider: 'fixture', defaultModel: 'one', ...extra }))
+  await settings()
   await writeFile(join(pi, 'models.json'), JSON.stringify({ providers: { fixture: { baseUrl: 'http://127.0.0.1:9/v1', api: 'openai-completions', apiKey: 'test-only', models: [{ id: 'one', name: 'one', reasoning: false, input: ['text'], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 32000, maxTokens: 2048 }] } } }))
   const S = await compile(null, {
     stdin: { resolveDir: process.cwd(), loader: 'ts', contents: `
@@ -86,12 +87,13 @@ await runSuite(import.meta.url, async (ok, compile) => {
       export * from './src/main/remote-project'
     ` }, packages: 'external', plugins: [remoteHostElectronStub()]
   })
-  const agent = new S.AgentController({
+  const createAgent = () => new S.AgentController({
     cwd: local, piBin: join(runtime, 'dist/bundle/cli.js'),
     capability: { sessionId: 'runner-H', projectId: 'fixture', opsDir: join(root, 'ops'), binDir: join(root, 'bin'), artifactDir: join(root, 'artifacts'), devResourcesDir: resolve('resources') },
     shellFallbackExtension: ext('shell-fallback'), hostToolTokenExtension: ext('host-tool-token'), dangerGuardExtension: ext('danger-guard'),
     push() {}
   })
+  const agent = createAgent()
   const run = agent.runCapabilityCommand.bind(agent)
   let release
   const busy = new Promise((done) => { release = done })
@@ -113,5 +115,36 @@ await runSuite(import.meta.url, async (ok, compile) => {
   } finally {
     release()
     await agent.stop()
+  }
+
+  const proxied = []
+  const proxy = createServer((req, res) => { proxied.push(req.url); res.statusCode = 403; res.end() })
+  proxy.on('connect', (req, socket) => { proxied.push(req.url); socket.end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n') })
+  proxy.listen(0, '127.0.0.1')
+  await once(proxy, 'listening')
+  const url = `http://127.0.0.1:${proxy.address().port}`
+  const clearProxyEnv = () => { for (const key of ['HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy']) delete process.env[key] }
+  try {
+    for (const [label, env, extra] of [
+      ['HTTP_PROXY 环境变量', { HTTP_PROXY: url, HTTPS_PROXY: url }],
+      ['已有不含本机的 no_proxy', { HTTP_PROXY: url, no_proxy: 'corp.invalid' }],
+      ['pi 的 httpProxy 设置', {}, { httpProxy: url }]
+    ]) {
+      clearProxyEnv()
+      Object.assign(process.env, env)
+      await settings(extra)
+      const viaProxy = createAgent()
+      try {
+        const started = await viaProxy.start()
+        ok(started.ok && viaProxy.remoteProjectReady(), `真实 pi：${label}指向拒绝本机地址的代理，仍能启动并握手`, started.error)
+        assert.deepEqual(proxied.splice(0), [], '连回砚的请求不经过代理')
+      } finally {
+        await viaProxy.stop()
+      }
+    }
+  } finally {
+    clearProxyEnv()
+    proxy.closeAllConnections()
+    proxy.close()
   }
 })
