@@ -558,7 +558,7 @@
   "picker.think": "思考强度",
   "picker.thinkUnknown": "上游未提供思考档位信息",
   "picker.thinkUnknownShort": "未知",
-  "picker.thinkUnsupported": "当前模型不支持思考档位",
+  "picker.thinkUnsupported": "不支持",
   "picker.thinkUnsupportedShort": "不支持",
   "picker.thinkBusyAntigravity": "本回合结束后可切换",
   "picker.effortHint.off": "不思考，直接回答。",

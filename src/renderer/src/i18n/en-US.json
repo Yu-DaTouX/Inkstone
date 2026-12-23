@@ -558,7 +558,7 @@
   "picker.think": "Thinking effort",
   "picker.thinkUnknown": "The provider did not report thinking levels",
   "picker.thinkUnknownShort": "unknown",
-  "picker.thinkUnsupported": "This model does not support thinking levels",
+  "picker.thinkUnsupported": "Unsupported",
   "picker.thinkUnsupportedShort": "unsupported",
   "picker.thinkBusyAntigravity": "Available after this turn",
   "picker.effortHint.off": "Answers right away without reasoning.",
