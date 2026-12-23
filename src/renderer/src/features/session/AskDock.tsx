@@ -5,6 +5,7 @@ import { motionAllowed } from '../../ui/motion-hooks'
 import { Icon } from './Icon'
 import { useSessionText } from './text'
 import { ComposerBanner } from '../../t3/components/chat/ComposerBanner'
+import { ApprovalDetail } from './ApprovalReceipt'
 import { ApprovalCard } from './ApprovalCard'
 import { ApprovalReviewCard } from './ApprovalReviewCard'
 import { BrowserHandoffCard } from './BrowserHandoffCard'
@@ -148,13 +149,21 @@ export function AskDock(): JSX.Element | null {
 
 export function AskPill({ kind, title }: { kind: 'answer' | 'approval'; title?: string }): JSX.Element {
   const tt = useSessionText()
+  const approval = useStore((s) => kind === 'approval' ? s.approvals[0] : undefined)
+  const [expandedId, setExpandedId] = useState<string>()
+  const expanded = !!approval && expandedId === approval.id
   return (
-    <Button size="xs" variant="ghost" className="v3-ask-pill" data-kind={kind} data-testid="v3-ask-pill" onPress={focusAskDock}>
+    <>
+    <Button size="xs" variant="ghost" className="v3-ask-pill" data-kind={kind} data-testid="v3-ask-pill"
+      aria-expanded={approval?.detail ? expanded : undefined}
+      onPress={approval?.detail ? () => setExpandedId(expanded ? undefined : approval.id) : focusAskDock}>
       {kind === 'approval'
         ? <Badge tone="ask" role="img" aria-label={tt('awaitApproval')} title={tt('awaitApproval')}><Icon name="shield" size={12} /></Badge>
         : <Badge tone="ask">{tt('awaitAnswer')}</Badge>}
       {title ? <span className="v3-ask-pill-title">{title}</span> : null}
-      <span aria-hidden="true">↓</span>
+      <span aria-hidden="true">{expanded ? '↑' : '↓'}</span>
     </Button>
+    {expanded && approval.detail ? <ApprovalDetail detail={approval.detail} /> : null}
+    </>
   )
 }

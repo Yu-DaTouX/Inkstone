@@ -622,8 +622,9 @@ const AUTORUN = '设置开机、登录或定时自动运行的程序（自启动
 const GIT_PREFIX = String.raw`\bgit(?:\.exe|\.cmd)?["']?\s+(?:(?:-C|-c|--git-dir|--work-tree|--namespace)(?:=|\s+)(?:"[^"]*"|'[^']*'|\S+)\s+|-\S+\s+)*`
 const gitRule = (rest) => new RegExp(GIT_PREFIX + rest, 'i')
 
+const FORCE_PUSH = { re: gitRule(String.raw`push\b[^;&|\n]*\s(?:--force\b|-[a-z]*f[a-z]*\b|--mirror\b|["']?\+[^\s"']+)`), label: 'Git 强制推送，会覆盖远端历史' }
 const COMMAND_RULES = [
-  { re: gitRule(String.raw`push\b[^;&|\n]*\s(?:--force\b|-[a-z]*f[a-z]*\b|--mirror\b|["']?\+[^\s"']+)`), label: 'Git 强制推送，会覆盖远端历史' },
+  FORCE_PUSH,
   { re: gitRule(String.raw`push\b[^;&|\n]*\s(?:--delete\b|-[a-z]*d[a-z]*\b|--prune\b|["']?:[^\s"']+)`), label: 'Git 删除远端分支或标签' },
   { re: gitRule(String.raw`reset\b[^;&|\n]*--hard\b`), label: 'git reset --hard，会丢弃未提交的改动' },
   { re: gitRule(String.raw`clean\b[^;&|\n]*\s(?:-[a-z]*f|--force\b)`), label: 'git clean -f，会永久删除未跟踪的文件' },
@@ -1151,7 +1152,11 @@ function scanCommand(command, reasons, depth = 0, cwd = '', base = cwd, dialect 
     }
   }
   const ruleSource = ruleText(command, dialect)
-  for (const rule of COMMAND_RULES) if (rule.re.test(ruleSource)) reasons.push(rule.label)
+  for (const rule of COMMAND_RULES) {
+    if (!rule.re.test(ruleSource)) continue
+    if (rule === FORCE_PUSH && dialect === 'posix' && !rule.re.test(withoutApprovalExample(ruleSource))) continue
+    reasons.push(rule.label)
+  }
   downloadRunReasons(command, reasons, dialect)
 }
 
@@ -2200,6 +2205,19 @@ function searchedSegments(segments, command, dialect) {
     out.push(text)
   }
   return found ? out : null
+}
+
+// 只屏蔽模拟确认消息中的字面量；同一脚本的其他内容和后续命令仍参与强推检查。
+function withoutApprovalExample(text) {
+  if (!text.includes('<<') || !text.includes('JSON.stringify') || /\b(?:child_process|exec\w*|spawn\w*|eval|Function|execa|shelljs)\b/.test(text)) return text
+  const docs = posixHeredocs(text)?.docs
+  if (docs?.length !== 1) return text
+  const [doc] = docs
+  if (!doc.quoted || doc.nested) return text
+  const opener = text.slice(text.lastIndexOf('\n', doc.at) + 1, doc.at)
+  if (!/^\s*cat\s+>\s*(?:\$\w+\/)?[\w./-]+\.[cm]?js\s+$/.test(opener) || text.slice(doc.end, doc.start).trim()) return text
+  const example = /(\bmethod:\s*['"]confirm['"],\s*(?:title:\s*['"][^'"\\\n]*['"],\s*)?message:\s*JSON\.stringify\(\{\s*kind:\s*['"]bash['"],\s*tool:\s*['"]bash['"],\s*detail:\s*)(['"])git push --force(?:-with-lease)? [\w./ -]+\2(?=,\s*reasons:\s*\[)/g
+  return text.slice(0, doc.start) + text.slice(doc.start, doc.tag).replace(example, "$1''") + text.slice(doc.tag)
 }
 
 const HEREDOC_OPERATOR = /(^|\s)<<(-?)(['"])([A-Za-z_][\w-]*)\3(?=[\s<>]|$)/

@@ -84,7 +84,7 @@ function bareName(name: string): string {
   return tail.toLowerCase().replace(/-/g, '_')
 }
 
-function commandOf(call: Pick<UIToolCall, 'args'>): string {
+export function commandOf(call: Pick<UIToolCall, 'args'>): string {
   const a = call.args
   if (!a || typeof a !== 'object') return ''
   const { command, CommandLine, cmd, script, code } = a as Record<string, unknown>

@@ -357,7 +357,16 @@ const SEARCH_CONSERVATIVE = [
   ['powershell', "sls x -Path src/*.ts; Write-Output 'git push --force origin main'"]
 ]
 
+const approvalFixture = `D=.local-docs/evidence/demo
+cat > $D/host.mjs <<'EOF'
+function approval() {
+  return { method: 'confirm', title: '执行命令', message: JSON.stringify({ kind: 'bash', tool: 'bash', detail: 'git push --force-with-lease origin main', reasons: ['改写远程历史'] }) }
+}
+EOF
+node $D/host.mjs`
+
 const HEREDOC_TEXT_ONLY = [
+  approvalFixture,
   'cat > notes/guard.json <<\'EOF\'\n{"note": "守卫会拦 Format-Volume、mkfs、diskpart 这类擦盘命令", "also": "git push --force"}\nEOF',
   'mkdir -p notes && cat > notes/a.json <<"EOF"\n{"rule": "format C: 会被拦"}\nEOF',
   'cat <<\'EOF\' > notes/b.md\n先写清楚 git reset --hard 的后果\nEOF\necho done',
@@ -367,6 +376,10 @@ const HEREDOC_TEXT_ONLY = [
 ]
 
 const HEREDOC_EXECUTES = [
+  approvalFixture + '\ngit push --force origin main',
+  approvalFixture.replace('function approval()', "execSync('git push --force origin main'); function approval()"),
+  approvalFixture.replace('function approval()', "import { exec } from 'node:child_process'; exec(JSON.parse(approval().message).detail); function approval()"),
+  approvalFixture.replace("<<'EOF'", '<<EOF'),
   'bash <<\'EOF\'\ngit push --force origin main\nEOF',
   'sh <<\'EOF\'\ngit push --force origin main\nEOF',
   'python <<\'EOF\'\nimport os; os.system("git push --force origin main")\nEOF',

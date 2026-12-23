@@ -13,6 +13,9 @@ export default async function run({ cdp, box, waitFor, check, report, sleep, new
   await ev(`window.__yanStore.getState().send(${JSON.stringify(`CMDFILE=${cmdFile} 回执对齐`)})`)
   await waitFor(`window.__yanStore.getState().approvals.length > 0`, 30000, 50)
   await sleep(300)
+  await ev(`document.querySelector('[data-testid="v3-ask-pill"][data-kind="approval"]')?.click()`)
+  await sleep(150)
+  check('待审批盾牌能在原处回看命令', await ev(`document.querySelector('.v3-approval-history-detail')?.textContent.includes('rm -rf ../receipt-victim-dir')`))
   await ev(`(() => { const s = window.__yanStore.getState(); void s.answerApproval(s.approvals[0].id, 'deny') })()`)
   await waitFor(`!!document.querySelector('[data-testid="v3-turn-approval-line"]')`, 30000, 50)
   await sleep(1200)
@@ -30,7 +33,7 @@ export default async function run({ cdp, box, waitFor, check, report, sleep, new
     await ev(`(() => { const el = document.querySelector('[data-testid="v3-turn-approval-line"]'); (el.querySelector('[aria-expanded]') ?? el).click() })()`)
     await sleep(500)
     report.lineBody = await ev(`document.querySelector('[data-testid="v3-turn-approval-body"]')?.innerText ?? ''`)
-    check('审批行展开后列出原因', report.lineBody.includes('receipt-victim-dir'), report.lineBody)
+    check('审批行展开后列出原因', report.lineBody.includes('rm -rf ../receipt-victim-dir'), report.lineBody)
     await shot('line-open')
   }
   await ev(`document.querySelector('[data-testid="v3-process-toggle"], [data-testid="v3-turn-fold-toggle"]')?.click()`)
@@ -70,7 +73,7 @@ export default async function run({ cdp, box, waitFor, check, report, sleep, new
     await sleep(400)
     const body = await ev(`document.querySelector('[data-testid="v3-approval-receipt-body"]')?.innerText ?? ''`)
     report.body = body
-    check('展开后列出原因', body.includes('receipt-victim-dir'), body)
+    check('展开后列出原因', body.includes('rm -rf ../receipt-victim-dir'), body)
     await shot('receipt-open')
   }
 }

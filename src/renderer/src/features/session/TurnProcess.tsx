@@ -19,7 +19,7 @@ import { isHistoryQuestionCall } from './question-receipt'
 import { QuestionHistory } from './QuestionReceipt'
 import type { TranscriptView } from './transcript-view-model'
 import type { ApprovalReceipt } from '../../../../shared/approval'
-import { TurnApprovalLine } from './ApprovalReceipt'
+import { receiptForCall, TurnApprovalLine } from './ApprovalReceipt'
 import { isWebTool } from './tool-run-model'
 import { ToolImagePreviews, ToolImagePreviewScope } from './ToolImagePreviews'
 import { sameProcessGroupProps } from './process-group-props'
@@ -299,7 +299,7 @@ function ProcessGroup({ segments, groupKey, live, openByDefault, alertFailures, 
   const single = summary.thinking === 1 && !summary.actions
   const lines = live ? null : totalLines([...summary.edits, ...summary.creates])
   const foldedQuestions = open || live ? [] : segments.flatMap((segment) => segment.tools).filter((call) => !call.parentToolCallId && isHistoryQuestionCall(call) && call.status !== 'running' && call.status !== 'pending')
-  const approvals = open || live ? NO_RECEIPTS : segments.flatMap((segment) => segment.tools.flatMap((call) => (call.approval ? [call.approval] : [])))
+  const approvals = open || live ? NO_RECEIPTS : segments.flatMap((segment) => segment.tools.flatMap((call) => (call.approval ? [receiptForCall(call, call.approval)] : [])))
 
   const body = (
     <div ref={steady.ref} style={steady.minHeight ? { minHeight: steady.minHeight } : undefined}>
@@ -380,7 +380,7 @@ export function TurnFold({ turnId, segments, elapsedMs, children }: {
   const lines = totalLines([...summary.edits, ...summary.creates])
   const worked = elapsedMs && elapsedMs >= 1000 ? tt('turnWorked', { time: formatDuration(elapsedMs) }) : tt('turnWorkedPlain')
   const foldedQuestions = open ? [] : segments.flatMap((segment) => segment.tools).filter((call) => !call.parentToolCallId && isHistoryQuestionCall(call) && call.status !== 'running' && call.status !== 'pending')
-  const approvals = open ? NO_RECEIPTS : segments.flatMap((segment) => segment.tools.flatMap((call) => (call.approval ? [call.approval] : [])))
+  const approvals = open ? NO_RECEIPTS : segments.flatMap((segment) => segment.tools.flatMap((call) => (call.approval ? [receiptForCall(call, call.approval)] : [])))
   return (
     <>
       <Collapsible className="v3-process v3-fold" data-open={open || undefined} data-testid="v3-turn-fold" isExpanded={open} onExpandedChange={() => setManual(!open)}>

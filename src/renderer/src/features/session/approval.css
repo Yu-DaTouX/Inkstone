@@ -81,6 +81,7 @@
   .v3-approval-line-item-status { color: var(--fg3); font-size: var(--t-footnote); }
   .v3-approval-receipt-reasons { margin: 0; padding-left: var(--s-16); }
   .v3-approval-receipt-reasons:has(> li:only-child) { padding-left: 0; list-style: none; }
+  .v3-approval-history-detail { max-height: min(40vh, 360px); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
   .v3-approval-receipt-feedback { white-space: pre-wrap; }
   .v3-approval-line-wrap { min-width: 0; }
   .v3-approval-line { appearance: none; display: flex; align-items: center; gap: var(--s-8); width: 100%; min-width: 0; min-height: var(--size-btn-sm); margin: 0; padding: 0; border: 0; border-radius: var(--r-xs); background: transparent; color: var(--fg3); font: inherit; font-size: var(--t-footnote); text-align: start; transition: color var(--dur-1) var(--ease-linear); }

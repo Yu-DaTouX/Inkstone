@@ -1,12 +1,25 @@
 import { useState, type JSX } from 'react'
 import { claimFreshArrival } from '../../ui/motion-hooks'
 import type { ApprovalChoice, ApprovalReceipt as ApprovalReceiptRecord } from '../../../../shared/approval'
-import { Card, CardBody, CardChevron, CardHead, CardMeta, CardStatus, CardSummary, CardTime, CardTitle, type CardStatusTone } from '../../ui/Card'
+import { Card, CardBody, CardCode, CardChevron, CardHead, CardMeta, CardStatus, CardSummary, CardTime, CardTitle, type CardStatusTone } from '../../ui/Card'
 import { Icon } from './Icon'
 import { useI18n } from '../../i18n'
 import { localizeApprovalText } from './approval-reason-text'
 import { useSessionText, type SessionTextKey } from './text'
+import type { UIToolCall } from '../../../../shared/ui-message'
+import { revealHiddenChars } from './approval-keys'
+import { commandOf } from './tool-run-model'
 import './approval.css'
+
+type ReceiptView = ApprovalReceiptRecord & { detail?: string }
+
+export function receiptForCall(call: UIToolCall, approval: ApprovalReceiptRecord): ReceiptView {
+  return { ...approval, detail: commandOf(call) }
+}
+
+export function ApprovalDetail({ detail }: { detail: string }): JSX.Element {
+  return <CardCode className="v3-approval-history-detail">{revealHiddenChars(detail)}</CardCode>
+}
 
 const RECEIPT_STATUS: Record<ApprovalChoice, { tone: CardStatusTone; key: SessionTextKey; icon: 'check' | 'deny' | 'shield' }> = {
   once: { tone: 'ok', key: 'approvalAllowedOnce', icon: 'check' },
@@ -35,7 +48,7 @@ function statusOf(approval: ApprovalReceiptRecord): (typeof RECEIPT_STATUS)[Appr
   return { ...base, key: approval.choice === 'deny' ? 'approvalReviewDenied' : 'approvalReviewAllowed' }
 }
 
-export function TurnApprovalLine({ approvals }: { approvals: readonly ApprovalReceiptRecord[] }): JSX.Element | null {
+export function TurnApprovalLine({ approvals }: { approvals: readonly ReceiptView[] }): JSX.Element | null {
   const tt = useSessionText()
   const { lang } = useI18n()
   const [open, setOpen] = useState(false)
@@ -46,7 +59,7 @@ export function TurnApprovalLine({ approvals }: { approvals: readonly ApprovalRe
   const mixed = !single && denied > 0 && denied < approvals.length
   const status = mixed ? { ...RECEIPT_STATUS.once, tone: 'muted' as const, icon: 'shield' as const } : single ? statusOf(last) : RECEIPT_STATUS[denied === approvals.length ? 'deny' : 'once']
   const label = single ? tt(status.key) : tt('approvalSummary', { n: approvals.length, ok: approvals.length - denied, no: denied })
-  const expandable = !single || !!last.feedback || reasonList(last, lang).length > 0
+  const expandable = !single || !!last.detail || !!last.feedback || reasonList(last, lang).length > 0
   const shown = open && expandable
   const row = (
     <>
@@ -78,7 +91,7 @@ export function TurnApprovalLine({ approvals }: { approvals: readonly ApprovalRe
   )
 }
 
-function ApprovalReasons({ approval, lang }: { approval: ApprovalReceiptRecord; lang: string }): JSX.Element {
+function ApprovalReasons({ approval, lang }: { approval: ReceiptView; lang: string }): JSX.Element {
   const tt = useSessionText()
   const reasons = reasonList(approval, lang)
   return (
@@ -88,18 +101,19 @@ function ApprovalReasons({ approval, lang }: { approval: ApprovalReceiptRecord; 
           {reasons.map((reason, index) => <li key={index}>{reason}</li>)}
         </ul>
       ) : null}
+      {approval.detail ? <ApprovalDetail detail={approval.detail} /> : null}
       {approval.feedback ? <div className="v3-approval-receipt-feedback">{tt('approvalDeniedReason', { reason: approval.feedback })}</div> : null}
     </>
   )
 }
 
-export function ApprovalReceipt({ approval }: { approval: ApprovalReceiptRecord }): JSX.Element {
+export function ApprovalReceipt({ approval }: { approval: ReceiptView }): JSX.Element {
   const tt = useSessionText()
   const { lang } = useI18n()
   const status = statusOf(approval)
   const [fresh] = useState(() => claimFreshArrival('approval', approval.at))
   const [open, setOpen] = useState(false)
-  const expandable = reasonList(approval, lang).length > 0
+  const expandable = !!approval.detail || !!approval.feedback || reasonList(approval, lang).length > 0
   const head = (
     <>
       <CardStatus tone={status.tone} icon={<Icon name={status.icon} size={13} />}>{tt(status.key)}</CardStatus>

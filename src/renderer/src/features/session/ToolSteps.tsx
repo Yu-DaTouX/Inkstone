@@ -17,7 +17,7 @@ import { pickLanguage } from '../preview/preview-language'
 import { useStore } from '../../state/store'
 import { AskPill } from './AskDock'
 import { QuestionReceipt } from './QuestionReceipt'
-import { ApprovalReceipt } from './ApprovalReceipt'
+import { ApprovalReceipt, receiptForCall } from './ApprovalReceipt'
 import { isQuestionCall } from './question-receipt'
 import { ToolRunStats } from './ToolRunStats'
 import { ToolExpansionScope, ToolLocateScope, useHeldRunLabel, useSettledToolRows, useToolExpansion } from './use-tool-run'
@@ -260,7 +260,7 @@ function StepNode({ node, depth, glowId, blocked = false, repeat = 1, asking = f
           {blocked && !asking ? <Badge tone="ask" className="v3-steps-badge" data-testid="v3-step-approval">{tt('runNeedsApproval')}</Badge> : null}
         </span>
       </CollapsibleHeader>
-      {asking ? <AskPill kind="approval" /> : call.approval ? <ApprovalReceipt approval={call.approval} /> : null}
+      {asking ? <AskPill kind="approval" /> : call.approval ? <ApprovalReceipt approval={receiptForCall(call, call.approval)} /> : null}
       {running && !blocked && !open && call.output ? <div className="v3-step-live-output" data-testid="v3-step-live-output">{lastOutputLine(call.output)}</div> : null}
       <CollapsiblePanel animated className="v3-step-panel">{open ? <StepDetail call={call} /> : null}</CollapsiblePanel>
       <Expand open={open || running} glide={stored === undefined} aria-hidden={!open && !running || undefined}>
