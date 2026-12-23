@@ -41,6 +41,30 @@ ok(finalReply([reply('x', 'stop', [{ type: 'toolCall' }])]) === '', '\u5e26\u5de
 ok(suggestionInstruction('\u56de\u590d\u6b63\u6587').includes(SUGGESTION_MARKER) && suggestionInstruction('\u56de\u590d\u6b63\u6587').includes('<assistant-reply>\n\u56de\u590d\u6b63\u6587'), '\u6307\u4ee4\u5e26\u6807\u8bb0\u548c\u672c\u8f6e\u56de\u590d')
 ok(suggestionInstruction('a'.repeat(5000)).includes('a'.repeat(4000)) && !suggestionInstruction('a'.repeat(5000)).includes('a'.repeat(4001)), '\u56de\u590d\u53ea\u5e26\u6700\u540e 4000 \u5b57')
 
+{
+  const update = effort => ({ type: 'configuration_update', reasoning: { effort } })
+  const codex = 'openai-codex-responses'
+  for (const [baseline, history] of [['high', []], ['low', ['high']], ['medium', ['low', 'xhigh']]]) {
+    const h = harness({ api: codex })
+    Object.assign(h.ctx.model, { id: 'gpt-6.3-astra', compat: { supportsMidConvoEffort: true } })
+    const input = [{ role: 'user', content: '确认一下' }, ...history.map(update)]
+    const payload = { input, reasoning: { effort: baseline, summary: 'auto' }, prompt_cache_key: 's1' }
+    const original = JSON.stringify(payload)
+    h.suggestion.onRequest({ payload }, h.ctx)
+    await h.end()
+    const predicted = h.calls[0].payload
+    ok(predicted.input.at(-1).type === 'configuration_update' && predicted.input.at(-1).reasoning.effort === 'low' && predicted.input.at(-2).content[0].text.includes(SUGGESTION_MARKER), `Codex ${baseline}→${history.at(-1) ?? baseline}：在预测指令之后降到 low`)
+    ok(JSON.stringify(payload) === original && predicted.reasoning === payload.reasoning && predicted.input.length === input.length + 2 && input.every((item, i) => predicted.input[i] === item) && predicted.prompt_cache_key === 's1', '主请求、初始档位、历史动态档位和缓存键不变')
+  }
+  for (const effort of ['low', 'minimal', 'none']) {
+    const payload = { reasoning: { effort: 'high' }, input: [update('high'), update(effort), { role: 'user', content: '预测' }] }
+    ok(lowerReasoning(codex, payload) === payload, `末条生效档位为 ${effort} 时不升档、不重复追加`)
+  }
+  const dynamic = { input: [update('high'), { role: 'user', content: '预测' }] }
+  const lowered = lowerReasoning('openai-responses', dynamic)
+  ok(!lowered.reasoning && lowered.input.at(-1).reasoning.effort === 'low', '只有动态档位时不强加顶层 reasoning')
+}
+
 function harness({ completeImpl, enabled = true, api = 'openai-responses', localEnabled = false } = {}) {
   const statuses = []
   const calls = []
