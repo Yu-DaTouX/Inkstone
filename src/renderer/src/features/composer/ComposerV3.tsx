@@ -22,7 +22,8 @@ import { ShellModeTag } from './ShellModeTag'
 import { ComputerGrantBar } from './ComputerGrantBar'
 import { Badge, Kbd, KbdGroup } from '../../ui'
 import { AskDock } from '../session/AskDock'
-import { noteComposerText, useComposerFormPicks, useComposerQuestionTitle } from '../session/question-composer'
+import { useQueueEditor } from './use-queue-editor'
+import { composerFormField, composerQuestion, noteComposerText, useComposerFormPicks, useComposerQuestionTitle } from '../session/question-composer'
 import { usePastedTextAttach } from './use-pasted-text'
 import { PROMPT_SUGGESTION_STATUS_KEY, suggestionKeyAction, takesOutsideTab, visibleSuggestion } from './prompt-suggestion'
 import { ComposerVoiceButton } from '../../t3/components/chat/ComposerVoiceButton'
@@ -308,6 +309,11 @@ export function ComposerV3(): JSX.Element {
   })
   const conversationKey = useStore((s) => s.peekedSessionId ?? s.session?.conversationId) ?? draftKey
   const storeAttachments = useStore((s) => s.attachments)
+  const queueEditor = useQueueEditor(draftKey, value, (text) => {
+    setValue(text)
+    placeCursor(text.length)
+  })
+  const editing = queueEditor.edit
   const setSessionDraft = useStore((s) => s.setSessionDraft)
   const [hydratedDraftKey, setHydratedDraftKey] = useState<string | null>(null)
   const hydratedConversation = useRef<string | null>(null)
@@ -337,11 +343,11 @@ export function ComposerV3(): JSX.Element {
     if (pending) saveDraft(pending.key, { text: pending.text, attachments: pending.attachments })
   }, [])
   useEffect(() => {
-    if (!draftReady) return undefined
+    if (!draftReady || editing) return undefined
     pendingDraft.current = { key: draftKey, text: value, attachments: storeAttachments }
     const timer = setTimeout(flushDraft, 250)
     return () => clearTimeout(timer)
-  }, [draftReady, draftKey, value, storeAttachments, flushDraft])
+  }, [draftReady, draftKey, value, storeAttachments, flushDraft, editing])
   useEffect(() => {
     window.addEventListener('pagehide', flushDraft)
     return () => {
@@ -354,8 +360,8 @@ export function ComposerV3(): JSX.Element {
       skipSessionDraft.current = false
       return
     }
-    if (draftReady) setSessionDraft(value, draftKey)
-  }, [draftReady, draftKey, setSessionDraft, value])
+    if (draftReady && !editing) setSessionDraft(value, draftKey)
+  }, [draftReady, draftKey, setSessionDraft, value, editing])
 
   useEffect(() => {
     const pending = useStore.getState().composerInsert
@@ -424,7 +430,8 @@ export function ComposerV3(): JSX.Element {
   )
 
   const mode = composerMode(value)
-  const answering = useComposerQuestionTitle()
+  const questionTitle = useComposerQuestionTitle()
+  const answering = editing ? null : questionTitle
   const answerPicks = useComposerFormPicks()
   const answerHasText = answering !== null && hasComposerText(value)
   useEffect(() => {
@@ -467,7 +474,17 @@ export function ComposerV3(): JSX.Element {
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [])
-  const placeholder = escArmed && roundRunning ? t('composer.phEscArmed') : (mode === 'bash' ? t('composer.phBash') : answering !== null ? t('composer.phAnswerPlain') : roundRunning || submitAdapter.isSendBusy ? t('composer.phRunning') : t(composerPlaceholderKey({ bash: false, session: !!sessionId, firstRun: false })))
+  const answerHint = (): string => {
+    const req = composerQuestion()
+    const field = req && composerFormField(req)
+    const kind = req?.form?.find((f) => f.name === field)?.kind
+    if (kind === 'multi') return answerPicks ? t('q.bridgeMultiPicked', { n: answerPicks }) : t('q.bridgeMulti')
+    if (kind === 'choice' || req?.options?.length) return t('q.bridgeSelect')
+    return t('composer.phAnswerPlain')
+  }
+  const placeholder = editing ? t('queue.editTip') : answering !== null ? answerHint()
+    : escArmed && roundRunning ? t('composer.phEscArmed') : mode === 'bash' ? t('composer.phBash')
+    : roundRunning || submitAdapter.isSendBusy ? t('composer.phRunning') : t(composerPlaceholderKey({ bash: false, session: !!sessionId, firstRun: false }))
   const slashMode =
     completion.slashQuery !== null &&
     (completion.slashMatches.length > 0 || (completion.atQuery === null && completion.slashStatus !== 'idle'))
@@ -520,7 +537,7 @@ export function ComposerV3(): JSX.Element {
     } else completion.completeAt(item.path)
   }
 
-  const submitMessage = submitAdapter.submit
+  const submitMessage = editing ? queueEditor.save : submitAdapter.submit
 
   const recallHistory = (event: ComposerKeyEvent): boolean => {
     const arrow = event.key === 'ArrowUp' || event.key === 'ArrowDown'
@@ -588,7 +605,12 @@ export function ComposerV3(): JSX.Element {
       return
     }
     const completionHandled = completion.handleKey(event)
-    if (!completionHandled && recallHistory(event)) return
+    if (!completionHandled && editing && event.key === 'Escape') {
+      event.preventDefault()
+      if (!queueEditor.saving) queueEditor.cancel()
+      return
+    }
+    if (!completionHandled && !editing && recallHistory(event)) return
     const plan = planComposerKey({
       event,
       completionHandled,
@@ -735,7 +757,7 @@ export function ComposerV3(): JSX.Element {
   )
 
   return (
-    <div className="composer-v3" ref={rootRef} data-testid="composer-v3" data-session-quote-drop data-quote-label={t('composer.quoteDrop')}>
+    <div className="composer-v3" data-answering={answering !== null || undefined} data-queue-editing={!!editing || undefined} ref={rootRef} data-testid="composer-v3" data-session-quote-drop data-quote-label={t('composer.quoteDrop')}>
       <PendingModelChange />
       <ComposerFrame
         editor={editor}
@@ -745,7 +767,7 @@ export function ComposerV3(): JSX.Element {
             <AskDock />
             <ComputerGrantBar value={value} />
             <PlanCard />
-            <QueueControl />
+            <QueueControl editingId={editing?.id} onEdit={queueEditor.start} />
             {stash.isOpen ? (
               <ComposerStashMenuV3
                 entries={stash.entries}
@@ -775,7 +797,12 @@ export function ComposerV3(): JSX.Element {
           <>
             <ComposerContextMeter />
             {/* 有问题等回答时，回车提交的是回答而不是插话：发送键换成「提交回答」，停止键留在原位 */}
-            {answering !== null ? (
+            {editing ? (
+              <>
+                <button type="button" className="t3-answer t3-edit-cancel" data-testid="queue-edit-cancel" disabled={queueEditor.saving} onClick={queueEditor.cancel}>{t('queue.editCancel')}</button>
+                <button type="button" className="t3-answer" data-testid="queue-edit-save" disabled={queueEditor.saving || !submitAdapter.hasSendableContent} onClick={() => void queueEditor.save()}>{t('queue.editSave')}</button>
+              </>
+            ) : answering !== null ? (
               <button
                 type="button"
                 className="t3-answer"
@@ -787,13 +814,13 @@ export function ComposerV3(): JSX.Element {
                 {t('q.submit')}
               </button>
             ) : null}
-            {answering !== null && !submitAdapter.canInterrupt ? null : (
+            {(editing || answering !== null) && !submitAdapter.canInterrupt ? null : (
               <ComposerPrimaryActions
                 isRunning={submitAdapter.isRunning}
                 canInterrupt={submitAdapter.canInterrupt}
                 isSendBusy={submitAdapter.isSendBusy}
                 sendDisabledReason={submitAdapter.sendDisabledReason}
-                hasSendableContent={answering === null && submitAdapter.hasSendableContent}
+                hasSendableContent={!editing && answering === null && submitAdapter.hasSendableContent}
                 preserveComposerFocusOnPointerDown
                 onSubmitMessage={submitMessage}
                 onInterrupt={submitAdapter.interrupt}

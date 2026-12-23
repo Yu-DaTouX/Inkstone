@@ -87,7 +87,8 @@ export function planQueueRewrite(original: QueueState, next: QueueState): QueueS
 export async function applyQueueRewrite(
   port: QueueRewritePort,
   original: QueueState,
-  next: QueueState
+  next: QueueState,
+  editedId?: string
 ): Promise<QueueRewriteResult> {
   let target = cloneQueue(planQueueRewrite(original, next))
   let backup = cloneQueue(original)
@@ -111,6 +112,10 @@ export async function applyQueueRewrite(
   try {
     port.publish(target)
     await port.refill(target.steering, target.followUp)
+    // 清队列与接收消息可能交错；其余项已恢复，但不能让输入框误以为本条保存成功。
+    if (editedId && !itemIds(target).has(editedId)) {
+      return { ok: false, error: pick('这条排队消息已被接收或撤回', 'This queued message was already accepted or withdrawn') }
+    }
     return { ok: true }
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error)
@@ -148,9 +153,11 @@ export function planQueueEditOp(state: QueueState, op: QueueEditOp): { next: Que
   if (op.op === 'remove') return { next: { ...state, [kind]: list.filter((item) => item.id !== op.id) } }
   if (op.op === 'edit') {
     const text = op.text.trim()
-    if (!text) return { error: pick('消息内容为空', 'Message is empty') }
+    // 旧客户端只提交文字；显式传空数组才是移除所有图片。
+    const images = op.images ?? list[index].images
+    if (!text && !images?.length) return { error: pick('消息内容为空', 'Message is empty') }
     const items = [...list]
-    items[index] = { ...items[index], text }
+    items[index] = { id: op.id, text, ...(images?.length ? { images: images.map(image => ({ ...image })) } : {}) }
     return { next: { ...state, [kind]: items } }
   }
   const target = index + (op.direction === 'up' ? -1 : 1)

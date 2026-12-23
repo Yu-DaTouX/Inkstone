@@ -26,11 +26,9 @@
 
   const calls = []
   const opCalls = []
-  const setNativeValue = (el, value) => {
-    const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set
-    setter.call(el, value)
-    el.dispatchEvent(new Event('input', { bubbles: true }))
-  }
+  const readInput = () => window.__yanComposer.text(q('composer-input'))
+  const setInput = (text) => window.__yanComposer.set(text, q('composer-input'))
+  const image = { mimeType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' }
 
   try {
     out.push('=== v3 排队消息（隔离探针）===')
@@ -50,8 +48,9 @@
     }
 
     store.setState({
+      session: { ...store.getState().session, sessionId: store.getState().session?.sessionId || 'queue-probe' },
       queue: {
-        steering: [{ id: 's1', text: S }],
+        steering: [{ id: 's1', text: S, images: [image] }],
         followUp: [
           { id: 'f1', text: F1 },
           { id: 'f2', text: F2 },
@@ -128,20 +127,31 @@
 
     out.push('')
     out.push('--- 6. 编辑 ---')
+    setInput('原来的草稿')
+    const draftImage = { ...image, id: 'draft', preview: image.data, name: 'draft.png', size: 68, kind: 'image' }
+    store.setState({ attachments: [draftImage] })
+    await until(() => readInput() === '原来的草稿')
     qa('queue-edit-start')[1]?.click()
-    check(await until(() => !!q('queue-edit-input')), '点编辑出现行内输入框')
-    const editor = q('queue-edit-input')
-    check(editor?.value === F1, `输入框预填当前文本（${JSON.stringify(editor?.value)}）`)
-    if (editor) setNativeValue(editor, '排队一：改过的文本')
+    check(await until(() => q('queue-edit-save') && readInput() === F1), '点排队消息，主输入框预填文本')
+    check(!q('queue-edit-input') && !store.getState().attachments.length, '不再显示行内输入框，普通草稿图片隔离')
+    setInput('排队一：改过的文本')
+    store.setState({ attachments: [{ ...draftImage, id: 'added' }] })
+    await until(() => readInput() === '排队一：改过的文本')
+    await wait(100)
     q('queue-edit-save')?.click()
-    check(await until(() => opCalls.some((op) => op.op === 'edit' && op.id === 'f1' && op.text === '排队一：改过的文本')), '保存走 applyQueueOp edit')
-    check(await until(() => !q('queue-edit-input')), '保存后输入框关闭')
-    qa('queue-edit-start')[1]?.click()
-    await until(() => !!q('queue-edit-input'))
+    check(await until(() => opCalls.some((op) => op.op === 'edit' && op.id === 'f1' && op.text === '排队一：改过的文本' && op.images?.[0].data === image.data)), '保存排队图文到原 ID')
+    check(await until(() => !q('queue-edit-save') && readInput() === '原来的草稿' && store.getState().attachments[0]?.id === 'draft'), '保存后恢复原草稿及图片')
+    qa('queue-edit-start')[0]?.click()
+    check(await until(() => readInput() === S && store.getState().attachments[0]?.id !== 'draft' && store.getState().attachments[0]?.data === image.data), '插话原图回填主输入框')
     q('queue-edit-cancel')?.click()
-    check(await until(() => !q('queue-edit-input')), '取消不写队列')
-    check(!opCalls.some((op) => op.op === 'edit' && op.text === '排队一：改过的文本' && op.id !== 'f1'), '取消没有产生额外编辑')
-    check(opCalls.filter((op) => op.op === 'edit').length === 1, '只提交了一次编辑')
+    check(await until(() => !q('queue-edit-save') && readInput() === '原来的草稿' && store.getState().attachments[0]?.id === 'draft'), '取消恢复原草稿')
+    check(opCalls.filter((op) => op.op === 'edit').length === 1, '取消未提交编辑')
+    qa('queue-edit-start')[0]?.click()
+    await until(() => readInput() === S)
+    store.setState({ attachments: [] })
+    await wait(100)
+    q('composer-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    check(await until(() => opCalls.some((op) => op.op === 'edit' && op.id === 's1' && op.images?.length === 0)), '回车保存移除图片后的插话，不新增排队消息')
 
     out.push('')
     out.push('--- 7. 显示位置 ---')

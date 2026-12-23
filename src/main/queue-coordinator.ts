@@ -308,7 +308,7 @@ export class QueueCoordinator {
       const original = this.copy()
       const plan = planQueueEditOp(original, op)
       if ('error' in plan) return { ok: false, error: plan.error }
-      return applyQueueRewrite(this.rewritePort(), original, plan.next)
+      return applyQueueRewrite(this.rewritePort(), original, plan.next, op.op === 'edit' ? op.id : undefined)
     })
   }
 

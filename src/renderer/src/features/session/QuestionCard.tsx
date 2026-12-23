@@ -8,7 +8,7 @@ import { Button, IconButton, Kbd, TextArea, TextField } from '../../ui'
 import { Card, CardActions, CardChevron, CardControl, CardHead, CardMeta, CardStatus, CardTitle } from '../../ui/Card'
 import { Icon } from './Icon'
 import { QuestionForm } from './QuestionForm'
-import { answersInComposer, composerFormField, focusComposerEditor, releaseComposerQuestion, setComposerQuestion, useComposerFormPicks } from './question-composer'
+import { answersInComposer, composerFormField, focusComposerEditor, releaseComposerQuestion, setComposerQuestion } from './question-composer'
 import { useSessionText } from './text'
 import { approvalSlotClaimed, useApprovalSlotVersion, useClaimApprovalSlot } from './approval-slot'
 import { claimDigitKeys, digitChoiceIndex, optionClickAnswer, repeatedOptionKey } from './question-keys'
@@ -133,7 +133,6 @@ function PanelBody({ req, fallbackStart, collapsed, setCollapsed, page, onPrev, 
   const viaComposer = answersInComposer(req)
   const formField = viaComposer ? composerFormField(req) : null
   const deferred = useTypingDeferredFocus(cardRef, reqId, viaComposer ? composerFocusTarget : questionFocusTarget, true)
-  const picks = useComposerFormPicks()
 
   useEffect(() => {
     if (!viaComposer) return undefined
@@ -203,15 +202,6 @@ function PanelBody({ req, fallbackStart, collapsed, setCollapsed, page, onPrev, 
     if (e.key !== 'Enter') return
     if (composing.current || e.nativeEvent.isComposing) return
     if (canSubmit) answer({ value: trimmed })
-  }
-
-  // 卡片和下面的输入框之间只留一行指引，不再隔一排按钮；提交在输入框右下角
-  const bridgeText = (): string => {
-    const kind = formField ? req.form?.find((f) => f.name === formField)?.kind : req.options?.length ? 'select' : 'text'
-    if (kind === 'select') return t('q.bridgeSelect')
-    if (kind === 'choice') return t('q.bridgeChoice')
-    if (kind === 'multi') return picks ? t('q.bridgeMultiPicked', { n: picks }) : t('q.bridgeMulti')
-    return t('q.answerBelow')
   }
 
   const needsApproval = req.purpose === 'approval' || (req.sensitive === true && !req.form?.length)
@@ -354,13 +344,6 @@ function PanelBody({ req, fallbackStart, collapsed, setCollapsed, page, onPrev, 
           {!known ? <div className="v3-qmsg" data-testid="v3-question-unknown">{t('q.input')}</div> : null}
         </div>
       )}
-
-      {viaComposer && !collapsed ? (
-        <p className="v3-qbridge" data-testid="v3-question-answer-below">
-          <Icon name="arrow-down" size={12} />
-          <span>{bridgeText()}</span>
-        </p>
-      ) : null}
 
       {collapsed || optionsOnly || req.form?.length || viaComposer ? null : (
         <CardActions

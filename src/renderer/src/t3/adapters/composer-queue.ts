@@ -36,7 +36,6 @@ export interface QueueAdapter {
   canSteer: boolean
   sendNow: (row: QueueRow) => void
   steer: (row: QueueRow) => void
-  edit: (row: QueueRow, text: string) => void
   move: (row: QueueRow, direction: 'up' | 'down') => void
   retract: (row: QueueRow) => void
   drop: (row: QueueRow) => void
@@ -154,9 +153,6 @@ export function useQueueAdapter(): QueueAdapter {
     }
     void store.steerQueued(row.id)
   }, [])
-  const edit = useCallback((row: QueueRow, text: string) => {
-    void useStore.getState().applyQueueOp({ op: 'edit', id: row.id, text })
-  }, [])
   const move = useCallback((row: QueueRow, direction: 'up' | 'down') => {
     void useStore.getState().applyQueueOp({ op: 'move', id: row.id, direction })
   }, [])
@@ -205,7 +201,6 @@ export function useQueueAdapter(): QueueAdapter {
     canSteer: running,
     sendNow,
     steer,
-    edit,
     move,
     retract,
     drop,

@@ -12,7 +12,7 @@ export default async function run({ cdp, box, waitFor, check, sleep, shot, newSe
 
   for (const via of ['enter', 'button', 'picks']) {
     await newSession(box.project)
-    await ev(`window.__yanStore.getState().send('MULTIASK ${via}')`)
+    await ev(`void window.__yanStore.getState().send('MULTIASK ${via}')`)
     await waitFor(`!!document.querySelector('[data-testid="v3-question-form"]')`, 30000, 50)
     await sleep(300)
     check(`${via}：卡片里没有自填框`, await ev(`!document.querySelector('.v3-qother')`))
@@ -24,7 +24,7 @@ export default async function run({ cdp, box, waitFor, check, sleep, shot, newSe
     if (via === 'picks') {
       await sleep(200)
       check('picks：勾了选项后「提交回答」可点', await ev(`document.querySelector('[data-testid="composer-answer-submit"]')?.disabled === false`))
-      check('picks：卡片底部写出已选几项', await ev(`document.querySelector('[data-testid="v3-question-answer-below"]')?.innerText.includes('已选 1 项')`))
+      check('picks：卡片无底部说明，输入框内提示已选数量', await ev(`!document.querySelector('[data-testid="v3-question-answer-below"]') && !!document.querySelector('[data-answering] [data-placeholder*="已选 1 项"]')`))
       await ev(`document.querySelector('[data-testid="composer-input"]').focus()`)
       await sleep(1200)
       await pressEnter(cdp)

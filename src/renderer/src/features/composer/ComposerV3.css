@@ -38,7 +38,19 @@
     font-size: 0.625rem;
     font-variant-numeric: tabular-nums;
   }
-  /* 回答问题时占发送键的位置：带字的药丸，和发送键同高同色 */
+  .composer-v3[data-answering] [data-chat-composer-surface] {
+    outline: 1px solid color-mix(in oklab, var(--ask-t) 60%, transparent);
+    outline-offset: -1px;
+  }
+  .composer-v3[data-answering] .composer-text[data-placeholder-visible='true'][data-placeholder]::before {
+    color: var(--ask-t);
+    font-weight: var(--w-medium);
+    opacity: 1;
+  }
+  .t3-answer.t3-edit-cancel {
+    background: transparent;
+    color: var(--fg2);
+  }
   .t3-answer {
     flex-shrink: 0;
     height: 1.75rem;

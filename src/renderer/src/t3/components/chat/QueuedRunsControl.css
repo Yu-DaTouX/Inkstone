@@ -49,10 +49,6 @@
   .t3-queue__item[data-editing] {
     background: var(--hover);
   }
-  .t3-queue__item[data-editing] {
-    align-items: flex-start;
-    padding-block: var(--s-4);
-  }
   .t3-queue__mark {
     display: inline-flex;
     flex: none;
@@ -119,29 +115,6 @@
     display: flex;
     flex: none;
   }
-  .t3-queue__edit {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-  .t3-queue__editor {
-    display: block;
-    field-sizing: content;
-    width: 100%;
-    max-height: 10rem;
-    padding: 0;
-    background: transparent;
-    color: var(--fg);
-    font: inherit;
-    outline: none;
-    resize: none;
-  }
-  .t3-queue__editor-actions {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: var(--s-4);
-    margin-top: var(--s-4);
-  }
   .t3-queue__chevron {
     transition: rotate var(--dur-2) var(--ease-linear);
   }
@@ -174,9 +147,6 @@
   .t3-queue[data-lane] .t3-queue__open {
     flex: 1 1 0;
     flex-wrap: wrap;
-  }
-  .t3-queue[data-lane] .t3-queue__edit {
-    flex-basis: 0;
   }
   .t3-queue[data-lane] .t3-queue__text {
     display: -webkit-box;

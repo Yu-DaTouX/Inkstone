@@ -19,6 +19,16 @@ import { useNoUsableModel } from './composer-no-model'
 
 export type ComposerSubmitMode = 'steer' | 'followUp'
 
+export function composerPayload(raw: string, attachments: readonly Attachment[], lang: string, t: ReturnType<typeof useT>) {
+  const images = attachments.filter((a) => a.kind !== 'file').map(({ data, mimeType }) => ({ data, mimeType }))
+  const fileRefs = attachments.filter((a) => a.kind === 'file' && a.path)
+  const body = withImageLegend(raw, images.length, imageRefPrefix(lang))
+  const outgoing = fileRefs.length
+    ? `${body ? `${body}\n\n` : ''}${t('composer.fileRefs', { list: fileRefs.map((a) => `- ${fileReferencePath(a)}`).join('\n') })}`
+    : body
+  return { outgoing, images }
+}
+
 export interface ComposerSubmitPorts {
   readonly value: string
   readonly clearText: () => void
@@ -148,16 +158,7 @@ export function useComposerSubmitAdapter(ports: ComposerSubmitPorts): ComposerSu
           return
         }
         const sentIds = attachments.map((a) => a.id)
-        const images = attachments
-          .filter((a) => a.kind !== 'file')
-          .map((a) => ({ data: a.data, mimeType: a.mimeType }))
-        const fileRefs = attachments.filter((a) => a.kind === 'file' && a.path)
-        const body = withImageLegend(raw, images.length, imageRefPrefix(lang))
-        const outgoing = fileRefs.length
-          ? `${body ? `${body}\n\n` : ''}${t('composer.fileRefs', {
-              list: fileRefs.map((a) => `- ${fileReferencePath(a)}`).join('\n')
-            })}`
-          : body
+        const { outgoing, images } = composerPayload(raw, attachments, lang, t)
         const originKey = identity.draftKey
         const moved: WorktreeOutcome = roundRunning ? { kind: 'none' } : await materializeWorktreeIntent({
           text: outgoing,

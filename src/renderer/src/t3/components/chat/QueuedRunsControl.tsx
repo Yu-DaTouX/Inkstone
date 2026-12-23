@@ -23,14 +23,12 @@ function thumbUrl(image: { data: string; mimeType: string }): string {
   return `data:${image.mimeType};base64,${image.data}`
 }
 
-export function QueuedRunsControl({ className }: { className?: string }) {
+export function QueuedRunsControl({ className, editingId, onEdit }: { className?: string; editingId?: string; onEdit: (row: QueueRow) => void }) {
   const t = useT()
   const queue = useQueueAdapter()
   const lane = useContext(QueueLaneContext)
   const listId = useId()
   const [showAll, setShowAll] = useState(false)
-  const [editingId, setEditingId] = useState<string | null>(null)
-  const [draft, setDraft] = useState('')
   const rootRef = useRef<HTMLElement>(null)
   const listRef = useRef<HTMLOListElement>(null)
   const hasRows = queue.total > 0
@@ -53,29 +51,7 @@ export function QueuedRunsControl({ className }: { className?: string }) {
     return () => root.removeEventListener('wheel', onWheel)
   }, [hasRows, lane])
 
-  const editingRow = editingId ? queue.rows.find((row) => row.id === editingId) : undefined
-  useEffect(() => {
-    if (editingId && !queue.rows.some((row) => row.id === editingId)) {
-      setEditingId(null)
-      setDraft('')
-    }
-  }, [editingId, queue.rows])
-
   if (queue.total === 0) return null
-
-  const startEdit = (row: QueueRow): void => {
-    setEditingId(row.id)
-    setDraft(row.text)
-  }
-  const closeEdit = (): void => {
-    setEditingId(null)
-    setDraft('')
-  }
-  const commitEdit = (row: QueueRow): void => {
-    const text = draft.trim()
-    if (text && text !== row.text) queue.edit(row, text)
-    closeEdit()
-  }
 
   const collapsible = !lane && queue.total > QUEUE_COLLAPSED_ROWS
   const visibleRows = collapsible && !showAll ? queue.rows.slice(0, QUEUE_COLLAPSED_ROWS) : queue.rows
@@ -134,7 +110,7 @@ export function QueuedRunsControl({ className }: { className?: string }) {
 
   const openText = (row: QueueRow): void => {
     if (row.kind === 'pending') queue.restore(row)
-    else startEdit(row)
+    else onEdit(row)
   }
 
   const timing = (row: QueueRow): string | null => {
@@ -191,10 +167,7 @@ export function QueuedRunsControl({ className }: { className?: string }) {
             variant="plain"
             size="sm"
             data-testid="queue-clear-all"
-            onPress={() => {
-              closeEdit()
-              queue.clearAll()
-            }}
+            onPress={queue.clearAll}
             preventFocusOnPress
           >
             {t('queue.clearAll')}
@@ -219,60 +192,24 @@ export function QueuedRunsControl({ className }: { className?: string }) {
               key={row.id}
             >
               <span className="t3-queue__mark" aria-hidden>{mark(row)}</span>
-              {isEditing && editingRow ? (
-                <div className="t3-queue__edit">
-                  <textarea
-                    aria-label={t('queue.editTip')}
-                    autoFocus
-                    className="t3-queue__editor"
-                    data-testid="queue-edit-input"
-                    onChange={(event) => setDraft(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
-                      if (event.key === 'Escape') {
-                        event.preventDefault()
-                        closeEdit()
-                        return
-                      }
-                      if (event.key === 'Enter' && !event.shiftKey) {
-                        event.preventDefault()
-                        commitEdit(editingRow)
-                      }
-                    }}
-                    rows={1}
-                    spellCheck={false}
-                    value={draft}
-                  />
-                  <div className="t3-queue__editor-actions">
-                    <Button data-t3-btn variant="ghost" size="sm" onPress={closeEdit} data-testid="queue-edit-cancel">
-                      {t('queue.editCancel')}
-                    </Button>
-                    <Button data-t3-btn variant="primary" size="sm" isDisabled={!draft.trim()} onPress={() => commitEdit(editingRow)} data-testid="queue-edit-save">
-                      {t('queue.editSave')}
-                    </Button>
-                  </div>
-                </div>
-              ) : (
-                <>
-                  <BareButton
-                    className="t3-queue__open"
-                    onPress={() => openText(row)}
-                    data-testid={row.kind === 'pending' ? 'pending-restore' : 'queue-edit-start'}
-                  >
-                    {row.images.slice(0, QUEUE_THUMBS).map((image, index) => (
-                      <span className="t3-queue__thumb" key={`${row.id}-img-${index}`}>
-                        <img alt="" src={thumbUrl(image)} />
-                      </span>
-                    ))}
-                    {row.imageCount > QUEUE_THUMBS || (row.imageCount > 0 && !text) ? (
-                      <span className="t3-queue__images" title={tip}>{t('queue.images', { n: row.imageCount })}</span>
-                    ) : null}
-                    {text ? <span className="t3-queue__text" title={`${text}\n\n${tip}`}>{text}</span> : null}
-                  </BareButton>
-                  {when ? <span className="t3-queue__tag">{when}</span> : null}
-                  <span className="t3-queue__actions">{rowActions(row)}</span>
-                </>
-              )}
+              <BareButton
+                className="t3-queue__open"
+                isDisabled={!!editingId}
+                onPress={() => openText(row)}
+                data-testid={row.kind === 'pending' ? 'pending-restore' : 'queue-edit-start'}
+              >
+                {row.images.slice(0, QUEUE_THUMBS).map((image, index) => (
+                  <span className="t3-queue__thumb" key={`${row.id}-img-${index}`}>
+                    <img alt="" src={thumbUrl(image)} />
+                  </span>
+                ))}
+                {row.imageCount > QUEUE_THUMBS || (row.imageCount > 0 && !text) ? (
+                  <span className="t3-queue__images" title={tip}>{t('queue.images', { n: row.imageCount })}</span>
+                ) : null}
+                {text ? <span className="t3-queue__text" title={`${text}\n\n${tip}`}>{text}</span> : null}
+              </BareButton>
+              {when ? <span className="t3-queue__tag">{when}</span> : null}
+              <span className="t3-queue__actions">{rowActions(row)}</span>
             </li>
           )
         })}

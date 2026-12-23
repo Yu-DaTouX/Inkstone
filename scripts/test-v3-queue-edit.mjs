@@ -180,6 +180,21 @@ function makePort({ clearResults, refillFailsAt = -1 }) {
 
   process.stdout.write('\n▌ queue-edit：按 id 增量规划\n')
   {
+    const { port, calls } = makePort({ clearResults: [{ success: true, steering: [], followUp: ['后续'] }] })
+    const live = { steering: [item('taken', '已接收')], followUp: [item('keep', '后续')] }
+    port.adoptCleared = () => ({ steering: [], followUp: live.followUp })
+    const result = await applyQueueRewrite(port, live, { ...live, steering: [item('taken', '修改')] }, 'taken')
+    ok(!result.ok && !calls.refill[0].steering.length && calls.refill[0].followUp[0].id === 'keep', '保存期间原项被接收：不重发、不误报成功、其余项照常恢复')
+    for (const lane of ['steering', 'followUp']) {
+      const live = { steering: [], followUp: [], [lane]: [item('a', '之前'), item('b', '原文', [image('old')]), item('c', '之后')] }
+      const change = (patch) => mod.planQueueEditOp(live, { op: 'edit', id: 'b', text: '新内容', ...patch })
+      const replaced = change({ text: '', images: [image('new')] }).next[lane]
+      ok(replaced.map(i => i.id).join() === 'a,b,c' && replaced[1].images[0].data === 'new', lane + ' 支持原位改为纯图片')
+      ok(!change({ images: [] }).next[lane][1].images && change({}).next[lane][1].images[0].data === 'old', lane + ' 显式清空与未提交图片区分')
+      ok(change({ text: '', images: [] }).error && change({ id: 'gone' }).error, lane + ' 拒绝空消息和过期编辑')
+    }
+  }
+  {
     const live = { steering: [item('s1', '插话')], followUp: [item('f1', '一')] }
     const planned = planQueueRewrite(live, { steering: [], followUp: [item('ghost', '旧'), item('f1', '一改')] })
     ok(planned.steering.length === 0 && planned.followUp.map((i) => i.id).join(',') === 'f1', '未知 id 忽略，已知 id 沿用快照内容')

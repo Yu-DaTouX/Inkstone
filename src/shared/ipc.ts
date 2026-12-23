@@ -435,7 +435,7 @@ export interface QueueState {
 
 export type QueueEditOp =
   | { op: 'move'; id: string; direction: 'up' | 'down' }
-  | { op: 'edit'; id: string; text: string }
+  | { op: 'edit'; id: string; text: string; images?: QueueItem['images'] }
   | { op: 'remove'; id: string }
   | { op: 'clear' }
 
