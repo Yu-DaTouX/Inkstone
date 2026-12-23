@@ -41,12 +41,14 @@ await runSuite(import.meta.url, async (ok, compile) => {
   })
 
   const stubs = {
-    electron: 'export const net = { fetch: (...args) => globalThis.__opencodeQuotaFetch(...args) }',
+    electron: 'export const net = { fetch: (...args) => globalThis.__opencodeQuotaFetch(...args) }; export const session = { fromPartition: () => net }',
     './credentials': 'export const readAuthEntry = async () => undefined; export const resolveCodexAccountId = async () => undefined',
     './image-credentials': 'export const hostImageCredentials = { codex: async () => null }',
     './quota-credentials': 'export const resolveQuotaProviderSecret = async () => globalThis.__opencodeQuotaKey'
   }
   const quota = await compile('src/main/quota.ts', { plugins: [{ name: 'opencode-quota-fixture', setup(build) {
+    build.onResolve({ filter: /^\.\/net\/pinned-network$/ }, () => ({ path: 'guard', namespace: 'quota-guard' }))
+    build.onLoad({ filter: /.*/, namespace: 'quota-guard' }, () => ({ contents: 'export const reloadSystemProxy = async () => {}; export const attachPinnedNetworkGuard = async () => ({ status: "attached" })' }))
     build.onResolve({ filter: /^(?:electron|\.\/(?:credentials|image-credentials|quota-credentials))$/ }, (args) => ({ path: args.path, namespace: 'opencode-fixture' }))
     build.onLoad({ filter: /.*/, namespace: 'opencode-fixture' }, (args) => ({ contents: stubs[args.path], loader: 'js' }))
   } }] })

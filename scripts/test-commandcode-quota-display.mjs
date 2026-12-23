@@ -147,7 +147,7 @@ async function runQuotaCredentialSourceTests(check) {
 }
 
 const QUOTA_MAIN_STUBS = {
-  electron: `export const net = { fetch: (...a) => globalThis.__quotaNet.fetch(...a) }`,
+  electron: `export const session = {}; export const net = { fetch: (...a) => globalThis.__quotaNet.fetch(...a) }`,
   credentials: `
 export const readAuthEntry = async (p) => globalThis.__quotaNet?.authEntry?.[p]
 export const resolveCodexAccountId = async () => undefined

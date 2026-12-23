@@ -14,7 +14,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
   })
 
   const stubs = {
-    electron: 'export const net = { fetch: (...args) => globalThis.fetch(...args) }',
+    electron: 'export const session = {}; export const net = { fetch: (...args) => globalThis.fetch(...args) }',
     './credentials': 'export const readAuthEntry = async () => undefined; export const resolveCodexAccountId = async () => undefined',
     './image-credentials': 'export const hostImageCredentials = { codex: async () => null }',
     './quota-credentials': 'export const resolveQuotaProviderSecret = async () => "key-fixture"'

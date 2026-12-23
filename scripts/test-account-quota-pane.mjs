@@ -48,6 +48,7 @@ export const configuredApiKeyProviders = async () => globalThis.__acctScenario?.
 `,
   quota: `
 export const providerQuota = async (p, budget, secret) => globalThis.__acctScenario.quota(p, budget, secret)
+export const fetchCodexQuotaJson = async (endpoint, headers) => (await globalThis.__acctScenario.fetch('https://chatgpt.com/backend-api/wham/' + endpoint, { headers })).json()
 export const fetchCodexUsage = async (...args) => {
   if (globalThis.__acctScenario?.codexUsage) return globalThis.__acctScenario.codexUsage(...args)
   throw new Error('test: codex usage not stubbed')

@@ -73,7 +73,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const stubs = {
       electron: 'export const net = { fetch: (...args) => globalThis.__claudeQuotaTest.fetch(...args) }',
       './quota-credentials': 'export const customCommandCodeQuotaProviders = async () => []; export const resolveQuotaProviderCredential = async () => ({})',
-      './quota': 'export const providerQuota = async () => ({}); export const fetchCodexUsage = async () => ({ windows: [] })',
+      './quota': 'export const providerQuota = async () => ({}); export const fetchCodexQuotaJson = async () => {}; export const fetchCodexUsage = async () => ({ windows: [] })',
       './quota-samples': 'export const quotaSamples = { withForecasts: async (_key, windows) => windows }',
       './codex-accounts': 'export const codexAccountTargets = async () => []',
       './oauth-accounts': 'export const oauthAccountTargets = async (provider) => provider === "anthropic" ? [globalThis.__claudeQuotaTest.account] : []'

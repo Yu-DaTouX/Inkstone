@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { customCommandCodeQuotaProviders, resolveQuotaProviderCredential } from './quota-credentials'
 import { configuredApiKeyProviders } from './credentials'
-import { fetchCodexUsage, providerQuota } from './quota'
+import { fetchCodexQuotaJson, fetchCodexUsage, providerQuota } from './quota'
 import { electronUserAgentHeader } from './net-identity'
 import { claudeUsage, forgetClaudeUsage } from './claude-usage'
 import { quotaSamples } from './quota-samples'
@@ -160,7 +160,7 @@ function codexHeaders(accessToken: string, accountId: string): Record<string, st
 
 async function codexCredits(accessToken: string, accountId: string): Promise<ResetCredits | undefined> {
   try {
-    return codexResetCredits(await getJson(CODEX_CREDIT_URL, { headers: codexHeaders(accessToken, accountId) }), Date.now())
+    return codexResetCredits(await fetchCodexQuotaJson('rate-limit-reset-credits', codexHeaders(accessToken, accountId)), Date.now())
   } catch {
     return undefined
   }

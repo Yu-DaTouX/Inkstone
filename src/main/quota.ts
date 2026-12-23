@@ -1,5 +1,7 @@
 import { pick } from '../shared/ui-lang'
 import { net } from 'electron'
+import { fetchCodexQuotaJson } from './codex-quota-network'
+export { fetchCodexQuotaJson }
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import type { ProviderQuota, QuotaWindow } from '../shared/ipc'
@@ -274,18 +276,11 @@ export async function providerQuotaWithFallback(rawProvider: string, monthlyBudg
 }
 
 export async function fetchCodexUsage(accessToken: string, accountId: string): Promise<{ plan?: string; windows: QuotaWindow[]; limited: boolean; credits?: CodexCredits }> {
-  const r = await http('https://chatgpt.com/backend-api/wham/usage', {
-    cache: 'no-store',
-    credentials: 'omit',
-    redirect: 'error',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      'chatgpt-account-id': accountId,
-      Accept: 'application/json',
-      'User-Agent': 'codex_cli_rs/0.1.0'
-    },
-    signal: AbortSignal.timeout(10_000)
+  const usage = await fetchCodexQuotaJson('usage', {
+    Authorization: `Bearer ${accessToken}`,
+    'chatgpt-account-id': accountId,
+    Accept: 'application/json',
+    'User-Agent': 'codex_cli_rs/0.1.0'
   })
-  if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? pick(`登录已失效（HTTP ${r.status}）`, `Sign-in expired (HTTP ${r.status})`) : `HTTP ${r.status}`)
-  return codexUsageWindows(await r.json() as CodexUsagePayload)
+  return codexUsageWindows(usage as CodexUsagePayload)
 }

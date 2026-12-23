@@ -45,7 +45,7 @@ function formatHost(host: string): string {
   return isIP(host) === 6 ? `[${host}]` : host
 }
 
-export async function systemRoute(url: string): Promise<string> {
+function systemProxyProbe(): Promise<Session> {
   if (!probeReady) {
     probeSession = electronSession.fromPartition('yan-pinned-probe', { cache: false })
     const session = probeSession
@@ -58,7 +58,15 @@ export async function systemRoute(url: string): Promise<string> {
         throw error
       })
   }
-  return (await probeReady).resolveProxy(url)
+  return probeReady
+}
+
+export async function systemRoute(url: string): Promise<string> {
+  return (await systemProxyProbe()).resolveProxy(url)
+}
+
+export async function reloadSystemProxy(): Promise<void> {
+  await (await systemProxyProbe()).forceReloadProxyConfig()
 }
 
 function parseProxyRoute(route: string): { mode: 'direct' } | { mode: 'upstream'; protocol: 'http' | 'https'; host: string; port: number } | null {
