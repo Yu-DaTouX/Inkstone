@@ -69,14 +69,14 @@ const readHint = (path, offset) => path
   ? ` To see them, call read with path ${JSON.stringify(path)} and offset ${offset} (for a tall image, offset is a pixel row; each call returns up to ${READ_PARTS} parts).`
   : ''
 
-export function partLabel({ index, count, top, bottom, height, width, shown, path }, before) {
+export function partLabel({ index, count, top, bottom, height, width, shown, path }, before, overview = true) {
   const scale = shown < width ? `, scaled from ${width} to ${shown} px wide` : ''
   const end = before?.bottom ?? 0
   const repeat = end > top ? ` The top ${end - top} rows repeat the end of part ${index - 1}; count anything there once.` : ''
   const overlap = Math.round(OVERLAP * width / shown)
   const gap = before && end < top ? ` Rows ${end}-${top} are missing here and unreadable in the overview.${readHint(path, end - overlap)}` : ''
   const rest = index === count && bottom < height ? ` Rows ${bottom}-${height} follow below this part.${readHint(path, bottom - overlap)}` : ''
-  return `[Part ${index}/${count} of the tall image above: rows ${top}-${bottom} of ${height}${scale}.${repeat}${gap}${rest}]`
+  return `[Part ${index}/${count} of ${overview ? 'the tall image above' : 'a tall image'}: rows ${top}-${bottom} of ${height}${scale}.${repeat}${gap}${rest}]`
 }
 
 function planSpans(height, step, overlap, tail, from) {
@@ -132,6 +132,33 @@ export function splitTallImage(bytes, { maxHeight, path = '', from } = {}) {
   }
 }
 
+/** pi 缩图后写的坐标换算说明，格式见 pi 的 formatDimensionNote */
+const isScaleNote = (line, { width, height }) => line.startsWith(`[Image: original ${width}x${height}, displayed at `)
+
+/** 切段连续盖满整图时缩略图可以不发：第 1 段的位置 → 缩略图的位置。只盖住一部分时缩略图是唯一的全貌，不算在内 */
+function coveredOverviews(content, labels) {
+  const covered = new Map()
+  labels.forEach((first, i) => {
+    if (first?.index !== 1) return
+    const run = labels.slice(i, i + first.count)
+    const joined = run.every((label, n) => label?.index === n + 1 && label.top <= (run[n - 1]?.bottom ?? 0))
+    if (!joined || run.length !== first.count || run.at(-1).bottom !== first.height) return
+    // read 把说明放在缩略图前面，其他工具的图由 pi 把说明插在缩略图后面
+    const noted = content[i - 1]?.type === 'text' && content[i - 1].text.split('\n').some((line) => isScaleNote(line, first))
+    const at = noted ? i - 2 : i - 1
+    if (content[at]?.type === 'image' && !labels[at]) covered.set(i, at)
+  })
+  return covered
+}
+
+/** 缩略图不发时，它的坐标换算说明会误导模型 */
+function rewriteScaleNote(text, overviews) {
+  return text.split('\n').map((line) => {
+    const hit = overviews.find((label) => isScaleNote(line, label))
+    return hit ? `[Image: original ${hit.width}x${hit.height}, shown below in ${hit.count} parts.]` : line
+  }).join('\n')
+}
+
 /** 说明只在发请求时补，不写进会话，用户看到的消息和排队比对都不受影响 */
 export function labelParts(messages) {
   if (!Array.isArray(messages)) return null
@@ -141,7 +168,19 @@ export function labelParts(messages) {
     const labels = message.content.map(partInfo)
     if (!labels.some(Boolean)) return message
     changed = true
-    return { ...message, content: message.content.flatMap((part, i) => labels[i] ? [{ type: 'text', text: partLabel(labels[i], labels[i].index > 1 ? labels[i - 1] : undefined) }, part] : [part]) }
+    const covered = message.role === 'toolResult' ? coveredOverviews(message.content, labels) : new Map()
+    const dropped = new Set(covered.values())
+    const overviews = [...covered.keys()].map((i) => labels[i])
+    return {
+      ...message,
+      content: message.content.flatMap((part, i) => {
+        if (dropped.has(i)) return []
+        const label = labels[i]
+        if (label) return [{ type: 'text', text: partLabel(label, label.index > 1 ? labels[i - 1] : undefined, !covered.has(i - label.index + 1)) }, part]
+        if (overviews.length && part?.type === 'text') return [{ ...part, text: rewriteScaleNote(part.text, overviews) }]
+        return [part]
+      })
+    }
   })
   return changed ? next : null
 }

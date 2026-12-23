@@ -94,9 +94,52 @@ const COMPUTER_USE_SECTION = 'inkstone_computer_use'
 
 
 const OS_NAMES = { win32: 'Windows', darwin: 'macOS', linux: 'Linux' }
+export const DATE_UPDATE_TYPE = 'yan-date-update'
+
+export function localDay(now = new Date()) {
+  if (typeof now === 'string') return now
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+}
+
+// Models without mid-conversation system messages get every prompt change folded into the head, so a new Today line
+// would drop their whole cached prefix. Pin it to the first message since the last compaction and announce later days
+// at the tail.
+export function resolveSessionDate(branch, now = new Date()) {
+  const today = localDay(now)
+  const entries = Array.isArray(branch) ? branch : []
+  let start = 0
+  for (let i = entries.length - 1; i >= 0; i -= 1) {
+    if (entries[i]?.type === 'compaction') {
+      start = i + 1
+      break
+    }
+  }
+  let anchorDay = ''
+  let announcedDay = ''
+  for (let i = start; i < entries.length; i += 1) {
+    const entry = entries[i]
+    if (!anchorDay && entry?.type === 'message' && typeof entry.message?.timestamp === 'number') {
+      anchorDay = localDay(new Date(entry.message.timestamp))
+    }
+    if (entry?.type === 'custom_message' && entry.customType === DATE_UPDATE_TYPE && typeof entry.details?.day === 'string') {
+      announcedDay = entry.details.day
+    }
+  }
+  if (!anchorDay) anchorDay = today
+  const effectiveDay = announcedDay || anchorDay
+  const reminder = effectiveDay !== today
+    ? {
+        customType: DATE_UPDATE_TYPE,
+        content: `<yan-reminder>\nLocal date changed: today is now ${today} (local date).\n</yan-reminder>`,
+        display: false,
+        details: { day: today }
+      }
+    : undefined
+  return { anchorDay, today, reminder }
+}
 
 export function environmentGuide(now = new Date(), platform = process.platform, shell = process.env.YAN_SHELL, pwsh = platform === 'win32' && hasPwsh(), options = {}) {
-  const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  const day = localDay(now)
   const os = OS_NAMES[platform] ?? platform
   if (options.readOnly) return `Today: ${day} (local date). OS: ${os}.`
   const shellLine = platform !== 'win32'
@@ -207,18 +250,26 @@ export default function capabilityGuideExtension(pi) {
     const computerUse = computerUseEnabled() ? computerUseGuide(ctx?.model, tools && toolNames(pi, 'getActiveTools').includes('computer_snapshot')) : ''
     const sections = event?.systemPromptOptions?.sections
     const visualNote = visual ? VISUAL_ANSWER_GUIDE : VISUAL_ANSWER_DISABLED_GUIDE
+    let branch
+    try {
+      branch = ctx?.sessionManager?.getBranch?.()
+    } catch {
+    }
+    const { anchorDay, reminder } = resolveSessionDate(branch)
+    const envGuide = environmentGuide(anchorDay)
+    const dateMessage = reminder ? { message: reminder } : undefined
     if (sections && typeof sections === 'object') {
       reserveInkstoneSections(sections)
       sections.inkstone_capabilities = guideText
       sections[COMPUTER_USE_SECTION] = computerUse
       sections[VISUAL_SECTION] = visualNote
       sections[SESSION_SKILLS_SECTION] = sessionSkills
-      sections[ENVIRONMENT_SECTION] = environmentGuide()
-      return
+      sections[ENVIRONMENT_SECTION] = envGuide
+      return dateMessage
     }
     const base = String(event?.systemPrompt ?? '')
-    if (base.includes(MARKER)) return
-    const guide = [guideText, computerUse, visualNote, sessionSkills, environmentGuide()].filter(Boolean).join('\n\n')
-    return { systemPrompt: base ? `${base}\n\n${guide}` : guide }
+    if (base.includes(MARKER)) return dateMessage
+    const guide = [guideText, computerUse, visualNote, sessionSkills, envGuide].filter(Boolean).join('\n\n')
+    return { systemPrompt: base ? `${base}\n\n${guide}` : guide, ...(dateMessage ?? {}) }
   })
 }

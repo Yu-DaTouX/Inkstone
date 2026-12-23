@@ -38,19 +38,21 @@ export default function projectMemory(pi) {
     params: { ...params, sessionId: ctx.sessionManager.getSessionId(), leaf: ctx.sessionManager.getLeafId() }
   })
   pi.registerTool(createMemoryTool(request))
-  // Chats whose last turn had memory on. The host keeps each chat's resident text fixed.
-  const active = new Set()
+  // What each chat's last turn ran with. The host keeps each chat's resident text fixed.
+  const scopes = new Map()
   pi.on('before_agent_start', async (event, ctx) => {
     const sessionId = ctx.sessionManager.getSessionId()
     const automated = event.messageType === 'custom' || isHostAutomatedMessage(event.prompt)
     const result = await request('memory.scope', { automated }, 'memory-scope', ctx, AbortSignal.timeout(1500))
-    // A failed lookup counts as off: the user may have just turned memory off.
-    const enabled = result.ok && result.summary?.enabled === true
-    if (enabled) active.add(sessionId)
-    else active.delete(sessionId)
+    // A busy host says nothing about the setting, and toggling the tool and prompt would drop the cached prefix.
+    // Any other failure counts as off: the user may have just turned memory off.
+    if (!result.timedOut || !scopes.has(sessionId)) {
+      const on = result.ok && result.summary?.enabled === true
+      scopes.set(sessionId, { enabled: on, profile: on ? String(result.summary.profile ?? '') : '' })
+    }
+    const { enabled, profile } = scopes.get(sessionId)
     const names = pi.getActiveTools().map(t => typeof t === 'string' ? t : t.name)
     if (enabled !== names.includes('memory')) pi.setActiveTools(enabled ? [...names, 'memory'] : names.filter(n => n !== 'memory'))
-    const profile = enabled ? String(result.summary.profile ?? '') : ''
     const sections = event?.systemPromptOptions?.sections
     if (sections && typeof sections === 'object') {
       if (profile) sections[SECTION] = profile
@@ -62,7 +64,7 @@ export default function projectMemory(pi) {
     return { systemPrompt: `${base}\n\n<${SECTION}>\n${profile}\n</${SECTION}>` }
   })
   pi.on('session_compact', async (event, ctx) => {
-    if (active.has(ctx.sessionManager.getSessionId()) && !event.fromExtension && event.compactionEntry?.id) {
+    if (scopes.get(ctx.sessionManager.getSessionId())?.enabled && !event.fromExtension && event.compactionEntry?.id) {
       await request('memory.checkpoint', { id: event.compactionEntry.id }, 'memory-checkpoint', ctx, AbortSignal.timeout(1500))
     }
   })

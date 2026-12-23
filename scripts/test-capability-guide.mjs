@@ -40,6 +40,35 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(!/BOM/.test(mod.environmentGuide(day, 'linux', 'bash', false)) && !/BOM/.test(mod.environmentGuide(day, 'win32', 'bash', false, { readOnly: true })), '环境说明：非 Windows 与只读会话不提示 5.1 编码')
   }
   {
+    const at = (day, hour = 10) => new Date(2026, 11, day, hour)
+    const message = (day, role = 'user') => ({ type: 'message', message: { role, timestamp: at(day).getTime() } })
+    const noted = (reminder) => ({ type: 'custom_message', customType: reminder.customType, details: reminder.details })
+    const fresh = mod.resolveSessionDate([], at(20))
+    ok(fresh.anchorDay === '2026-12-20' && !fresh.reminder, '日期：新会话写当天，不发提醒')
+    const branch = [message(20), message(20, 'assistant')]
+    const next = mod.resolveSessionDate(branch, at(21))
+    ok(next.anchorDay === '2026-12-20' && /today is now 2026-12-21/.test(next.reminder?.content) && next.reminder.display === false, '日期：跨日后系统提示不变，末尾提醒新日期')
+    branch.push(message(21), noted(next.reminder))
+    ok(!mod.resolveSessionDate(branch, at(21, 12)).reminder, '日期：同一天只提醒一次')
+    const later = mod.resolveSessionDate(branch, at(22))
+    ok(later.anchorDay === '2026-12-20' && /2026-12-22/.test(later.reminder?.content), '日期：再跨一天会再提醒')
+    branch.push(message(22), noted(later.reminder), { type: 'compaction' })
+    const compacted = mod.resolveSessionDate(branch, at(23))
+    ok(compacted.anchorDay === '2026-12-23' && !compacted.reminder, '日期：压缩后重新从当天算起')
+
+    const hooks = {}
+    mod.default({ on: (name, fn) => { hooks[name] = fn } })
+    const old = new Date()
+    old.setDate(old.getDate() - 2)
+    const ctx = { model: {}, sessionManager: { getSessionId: () => 'date-test', getBranch: () => [{ type: 'message', message: { role: 'user', timestamp: old.getTime() } }] } }
+    for (const messageType of ['user', 'custom']) {
+      const options = { sections: {} }
+      const result = hooks.before_agent_start({ messageType, systemPrompt: '', systemPromptOptions: options }, ctx)
+      ok(options.sections.inkstone_environment.includes(`Today: ${mod.localDay(old)}`) && result?.message?.details.day === mod.localDay() && result.systemPrompt === undefined,
+        `日期：${messageType === 'user' ? '用户消息' : '自动触发'}开始的回合都会收到提醒`)
+    }
+  }
+  {
     const hooks = {}
     mod.default({ on: (name, fn) => { (hooks[name] ??= []).push(fn) } })
     ok(!hooks.before_provider_request && !hooks.message_end && !hooks.tool_result, '能力扩展只写系统提示分区，不在请求末尾追加待办或收尾提醒')

@@ -83,9 +83,15 @@ await runSuite(import.meta.url, async (ok, compile) => {
   const tallFile = join(dir, 'tall.png')
   await writeFile(tallFile, tall)
   const shotTool = join(dir, 'shot-tool.mjs')
+  const smallFile = join(dir, 'small.png')
+  await writeFile(smallFile, small)
   await writeFile(shotTool, `import { readFileSync } from 'node:fs'
-export default (pi) => pi.registerTool({ name: 'shot', label: 'shot', description: 'fixture', parameters: { type: 'object', properties: {} },
-  execute: async () => ({ content: [{ type: 'image', data: readFileSync(${JSON.stringify(file)}).toString('base64'), mimeType: 'image/png' }] }) })\n`)
+const image = (file) => ({ type: 'image', data: readFileSync(file).toString('base64'), mimeType: 'image/png' })
+const tool = (name, files) => ({ name, label: name, description: 'fixture', parameters: { type: 'object', properties: {} }, execute: async () => ({ content: files.map(image) }) })
+export default (pi) => {
+  pi.registerTool(tool('shot', ${JSON.stringify([file])}))
+  pi.registerTool(tool('album', ${JSON.stringify([smallFile, tallFile, smallFile])}))
+}\n`)
 
   const requests = []
   let call
@@ -194,9 +200,16 @@ export default (pi) => pi.registerTool({ name: 'shot', label: 'shot', descriptio
         ok(labels.length === 3 && labels[1] === '[Part 2/3 of the tall image above: rows 1400-2900 of 4400. The top 100 rows repeat the end of part 1; count anything there once.]' && !labels[0].includes('repeat'), `${extension}：每段注明行范围，相邻两段有重叠`, labels.join('\n'))
         const shown = imagesOf(sent.map((data) => ({ type: 'image', data, mimeType: 'image/jpeg' })))
         ok(shown.length === 2 && shown[0].data === sent[0] && shown[1].data === sent[4], `${extension}：界面仍只显示两张图`)
-        const read = imagesIn((await turn(undefined, { name: 'read', args: { path: 'tall.png' } })).body)
-        ok(read.slice(5).map(size).join(' ') === '273x2000 600x1500 600x1500 600x1600', `${extension}：read 读长图会回到原文件切`, describe(read.slice(5)))
+        const readBody = (await turn(undefined, { name: 'read', args: { path: 'tall.png' } })).body
+        const read = imagesIn(readBody)
+        ok(read.slice(5).map(size).join(' ') === '600x1500 600x1500 600x1600', `${extension}：read 读长图会回到原文件切，切段盖满整图时不再发缩略图`, describe(read.slice(5)))
         ok(read.slice(0, 5).every((data, i) => data === sent[i]), `${extension}：切段进历史后逐字节不变`)
+        const readTexts = textsIn({ messages: readBody.messages.filter((message) => message.role === 'tool') })
+        ok(readTexts.includes('[Image: original 600x4400, shown below in 3 parts.]') && !readTexts.some((text) => text.includes('displayed at')) &&
+          readTexts.filter((text) => /^\[Part \d\/3 of a tall image: /.test(text)).length === 3, `${extension}：不发缩略图时，说明文字也不再指向它`, readTexts.join('\n'))
+        const album = imagesIn((await turn(undefined, { name: 'album', args: {} })).body)
+        ok(album.slice(8).map(size).join(' ') === '320x200 600x1500 600x1500 600x1600 320x200', `${extension}：同一结果里的其他图片照常发送`, describe(album.slice(8)))
+        ok(album.slice(0, 8).every((data, i) => data === read[i]), `${extension}：省掉缩略图后历史仍逐字节不变`)
       })
     }
     await withPi({ extension: 'image-labels.js' }, async (turn) => {
@@ -216,6 +229,9 @@ export default (pi) => pi.registerTool({ name: 'shot', label: 'shot', descriptio
       const fetched = textsIn(more.body).filter((text) => text.startsWith('[Part ')).slice(-4)
       ok(['rows 2986-4586 of', 'rows 4479-6079 of', 'rows 5972-7572 of', 'rows 7465-9065 of'].every((rows, i) => fetched[i].includes(rows)) && fetched[3].includes('Rows 9065-14000 follow') && fetched[3].includes('offset 8958'),
         'read 带 offset 从指定行接着给，并提示下一次从哪开始', fetched.join('\n'))
+      const partial = imagesIn(more.body).slice(-5)
+      ok(size(partial[0]) === '229x2000' && fetched.every((text) => text.includes('of the tall image above')) && textsIn(more.body).some((text) => text.includes('displayed at 229x2000')),
+        '切段没盖满整图时保留缩略图和它的说明', describe(partial))
       const tail = textsIn((await turn(undefined, { name: 'read', args: { path, offset: 99999 } })).body).filter((text) => text.startsWith('[Part ')).at(-1)
       ok(tail.includes('Part 1/1') && tail.includes('rows 12400-14000 of'), 'offset 超出图高时给最后一段', tail)
     })
