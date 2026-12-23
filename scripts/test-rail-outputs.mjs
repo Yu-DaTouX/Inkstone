@@ -219,6 +219,35 @@ try {
   const screened = await screenModule.screenPaths(repo, ['ignored.txt', 'kept.txt', 'missing.txt', join(repo, 'gen', 'out.md'), outside])
   assert.deepEqual([...screened.ignored].sort(), [join(repo, 'gen', 'out.md'), 'ignored.txt'].sort(), '一次 git check-ignore 批量标出忽略文件')
   assert.deepEqual(screened.missing, ['missing.txt'], '不存在的文件单独标出')
+
+  const sub = join(repo, 'sub')
+  execFileSync('git', ['init', '-q', sub])
+  await writeFile(join(sub, 'a.txt'), 'x')
+  execFileSync('git', ['add', 'a.txt'], { cwd: sub })
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'a'], { cwd: sub })
+  execFileSync('git', ['add', 'sub'], { cwd: repo, stdio: 'ignore' })
+  const cards = await Promise.all([['kept.txt'], ['sub/a.txt'], ['ignored.txt'], ['kept.txt', 'gen/out.md'], ['ignored.txt', 'missing.txt']].map((paths) => screenModule.screenPaths(repo, paths)))
+  assert.deepEqual(cards.map((card) => card.ignored), [[], [], ['ignored.txt'], ['gen/out.md'], ['ignored.txt']], '合并查询后各卡片只拿到自己的结果，子模块路径让 git 中止时不连累其他卡片')
+  assert.deepEqual(cards.at(-1).missing, ['missing.txt'])
+
+  const checks = []
+  const batch = screenModule.createIgnoreBatcher(async (root, paths) => { checks.push([root, paths.length]); return { ignored: paths.filter((path) => path.startsWith('i')), fatal: false } }, 200)
+  const began = Date.now()
+  assert.deepEqual([...await batch('A', ['i0', 'k0'])], ['i0'])
+  assert.ok(Date.now() - began < 150, '空闲时单次查询不等合并窗口')
+  const burst = []
+  for (let i = 1; i <= 20; i++) {
+    burst.push(batch('A', [`i${i}`, 'k0']))
+    await new Promise((resolve) => setTimeout(resolve, 5))
+  }
+  const other = await batch('B', ['i1'])
+  assert.ok(other.has('i1'), '不同仓库互不等待')
+  const results = await Promise.all(burst)
+  assert.ok(results.every((found, i) => found.has(`i${i + 1}`) && !found.has('k0')))
+  assert.ok(checks.filter(([root]) => root === 'A').length <= 5, `陆续到达的 20 次查询合并成少数几批：${JSON.stringify(checks)}`)
+  const failing = screenModule.createIgnoreBatcher(async () => { throw new Error('git gone') }, 10)
+  assert.equal((await failing('A', ['x'])).size, 0, '查询失败时按未忽略处理，不挂起')
+
   const nonGit = await screenModule.screenPaths(plain, ['note.md', 'gone.md'])
   assert.deepEqual(nonGit, { ignored: [], missing: ['gone.md'] }, '非 git 目录不按忽略过滤')
 } finally {
