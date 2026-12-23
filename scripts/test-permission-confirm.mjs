@@ -8,10 +8,6 @@ const { ok, deepEqual: eq, count: checks } = createCountingAssertions()
 
 const Change = await importTestBundle({ entryPoints: ['src/renderer/src/features/permission-confirm/permission-change.ts'], platform: 'neutral' })
 
-ok(Change.permissionChangeNeedsConfirm('danger', 'all') === true, '放宽到全部直接执行要确认')
-ok(Change.permissionChangeNeedsConfirm('all', 'danger') === false, '收紧不要确认')
-ok(Change.permissionChangeNeedsConfirm('all', 'all') === false, '已是全部直接执行时不再确认')
-
 function ports(current) {
   const calls = []
   return {
@@ -20,15 +16,15 @@ function ports(current) {
   }
 }
 
-{
-  const { calls, ports: p } = ports('danger')
-  eq(Change.requestPermissionChange(p, 'all'), 'confirm', '放宽返回等待确认')
-  eq(calls, [['ask', 'all']], '放宽只弹确认，不写设置')
+for (const [from, to] of [['danger', 'all'], ['danger', 'open'], ['all', 'open']]) {
+  const { calls, ports: p } = ports(from)
+  eq(Change.requestPermissionChange(p, to), 'confirm', `${from} → ${to} 放宽返回等待确认`)
+  eq(calls, [['ask', to]], `${from} → ${to} 只弹确认，不写设置`)
 }
-{
-  const { calls, ports: p } = ports('all')
-  eq(Change.requestPermissionChange(p, 'danger'), 'applied', '收紧直接生效')
-  eq(calls, [['apply', 'danger']], '收紧不弹确认')
+for (const [from, to] of [['open', 'all'], ['open', 'danger'], ['all', 'danger']]) {
+  const { calls, ports: p } = ports(from)
+  eq(Change.requestPermissionChange(p, to), 'applied', `${from} → ${to} 收紧直接生效`)
+  eq(calls, [['apply', to]], `${from} → ${to} 收紧不弹确认`)
 }
 {
   const { calls, ports: p } = ports('danger')
@@ -50,7 +46,7 @@ function ports(current) {
 
 // 各入口都走 requestPermissionMode；除它以外渲染端不直接写 permissionMode
 const ENTRIES = {
-  'src/renderer/src/t3/adapters/composer-permissions.ts': '输入框权限按钮与模型菜单开关',
+  'src/renderer/src/t3/adapters/composer-permissions.ts': '输入框权限按钮与模型菜单分段',
   'src/renderer/src/features/commands/CommandPalette.tsx': '命令面板',
   'src/renderer/src/features/settings/general/SecuritySettings.tsx': '设置页'
 }
@@ -59,7 +55,7 @@ for (const [file, name] of Object.entries(ENTRIES)) {
   ok(/\brequestPermissionMode\b/.test(source), `${name}走同一个 requestPermissionMode`)
 }
 const bar = await readFile('src/renderer/src/t3/components/chat/ComposerControlsBar.tsx', 'utf8')
-ok(/<ComposerAccessFooter[\s\S]*?onModeChange=\{permissions\.requestMode\}/.test(bar), '模型菜单底部开关走 requestMode')
+ok(/<ComposerAccessFooter[\s\S]*?onModeChange=\{permissions\.requestMode\}/.test(bar), '模型菜单底部的权限分段走 requestMode')
 ok(!/permissions\.setMode/.test(bar), '模型菜单不再有绕过确认的 setMode')
 
 async function walk(dir) {

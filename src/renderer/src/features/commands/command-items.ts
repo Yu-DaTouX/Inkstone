@@ -16,7 +16,9 @@ export const COMMAND_ACTION_IDS = {
   openSideBySide: 'openSideBySide',
   stopSession: 'stopSession',
   switchModel: 'switchModel',
-  permissionMode: 'permissionMode',
+  permissionDanger: 'permissionMode:danger',
+  permissionAll: 'permissionMode:all',
+  permissionOpen: 'permissionMode:open',
   compactSession: 'compactSession',
   workspaceChanges: 'workspaceChanges',
   workspaceTerminal: 'workspaceTerminal',
@@ -173,7 +175,8 @@ const COMMON_ACTION_ORDER: readonly string[] = [
   COMMAND_ACTION_IDS.stopSession,
   COMMAND_ACTION_IDS.newSession,
   COMMAND_ACTION_IDS.switchModel,
-  COMMAND_ACTION_IDS.permissionMode,
+  COMMAND_ACTION_IDS.permissionDanger,
+  COMMAND_ACTION_IDS.permissionAll,
   COMMAND_ACTION_IDS.compactSession,
   COMMAND_ACTION_IDS.openSettings
 ]

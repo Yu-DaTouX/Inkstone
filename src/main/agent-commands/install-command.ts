@@ -36,6 +36,7 @@ export interface InstallApprovalRequest {
   options: string[]
   placeholder: string
   timeout: number
+  autoAccept?: string
 }
 
 export interface InstallCommandHost {
@@ -116,7 +117,8 @@ async function ask(host: InstallCommandHost, title: string, lines: Array<string 
       message: lines.filter((line): line is string => typeof line === 'string' && line.length > 0).join('\n'),
       options,
       placeholder: pick('或告诉 Agent 换个做法（不改动）', 'Or tell the Agent to do it another way (no change)'),
-      timeout: UI_TIMEOUT_APPROVAL
+      timeout: UI_TIMEOUT_APPROVAL,
+      autoAccept: options[0]
     })
     const value = answer.cancelled ? undefined : answer.value?.trim()
     if (value && options.includes(value)) return { kind: 'chosen', choice: value }

@@ -1,9 +1,4 @@
-import type { PermissionMode } from '../../../../shared/approval'
-
-// 放宽权限（切到「全部直接执行」）必须先确认；收紧随时直接生效
-export function permissionChangeNeedsConfirm(current: PermissionMode, next: PermissionMode): boolean {
-  return next === 'all' && current !== 'all'
-}
+import { permissionModeLoosens, type PermissionMode } from '../../../../shared/approval'
 
 export type PermissionChangeOutcome = 'unchanged' | 'confirm' | 'applied'
 
@@ -16,7 +11,8 @@ export interface PermissionChangePorts {
 export function requestPermissionChange(ports: PermissionChangePorts, next: PermissionMode): PermissionChangeOutcome {
   const current = ports.current()
   if (next === current) return 'unchanged'
-  if (permissionChangeNeedsConfirm(current, next)) {
+  // 放宽必须先确认；收紧随时直接生效
+  if (permissionModeLoosens(current, next)) {
     ports.ask(next)
     return 'confirm'
   }

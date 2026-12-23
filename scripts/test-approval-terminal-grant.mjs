@@ -161,4 +161,58 @@ await runSuite(import.meta.url, async (ok, compile) => {
   await broker.ask(dirOnly)
   const dirOpened = opened.length
   ok((await broker.ask({ ...dirOnly, detail: 'echo y > D:/out/b.txt', reasons: ['写入项目之外的路径：D:/out/b.txt'] }))?.choice === 'once' && opened.length === dirOpened, '只写项目外目录的本会话授权仍按目录放行（行为不变）')
+
+  const { mkdtemp, mkdir, rm } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const root = await mkdtemp(join(tmpdir(), 'grant-'))
+  try {
+    const repo = join(root, 'repo')
+    await mkdir(join(repo, '.git'), { recursive: true })
+    await mkdir(join(repo, 'src', 'deep'), { recursive: true })
+    await mkdir(join(root, 'plain', 'sub'), { recursive: true })
+    await mkdir(join(root, 'plain-2'), { recursive: true })
+    const write = (dir, extra = {}) => ({ ...dirOnly, detail: `echo x > ${dir}/a.txt`, reasons: [`写入项目之外的路径：${dir}/a.txt`], rememberDirs: [dir], ...extra })
+    const passes = async (request) => {
+      const before = opened.length
+      replies.push('deny')
+      const answer = await broker.ask(request)
+      const silent = opened.length === before
+      if (silent) replies.pop()
+      return silent && answer?.choice === 'once'
+    }
+
+    replies.push('session')
+    await broker.ask(write(join(repo, 'src')))
+    ok(await passes(write(join(repo, 'src', 'deep'))), '授权的文件夹包含子目录')
+    ok(await passes(write(repo)), '写进 git 仓库时整个仓库都算')
+    ok(await passes(write(join(repo, 'docs'), { tool: 'write', detail: 'x' })), '换成写文件工具同样沿用')
+    ok(!await passes(write(join(root, 'plain'))), '仓库外的目录仍要询问')
+
+    replies.push('session')
+    await broker.ask(write(join(root, 'plain')))
+    ok(await passes(write(join(root, 'plain', 'sub'))), '不在仓库里的只认那个文件夹及其子目录')
+    ok(!await passes(write(join(root, 'plain-2'))), '同前缀的兄弟目录不算')
+    ok(!await passes(write(join(root, 'plain'), { rememberDirs: [join(root, 'plain'), join(root, 'plain-2')] })), '有一个目录没授权就仍要询问')
+    ok(!await passes(write(join(root, 'plain'), { reasons: [`写入项目之外的路径：${join(root, 'plain')}/a.txt（删除）`] })), '写入授权不扩散到删除')
+    ok(!await passes(write(join(root, 'plain'), { sessionGrant: false })), '目标位置不完整的操作不沿用授权')
+    ok(!await passes(write(join(root, 'plain'), { sessionId: 'sid-b' })), '换一个会话不沿用授权')
+
+    replies.push('session')
+    await broker.ask(write(join(root, 'plain-2'), { sessionGrant: false }))
+    ok(!await passes(write(join(root, 'plain-2'))), '目标位置不完整的操作选了本会话允许也只放行这一次')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+
+  let free = false
+  const shown = []
+  const open = new ApprovalBroker({ canAsk: () => true, unrestricted: async () => free, open: (request) => { shown.push(request); queueMicrotask(() => open.answer(request.id, 'deny')) }, close: () => {} })
+  open.activate('r1', owner)
+  ok((await open.ask({ ...base, detail: commandA, cwd: 'C:/work' }))?.choice === 'deny' && shown.length === 1, '前两档照常出审批卡')
+  free = true
+  ok((await open.ask({ ...base, detail: commandA, cwd: 'C:/work' }))?.choice === 'once' && shown.length === 1, '全部放开档不出审批卡，直接允许')
+  const gone = new AbortController()
+  gone.abort()
+  ok(await open.ask({ ...base, detail: commandA, cwd: 'C:/work' }, gone.signal) === null && shown.length === 1, '已取消的操作不因全部放开而放行')
 })

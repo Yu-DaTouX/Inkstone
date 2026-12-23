@@ -1,3 +1,5 @@
+import { normalizePermissionMode } from './approval'
+
 export interface McpToolAnnotations {
   readOnlyHint?: boolean
   destructiveHint?: boolean
@@ -6,7 +8,7 @@ export interface McpToolAnnotations {
 }
 
 export function mcpCallsAskInMode(mode: unknown): boolean {
-  return mode !== 'all'
+  return normalizePermissionMode(mode) === 'danger'
 }
 
 export function mcpApprovalNeeded(annotations: unknown): boolean {

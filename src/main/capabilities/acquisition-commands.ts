@@ -31,7 +31,7 @@ import {
 } from './acquired-skills'
 import { skillWarningText, type SkillSecurityFinding } from '../../shared/skill-security'
 import { formatSkillModelReview, reviewSkillWithModel, type SkillModelCall, type SkillModelReview } from './skill-model-review'
-import { packageReviewFlagged, packageReviewInput, runPackageReviewDialog, type PackageReviewDecision } from './package-review'
+import { packageReviewFlagged, packageReviewInput, PACKAGE_REVIEW_OPTIONS, runPackageReviewDialog, type PackageReviewDecision } from './package-review'
 import { callModel } from '../model-call'
 import { appModelRuntime } from '../plugin-completion'
 import { UI_TIMEOUT_APPROVAL } from '../../shared/ui-timeout'
@@ -58,7 +58,7 @@ export interface CapabilityAcquisitionHost {
   getState(): SessionState | null
   confirmCapabilityAuthorization(): ((request: CapabilityAuthorizationPrompt) => Promise<CapabilityAuthorizationChoice>) | undefined
   bundledSkills(): string[]
-  requestApproval(request: { title: string; message: string; options: string[]; placeholder: string; timeout: number }): Promise<{ value?: string; cancelled?: boolean }>
+  requestApproval(request: { title: string; message: string; options: string[]; placeholder: string; timeout: number; autoAccept?: string }): Promise<{ value?: string; cancelled?: boolean }>
   installMcp(request: McpAddRequest): Promise<{ data: unknown; summary: Record<string, unknown> }>
   callModel?: SkillModelCall
 }
@@ -569,7 +569,7 @@ export class CapabilityAcquisition {
     try {
       return await runPackageReviewDialog({
         review: input,
-        ask: (request) => this.host.requestApproval({ ...request, placeholder: pick('或告诉 Agent 换个做法（不安装）', 'Or tell the Agent to do it another way (no install)'), timeout: UI_TIMEOUT_APPROVAL }),
+        ask: (request) => this.host.requestApproval({ ...request, placeholder: pick('或告诉 Agent 换个做法（不安装）', 'Or tell the Agent to do it another way (no install)'), timeout: UI_TIMEOUT_APPROVAL, autoAccept: PACKAGE_REVIEW_OPTIONS.install }),
         modelReview: () => this.modelReviewWithStatus(input.name, input.description, input.files)
       })
     } catch (error) {
@@ -733,7 +733,8 @@ export class CapabilityAcquisition {
           message: this.skillApprovalMessage({ name, description, candidate, files, warnings, truncated: review.truncated, userBlocked, replaces, modelReview }),
           options: askOptions,
           placeholder: pick('或告诉 Agent 换个做法（不安装）', 'Or tell the Agent to do it another way (no install)'),
-          timeout: UI_TIMEOUT_APPROVAL
+          timeout: UI_TIMEOUT_APPROVAL,
+          autoAccept: options[0]
         })
         if (modelReview || answer.value !== reviewOption) break
         modelReview = await this.modelReviewWithStatus(name, description, files)

@@ -12,7 +12,7 @@ await runSuite(import.meta.url, async (ok) => {
   await runApprovalBindingTests(ok, mod)
 })
 
-function runTempPathTests(ok, { criticalDanger, detectDanger, outsideWrites, shellWrites }) {
+function runTempPathTests(ok, { criticalDanger, detectDanger, dangerReasons, outsideWrites, shellWrites }) {
   const saved = { TEMP: process.env.TEMP, TMP: process.env.TMP, TMPDIR: process.env.TMPDIR }
   try {
     process.env.TEMP = process.env.TMP = process.env.TMPDIR = tmpdir().replace(/\\/g, '/')
@@ -68,12 +68,13 @@ sleep 10; cat "$SB/app.log" | grep -v deprecated | head -30`
       prefix + 'printf -v BOX ""; ' + remove,
       prefix + 'rm -rf "$box/data"',
       prefix + 'rm -rf /data',
-      'BOX=$(other -m "$TEMP")/other-test; ' + remove,
-      'BOX=$(cygpath -m "$TEMP")/../escape; ' + remove
+      'BOX=$(other -m "$TEMP")/other-test; ' + remove
     ]) ok(critical(script).length > 0, '不能用临时目录赋值掩盖关键删除：' + script)
+    ok(dangerReasons('bash', { command: 'BOX=$(cygpath -m "$TEMP")/../escape; ' + remove }, cwd, { mode: 'all' }).reasons.length === 1, '借临时目录变量跳到外面再删，按项目外删除算')
+    ok(allowed(prefix + 'mkdir -p "$BOX"/{good,../sibling}'), '花括号里的 .. 仍在临时目录内就不问')
     for (const script of [
       'echo hi > "$BOX/../../escape"',
-      'mkdir -p "$BOX"/{good,../escape}',
+      'mkdir -p "$BOX"/{good,../../escape}',
       'echo hi > D:/other/log',
       'unset BOX; echo hi > "$BOX/log"'
     ]) ok(outside(prefix + script).length > 0, '项目外或不确定的写入仍需审批：' + script)
@@ -604,7 +605,8 @@ function runInlineCodeAndProjectRootTests(ok, mod) {
   asks('eval "rm -rf ~"', /eval/)
   asks('eval "$cmd"', /eval/)
 
-  for (const command of ['X=rm; $X -rf ~', '${CMD} -rf ~', '$(echo rm) -rf ~', '`echo rm` -rf ~', 'r""m -rf ~/x', "r'm' -rf ~/x", 'r\\m -rf ~/x', '"$X" -rf ~']) {
+  asks('X=rm; $X -rf ~', /递归删除大范围目录/)
+  for (const command of ['${CMD} -rf ~', '$(echo rm) -rf ~', '`echo rm` -rf ~', 'r""m -rf ~/x', "r'm' -rf ~/x", 'r\\m -rf ~/x', '"$X" -rf ~']) {
     asks(command, /命令名/)
   }
   asks('cmd /c "r^d /s /q C:\\Users\\me"', /命令名/)

@@ -20,7 +20,7 @@ modules['../settings'] = `
   export const validateRendererSettingsPatch = raw => raw
   export const updateSettings = async fn => patchSettings(fn(state))`
 modules['../computer-use'] = `
-  export const computerUseModeTightens = (from,to) => from==='all' && to==='danger'
+  export const computerUseModeTightens = (from,to) => from!=='danger' && to==='danger'
   export const computerUseStopSync = reason => reason
   export const refreshComputerUseEntry = async () => true`
 const { registerSettingsIpc } = await importTestBundle({
@@ -51,6 +51,10 @@ assert.equal(opened.data.permissionMode, 'all')
 assert.deepEqual(pushes.at(-1), { ch: 'remote-preferences', payload: opened.data })
 assert.equal('projects' in opened.data || 'remoteAccess' in opened.data, false)
 assert.equal((await remote({ ...widen, confirmed: true })).code, 'settings_changed')
+const full = { key: 'permissionMode', expected: 'all', value: 'open' }
+assert.equal((await remote(full)).status, 400, '第二档到全部放开仍要确认')
+assert.equal((await remote({ ...full, confirmed: true })).data.permissionMode, 'open')
+assert.equal((await remote({ key: 'permissionMode', expected: 'open', value: 'all' })).data.permissionMode, 'all', '收紧到第二档不用确认')
 const tightened = await remote({ key: 'permissionMode', expected: 'all', value: 'danger' })
 assert.equal(tightened.data.permissionMode, 'danger')
 assert.ok(reloads.includes('tightened'), '收紧权限后立即通知电脑操作服务')

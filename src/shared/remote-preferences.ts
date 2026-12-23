@@ -1,4 +1,4 @@
-import { PERMISSION_MODES } from './approval'
+import { normalizePermissionMode, PERMISSION_MODES, permissionModeLoosens } from './approval'
 
 // 只投影标量偏好；项目目录、账号、远程接入与凭据不能随整份桌面设置传输。
 export const preferenceOptions = {
@@ -29,8 +29,8 @@ export interface PreferenceChange {
   confirmed?: true
 }
 
-export function needsPreferenceConfirmation(key: keyof RemotePreferences, value: PreferenceChange['value']): boolean {
-  return (key === 'permissionMode' && value === 'all') || (key === 'guardOutsideWrites' && value === false)
+export function needsPreferenceConfirmation(key: keyof RemotePreferences, value: PreferenceChange['value'], current: PreferenceChange['value']): boolean {
+  return (key === 'permissionMode' && permissionModeLoosens(current, value)) || (key === 'guardOutsideWrites' && value === false)
 }
 
 export function isPreferenceChange(change: unknown): change is PreferenceChange {
@@ -39,13 +39,13 @@ export function isPreferenceChange(change: unknown): change is PreferenceChange 
   if (typeof key !== 'string' || Object.keys(change).some(k => !['key', 'value', 'expected', 'confirmed'].includes(k))) return false
   const valid = (v: unknown): boolean => Object.hasOwn(preferenceDefaults, key) ? typeof v === 'boolean'
     : Object.hasOwn(preferenceOptions, key) && preferenceOptions[key as keyof typeof preferenceOptions].some(option => option === v)
-  return valid(value) && valid(expected) && value !== expected && (confirmed === true || (confirmed === undefined && !needsPreferenceConfirmation(key, value)))
+  return valid(value) && valid(expected) && value !== expected && (confirmed === true || (confirmed === undefined && !needsPreferenceConfirmation(key, value, expected)))
 }
 
 export function projectPreferences(settings: Partial<RemotePreferences>): RemotePreferences {
   const result: RemotePreferences = {
     ...preferenceDefaults,
-    permissionMode: settings.permissionMode === 'all' ? 'all' : 'danger',
+    permissionMode: normalizePermissionMode(settings.permissionMode),
     responseDetail: settings.responseDetail === 'brief' || settings.responseDetail === 'detailed' ? settings.responseDetail : 'standard',
     thinkingDisplay: settings.thinkingDisplay === 'updates' ? 'updates' : 'summarized'
   }

@@ -8,7 +8,7 @@ import type { HostUiResponse } from '../ui-requests'
 
 export interface SkillSaveHost {
   bundledSkills(): string[]
-  requestApproval(request: { title: string; message: string; options: string[]; placeholder: string; timeout: number }): Promise<HostUiResponse>
+  requestApproval(request: { title: string; message: string; options: string[]; placeholder: string; timeout: number; autoAccept?: string }): Promise<HostUiResponse>
 }
 
 export async function runSkillSave(host: SkillSaveHost, params: Record<string, unknown>) {
@@ -34,7 +34,8 @@ export async function runSkillSave(host: SkillSaveHost, params: Record<string, u
             ].join('\n\n'),
             options: [option],
             placeholder: pick('或告诉 Agent 换个做法（不保存）', 'Or tell the Agent to do it another way (no save)'),
-            timeout: UI_TIMEOUT_APPROVAL
+            timeout: UI_TIMEOUT_APPROVAL,
+            autoAccept: option
           })
           if (answer.value === option) return { ok: true }
           const reply = answer.cancelled ? undefined : answer.value?.trim() || undefined

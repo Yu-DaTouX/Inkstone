@@ -4,7 +4,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { CapabilityCommandError, type CapabilityCommandResult } from '../capability-server'
 import { getSettings } from '../settings'
 import { PI_AGENT_DIR, YAN_DIR, defaultInkstoneRoot, legacyPiAgentDir } from '../paths'
-import { DENIED_ACTION_GUIDANCE, DENIED_WITH_FEEDBACK_GUIDANCE } from '../../shared/approval'
+import { DENIED_ACTION_GUIDANCE, DENIED_WITH_FEEDBACK_GUIDANCE, normalizePermissionMode } from '../../shared/approval'
 import type { DangerConfirmHost } from './danger-confirm'
 
 export interface FileTrashHost extends DangerConfirmHost {
@@ -34,7 +34,7 @@ export async function runFileTrashCommand(host: FileTrashHost, params: Record<st
   const cwd = host.cwd()
   const paths = raw.map((item) => isAbsolute(item) ? resolve(item) : resolve(cwd, item))
   const settings = await getSettings()
-  if (settings.guardOutsideWrites && (await host.permissionMode()) !== 'all') {
+  if (settings.guardOutsideWrites && normalizePermissionMode(await host.permissionMode()) === 'danger') {
     const roots = await Promise.all([
       host.cwd(), tmpdir(), '/tmp', '/var/tmp', join(YAN_DIR, 'tmp'), join(YAN_DIR, 'artifacts'),
       ...(settings.guardAllowRoots ?? [])

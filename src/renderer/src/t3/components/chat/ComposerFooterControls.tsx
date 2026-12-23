@@ -4,7 +4,7 @@ import type { RuntimeModeOption } from '../../adapters/composer-permissions'
 import { useT } from '../../../i18n'
 import { Toggle, ToggleGroup, TooltipTrigger, Tooltip, TooltipHint } from '../../../ui'
 import { ComposerControl, ComposerControlIcon, type ComposerControlSize } from './ComposerControl'
-import { runtimeModeIcons } from './runtimeModeConfig'
+import { runtimeModeIcons, runtimeModeOrder } from './runtimeModeConfig'
 import { cx } from '../../../ui/cx'
 import './ComposerFooterControls.css'
 
@@ -27,9 +27,9 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
   const size = props.size ?? 'sm'
   const accessDisplay = props.accessDisplay ?? 'label'
   const buttonRef = useRef<HTMLButtonElement>(null)
-  const unrestricted = props.runtimeMode === 'all'
+  const nextMode = runtimeModeOrder[(runtimeModeOrder.indexOf(props.runtimeMode) + 1) % runtimeModeOrder.length]
   const Icon = runtimeModeIcons[props.runtimeMode]
-  const fullLabel = t(`permission.label.${props.runtimeMode}` as 'permission.label.danger')
+  const fullLabel = t(`permission.label.${props.runtimeMode}`)
   const toggleHint = props.onOpen ? '' : t('permission.toggle')
 
   if (accessDisplay === 'hidden') return null
@@ -39,7 +39,7 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
       <ComposerControl ref={buttonRef} data-composer-shortcut="composer.mode" data-composer-permission-trigger="true" data-permission-mode={props.runtimeMode} size={size} className={cx(
                 't3-permission-toggle',
                 size === 'xs' && 't3-permission-toggle--xs'
-              )} aria-label={toggleHint ? `${t('permission.title')}: ${fullLabel}. ${toggleHint}` : `${t('permission.title')}: ${fullLabel}`} onPress={() => (props.onOpen ? props.onOpen() : props.onRuntimeModeChange(unrestricted ? 'danger' : 'all'))}>
+              )} aria-label={toggleHint ? `${t('permission.title')}: ${fullLabel}. ${toggleHint}` : `${t('permission.title')}: ${fullLabel}`} onPress={() => (props.onOpen ? props.onOpen() : props.onRuntimeModeChange(nextMode))}>
         <ComposerControlIcon icon={Icon} size={size} />
       </ComposerControl>
       <Tooltip><TooltipHint label={toggleHint ? `${t('permission.title')}: ${fullLabel} · ${toggleHint}` : `${t('permission.title')}: ${fullLabel}`} /></Tooltip>

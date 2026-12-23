@@ -1,15 +1,15 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
-import { ShieldOffIcon, ZapIcon } from '../../../ui/icons'
+import { ZapIcon } from '../../../ui/icons'
 import type { SpeedMode } from '../../../../../shared/fast-mode'
 import type { PermissionMode } from '../../../../../shared/approval'
 import { useT } from '../../../i18n'
 import { FluidEffortSlider } from '../../../ui/FluidEffortSlider'
 import { SegmentedControl } from '../../../ui/SegmentedControl'
-import { Switch } from '../../../ui/Switch'
 import { VerticalEffortSlider } from '../../../ui/VerticalEffortSlider'
 import type { ComposerTraitsAdapter } from '../../adapters/composer-thinking'
 import { cx } from '../../../ui/cx'
 import { levelFallbackLabel } from './EffortSlider'
+import { runtimeModeIcons, runtimeModeOrder } from './runtimeModeConfig'
 
 const WHEEL_STEP_INTERVAL_MS = 130
 const WHEEL_STEP_DELTA = 4
@@ -115,7 +115,6 @@ export function ComposerAccessFooter(props: {
   onModeChange: (mode: PermissionMode) => void
 }) {
   const t = useT()
-  const unrestricted = props.mode === 'all'
   return (
     <div className="composer-model-menu__access-row" data-composer-permissions data-permission-mode={props.mode}>
         {props.speed ? (
@@ -145,18 +144,16 @@ export function ComposerAccessFooter(props: {
         ) : (
           <span />
         )}
-        <Switch
-          className="composer-model-menu__switch"
-          isSelected={unrestricted}
-          onChange={(on) => props.onModeChange(on ? 'all' : 'danger')}
-          data-testid="permission-all"
-          data-unrestricted={unrestricted ? 'true' : undefined}
-        >
-          <span className="composer-model-menu__switch-label">
-            <ShieldOffIcon className="composer-model-menu__switch-icon" aria-hidden="true" />
-            {t('permission.label.all')}
-          </span>
-        </Switch>
+        <SegmentedControl<PermissionMode>
+          className="composer-model-menu__permission"
+          label={t('permission.title')}
+          value={props.mode}
+          onChange={props.onModeChange}
+          options={runtimeModeOrder.map((mode) => {
+            const ModeIcon = runtimeModeIcons[mode]
+            return { value: mode, label: t(`permission.label.${mode}`), title: t(`permission.hint.${mode}`), testId: `permission-${mode}`, icon: <ModeIcon data-mode={mode} /> }
+          })}
+        />
     </div>
   )
 }

@@ -100,9 +100,11 @@ try {
 
   prefs.mode = 'all'
   hit = await call(ssh('"rm -rf ~/project"'))
-  ok(!hit.request, '不受限制档：远端一般危险命令不问')
+  ok(hit.request && !hit.request.params.critical, '第二档：远端确定危险的命令要问')
+  hit = await call(ssh('"eval \$x"'))
+  ok(!hit.request, '第二档：远端看不懂的命令不问')
   hit = await call(ssh("'rm -rf ~'"))
-  ok(hit.request?.params?.critical === true, '不受限制档：远端致命操作仍要人批准')
+  ok(hit.request?.params?.critical === true, '第二档：远端致命操作仍要人批准')
   prefs.mode = 'danger'
 
   prefs.sshAllowed = ['not-an-alias', 'inkstone-pc']

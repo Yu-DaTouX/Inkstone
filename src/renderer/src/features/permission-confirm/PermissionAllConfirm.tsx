@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore, type ReactElement } from 'react'
+import { useEffect, useState, useSyncExternalStore, type ReactElement } from 'react'
 import { useI18n } from '../../i18n'
 import { useStore } from '../../state/store'
 import { ConfirmDialog } from '../../ui-coss/form-dialogs'
@@ -13,7 +13,10 @@ export function PermissionAllConfirm(): ReactElement {
   // 设置窗口自己会变模糊，叠在它上面时不再加遮罩
   const settingsOpen = useStore((s) => s.settingsOpen)
   const acquireOverlayBlocker = useStore((s) => s.acquireOverlayBlocker)
-  const open = pending === 'all'
+  const open = pending === 'all' || pending === 'open'
+  // 关闭动画期间 pending 已清空，沿用刚才那一档的文字
+  const [target, setTarget] = useState<'all' | 'open'>('all')
+  if (open && pending !== target) setTarget(pending)
 
   useEffect(() => (open ? acquireOverlayBlocker('permission-all-confirm') : undefined), [open, acquireOverlayBlocker])
 
@@ -23,8 +26,8 @@ export function PermissionAllConfirm(): ReactElement {
       onOpenChange={(next) => {
         if (!next) cancelPendingPermissionMode()
       }}
-      title={text.securityAllConfirmTitle}
-      description={text.securityAllConfirmBody}
+      title={target === 'open' ? text.securityOpenConfirmTitle : text.securityAllConfirmTitle}
+      description={target === 'open' ? text.securityOpenConfirmBody : text.securityAllConfirmBody}
       tone="danger"
       scrim={!settingsOpen}
       cancelLabel={text.cancel}

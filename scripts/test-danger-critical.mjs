@@ -114,8 +114,11 @@ await runSuite(import.meta.url, async (ok) => {
     ok(!guard.detectDanger('bash', { command: metrics }, project).some(r => r.includes('模型凭据')), '常规危险检查也不把会话日志当成凭据')
     ok(check('bash', 'ls ~/.pi/agent/sessions/*.jsonl').length === 0, '不命中：旧版会话目录下的日志文件名通配符')
     ok(check('powershell', 'Get-Content "~\\.inkstone\\pi-agent\\sessions\\--D--项目--\\*.jsonl"').length === 0, '不命中：PowerShell 引号内的项目会话日志')
-    for (const path of ['*.json', 'auth.json', 'sessions/../*.json', 'sessions/../*.jsonl', 'sessions/*/*.jsonl', 'sessions/p/*.jsonl/../../*.json', 'sessions/p/*.jsonl*', 'sessions/p/*.jsonl::$DATA']) {
+    for (const path of ['*.json', 'auth.json', 'sessions/../*.json', 'sessions/../*.json*', 'sessions/p/*.jsonl/../../*.json']) {
       ok(secret(check('bash', `cat ${logs} ~/.inkstone/pi-agent/${path}`)), `命中：安全日志后另有凭据或不确定的通配路径 ${path}`)
+    }
+    for (const path of ['sessions/*/*.jsonl', 'sessions/p/*.jsonl*']) {
+      ok(check('bash', `cat ~/.inkstone/pi-agent/${path}`).length === 0, `不命中：够不到凭据文件的会话通配路径 ${path}`)
     }
     ok(secret(check('bash', `cat ~/.inkstone/pi-agent/*.json; cat ${logs}`)), '命中：安全日志不掩盖前序凭据通配符')
     ok(secret(check('bash', `cat ${logs}; cat auth.json`)), '命中：原始命令中的显式凭据名仍需确认')

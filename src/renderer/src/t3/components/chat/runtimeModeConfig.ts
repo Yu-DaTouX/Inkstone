@@ -1,9 +1,10 @@
-import { ShieldCheckIcon, ShieldOffIcon, type LucideIcon } from '../../../ui/icons'
-import type { PermissionMode } from '../../../../../shared/approval'
+import { Shield, ShieldCheckIcon, ShieldOffIcon, type LucideIcon } from '../../../ui/icons'
+import { PERMISSION_MODES, type PermissionMode } from '../../../../../shared/approval'
 
 export const runtimeModeIcons: Record<PermissionMode, LucideIcon> = {
   danger: ShieldCheckIcon,
-  all: ShieldOffIcon
+  all: Shield,
+  open: ShieldOffIcon
 }
 
-export const runtimeModeOrder: readonly PermissionMode[] = ['danger', 'all']
+export const runtimeModeOrder: readonly PermissionMode[] = PERMISSION_MODES

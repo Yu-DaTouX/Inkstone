@@ -337,14 +337,19 @@ await runSuite(import.meta.url, async (ok) => {
 
       host.mode = 'all'
       const callsBefore = host.confirmCalls.length
-      ok(await call('git push --force', 'tc-a0') === undefined && host.confirmCalls.length === callsBefore, '不受限制档普通危险命令直接执行')
+      ok(await call('eval "$cmd"', 'tc-a0') === undefined && await call('echo hi > D:/other/log', 'tc-a0b') === undefined && host.confirmCalls.length === callsBefore, '第二档：看不懂的命令和写项目外文件直接执行')
       host.confirm.push({ allowed: true, decision: 'allow' })
-      ok(await call('rm -rf ~', 'tc-a1') === undefined && host.confirmCalls.at(-1)?.critical === true, '不受限制档删关键位置要确认，带 critical')
+      ok(await call('git push --force', 'tc-a0c') === undefined && host.confirmCalls.length === callsBefore + 1 && !host.confirmCalls.at(-1)?.critical, '第二档：确定危险的命令要问')
+      host.confirm.push({ allowed: false, decision: 'timeout' })
+      replies.push(reply('{"decision":"allow","reason":"ok"}'))
+      ok(await call('cd D:/photos && rm -rf old', 'tc-a0d') === undefined && host.confirmCalls.at(-1)?.reasons?.[0] === '递归删除项目之外的目录：d:/photos/old', '第二档：没人应答的确定危险同样交模型代审')
+      host.confirm.push({ allowed: true, decision: 'allow' })
+      ok(await call('rm -rf ~', 'tc-a1') === undefined && host.confirmCalls.at(-1)?.critical === true, '第二档删关键位置要确认，带 critical')
       const reviewsBefore = reviewer.calls.length
       for (let i = 0; i < 3; i += 1) {
         host.confirm.push({ allowed: false, decision: 'timeout' })
         const result = await call('rm -rf ~', `tc-a${i + 2}`)
-        ok(result?.block === true && result.reason.includes('1 minute') && reviewer.calls.length === reviewsBefore, `不受限制档超时直接拒绝，不交模型（第 ${i + 1} 次）`)
+        ok(result?.block === true && result.reason.includes('1 minute') && reviewer.calls.length === reviewsBefore, `第二档致命操作超时直接拒绝，不交模型（第 ${i + 1} 次）`)
       }
       const askedBefore = host.confirmCalls.length
       const silent = await call('rm -rf ~', 'tc-a9')
@@ -353,6 +358,13 @@ await runSuite(import.meta.url, async (ok) => {
       host.confirm.push({ allowed: false, decision: 'deny' })
       await call('rm -rf ~', 'tc-a10')
       ok(host.confirmCalls.length === askedBefore + 1, '用户发新消息后重新询问')
+
+      host.mode = 'open'
+      const openBefore = host.confirmCalls.length
+      for (const command of ['rm -rf ~', 'cat ~/.pi/agent/auth.json', 'git push --force', 'eval "$cmd"']) ok(await call(command, 'tc-o') === undefined && host.confirmCalls.length === openBefore, `第三档不拦也不问：${command}`)
+      host.mode = 'whatever'
+      host.confirm.push({ allowed: false, decision: 'deny' })
+      ok((await call('eval "$cmd"', 'tc-w'))?.block === true && host.confirmCalls.length === openBefore + 1, '认不出的档位按最严处理')
 
       host.mode = 'danger'
       await handlers.before_agent_start({ messageType: 'user', prompt: '继续' }, ctx)

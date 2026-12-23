@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import * as electron from 'electron'
 import type { AppSettings } from '../shared/ipc'
-import { DEFAULT_PERMISSION_MODE, type PermissionMode } from '../shared/approval'
+import { DEFAULT_PERMISSION_MODE, isLegacyPermissionMode, normalizePermissionMode, stricterPermissionMode, type PermissionMode } from '../shared/approval'
 
 export interface GuardFields {
   permissionMode: PermissionMode
@@ -18,7 +18,7 @@ export interface GuardSealStore {
 
 export function guardFieldsOf(settings: AppSettings): GuardFields {
   return {
-    permissionMode: settings.permissionMode === 'all' ? 'all' : DEFAULT_PERMISSION_MODE,
+    permissionMode: normalizePermissionMode(settings.permissionMode),
     guardOutsideWrites: settings.guardOutsideWrites === true,
     guardAllowRoots: [...(settings.guardAllowRoots ?? [])]
   }
@@ -34,7 +34,7 @@ export function sameGuardFields(a: GuardFields, b: GuardFields): boolean {
 export function trustedGuardFields(file: GuardFields, seal: GuardFields | null): GuardFields {
   if (!seal) return { permissionMode: DEFAULT_PERMISSION_MODE, guardOutsideWrites: true, guardAllowRoots: [] }
   return {
-    permissionMode: file.permissionMode === 'all' && seal.permissionMode === 'all' ? 'all' : DEFAULT_PERMISSION_MODE,
+    permissionMode: stricterPermissionMode(file.permissionMode, seal.permissionMode),
     guardOutsideWrites: file.guardOutsideWrites || seal.guardOutsideWrites,
     guardAllowRoots: file.guardAllowRoots.filter((root) => seal.guardAllowRoots.includes(root))
   }
@@ -43,10 +43,10 @@ export function trustedGuardFields(file: GuardFields, seal: GuardFields | null):
 function parseGuardFields(value: unknown): GuardFields | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const box = value as Record<string, unknown>
-  if (box.permissionMode !== 'all' && box.permissionMode !== 'danger') return null
+  if (isLegacyPermissionMode(box.permissionMode)) return null
   if (typeof box.guardOutsideWrites !== 'boolean') return null
   if (!Array.isArray(box.guardAllowRoots) || !box.guardAllowRoots.every((root) => typeof root === 'string')) return null
-  return { permissionMode: box.permissionMode, guardOutsideWrites: box.guardOutsideWrites, guardAllowRoots: box.guardAllowRoots as string[] }
+  return { permissionMode: normalizePermissionMode(box.permissionMode), guardOutsideWrites: box.guardOutsideWrites, guardAllowRoots: box.guardAllowRoots as string[] }
 }
 
 export async function electronGuardSealStore(): Promise<GuardSealStore | null> {

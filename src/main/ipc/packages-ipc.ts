@@ -27,6 +27,8 @@ export interface PackagesIpcDeps {
   hasBusyCwd(cwd: string): boolean
   hasAnyBusy?(): boolean
   isKnownProject?(cwd: string): boolean
+  /** Agent 发起且处于全部放开档时不弹审查框 */
+  skipReview?(): Promise<boolean>
 }
 
 async function minecraftPaths(): Promise<MinecraftPluginPaths> {
@@ -97,7 +99,7 @@ async function reviewInstalledPackage(packageDir: string, name: string): Promise
 }
 
 export async function runPiPackageAction(request: PackageActionRequest, deps: PackagesIpcDeps): Promise<PackageActionResult> {
-  const { hasBusyCwd, hasAnyBusy, isKnownProject } = deps
+  const { hasBusyCwd, hasAnyBusy, isKnownProject, skipReview } = deps
   const st = await getSettings()
   const piBin = resolvePi(st.piBin ? { override: st.piBin } : {}).args.at(-1) ?? null
   configurePackageContext({
@@ -106,7 +108,7 @@ export async function runPiPackageAction(request: PackageActionRequest, deps: Pa
     hasRunningTask: hasBusyCwd,
     ...(hasAnyBusy ? { hasAnyRunningTask: hasAnyBusy } : {}),
     smoke: (packageDir) => smokeInstalledPiPackage({ packageRoot: packageDir, ...(piBin ? { piBin } : {}) }),
-    review: reviewInstalledPackage,
+    review: async (packageDir, name) => await skipReview?.() ? { keep: true } : reviewInstalledPackage(packageDir, name),
     isKnownProject,
     isProjectTrusted: async (projectCwd) => (await trustStatus(projectCwd)).trusted
   })

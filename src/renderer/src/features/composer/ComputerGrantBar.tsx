@@ -9,7 +9,7 @@ import { ComputerUse } from '../../ui/icons'
 
 export function ComputerGrantBar({ value }: { value: string }): JSX.Element | null {
   const t = useT()
-  const unrestricted = useStore((s) => normalizePermissionMode(s.settings?.permissionMode) === 'all')
+  const unrestricted = useStore((s) => normalizePermissionMode(s.settings?.permissionMode) !== 'danger')
   if (!mentionsComputerUse(value)) return null
   return (
     <ComposerBanner.Root variant="warning" density="comfortable" role="status" data-testid="composer-computer-grant">

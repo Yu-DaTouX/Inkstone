@@ -61,9 +61,12 @@ try {
     }
 
     {
-      const host = dangerHost({ mode: 'all' })
-      const result = await mod.runDangerConfirmCommand(host, { tool: 'bash', detail: 'rm -rf x' })
-      ok(result.summary.allowed === true && result.summary.decision === 'auto' && host.asked.length === 0, '「不受限制」档普通危险操作不弹审批')
+      const open = dangerHost({ mode: 'open' })
+      const free = await mod.runDangerConfirmCommand(open, { tool: 'bash', detail: 'rm -rf ~', critical: true })
+      ok(free.summary.allowed === true && free.summary.decision === 'auto' && open.asked.length === 0, '「全部放开」档连致命操作也不弹审批')
+      const strict = dangerHost({ mode: 'all', answer: { decision: 'deny' } })
+      const asked = await mod.runDangerConfirmCommand(strict, { tool: 'bash', detail: 'git push -f' })
+      ok(asked.summary.allowed === false && strict.asked.length === 1 && strict.asked[0].onTimeout === 'review', '「只拦危险操作」档守卫送来的操作仍弹审批，超时交模型审阅')
     }
 
     {
@@ -94,7 +97,7 @@ try {
       const host = dangerHost({ mode: 'all', answer: { decision: 'timeout' } })
       const result = await mod.runDangerConfirmCommand(host, { tool: 'bash', detail: 'rm -rf ~', reasons: ['删除关键位置'], critical: true })
       const request = host.asked[0]
-      ok(request?.timeoutMs === 60_000 && request.onTimeout === 'deny', '「不受限制」档关键位置仍弹审批，1 分钟超时后拦下')
+      ok(request?.timeoutMs === 60_000 && request.onTimeout === 'deny', '「只拦危险操作」档致命操作弹审批，1 分钟超时后拦下')
       ok(result.summary.allowed === false && result.summary.decision === 'timeout', '超时结果原样带回')
     }
 
@@ -125,7 +128,7 @@ try {
       moved.length = 0
       const kept = ['.', dirname(project), join(homedir(), '.inkstone'), join(homedir(), '.pi', 'agent'), join(homedir(), '.pi')]
       const refused = await mod.runFileTrashCommand(host, { paths: kept })
-      ok(moved.length === 0 && refused.summary.failed === kept.length, '「不受限制」档也不移走工作目录、数据目录和它们的上级', JSON.stringify(refused.data))
+      ok(moved.length === 0 && refused.summary.failed === kept.length, '「只拦危险操作」档也不移走工作目录、数据目录和它们的上级', JSON.stringify(refused.data))
       ok(refused.data.failed.every((item) => /拒绝/.test(item.error)), '关键目录是被拒绝，不是因为找不到', JSON.stringify(refused.data.failed))
     }
 

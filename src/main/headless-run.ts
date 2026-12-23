@@ -76,6 +76,7 @@ export function parseHeadlessSpec(raw: unknown, specFile: string, promptFromFile
   if (typeof box.cwd !== 'string' || !isAbsolute(box.cwd)) throw new Error('cwd must be an absolute path')
   const thinking = box.thinking === undefined ? undefined : String(box.thinking)
   const permissionMode = box.permissionMode === undefined ? undefined : box.permissionMode
+  // 全部放开只能由用户在界面里确认，任务文件不能替用户选
   if (permissionMode !== undefined && permissionMode !== 'danger' && permissionMode !== 'all') throw new Error('permissionMode must be "danger" or "all"')
   const timeoutSec = box.timeoutSec === undefined ? HEADLESS_DEFAULT_TIMEOUT_MS / 1000 : Number(box.timeoutSec)
   if (!Number.isFinite(timeoutSec) || timeoutSec <= 0) throw new Error('timeoutSec must be a positive number')

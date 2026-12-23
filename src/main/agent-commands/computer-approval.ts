@@ -40,7 +40,7 @@ export async function confirmComputerCall(
   const mode = await host.permissionMode()
   signal?.throwIfAborted()
   if (PASSIVE.has(tool)) return { foregroundApproved: false }
-  if (mode === 'all' && host.computerUseRequested?.()) return { foregroundApproved: true }
+  if (mode === 'open' || (mode === 'all' && host.computerUseRequested?.())) return { foregroundApproved: true }
   // Grants key on the reason text, so the first name shown for an app (launch name or executable) is reused for later prompts.
   const names = host.computerAppNames?.()
   const shown = (name: string) => names?.get(appStem(name)) ?? name

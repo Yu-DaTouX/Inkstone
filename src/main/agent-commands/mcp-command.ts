@@ -7,7 +7,7 @@ import type { McpConnectionManager } from '../mcp/connection-manager'
 import { callMcpTool, describeMcpTool, McpToolError } from '../mcp/tool-service'
 import { captureWindowsMcpHandoff, WindowsMcpHandoffError, type WindowsMcpHandoff } from '../mcp/windows-mcp-handoff'
 import { mcpApprovalNeeded, mcpCallDanger, mcpCallsAskInMode } from '../../shared/mcp-approval'
-import { APPROVAL_DETAIL_MAX, DENIED_ACTION_GUIDANCE, DENIED_WITH_FEEDBACK_GUIDANCE, type ApprovalDecision, type ApprovalOwner } from '../../shared/approval'
+import { APPROVAL_DETAIL_MAX, DENIED_ACTION_GUIDANCE, DENIED_WITH_FEEDBACK_GUIDANCE, type ApprovalDecision, type ApprovalOwner, type PermissionMode } from '../../shared/approval'
 import type { DangerConfirmPrompt } from '../agent'
 import { COMPUTER_USE_SERVER_ID } from '../computer-use'
 import { confirmComputerCall, launchTarget } from './computer-approval'
@@ -30,7 +30,7 @@ export interface McpCommandHost {
   cwd(): string
   mcpConnectionManager(): McpConnectionManager
   mcpConfigError(): string | undefined
-  permissionMode(): Promise<'danger' | 'all' | undefined>
+  permissionMode(): Promise<PermissionMode | undefined>
   confirmDanger(request: DangerConfirmPrompt): Promise<ApprovalDecision | null>
   approvalOwner(): ApprovalOwner
   computerUseRequested?(): boolean

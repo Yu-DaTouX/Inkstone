@@ -140,7 +140,7 @@ ok(hit.asked, '内置写入判定不变')
 
 await writePrefs('all')
 hit = await call('mcp__github__delete_repo', { repo: 'x' })
-ok(!hit.asked && hit.result === undefined, '不受限制档直接放行 MCP 工具')
+ok(!hit.asked && hit.result === undefined, '第二档直接放行 MCP 工具')
 await writePrefs('danger')
 
 await writeFile(join(dataDir, 'desktop.json'), JSON.stringify({ permissionMode: 'all' }), 'utf8')

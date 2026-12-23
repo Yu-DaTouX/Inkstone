@@ -28,8 +28,8 @@ export function usePermissionAdapter(): {
 
   const options: RuntimeModeOption[] = runtimeModeOrder.map((entry) => ({
     mode: entry,
-    label: t(`permission.label.${entry}` as 'permission.label.danger'),
-    description: t(`permission.hint.${entry}` as 'permission.hint.danger'),
+    label: t(`permission.label.${entry}`),
+    description: t(`permission.hint.${entry}`),
     icon: runtimeModeIcons[entry]
   }))
 

@@ -1,4 +1,5 @@
-export const PERMISSION_MODES = ['danger', 'all'] as const
+// 存储值沿用旧名，旧设置不用迁移：danger 有疑问就问，all 只拦危险操作，open 全部放开。从严到宽排列
+export const PERMISSION_MODES = ['danger', 'all', 'open'] as const
 export type PermissionMode = (typeof PERMISSION_MODES)[number]
 
 export const DEFAULT_PERMISSION_MODE: PermissionMode = 'danger'
@@ -8,11 +9,19 @@ export const DANGER_CONFIRM_TIMEOUT_MS = 60_000
 export const APPROVAL_HOLD_MAX_MS = 30 * 60_000
 
 export function normalizePermissionMode(value: unknown): PermissionMode {
-  return value === 'all' ? 'all' : 'danger'
+  return PERMISSION_MODES.find((mode) => mode === value) ?? DEFAULT_PERMISSION_MODE
+}
+
+export function stricterPermissionMode(a: PermissionMode, b: PermissionMode): PermissionMode {
+  return PERMISSION_MODES.indexOf(a) <= PERMISSION_MODES.indexOf(b) ? a : b
+}
+
+export function permissionModeLoosens(current: unknown, next: unknown): boolean {
+  return PERMISSION_MODES.indexOf(normalizePermissionMode(next)) > PERMISSION_MODES.indexOf(normalizePermissionMode(current))
 }
 
 export function isLegacyPermissionMode(value: unknown): boolean {
-  return value !== 'danger' && value !== 'all'
+  return !PERMISSION_MODES.some((mode) => mode === value)
 }
 
 export type ApprovalKind = 'permission' | 'delete' | 'danger' | 'outside' | 'consent' | 'move'
@@ -109,6 +118,14 @@ export interface ApprovalReceipt {
 }
 
 export const OUTSIDE_WRITE_REASON = '写入项目之外的路径：'
+
+const OUTSIDE_REMOVAL_NOTE = '（删除）'
+
+/** 只是往项目外写文件的审批：本会话允许按文件夹生效；带删除的仍只认同一工具、同一组文件夹 */
+export function approvalGrantsFolders(request: { kind?: string; reasons?: readonly string[]; rememberDirs?: readonly string[] }): boolean {
+  return request.kind === 'outside' && !!request.rememberDirs?.length && !!request.reasons?.length &&
+    request.reasons.every((reason) => reason.startsWith(OUTSIDE_WRITE_REASON) && !reason.endsWith(OUTSIDE_REMOVAL_NOTE))
+}
 
 const COMMAND_APPROVAL_TOOLS: readonly string[] = ['bash', 'powershell', 'terminal']
 

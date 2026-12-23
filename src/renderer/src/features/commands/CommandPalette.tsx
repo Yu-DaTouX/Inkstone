@@ -16,8 +16,6 @@ import {
   PanelRight,
   Search,
   Settings,
-  ShieldCheckIcon,
-  ShieldOffIcon,
   SlidersHorizontal,
   Square,
   SquarePen,
@@ -92,6 +90,7 @@ import './command-palette.css'
 import { shortProject as shortPath } from '../sidebar/sidebar-model'
 import { normalizePermissionMode } from '../../../../shared/approval'
 import { requestPermissionMode } from '../permission-confirm'
+import { runtimeModeIcons } from '../../t3/components/chat/runtimeModeConfig'
 
 const SESSION_LIMIT = 8
 const MESSAGE_LIMIT = 12
@@ -141,7 +140,13 @@ const ACTION_ICONS: Record<string, LucideIcon> = {
   [COMMAND_ACTION_IDS.compactSession]: ChevronsDownUp
 }
 
-function commandIcon(item: CommandItem, theme: string, permission: string): LucideIcon {
+const PERMISSION_COMMANDS = [
+  { mode: 'danger', id: COMMAND_ACTION_IDS.permissionDanger, text: 'permissionToDanger' },
+  { mode: 'all', id: COMMAND_ACTION_IDS.permissionAll, text: 'permissionToAll' },
+  { mode: 'open', id: COMMAND_ACTION_IDS.permissionOpen, text: 'permissionToOpen' }
+] as const
+
+function commandIcon(item: CommandItem, theme: string): LucideIcon {
   if (item.group === 'session' || item.group === 'recent') return MessageSquare
   if (item.group === 'shell') return SquareTerminal
   if (item.group === 'message') return MessageSquareText
@@ -149,7 +154,8 @@ function commandIcon(item: CommandItem, theme: string, permission: string): Luci
   if (item.group === 'file') return FileText
   if (item.group === 'content') return TextSearch
   if (item.id === COMMAND_ACTION_IDS.toggleTheme) return theme === 'dark' ? Sun : Moon
-  if (item.id === COMMAND_ACTION_IDS.permissionMode) return permission === 'all' ? ShieldCheckIcon : ShieldOffIcon
+  const permission = PERMISSION_COMMANDS.find((entry) => entry.id === item.id)
+  if (permission) return runtimeModeIcons[permission.mode]
   if (item.id.startsWith(SETTINGS_COMMAND_PREFIX)) return SlidersHorizontal
   return ACTION_ICONS[item.id] ?? SquarePen
 }
@@ -240,12 +246,12 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate, onAfterClose }: 
         label: text.switchModel,
         keywords: 'model switch provider 模型 切换 换模型'
       },
-      {
-        id: COMMAND_ACTION_IDS.permissionMode,
+      ...PERMISSION_COMMANDS.filter((entry) => entry.mode !== permission).map((entry): CommandItem => ({
+        id: entry.id,
         group: 'action',
-        label: permission === 'all' ? text.permissionToDanger : text.permissionToAll,
-        keywords: 'permission approve unrestricted mode 权限 审批 危险 直接执行 档位'
-      },
+        label: text[entry.text],
+        keywords: 'permission approve unrestricted mode 权限 审批 危险 直接执行 放开 档位'
+      })),
       {
         id: COMMAND_ACTION_IDS.focusSearch,
         group: 'action',
@@ -598,9 +604,13 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate, onAfterClose }: 
           }
         }
       }
-      case COMMAND_ACTION_IDS.permissionMode:
-        requestPermissionMode(permission === 'all' ? 'danger' : 'all')
+      case COMMAND_ACTION_IDS.permissionDanger:
+      case COMMAND_ACTION_IDS.permissionAll:
+      case COMMAND_ACTION_IDS.permissionOpen: {
+        const target = PERMISSION_COMMANDS.find((entry) => entry.id === item.id)
+        if (target) requestPermissionMode(target.mode)
         return { ok: true }
+      }
       case COMMAND_ACTION_IDS.compactSession: {
         onNavigate?.('chat')
         if (!(await store.ensureActivated())) return { ok: false, error: text.activationFailed }
@@ -728,7 +738,7 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate, onAfterClose }: 
                   const index = optionIndex.get(item.id) ?? -1
                   const active = index === safeIndex
                   const aside = item.disabled && item.reason ? item.reason : item.meta
-                  const ItemIcon = commandIcon(item, theme, permission)
+                  const ItemIcon = commandIcon(item, theme)
                   return (
                     <ListRow
                       key={item.id}

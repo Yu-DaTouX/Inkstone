@@ -62,10 +62,12 @@ const describeCall = (agent, manager, toolName = 'Click', params = { arguments: 
   confirmMcpCall(agent.commandHost, manager, 'windows-mcp', toolName, params)
 
 process.stdout.write('\n▌yan mcp call 在自动批准档也要过一次审批\n')
-await check('「不受限制」档不问，直接放行', async () => {
-  const { agent, asked } = makeAgent({ permissionMode: 'all' })
-  await describeCall(agent, fakeManager({ name: 'Click' }))
-  assert.equal(asked.length, 0, 'permissionMode=all 不应弹审批')
+await check('「只拦危险操作」和「全部放开」两档不问，直接放行', async () => {
+  for (const permissionMode of ['all', 'open']) {
+    const { agent, asked } = makeAgent({ permissionMode })
+    await describeCall(agent, fakeManager({ name: 'Click' }))
+    assert.equal(asked.length, 0, `permissionMode=${permissionMode} 不应弹审批`)
+  }
 })
 
 await check('前台操作每次单独确认，拒绝和缺少审批通道均拦截', async () => {
@@ -304,16 +306,18 @@ await check('只读观察不会预先登记控制授权的应用名', async () =
   assert.equal(names.get('panel'), 'Panel')
 })
 
-await check('不受限制档 + 本轮 @电脑：所有电脑操作（含前台）都不审批，前台标志直接放行', async () => {
-  const { call, calls, asked } = cuaHost({ permissionMode: 'all', requested: true })
-  await call('Snapshot', { window: 'Panel' })
-  await call('Click', { label: 1, foreground: true })
-  await call('App', { mode: 'launch', name: 'notepad' })
-  assert.equal(asked.length, 0)
-  assert.deepEqual(calls.map((c) => c.options.foregroundApproved), [true, true, true])
+await check('只拦危险操作档 + 本轮 @电脑、全部放开档模型自发：所有电脑操作（含前台）都不审批，前台标志直接放行', async () => {
+  for (const options of [{ permissionMode: 'all', requested: true }, { permissionMode: 'open' }]) {
+    const { call, calls, asked } = cuaHost(options)
+    await call('Snapshot', { window: 'Panel' })
+    await call('Click', { label: 1, foreground: true })
+    await call('App', { mode: 'launch', name: 'notepad' })
+    assert.equal(asked.length, 0)
+    assert.deepEqual(calls.map((c) => c.options.foregroundApproved), [true, true, true])
+  }
 })
 
-await check('不受限制档 + 模型自发：前台操作按应用审批，读屏不审批', async () => {
+await check('只拦危险操作档 + 模型自发：前台操作按应用审批，读屏不审批', async () => {
   const { call, calls, asked } = cuaHost({ permissionMode: 'all' })
   await call('Click', { label: 1, foreground: true })
   assert.equal(asked.length, 1)

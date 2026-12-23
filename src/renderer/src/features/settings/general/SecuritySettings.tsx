@@ -146,15 +146,15 @@ export function SecuritySettings(): ReactElement {
         <SettingsLine
           settingId="security-permission-mode"
           label={text.securityMode}
-          description={mode === 'all' ? text.securityModeAllDesc : text.securityModeDangerDesc}
-          fill
+          description={{ danger: text.securityModeDangerDesc, all: text.securityModeAllDesc, open: text.securityModeOpenDesc }[mode]}
+          block
           control={
             <SettingsSegmented
               label={text.securityMode}
               value={mode}
               options={PERMISSION_MODES.map((item) => ({
                 value: item,
-                label: item === 'danger' ? text.securityModeDanger : text.securityModeAll,
+                label: t(`permission.label.${item}`),
                 testId: `v3-security-mode-${item}`
               }))}
               onChange={(value) => requestPermissionMode(value)}
@@ -164,12 +164,12 @@ export function SecuritySettings(): ReactElement {
         <SettingsLine
           settingId="security-outside-writes"
           label={text.securityOutside}
-          description={mode === 'all' ? text.securityOutsideDisabled : text.securityOutsideDesc}
+          description={mode === 'danger' ? undefined : text.securityOutsideDisabled}
           control={
             <SettingsSwitch
               label={text.securityOutside}
               checked={outside}
-              disabled={mode === 'all'}
+              disabled={mode !== 'danger'}
               onChange={(on) => void patchSettings({ guardOutsideWrites: on })}
               testId="v3-security-outside"
             />

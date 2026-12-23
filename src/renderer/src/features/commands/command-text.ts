@@ -35,8 +35,9 @@ export interface CommandText {
   openSideBySide: string
   stopSession: string
   switchModel: string
-  permissionToAll: string
   permissionToDanger: string
+  permissionToAll: string
+  permissionToOpen: string
   compactSession: string
   workspaceChanges: string
   workspaceTerminal: string
@@ -105,8 +106,9 @@ const [ZH, EN] = defineLabels<CommandText>({
   openSideBySide: ['并排打开', 'Open side by side'],
   stopSession: ['停止当前会话', 'Stop current session'],
   switchModel: ['切换模型', 'Switch model'],
-  permissionToAll: ['权限：改为全部直接执行', 'Permissions: run everything'],
-  permissionToDanger: ['权限：改为危险操作先问我', 'Permissions: ask before risky actions'],
+  permissionToDanger: ['权限：改为有疑问就问我', 'Permissions: ask when in doubt'],
+  permissionToAll: ['权限：改为只拦危险操作', 'Permissions: stop dangerous actions'],
+  permissionToOpen: ['权限：改为全部放开', 'Permissions: full access'],
   compactSession: ['压缩对话，腾出空间', 'Compact the conversation to free up room'],
   workspaceChanges: ['工作区 · 改动', 'Workspace · Changes'],
   workspaceTerminal: ['工作区 · 终端', 'Workspace · Terminal'],

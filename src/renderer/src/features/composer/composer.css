@@ -873,21 +873,23 @@
     color: var(--fg3);
   }
 
-  .composer-model-menu__switch {
-    min-width: 0;
+  .composer-model-menu__permission .ui-seg__item {
+    flex: none;
+    min-width: 30px;
   }
 
-  .composer-model-menu__switch-label {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--s-6);
-    white-space: nowrap;
+  /* 图标有负外边距，重置样式的 max-width: 100% 会把它压窄 */
+  .composer-model-menu__permission .ui-seg__icon svg {
+    max-width: none;
   }
 
-  .composer-model-menu__switch-icon {
-    width: 14px;
-    height: 14px;
-    color: var(--fg3);
+  /* 只有选中的一档写出名字，其余留图标；名字仍给读屏软件念 */
+  .composer-model-menu__permission .ui-seg__item:not([data-checked]) .ui-seg__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 
   .composer-model-menu__speed .ui-seg__item {
@@ -898,7 +900,7 @@
     flex-basis: calc(4.5em + 48px);
   }
 
-  .composer-model-menu__switch[data-unrestricted] .composer-model-menu__switch-icon {
+  .composer-model-menu__permission [data-checked] svg[data-mode='open'] {
     color: var(--stall-t);
   }
 

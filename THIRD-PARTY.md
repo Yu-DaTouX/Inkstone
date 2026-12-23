@@ -71,6 +71,7 @@
 | [pele](https://github.com/obsidianmd/pele)（Mermaid 渲染） | MIT |
 | [DOMPurify](https://github.com/cure53/DOMPurify) | MPL-2.0 或 Apache-2.0 |
 | [LinkeDOM](https://github.com/WebReflection/linkedom)、`qrcode.react` | ISC |
+| [unbash](https://github.com/webpro-nl/unbash)（命令检查用的 bash 语法解析，打包在 `resources/pi-extensions/generated/unbash.mjs`） | ISC |
 | highlight.js（经 `lowlight`、`rehype-highlight`） | BSD-3-Clause |
 | KaTeX（含字体，按需加载） | MIT |
 | `tar` | BlueOak-1.0.0 |

@@ -250,17 +250,26 @@ try {
     assert.deepEqual(host.terms.get('mine').writes, [])
   })
 
-  await check('批准后照常执行；不受限制档不再询问', async () => {
+  await check('批准后照常执行；只拦危险操作档仍问确定危险的，全部放开档不再询问', async () => {
     const allowed = setup({ allow: true })
     allowed.host.adopt({ id: 'mine', owner: 'sid-a' })
     const ran = await allowed.commands.run('run', { id: 'mine', command: 'reg delete "HKCU\\Software\\InkstoneProbe" /f' })
     assert.equal(allowed.confirms.length, 1)
     assert.equal(ran.summary.state, 'completed')
 
-    const all = setup({ prefs: { mode: 'all', outsideWrites: false, allowRoots: [] } })
+    const all = setup({ allow: true, prefs: { mode: 'all', outsideWrites: false, allowRoots: [] } })
     all.host.adopt({ id: 'mine', owner: 'sid-a' })
     await all.commands.run('run', { id: 'mine', command: 'reg delete "HKCU\\Software\\InkstoneProbe" /f' })
-    assert.equal(all.confirms.length, 0)
+    assert.equal(all.confirms.length, 1)
+
+    const open = setup({ allow: false, prefs: { mode: 'open', outsideWrites: true, allowRoots: [] } })
+    const free = open.host.adopt({ id: 'mine', owner: 'sid-a' })
+    await open.commands.run('run', { id: 'mine', command: 'reg delete "HKCU\\Software\\InkstoneProbe" /f' })
+    await open.commands.run('run', { id: 'mine', command: 'Remove-Item -Recurse -Force C:\\' })
+    await open.commands.run('keys', { id: 'mine', keys: 'up' })
+    free.buffer += 'Remove-Item -Recurse -Force D:\\data'
+    await open.commands.run('keys', { id: 'mine', keys: 'enter' })
+    assert.equal(open.confirms.length, 0, '全部放开档连致命命令和看不见的命令行都不问')
   })
 
   await check('把危险命令拆成两次 write，在回车提交时按整行审批', async () => {
@@ -304,7 +313,6 @@ try {
       await failsWith(commands.run('keys', { id: 'mine', keys: 'enter' }), 'terminal_blocked')
       assert.equal(confirms.length, 1)
       assert.match(confirms[0].detail, /Remove-Item -Recurse -Force D:\\data/)
-      assert.equal(confirms[0].critical === true, mode === 'all')
       await failsWith(commands.run('keys', { id: 'mine', keys: 'enter' }), 'terminal_blocked')
       assert.equal(confirms.length, 2, '被拒后命令行还在，再按回车仍要问')
       assert.deepEqual(term.writes, ['\x1b[A'])

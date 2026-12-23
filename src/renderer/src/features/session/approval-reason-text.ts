@@ -34,6 +34,6 @@ export function localizeApprovalText(text: string, lang: string): string {
   if (lang === 'zh-CN' || !CJK.test(text)) return text
   const exact = EXACT[text]
   if (exact) return exact
-  for (const [zh, en] of PREFIX) if (text.startsWith(zh)) return `${en}${text.slice(zh.length)}`
+  for (const [zh, en] of PREFIX) if (text.startsWith(zh)) return `${en}${text.slice(zh.length).replace(/（删除）$/, ' (delete)')}`
   return text
 }

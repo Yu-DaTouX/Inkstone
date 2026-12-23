@@ -5,7 +5,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { computerServerEntry, mcpServersFile } from './mcp/config'
 import { serializedWrite } from './mcp/write-queue'
-import { mcpCallsAskInMode } from '../shared/mcp-approval'
+import { permissionModeLoosens } from '../shared/approval'
 import type { McpServerConfig } from '../shared/mcp'
 import { WINDOWS_MCP_SERVER_ID } from '../shared/mcp-native'
 import { INTERACTIVE_RESOURCE, sharedResources } from './interactive-resources'
@@ -70,7 +70,7 @@ export function resolveComputerUseInteraction(): void {
 }
 
 export function computerUseModeTightens(before: unknown, next: unknown): boolean {
-  return !mcpCallsAskInMode(before) && mcpCallsAskInMode(next)
+  return permissionModeLoosens(next, before)
 }
 
 export function computerUseStopSync(reason: 'disabled' | 'tightened'): { immediate: true; cancelInFlight: string } {

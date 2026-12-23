@@ -6,6 +6,7 @@ import type { InstallPlugin, InstallServices } from './agent-commands/install-co
 import { createMcpSettingsHost } from './mcp/settings-host'
 import { changeMcpServiceSettings, listMcpServiceSettings } from './mcp/service-settings'
 import { listPackages } from './packages'
+import { getSettings } from './settings'
 import { minecraftPluginAction, minecraftPluginInstalled, runPiPackageAction } from './ipc/packages-ipc'
 import { pluginText, type PluginCatalogView } from '../shared/plugin-catalog'
 import { pick, uiLang } from '../shared/ui-lang'
@@ -58,7 +59,8 @@ export function installServicesFor(deps: InstallServicesDeps, agent: AgentContro
       return runPiPackageAction({ ...request, cwd: current?.cwd ?? '' }, {
         hasBusyCwd: (cwd) => deps.registry()?.hasBusyCwd(cwd, current?.id) === true,
         hasAnyBusy: othersBusy,
-        isKnownProject: deps.isKnownProject
+        isKnownProject: deps.isKnownProject,
+        skipReview: async () => (await getSettings()).permissionMode === 'open'
       })
     },
     refresh: deps.refresh

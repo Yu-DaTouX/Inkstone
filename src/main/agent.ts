@@ -60,7 +60,7 @@ import { piExtensionSkipRetryFailure, type PiExtensionSkip } from '../shared/pi-
 import { piExtensionSkipLaunch, type PiExtensionSkipLaunch } from './pi-extension-skip'
 import type { CapabilityCommandResult, CapabilityHandlers, YanCliEnv } from './capability-server'
 import { CapabilityCommandError, CapabilityServer } from './capability-server'
-import type { ApprovalDecision } from '../shared/approval'
+import type { ApprovalDecision, PermissionMode } from '../shared/approval'
 import {
   type ConsentAnswer,
   type ConsentKeyParts,
@@ -510,7 +510,7 @@ export class AgentController extends EventEmitter {
   private retireApprovals?: (owner: ApprovalOwner) => void
   private rpcInstanceId = ''
   private readonly operations = new SessionOperationGate()
-  private getPermissionMode?: () => Promise<'danger' | 'all'>
+  private getPermissionMode?: () => Promise<PermissionMode>
   private requestSessionMove?: (request: SessionMovePrompt) => Promise<SessionMoveAnswer>
   private switchSpareAccount?: (provider: string, opts?: { refreshFailed?: boolean; failedKey?: string }) => Promise<{ key?: string; label: string; switched: boolean } | null>
   private activeAccountKey?: (provider: string) => Promise<string | undefined>
@@ -562,7 +562,7 @@ export class AgentController extends EventEmitter {
       session: () => ({ sessionId: this.state?.sessionId, sessionFile: this.state?.sessionFile }),
       sessionMover: () => this.requestSessionMove,
       bundledSkills: () => this.bundledSkills,
-      requestApproval: (request: { title: string; message: string; options: string[]; placeholder: string; timeout: number }) => this.requestApprovalChoice(request)
+      requestApproval: (request: { title: string; message: string; options: string[]; placeholder: string; timeout: number; autoAccept?: string }) => this.requestApprovalChoice(request)
     }
   }
   private readonly browserCommands = new BrowserCommands({
@@ -679,7 +679,8 @@ export class AgentController extends EventEmitter {
     installMcp: (request) => runMcpAddFor(this.installHost, request)
   })
 
-  private async requestApprovalChoice(request: { title: string; message: string; options: string[]; packageConsentIds?: string[]; placeholder: string; timeout: number }): Promise<HostUiResponse> {
+  private async requestApprovalChoice({ autoAccept, ...request }: { title: string; message: string; options: string[]; packageConsentIds?: string[]; placeholder: string; timeout: number; autoAccept?: string }): Promise<HostUiResponse> {
+    if (autoAccept !== undefined && (await this.getPermissionMode?.()) === 'open') return { value: autoAccept, confirmed: true }
     let response: HostUiResponse | undefined
     try {
       response = await this.ui.requestHostUi({ method: 'select', purpose: 'approval', ...request })
@@ -903,7 +904,7 @@ export class AgentController extends EventEmitter {
     cancelApprovals?: (owner: ApprovalOwner) => void
     activateApprovals?: (owner: ApprovalOwner) => void
     retireApprovals?: (owner: ApprovalOwner) => void
-    getPermissionMode?: () => Promise<'danger' | 'all'>
+    getPermissionMode?: () => Promise<PermissionMode>
     requestSessionMove?: (request: SessionMovePrompt) => Promise<SessionMoveAnswer>
     switchSpareAccount?: (provider: string, opts?: { refreshFailed?: boolean; failedKey?: string }) => Promise<{ key?: string; label: string; switched: boolean } | null>
     activeAccountKey?: (provider: string) => Promise<string | undefined>

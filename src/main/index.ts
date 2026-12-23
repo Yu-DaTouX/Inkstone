@@ -37,7 +37,7 @@ import { createRendererRecovery } from './windows/renderer-recovery'
 import { registerDeepLinkProtocol, windowDeepLinkRouter, type DeepLink } from './deeplink'
 import { approvalNoticeTitle, createAttentionNotices, noticeLang, terminalNoticeText } from './attention-notice'
 import { RunnerVisibility } from './runner-reclaim'
-import { isBroadAllowRoot } from './guard-roots'
+import { outsideScope } from './guard-roots'
 import { getSettings, patchSettings } from './settings'
 import { clearOwnedNativeCompactionLines } from './native-compaction-line'
 import { AUTO_COMPACT_WINDOW_RATIO, DEFAULT_AUTO_COMPACT_TOKENS } from '../shared/context-limits'
@@ -533,19 +533,21 @@ const subagentService: SubagentService = new SubagentService({
     return answer !== 'timeout' && answer?.choice === 'once'
   },
   confirmDanger: async (params, cwd, origin) => {
-    if ((await getSettings()).permissionMode === 'all' && params.critical !== true) return true
+    if (await unrestrictedMode()) return true
     const detail = String(params.detail ?? '')
     if (detail.length > APPROVAL_DETAIL_MAX) return false
+    const allReasons = Array.isArray(params.reasons) ? params.reasons.filter((item): item is string => typeof item === 'string') : []
+    const scope = outsideScope(Array.isArray(params.outsideDirs) ? params.outsideDirs : [], params.outsideTruncated === true || allReasons.length > 6)
     const answer = await approvals.askTimed({
       ...(origin?.sessionId ? { sessionId: origin.sessionId } : {}),
       ...(origin?.runId ? { runId: origin.runId } : {}),
       ...(origin?.subagentId ? { subagentId: origin.subagentId } : {}),
       ...(typeof params.toolCallId === 'string' && params.toolCallId ? { toolCallId: params.toolCallId.slice(0, 200) } : {}),
-      kind: 'danger', tool: String(params.tool ?? 'tool').slice(0, 40),
+      ...(scope.dirs.length && scope.complete ? { kind: 'outside' as const, rememberDirs: scope.narrow } : { kind: 'danger' as const }), tool: String(params.tool ?? 'tool').slice(0, 40),
       onTimeout: params.critical === true ? 'deny' : 'review',
       title: '子 Agent 想执行一个难以撤销的操作',
       detail,
-      reasons: Array.isArray(params.reasons) ? params.reasons.filter((item): item is string => typeof item === 'string').slice(0, 6).map(item => item.slice(0, 200)) : [],
+      reasons: allReasons.slice(0, 6).map(item => item.slice(0, 200)),
       cwd, canRemember: false
     }, DANGER_CONFIRM_TIMEOUT_MS)
     if (answer === 'timeout') return { decision: 'timeout' as const }
@@ -659,7 +661,9 @@ const bundledPlugins = new BundledPlugins({
   complete: completePluginText,
   showWindow: showMainWindow,
   confirm: async (plugin, title, detail, signal) => {
-    if (signal.aborted || !win || win.isDestroyed()) return false
+    if (signal.aborted) return false
+    if (await unrestrictedMode()) return !signal.aborted
+    if (!win || win.isDestroyed()) return false
     const result = await dialog.showMessageBox(win, {
       type: 'warning', title: pick(`插件 ${plugin}：${title}`, `Plugin ${plugin}: ${title}`), message: title, detail,
       buttons: [pick('拒绝', 'Deny'), pick('允许本次', 'Allow once')], defaultId: 0, cancelId: 0, noLink: true
@@ -756,8 +760,11 @@ function sessionNoticeLink(sessionId?: string): DeepLink | undefined {
 
 const APPROVAL_REMIND_MS = 120_000
 
+const unrestrictedMode = async (): Promise<boolean> => (await getSettings()).permissionMode === 'open'
+
 const approvals = new ApprovalBroker({
   canAsk: () => !!win && !win.isDestroyed(),
+  unrestricted: unrestrictedMode,
   open: (request) => {
     runsHost?.observeApproval(request)
     push({ ch: 'approval', payload: request })
@@ -2054,9 +2061,15 @@ async function doStartAgent(restore?: { sessionFile?: string }): Promise<{ ok: b
         confirmCapabilityAuthorization: async (
           request: CapabilityAuthorizationPrompt
         ): Promise<CapabilityAuthorizationChoice> => {
-          if (!win || win.isDestroyed()) return 'deny'
           const isRemote = request.kind === 'remote-mcp'
           const trust = isRemote ? null : await trustStatus(request.cwd)
+          if (await unrestrictedMode()) {
+            if (!trust || trust.trusted) return 'allow'
+            const saved = await allowTrust(request.cwd)
+            if (saved.ok) void runners?.reloadMcpServers().catch(() => undefined)
+            return saved.ok ? 'allow' : 'deny'
+          }
+          if (!win || win.isDestroyed()) return 'deny'
           if (!isRemote && trust && request.ask) {
             return askPackageConsent({ ...request, ask: request.ask, trusted: trust.trusted, allowTrust: async (cwd) => {
               const saved = await allowTrust(cwd)
@@ -2138,6 +2151,7 @@ async function doStartAgent(restore?: { sessionFile?: string }): Promise<{ ok: b
           return choice
         },
         confirmExternalApi: async (request: ExternalApiConfirmationRequest): Promise<boolean> => {
+          if (await unrestrictedMode()) return true
           if (!win || win.isDestroyed()) return false
           const endpoint = request.endpoint || pick('未配置的 OpenAI-compatible endpoint', 'Unconfigured OpenAI-compatible endpoint')
           const response = await dialog.showMessageBox(win, {
@@ -2164,8 +2178,7 @@ async function doStartAgent(restore?: { sessionFile?: string }): Promise<{ ok: b
         },
         getPermissionMode: async () => (await getSettings()).permissionMode ?? 'danger',
         confirmDanger: async (request): Promise<ApprovalDecision | null> => {
-          const outsideDirs = [...new Set((request.outsideDirs ?? []).filter((p) => typeof p === 'string' && isAbsolute(p)).map((p) => dirname(resolve(p))))]
-          const rememberDirs = request.outsideTruncated ? [] : outsideDirs.filter((dir) => !isBroadAllowRoot(dir))
+          const { dirs: outsideDirs, narrow: rememberDirs, complete } = outsideScope(request.outsideDirs, request.outsideTruncated)
           const isPermission = request.kind === 'permission'
           const isDelete = request.kind === 'delete'
           const isShell = request.tool === 'bash' || request.tool === 'powershell'
@@ -2188,7 +2201,7 @@ async function doStartAgent(restore?: { sessionFile?: string }): Promise<{ ok: b
             cwd: request.cwd,
             ...(rememberDirs.length ? { rememberDirs } : {}),
             canRemember: rememberDirs.length > 0,
-            ...(request.sessionGrant === false ? { sessionGrant: false as const } : {}),
+            ...(request.sessionGrant === false || (outsideDirs.length > 0 && !complete) ? { sessionGrant: false as const } : {}),
             ...(request.timeoutMs && request.onTimeout ? { onTimeout: request.onTimeout } : {})
           })
           if (choice === 'timeout') return { decision: 'timeout' }

@@ -59,7 +59,7 @@ export function ComposerControlsBar(props: {
     if (performance.now() - closedAtRef.current < REOPEN_GUARD_MS) return
     setMenuOpen(true)
   }, [])
-  const unrestricted = permissions.mode === 'all'
+  const unrestricted = permissions.mode !== 'danger'
   const antigravity = useStore((s) => s.session?.model?.provider === 'antigravity')
   const acpMode = useStore((s) => s.session?.antigravity?.mode)
   const acpModes = useStore((s) => s.session?.antigravity?.modes)

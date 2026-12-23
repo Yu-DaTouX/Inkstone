@@ -25,6 +25,8 @@ interface Waiter {
 
 export interface ApprovalBrokerDeps {
   canAsk(): boolean
+  /** 全部放开档：所有审批直接当作允许，不出卡片 */
+  unrestricted?(): Promise<boolean>
   open(request: ApprovalRequest): void
   close(id: string, sessionId?: string): void
   update?(request: ApprovalRequest): void
@@ -72,7 +74,12 @@ export class ApprovalBroker {
     return true
   }
 
-  private open(input: ApprovalAskInput, signal?: AbortSignal, timeoutMs?: number): Promise<ApprovalOutcome> {
+  private async open(input: ApprovalAskInput, signal?: AbortSignal, timeoutMs?: number): Promise<ApprovalOutcome> {
+    if (this.deps.unrestricted && !signal?.aborted && await this.deps.unrestricted()) return signal?.aborted ? null : { choice: 'once' }
+    return this.openCard(input, signal, timeoutMs)
+  }
+
+  private openCard(input: ApprovalAskInput, signal?: AbortSignal, timeoutMs?: number): Promise<ApprovalOutcome> {
     if (signal?.aborted || !this.deps.canAsk()) return Promise.resolve(null)
     const scope = scopeOf(input)
     if (this.ledger.isCurrent(scope, input.owner) && this.grants.allows(scope, input)) return Promise.resolve({ choice: 'once' })

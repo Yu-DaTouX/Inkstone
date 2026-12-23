@@ -1,12 +1,12 @@
 import { pick } from '../../shared/ui-lang'
-import { APPROVAL_DETAIL_MAX, APPROVAL_TARGETS_MAX, DANGER_CONFIRM_TIMEOUT_MS, type ApprovalDecision, type ApprovalOwner } from '../../shared/approval'
+import { APPROVAL_DETAIL_MAX, APPROVAL_TARGETS_MAX, DANGER_CONFIRM_TIMEOUT_MS, type ApprovalDecision, type ApprovalOwner, type PermissionMode } from '../../shared/approval'
 import type { CapabilityCommandResult } from '../capability-server'
 import type { DangerConfirmPrompt } from '../agent'
 import type { ModelReviewReceiptInput } from '../approval-log'
 
 export interface DangerConfirmHost {
   cwd(): string
-  permissionMode(): Promise<'danger' | 'all' | undefined>
+  permissionMode(): Promise<PermissionMode | undefined>
   confirmDanger(request: DangerConfirmPrompt): Promise<ApprovalDecision | null>
   approvalOwner(): ApprovalOwner
   recordDangerReview?(review: ModelReviewReceiptInput): void
@@ -40,7 +40,7 @@ export function runDangerReviewCommand(host: Pick<DangerConfirmHost, 'recordDang
 
 export async function runDangerConfirmCommand(host: DangerConfirmHost, params: Record<string, unknown>, origin?: { cwd: string | null }): Promise<CapabilityCommandResult> {
   const critical = params.critical === true
-  if ((await host.permissionMode()) === 'all' && !critical) return { summary: { kind: 'danger-confirm', allowed: true, decision: 'auto' } }
+  if ((await host.permissionMode()) === 'open') return { summary: { kind: 'danger-confirm', allowed: true, decision: 'auto' } }
   const tool = typeof params.tool === 'string' ? params.tool.slice(0, 40) : 'tool'
   const detail = typeof params.detail === 'string' ? params.detail : ''
   if (detail.length > APPROVAL_DETAIL_MAX) return { summary: { kind: 'danger-confirm', allowed: false, decision: 'no-answer', reason: `审批内容有 ${detail.length} 字，超过 ${APPROVAL_DETAIL_MAX} 字，无法完整展示给用户确认。请缩短内容或分步执行` } }

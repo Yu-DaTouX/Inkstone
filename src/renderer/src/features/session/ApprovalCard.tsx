@@ -5,7 +5,7 @@ import { useStore } from '../../state/store'
 import { isModalOpen } from '../../lib/modalLayer'
 import { formatCountdown } from '../../../../shared/ui-timeout'
 import { localizeApprovalText } from './approval-reason-text'
-import { approvalBindsCommand, approvalHeadline, approvalSessionGrantable, type ApprovalAnswerIdentity, type ApprovalChoice, type ApprovalRequest } from '../../../../shared/approval'
+import { approvalBindsCommand, approvalGrantsFolders, approvalHeadline, approvalSessionGrantable, type ApprovalAnswerIdentity, type ApprovalChoice, type ApprovalRequest } from '../../../../shared/approval'
 import { Button, Kbd } from '../../ui'
 import { Card, CardActions, CardBody, CardCode, CardHead, CardMeta, CardStatus, CardTitle } from '../../ui/Card'
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from '../../ui-coss/menu'
@@ -313,7 +313,7 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
       id: 'session',
       icon: 'message',
       label: t(command ? (foreign ? 'approval.sessionCommandThere' : 'approval.sessionCommand') : foreign ? 'approval.sessionThere' : 'approval.session'),
-      description: t(command ? 'approval.sessionCommandDesc' : foreign ? 'approval.sessionThereDesc' : 'approval.sessionDesc'),
+      description: t(command ? 'approval.sessionCommandDesc' : approvalGrantsFolders(current) ? 'approval.sessionFoldersDesc' : foreign ? 'approval.sessionThereDesc' : 'approval.sessionDesc'),
       ...(command ? { title: t('approval.sessionCommandTip') } : {}),
       run: () => answer('session')
     })

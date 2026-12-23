@@ -48,6 +48,7 @@ import type { CapabilityRunOptions } from './agent'
 import { dangerReviewOf } from './agent-commands/danger-confirm'
 import { AUTO_COMPACT_WINDOW_RATIO, DEFAULT_AUTO_COMPACT_TOKENS } from '../shared/context-limits'
 import type { ModelReviewReceiptInput } from './approval-log'
+import type { PermissionMode } from '../shared/approval'
 import {
   applyPatch,
   cleanupWorkspace as removeWorkspace,
@@ -347,7 +348,7 @@ export interface SubagentOptions {
     signal?: AbortSignal
   ): Promise<boolean | SubagentDangerAnswer>
   approveAntigravity?(request: { detail: string; title: string }, cwd: string, origin: SubagentApprovalOrigin, signal: AbortSignal): Promise<boolean>
-  dangerPrefs?(): Promise<{ mode: 'danger' | 'all'; outsideWrites: boolean; allowRoots: string[] }>
+  dangerPrefs?(): Promise<{ mode: PermissionMode; outsideWrites: boolean; allowRoots: string[] }>
   recordDangerReview?(review: ModelReviewReceiptInput, origin?: SubagentApprovalOrigin): void
   resolveModelApi?(label: string, origin: { sessionId?: string; runId?: string }): Promise<string | undefined>
   pruneHistory?(): boolean | Promise<boolean>

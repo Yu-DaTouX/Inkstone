@@ -5,7 +5,7 @@ import {
 import type { RemoteClient } from '../api/client'
 
 const groups = {
-  permissionMode: ['执行权限', '危险操作先问我', '全部直接执行'],
+  permissionMode: ['执行权限', '有疑问就问我', '只拦危险操作', '全部放开'],
   responseDetail: ['回复详略', '简洁', '标准', '详细'],
   thinkingDisplay: ['思考显示', '摘要', '实时更新']
 } as const
@@ -56,13 +56,13 @@ export function HostPreferences({ client }: { client: RemoteClient }): ReactElem
   const choose = (key: keyof RemotePreferences, value: PreferenceChange['value']): void => {
     if (!settings || busy || pending || settings[key] === value) return
     const change = { key, value, expected: settings[key] }
-    if (needsPreferenceConfirmation(key, value)) setPending(change)
+    if (needsPreferenceConfirmation(key, value, settings[key])) setPending(change)
     else void save(change)
   }
 
   const toggle = (key: keyof typeof toggles): ReactElement | null => {
     if (!settings) return null
-    const disabled = (key === 'guardOutsideWrites' && settings.permissionMode === 'all') ||
+    const disabled = (key === 'guardOutsideWrites' && settings.permissionMode !== 'danger') ||
       (key === 'keepAwakeOnBattery' && !settings.keepAwakeWhileWorking)
     return (
       <label key={key} className="rw-pref-toggle">
@@ -93,13 +93,15 @@ export function HostPreferences({ client }: { client: RemoteClient }): ReactElem
         {toggle('guardOutsideWrites')}
         {pending && <div className="rw-pref-confirm" role="alert" data-testid="remote-pref-confirm">
           <div>{pending.key === 'permissionMode'
-            ? '切换后，砚可以直接执行危险命令和修改项目外文件，不再等待审批。确认对所有会话生效？'
+            ? pending.value === 'open'
+              ? '切换后，所有会话里的任何操作都不再询问，包括删除整个磁盘、读取账号与 Key、安装插件。确认全部放开？'
+              : '切换后，看不懂的命令和修改项目外文件不再询问，只拦确定危险的操作。确认对所有会话生效？'
             : '关闭后，砚写入项目外文件时不再单独询问。确认关闭？'}</div>
           <div className="rw-pref-group">
             <button type="button" className="v3w-btn sm" onClick={() => setPending(null)}>取消</button>
             <button type="button" className="v3w-btn sm danger" onClick={event => {
               if (event.detail <= 1) void save({ ...pending, confirmed: true })
-            }}>{pending.key === 'permissionMode' ? '确认全部直接执行' : '确认关闭'}</button>
+            }}>{pending.key === 'permissionMode' ? pending.value === 'open' ? '确认全部放开' : '确认切换' : '确认关闭'}</button>
           </div>
         </div>}
         <details>

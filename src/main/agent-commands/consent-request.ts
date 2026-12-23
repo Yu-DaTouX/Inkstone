@@ -1,6 +1,6 @@
 import { hostname } from 'node:os'
 import { CapabilityCommandError, type CapabilityCommandResult } from '../capability-server'
-import type { ApprovalOwner } from '../../shared/approval'
+import { normalizePermissionMode, type ApprovalOwner, type PermissionMode } from '../../shared/approval'
 import {
   consentFeedbackSummary,
   consentVerdict,
@@ -13,7 +13,7 @@ import type { ToolConsentPrompt } from '../agent'
 
 export interface ConsentRequestHost {
   cwd(): string
-  permissionMode(): Promise<'danger' | 'all' | undefined>
+  permissionMode(): Promise<PermissionMode | undefined>
   confirmToolConsent(request: ToolConsentPrompt): Promise<ConsentAnswer | null>
   approvalOwner(): ApprovalOwner
 }
@@ -24,7 +24,7 @@ export async function runConsentRequestCommand(host: ConsentRequestHost, params:
   const parts = normalized.parts
   const purpose = typeof params.purpose === 'string' ? params.purpose.trim().slice(0, 500) : ''
   const declaredDanger = params.dangerous === true || params.dangerous === 'true'
-  if ((!declaredDanger && !dangerCategoryOf(parts)) || (await host.permissionMode()) === 'all') {
+  if ((!declaredDanger && !dangerCategoryOf(parts)) || normalizePermissionMode(await host.permissionMode()) !== 'danger') {
     return { summary: { kind: 'consent', allowed: true, decision: 'auto', reason: 'permission-mode' } }
   }
   const verdict = consentVerdict(parts)

@@ -7,6 +7,7 @@ import { CapabilityCommandError, type CapabilityCommandResult } from './capabili
 import { safeTerminalCut } from './terminal-registry'
 import { buildTerminalNotice, type TerminalNoticeState } from '../shared/host-notice-text'
 import { pick } from '../shared/ui-lang'
+import type { PermissionMode } from '../shared/approval'
 import type { TerminalJob } from '../shared/terminal-jobs'
 import { addTerminalJob, terminalJob, updateTerminalJob } from './terminal-jobs'
 import type { TerminalSessionInfo, TerminalSnapshot, TerminalStartOptions, TerminalStartResult, TerminalStream, TerminalAgentPhase } from './terminal'
@@ -527,10 +528,8 @@ export async function renderTerminalText(raw: string, cols: number, context = ''
 }
 
 export interface DangerRules {
-  detectDanger(toolName: string, input: { command: string }, cwd: string, options?: { base?: string | null }): string[]
-  outsideWrites(toolName: string, input: { command: string }, cwd: string, prefs: unknown): string[]
+  dangerReasons(toolName: string, input: { command: string }, cwd: string, prefs: unknown): { critical: string[]; reasons: string[]; outside: string[] }
   shellLocationAfter(command: string, base: string | null, toolName?: string): string | null
-  criticalDanger?(toolName: string, input: { command: string }, cwd: string, options?: { base?: string | null }): string[]
   criticalBlockReason?(reasons: string[], why: string): string
 }
 
@@ -551,7 +550,7 @@ export function loadDangerRules(): Promise<DangerRules | null> {
     if (!path) return null
     try {
       const mod = (await import(/* @vite-ignore */ pathToFileURL(path).href)) as Partial<DangerRules>
-      return typeof mod.detectDanger === 'function' && typeof mod.outsideWrites === 'function' && typeof mod.shellLocationAfter === 'function' ? (mod as DangerRules) : null
+      return typeof mod.dangerReasons === 'function' && typeof mod.shellLocationAfter === 'function' ? (mod as DangerRules) : null
     } catch {
       return null
     }
@@ -560,7 +559,7 @@ export function loadDangerRules(): Promise<DangerRules | null> {
 }
 
 export interface TerminalGuardPrefs {
-  mode: 'danger' | 'all'
+  mode: PermissionMode
   outsideWrites: boolean
   allowRoots: string[]
 }
@@ -949,15 +948,19 @@ export class TerminalAgentCommands {
     // 用户在 less、vim 里按过方向键也会留下记号；提示符后面是空的就说明没有残留的命令
     const edits = planUnseenEdits(carried === 'agent' || (carried === 'user' && !looksLikePrompt(line)), data)
     if (!edits.submitted) return edits.pending
+    const { mode } = await this.host.prefs()
+    this.ensureOpen(id)
+    if (mode === 'open') {
+      terminalLocations.set(id, null)
+      return edits.pending
+    }
     // 同一次按键里既翻历史又回车，审批卡上还看不到将要执行的命令；先让它把命令行显示出来
     if (planUnseenEdits(false, data.replaceAll('\t', '')).submitted) {
       throw new CapabilityCommandError('terminal_split_keys', 'History, completion and cursor keys cannot be sent together with Enter. Send them without Enter first, check the command line shown in the result, then send Enter; or run the full command with yan terminal run.')
     }
-    const { mode } = await this.host.prefs()
-    this.ensureOpen(id)
     const reason = pick('回车会执行翻历史、补全或改动过的命令行，无法事先检查内容', 'Enter would run a command line changed by history, completion or cursor edits, so it cannot be checked first')
     const base = terminalLocations.get(id)
-    const answer = await this.ctx.confirm({ detail: carried ? line : `${line}\n${data.replace(/\r/g, '\n')}`.trim(), reasons: [reason], outsideDirs: [], cwd: base === undefined ? stream.info.cwd || this.ctx.cwd() : base, ...(mode === 'all' ? { critical: true } : {}) })
+    const answer = await this.ctx.confirm({ detail: carried ? line : `${line}\n${data.replace(/\r/g, '\n')}`.trim(), reasons: [reason], outsideDirs: [], cwd: base === undefined ? stream.info.cwd || this.ctx.cwd() : base })
     this.ensureOpen(id)
     if (!answer.allowed) {
       const why = answer.feedback ? `The user declined this operation and said: ${answer.feedback}` : 'The user did not approve it'
@@ -981,31 +984,19 @@ export class TerminalAgentCommands {
       const root = this.ctx.cwd()
       const tracked = terminalLocations.get(stream.info.id)
       const base = tracked === undefined ? stream.info.cwd || root : tracked
-      if (prefs.mode === 'all' && rules?.criticalDanger) {
-        const tool = shellToolName(stream.info)
-        const reasons = rules.criticalDanger(tool, { command }, root, { base })
-        if (reasons.length > 0) {
-          const answer = await this.ctx.confirm({ detail: command, reasons, outsideDirs: [], cwd: base, critical: true })
-          this.ensureOpen(stream.info.id)
-          if (!answer.allowed) {
-            const why = answer.feedback ? `The user declined this operation and said: ${answer.feedback}` : 'The user did not approve it'
-            throw new CapabilityCommandError('terminal_blocked', rules.criticalBlockReason?.(reasons, why) ?? `Blocked: ${reasons.join('; ')}. ${why}.`)
-          }
-        }
-      }
-      if (prefs.mode !== 'all') {
+      if (prefs.mode !== 'open') {
         if (!rules) throw new CapabilityCommandError('terminal_guard_unavailable', '危险命令检查不可用，暂不执行写入终端的命令')
-        const tool = shellToolName(stream.info)
-        const outside = rules.outsideWrites(tool, { command }, root, { ...prefs, base })
-        const reasons = [...new Set([...rules.detectDanger(tool, { command }, root, { base }), ...outside.map((target) => `写入项目之外的路径：${target}`)])]
+        const { critical, reasons: found, outside } = rules.dangerReasons(shellToolName(stream.info), { command }, root, { ...prefs, base })
+        const reasons = [...new Set([...critical, ...found])]
         if (reasons.length > 0) {
-          const answer = await this.ctx.confirm({ detail: command, reasons, outsideDirs: outside, cwd: base })
+          const answer = await this.ctx.confirm({ detail: command, reasons, outsideDirs: outside, cwd: base, ...(critical.length ? { critical: true } : {}) })
           this.ensureOpen(stream.info.id)
           if (!answer.allowed) {
-            const why = answer.feedback ? `The user declined this operation and said: ${answer.feedback}` : 'The user declined this operation'
+            const why = answer.feedback ? `The user declined this operation and said: ${answer.feedback}` : critical.length ? 'The user did not approve it' : 'The user declined this operation'
             throw new CapabilityCommandError(
               'terminal_blocked',
-              `High-risk operation not confirmed by the user: ${reasons.join('; ')}. ${why}. Do not retry this operation or reach the same result by another route. If the run continues, work only on authorized steps that do not depend on it. Report the skipped step and any remaining blocker.`
+              (critical.length ? rules.criticalBlockReason?.(critical, why) : undefined) ??
+                `High-risk operation not confirmed by the user: ${reasons.join('; ')}. ${why}. Do not retry this operation or reach the same result by another route. If the run continues, work only on authorized steps that do not depend on it. Report the skipped step and any remaining blocker.`
             )
           }
         }
