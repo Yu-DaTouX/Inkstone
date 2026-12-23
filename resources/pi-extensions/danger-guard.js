@@ -1545,6 +1545,54 @@ function pipedCriticalTargets(cmd, targets, upstream, recursive) {
   return listing.targets.map((target) => (listing.children ? `${target.replace(/[\\/]+$/, '')}/*` : target))
 }
 
+// 命令行装的技能不经过砚的内容审查，装上后下个会话就会加载，所以和砚自己的装卸一样必须由人批准
+const SKILL_INSTALL_REASON = '从命令行安装技能，绕过砚的内容审查：'
+// 值是会带进新内容的子命令，null 表示这个工具只做安装；list、find、check、remove 之类不问
+const SKILL_INSTALLERS = new Map([
+  ['skills', new Set(['add', 'a', 'install', 'i', 'experimental_install', 'update', 'upgrade', 'sync', 'experimental_sync'])],
+  ['add-skill', null],
+  ['openskills', new Set(['install', 'i', 'update'])],
+  ['clawhub', new Set(['install', 'update'])],
+  ['clawdhub', new Set(['install', 'update'])]
+])
+const PACKAGE_RUNNERS = new Set(['npx', 'pnpx', 'bunx', 'npm', 'pnpm', 'yarn', 'bun', 'corepack'])
+const PACKAGE_RUN_WORDS = new Set(['exec', 'x', 'dlx', 'npm', 'pnpm', 'yarn'])
+const RUNNER_SWITCHES = /^(?:-y|--yes|-q|--quiet|--silent|--no-install|--)$/
+
+function packageName(word) {
+  return bareName(word.replace(/^npm:/i, '')).replace(/(?:\.git)?(?:#.*)?$/, '').replace(/(.)@.*$/, '$1')
+}
+
+function skillInstallOf(tool, words) {
+  const rest = words[0] === '--' ? words.slice(1) : words
+  const actions = SKILL_INSTALLERS.get(tool)
+  if (actions && !actions.has(rest.find((word) => !word.startsWith('-')))) return ''
+  const end = rest.indexOf('--')
+  const flags = end < 0 ? rest : rest.slice(0, end)
+  if (flags.some((word) => word === '-h' || word === '--help')) return ''
+  // 只有 skills 认 --list（列出仓库里的技能、不安装），别的工具会忽略它照样装
+  if ((tool === 'skills' || tool === 'add-skill') && flags.some((word) => word === '-l' || word === '--list')) return ''
+  return [tool, ...rest].join(' ')
+}
+
+function skillInstall({ head, args }) {
+  const name = head.replace(/\.(?:cmd|ps1|bat)$/, '')
+  const words = args.map(bare)
+  if (SKILL_INSTALLERS.has(name)) return skillInstallOf(name, words)
+  if (name === 'gh') return /^skills?$/.test(words[0]) && ['install', 'update'].includes(words[1]) && !words.includes('--help') ? ['gh', ...words].join(' ') : ''
+  if (!PACKAGE_RUNNERS.has(name)) return ''
+  for (let at = 0; at < words.length; at++) {
+    const tool = words[at].startsWith('-') ? '' : packageName(words[at])
+    const flag = words[at - 1] ?? ''
+    const found = SKILL_INSTALLERS.has(tool) ? skillInstallOf(tool, words.slice(at + 1))
+      : flag === '-c' || flag === '--call' ? skillInstall(commandOf(words[at])) : ''
+    if (found) return found
+    // 走到真正要跑的包为止：选项、选项的值和 exec / dlx 之后的第一个词才是它
+    if (!words[at].startsWith('-') && !PACKAGE_RUN_WORDS.has(words[at]) && !(flag.startsWith('-') && !flag.includes('=') && !RUNNER_SWITCHES.test(flag))) return ''
+  }
+  return ''
+}
+
 function scanCritical(command, reasons, depth, cwd, start, dialect = 'posix', outer) {
   const { live, bodies } = splitHeredocs(command, dialect)
   if (depth < MAX_SHELL_DEPTH) {
@@ -1595,6 +1643,8 @@ function scanCritical(command, reasons, depth, cwd, start, dialect = 'posix', ou
       }
     }
     const plain = commandOf(segment)
+    const install = skillInstall(plain)
+    if (install) reasons.push(`${SKILL_INSTALL_REASON}${install.slice(0, 160)}`)
     const encoded = encodedPowerShell(plain)
     if (encoded === '') reasons.push('PowerShell 编码命令无法解读，无法排除删除关键位置')
     else if (encoded !== null) {
@@ -1868,6 +1918,9 @@ export const CRITICAL_TIMEOUT_NOTE = 'Nobody answered, so it was declined. Do no
 export function criticalBlockReason(reasons, why, options = {}) {
   if (reasons.every((reason) => reason.startsWith(CREDENTIAL_REASON))) {
     return `Blocked: ${reasons.join('; ')}. Access to model credentials stored by Inkstone or pi requires user approval. ${why}. ${BLOCKED_ACTION_GUIDANCE}`
+  }
+  if (reasons.every((reason) => reason.replace(/^在 \S+ 上：/, '').startsWith(SKILL_INSTALL_REASON))) {
+    return `Blocked: ${reasons.join('; ')}. Skills installed from the command line skip Inkstone's content check, so the user must approve them. ${why}. ${BLOCKED_ACTION_GUIDANCE}${options.timedOut ? ` ${CRITICAL_TIMEOUT_NOTE}` : ''} If the user still wants this skill, \`yan capabilities discover\` and \`yan capabilities acquire\` check its files first and ask the user.`
   }
   // 超时拒绝时让模型接着做别的，不要停下整个回合等人
   const next = options.timedOut
@@ -3305,7 +3358,7 @@ export default function dangerGuardExtension(pi) {
       seenSubagentUserTurn = prefs.subagentUserTurn
       resetCounters()
     }
-    // 致命操作（删根目录、家目录、工作目录及其上级，抹盘，读模型凭据）在前两档都必须由人批准：
+    // 致命操作（删根目录、家目录、工作目录及其上级，抹盘，读模型凭据）和命令行装技能在前两档都必须由人批准：
     // 没人应答就拒绝，不交给模型自审，也不停下本回合
     const askCritical = async (critical, reasons, outsideDirs = []) => {
       if (criticalTimeouts >= REVIEW_STREAK_LIMIT) return { block: true, reason: criticalBlockReason(critical, 'The user has left several of these requests unanswered, so it was declined without asking', { timedOut: true }) }

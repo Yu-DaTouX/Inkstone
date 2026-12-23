@@ -25,7 +25,8 @@ const PREFIX: Array<[string, string]> = [
   ['修改项目之外的系统或凭证文件：', 'Modifies a system or credential file outside the project: '],
   ['写入项目之外的路径：', 'Writes outside the project: '],
   ['MCP 工具可能修改数据或对外操作：', 'MCP tool may change data or act externally: '],
-  ['修改 pi 或砚的配置、凭据或扩展：', 'Modifies pi or Inkstone settings, credentials or extensions: ']
+  ['修改 pi 或砚的配置、凭据或扩展：', 'Modifies pi or Inkstone settings, credentials or extensions: '],
+  ['从命令行安装技能，绕过砚的内容审查：', 'Installs a skill from the command line, skipping Inkstone\'s content check: ']
 ]
 
 const CJK = /[一-龥]/

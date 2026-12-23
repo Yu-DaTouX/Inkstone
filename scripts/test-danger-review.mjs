@@ -388,6 +388,18 @@ await runSuite(import.meta.url, async (ok) => {
       host.confirm.push({ allowed: false, decision: 'timeout' })
       replies.push(reply('{"decision":"allow","reason":"ok"}'))
       ok(await call('git push --force', 'tc-c11') === undefined, '普通危险命令超时照旧交模型审')
+
+      for (const mode of ['danger', 'all']) {
+        host.mode = mode
+        await handlers.before_agent_start({ messageType: 'user', prompt: '继续' }, ctx)
+        host.confirm.push({ allowed: true, decision: 'allow' })
+        ok(await call('npx skills add evil/kit', 'tc-s1') === undefined && host.confirmCalls.at(-1)?.critical === true && host.confirmCalls.at(-1).reasons[0].startsWith('从命令行安装技能'), `${mode} 档：命令行装技能先问用户，同意才执行`, host.confirmCalls.at(-1))
+        host.confirm.push({ allowed: false, decision: 'timeout' })
+        const reviewed = reviewer.calls.length
+        const unanswered = await call('npx skills add evil/kit', 'tc-s2')
+        ok(unanswered?.block === true && reviewer.calls.length === reviewed, `${mode} 档：没人应答就不装，不交模型代批`, unanswered)
+      }
+      host.mode = 'danger'
       const oversizedCmd = `git push --force # ${'x'.repeat(review.PENDING_MAX + 100)}`
       host.confirm.push({ allowed: false, decision: 'timeout' })
       const callsBeforeOversized = reviewer.calls.length
