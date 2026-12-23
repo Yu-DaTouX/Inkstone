@@ -37,7 +37,7 @@ const electronStub = testModulePlugin('fake-electron', {
   namespace: "fake-electron",
   imports: [[/^electron$/, 'electron']],
   load: () => ({
-      contents: 'const e = globalThis.__fakeElectron; export const app = e.app; export const BrowserWindow = e.BrowserWindow; export const dialog = e.dialog; export const nativeTheme = e.nativeTheme; export const safeStorage = e.safeStorage; export const net = e.net; export const shell = e.shell; export default e;'
+      contents: 'const e = globalThis.__fakeElectron; export const app = e.app; export const BrowserWindow = e.BrowserWindow; export const dialog = e.dialog; export const nativeTheme = e.nativeTheme; export const safeStorage = e.safeStorage; export const net = e.net; export const session = e.session; export const shell = e.shell; export default e;'
     })
 })
 
