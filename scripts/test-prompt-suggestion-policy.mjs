@@ -84,6 +84,15 @@ for (const message of ["Unsupported value: 'reasoning.effort'", "reasoning.effor
 }
 {
   const h = harness()
+  for (const text of ['NONE', 'NONE', '为什么命中率下降了？ | 40', '修复一下这个问题 | 45', '先看看预览 | 35', 'NONE']) {
+    await h.run(reply(text))
+  }
+  assert.deepEqual(h.shown, ['为什么命中率下降了？', '修复一下这个问题', '先看看预览'])
+  assert.deepEqual(h.metrics.map(m => m.outcome), ['none', 'none', 'published', 'published', 'published', 'none'])
+  assert.equal(h.calls.length, 6, '不为弃答额外重试，也不因连续弃答跳过后续回合')
+}
+{
+  const h = harness()
   await h.run(reply('提交吧 | 90'))
   await h.run(reply('提交吧 | 10'))
   await h.run(reply('谢谢 | 80'))

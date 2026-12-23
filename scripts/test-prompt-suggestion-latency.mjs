@@ -4,7 +4,7 @@ import { appendFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'no
 import { join, resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { setTimeout as wait } from 'node:timers/promises'
-import { createPromptSuggestion, isCredentialLike } from '../resources/pi-extensions/prompt-suggestion.js'
+import { createPromptSuggestion, isCredentialLike, SUGGESTION_MARKER, suggestionInstruction } from '../resources/pi-extensions/prompt-suggestion.js'
 import { loadUserPhrases } from '../resources/pi-extensions/user-phrases.js'
 
 const root = await mkdtemp(resolve('node_modules/.prompt-latency-'))
@@ -111,10 +111,10 @@ for (const [api, id, payload] of providers) {
   assert.equal(calls.length, 1)
   const predictionPayload = JSON.stringify(calls[0].payload)
   assert.match(predictionPayload, /合入主线吧/)
-  assert.match(predictionPayload, /Predict the one concrete action/)
+  const instruction = suggestionInstruction(assistant.content[0].text)
+  assert.ok(predictionPayload.includes(JSON.stringify(instruction).slice(1, -1)), `${api}: 预测请求应带完整回复和决策规则`)
   assert.match(predictionPayload, /A prediction is never authorization/)
-  assert.match(predictionPayload, /Output NONE when several actions are equally plausible/)
-  assert.doesNotMatch(JSON.stringify(payload), /Predict the one concrete action/)
+  assert.ok(!JSON.stringify(payload).includes(SUGGESTION_MARKER), '原请求不携带预测指令')
   if (api.startsWith('google-')) assert.equal(calls[0].payload.config.toolConfig.functionCallingConfig.mode, 'NONE')
   assert.deepEqual(shown, [])
   await finish()
@@ -136,7 +136,7 @@ for (const [api, id, payload] of providers) {
   start(); await message(); await finish()
   assert.equal(loads, 1)
   assert.doesNotMatch(JSON.stringify(calls.at(-1).payload), /合入主线吧/)
-  assert.match(JSON.stringify(calls.at(-1).payload), /Predict the one concrete action/)
+  assert.ok(JSON.stringify(calls.at(-1).payload).includes(SUGGESTION_MARKER))
   assert.deepEqual(shown, ['提交吧', '提交吧'])
   console.log(`${api}: preload, early request, publish gate, cancellation and memory isolation passed`)
 }
