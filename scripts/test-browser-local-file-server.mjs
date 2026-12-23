@@ -3,6 +3,7 @@ import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { request } from 'node:http'
+import { connect } from 'node:net'
 
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -68,6 +69,15 @@ await withTestDir('inkstone-local-file-server-', async (dir) => {
     }).on('error', reject).end()
   })
   ok(status === 200, '中断之后服务仍能正常响应', status)
+
+  const rawStatus = await new Promise((resolve, reject) => {
+    const socket = connect({ host: new URL(entry).hostname, port: Number(new URL(entry).port) }, () => socket.write('GET // HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n'))
+    let text = ''
+    socket.on('data', (chunk) => { text += chunk })
+    socket.on('end', () => resolve(text.split(' ')[1]))
+    socket.on('error', reject)
+  })
+  ok(rawStatus === '400', '畸形请求路径返回 400 而不是让进程抛错', rawStatus)
 
   await closeAllLocalFileServers()
   const refused = await new Promise((resolve) => {

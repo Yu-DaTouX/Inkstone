@@ -78,7 +78,7 @@ export function buildRebasePairs(input: RebaseDataRootInput): RebasePrefixPair[]
 }
 
 export function rebaseString(value: string, pairs: readonly RebasePrefixPair[]): string {
-  if (!value || !pairs.length) return value
+  if (!value || !pairs.length || /[\r\n\t\0]/.test(value)) return value
   const normalized = slash(value)
   const key = normalizeMatchKey(normalized)
   for (const pair of pairs) {

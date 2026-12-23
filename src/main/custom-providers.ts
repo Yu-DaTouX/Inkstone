@@ -431,8 +431,9 @@ export async function testCustomProviderBillable(opts: {
   const { spawn } = await import('node:child_process')
   return await new Promise<CustomProviderTestResult>((resolve) => {
     const child = spawn(
-      opts.piBin,
+      process.execPath,
       [
+        opts.piBin,
         '--print',
         '--no-session',
         '--model',
@@ -440,10 +441,11 @@ export async function testCustomProviderBillable(opts: {
         '只回复两个字：收到'
       ],
       {
-        env: { ...process.env, PI_CODING_AGENT_DIR: PI_AGENT_DIR },
+        env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', PI_CODING_AGENT_DIR: PI_AGENT_DIR },
         windowsHide: true
       }
     )
+    child.stdin?.end()
     let stdout = ''
     let stderr = ''
     const timer = setTimeout(() => {

@@ -227,10 +227,10 @@ export async function runGitActionTests(ok, modules) {
 
   const eq = (got, want, label) => ok(JSON.stringify(got) === JSON.stringify(want), label, j(got, want))
 
-  eq(buildStageArgs(['a.txt', 'b c.txt']), ['add', '--', 'a.txt', 'b c.txt'], '暂存：带 -- 终止符（含空格的路径与选项注入）')
+  eq(buildStageArgs(['a.txt', 'b c.txt']), ['--literal-pathspecs', 'add', '--', 'a.txt', 'b c.txt'], '暂存：带 -- 终止符（含空格的路径与选项注入）')
   eq(buildStageAllArgs(), ['add', '-A'], '全部暂存含未跟踪与删除')
-  eq(buildUnstageArgs(['a.txt'], true), ['reset', '--quiet', 'HEAD', '--', 'a.txt'], '取消暂存（有 HEAD）')
-  eq(buildUnstageArgs(['a.txt'], false), ['rm', '--cached', '--quiet', '--', 'a.txt'], '取消暂存（无首提交 → 不能用 reset）')
+  eq(buildUnstageArgs(['a.txt'], true), ['--literal-pathspecs', 'reset', '--quiet', 'HEAD', '--', 'a.txt'], '取消暂存（有 HEAD）')
+  eq(buildUnstageArgs(['a.txt'], false), ['--literal-pathspecs', 'rm', '--cached', '--quiet', '--', 'a.txt'], '取消暂存（无首提交 → 不能用 reset）')
   eq(buildUnstageAllArgs(true), ['reset', '--quiet', 'HEAD'], '全部取消暂存（有 HEAD）')
   ok(buildUnstageAllArgs(false).includes('--ignore-unmatch'), '全部取消暂存（无首提交）：ignore-unmatch 防「没匹配到」报错')
   ok(!buildCommitArgs('x').includes('--no-verify'), '提交**不**跳过 hook（方案 §5.2 的硬要求）')

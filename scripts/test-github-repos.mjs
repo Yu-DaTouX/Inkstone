@@ -66,6 +66,8 @@ for (const url of ['https://github.com/demo/ledger.git', 'ssh://git@github.com/d
   assert.equal(checked.ok, true, url)
   assert.equal(checked.name, url.includes('ledger') ? 'ledger' : 'b')
 }
+assert.equal(repos.validateCloneUrl('https://github.com/jesseduffield/lazygit.git').name, 'lazygit')
+assert.equal(repos.validateCloneUrl('https://github.com/a/gitar').name, 'gitar')
 for (const url of ['file:///etc/passwd', '/tmp/repo', 'C:\\repo', './repo', '--upload-pack=calc', '-oProxyCommand=x', 'ext::sh -c id', 'https://user:token@github.com/a/b', 'https://github.com/a', 'http://github.com/a/b', 'https://github.com/a/b?x=1', 'git@github.com:a', 'https://github.com/a/b c', '', 42]) {
   assert.equal(repos.validateCloneUrl(url).ok, false, String(url))
 }

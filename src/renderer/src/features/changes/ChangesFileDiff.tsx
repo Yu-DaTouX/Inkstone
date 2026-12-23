@@ -51,6 +51,7 @@ export const ChangesFileDiff = memo(function ChangesFileDiff(props: ChangesFileD
   const origin = useMemo(() => resolvePatchSource(item.path, entry), [item.path, entry])
   const hasBody = origin.kind !== 'binary' && origin.kind !== 'too-large'
   const open = expanded || !hasBody
+  const loadedFor = useRef('')
 
   useEffect(() => {
     if (origin.kind === 'inline') {
@@ -71,7 +72,10 @@ export const ChangesFileDiff = memo(function ChangesFileDiff(props: ChangesFileD
       return
     }
     let alive = true
-    setState({ kind: 'loading' })
+    const identity = JSON.stringify([cwd, item.path, request, origin.kind])
+    const refresh = loadedFor.current === identity
+    loadedFor.current = identity
+    setState((previous) => (refresh && previous.kind === 'patch' ? previous : { kind: 'loading' }))
     const run = (): Promise<ChangesPatch> => loader(cwd, item.path, { scope: request, images: origin.kind === 'image' })
     schedule(run)
       .then((value) => {

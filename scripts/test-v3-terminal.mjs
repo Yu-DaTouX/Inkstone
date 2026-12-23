@@ -779,6 +779,24 @@ async function runTerminalLifecycle() {
   }
 
 
+  {
+    const h = harness({ adopt: 'none' })
+    h.controller.setOwner(owner(), true)
+    await until(() => h.calls.start.length === 1)
+    h.seed('fresh-N', 'key-A')
+    h.resolveStart(0, snapshot('fresh-N'))
+    await until(() => h.calls.attach.length === 1)
+    h.resolveAttach('fresh-N', snapshot('fresh-N'))
+    await until(() => h.controller.getState().phase === 'ready')
+    h.controller.setOwner(owner({ generation: 1 }), true)
+    await until(() => h.calls.attach.length === 2)
+    h.resolveAttach('fresh-N', snapshot('fresh-N'))
+    await until(() => h.controller.getState().phase === 'ready')
+    assert.equal(h.calls.start.length, 1, '运行实例换代后重新连回原终端，不新建 shell')
+    assert.equal(h.controller.getState().terminalId, 'fresh-N')
+    console.log('  lifecycle：换代后本地标签连回原终端 ✓')
+  }
+
   console.log('v3 终端生命周期：隐藏不新建 / 迟到 PTY 清理 / 残留 view 清空检查通过')
 }
 

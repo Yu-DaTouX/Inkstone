@@ -23,6 +23,7 @@ export function lineCommentLabel(labels: LineCommentLabels, range: LineCommentRa
 export function LineCommentCard({
   range,
   body,
+  note,
   labels,
   onChange,
   onSave,
@@ -30,6 +31,7 @@ export function LineCommentCard({
 }: {
   range: LineCommentRange
   body: string
+  note?: string
   labels: LineCommentLabels
   onChange: (body: string) => void
   onSave: () => void
@@ -41,6 +43,7 @@ export function LineCommentCard({
       <div className="v3-line-comment-head">
         <MessageSquare size={12} aria-hidden />
         <span>{label}</span>
+        {note ? <span className="v3-line-comment-hint">{note}</span> : null}
       </div>
       <TextArea
         className="v3-line-comment-field"

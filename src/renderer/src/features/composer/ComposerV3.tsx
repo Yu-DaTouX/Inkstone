@@ -767,7 +767,7 @@ export function ComposerV3(): JSX.Element {
         footerLeading={
           <>
             <AttachButton onFiles={attachments.addFiles} />
-            <VoiceButton onText={appendVoiceText} scope={sessionId ?? undefined} />
+            <VoiceButton onText={appendVoiceText} scope={draftKey || undefined} />
           </>
         }
         controls={<ComposerModelControls />}

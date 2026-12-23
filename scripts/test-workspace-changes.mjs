@@ -413,6 +413,28 @@ export async function runGitWorkspaceChangesTests(ok, mod) {
       JSON.stringify(untrackedDelFile)
     )
 
+    repo.write('scratch-then-commit.txt', 'scratch\n')
+    const untrackedCommitted = await endGitSnapshotFor(mod, repo.root, () => {
+      repo.commit('commit the untracked file')
+    })
+    ok(
+      !untrackedCommitted?.files.some((f) => f.path === 'scratch-then-commit.txt' && f.status === 'deleted'),
+      '未跟踪文件被提交（内容不变）→ 不再误报 deleted',
+      JSON.stringify(untrackedCommitted?.files)
+    )
+
+    repo.run(['config', 'core.autocrlf', 'true'])
+    repo.write('crlf.txt', 'a\nb\n')
+    repo.commit('lf blob')
+    repo.write('crlf.txt', 'a\r\nb\r\nc\r\n')
+    const crlfCommitted = await endGitSnapshotFor(mod, repo.root, () => {
+      repo.run(['add', 'crlf.txt'])
+      repo.run(['commit', '-q', '-m', 'crlf'])
+    })
+    const crlfFile = crlfCommitted?.files.find((f) => f.path === 'crlf.txt')
+    ok(!crlfFile || crlfFile.status !== 'modified' || (crlfFile.added ?? 0) <= 1, 'autocrlf：只差换行不算整篇改写', JSON.stringify(crlfFile))
+    repo.run(['config', 'core.autocrlf', 'false'])
+
     repo.run(['rm', '-q', 'keep.txt'])
     const recreated = await endGitSnapshotFor(mod, repo.root, () => {
       repo.write('keep.txt', 'brand-new-content\n')

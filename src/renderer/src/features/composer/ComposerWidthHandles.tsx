@@ -34,7 +34,7 @@ function measureWidthCeiling(shell: HTMLElement): number {
 export function ComposerWidthHandles(): JSX.Element {
   const t = useT()
   const saved = useStore((s) => sanitizeStreamWidth(s.settings?.streamWidth)) ?? tokens.size.chat
-  const dragRef = useRef<{ side: Side; startX: number; startWidth: number; ceiling: number; width: number; frame: number } | null>(null)
+  const dragRef = useRef<{ side: Side; startX: number; startWidth: number; ceiling: number; width: number; frame: number; previous: string } | null>(null)
   const [dragging, setDragging] = useState(false)
 
   const persist = (width: number | undefined): void => {
@@ -50,8 +50,9 @@ export function ComposerWidthHandles(): JSX.Element {
     document.documentElement.dataset.splitterDragging = '1'
     const ceiling = measureWidthCeiling(shell)
     const startWidth = Math.min(ceiling, Math.round(shell.getBoundingClientRect().width))
+    const previous = document.documentElement.style.getPropertyValue('--size-chat')
     document.documentElement.style.setProperty('--size-chat', `${startWidth}px`)
-    dragRef.current = { side, startX: event.clientX, startWidth, ceiling, width: startWidth, frame: 0 }
+    dragRef.current = { side, startX: event.clientX, startWidth, ceiling, width: startWidth, frame: 0, previous }
     document.body.style.cursor = 'ew-resize'
     setDragging(true)
   }
@@ -77,6 +78,11 @@ export function ComposerWidthHandles(): JSX.Element {
     delete document.documentElement.dataset.splitterDragging
     document.body.style.cursor = ''
     setDragging(false)
+    if (drag.width === drag.startWidth) {
+      if (drag.previous) document.documentElement.style.setProperty('--size-chat', drag.previous)
+      else document.documentElement.style.removeProperty('--size-chat')
+      return
+    }
     document.documentElement.style.setProperty('--size-chat', `${drag.width}px`)
     if (drag.width !== saved) persist(drag.width)
   }

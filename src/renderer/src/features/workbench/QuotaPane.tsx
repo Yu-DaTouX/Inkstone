@@ -26,6 +26,7 @@ import { AntigravityQuotaPaneSection } from './AntigravityQuota'
 import { QuotaEmail } from './QuotaEmail'
 import { QuotaMeter } from './QuotaMeter'
 import type { QuotaPaneProps } from './types'
+import './workbench.css'
 
 const sourceKey = (source: AccountQuotaSource): MessageKey => `acct.source.${source}` as MessageKey
 const GROUP_KEYS = new Set(['openai-codex', 'anthropic', 'google'])

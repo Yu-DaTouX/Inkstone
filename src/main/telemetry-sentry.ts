@@ -12,6 +12,7 @@ import {
   featuresFromIpc,
   telemetryErrorKey,
   type ErrorBudgetState,
+  scrubEvent,
   scrubUserText,
   telemetryModelAttrs,
   type TelemetryFeedbackRequest,
@@ -24,7 +25,6 @@ import type { TelemetryDeps } from './telemetry'
 // DSN 只决定事件投递到哪个项目，按 Sentry 约定可以公开写进客户端。
 const SENTRY_DSN = 'https://db35e7e4695c2b04b9259b1ce8c35c16@o4512597832564736.ingest.us.sentry.io/4512597838856192'
 const RENDERER_ERROR_LIMIT = 30
-const SCRUB_MAX_DEPTH = 12
 const MAX_BREADCRUMBS = 100
 // 轮询频道每秒都在调，同一频道短时间内只记一次，免得把出错前的操作挤出缓冲区。
 const IPC_BREADCRUMB_GAP_MS = 60_000
@@ -95,15 +95,6 @@ function envelopeIsFeedback(envelope: Envelope): boolean {
   return envelope[1].some((item) => (item[0] as { type?: string }).type === 'feedback')
 }
 
-function scrubValue(value: unknown, scrub: (text: string) => string, depth: number): unknown {
-  if (typeof value === 'string') return scrub(value)
-  if (depth >= SCRUB_MAX_DEPTH || !value || typeof value !== 'object') return value
-  if (Array.isArray(value)) return value.map((item) => scrubValue(item, scrub, depth + 1))
-  const out: Record<string, unknown> = {}
-  for (const [key, item] of Object.entries(value)) out[key] = scrubValue(item, scrub, depth + 1)
-  return out
-}
-
 function markUnhandled(event: Event): Event {
   for (const value of event.exception?.values ?? []) value.mechanism = { type: 'onerror', handled: false }
   return event
@@ -121,10 +112,7 @@ function scrubIntegration(): Integration {
   return {
     name: 'InkstoneScrub',
     processEvent(event: Event): Event {
-      // 硬件上下文只清路径：密钥规则会把「Microsoft Basic Render Driver」这类设备名误判成凭据。
-      const { contexts, ...rest } = event
-      const next = scrubValue(rest, full, 0) as Event
-      if (contexts) next.contexts = scrubValue(contexts, paths, 0) as Event['contexts']
+      const next = scrubEvent(event, full, paths) as Event
       delete next.server_name
       return next
     }

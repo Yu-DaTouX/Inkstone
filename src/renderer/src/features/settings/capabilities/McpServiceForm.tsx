@@ -19,6 +19,7 @@ export function McpServiceForm({ snapshot, initialScope, onSave, onCancel, busy 
   const [error, setError] = useState('')
   const [pasting, setPasting] = useState(false)
   const [pasteNote, setPasteNote] = useState('')
+  const [pasteWarn, setPasteWarn] = useState('')
   const [pasteText, setPasteText] = useState('')
   const fill = (raw: string): boolean => {
     const parsed = parseMcpPaste(raw)
@@ -30,6 +31,7 @@ export function McpServiceForm({ snapshot, initialScope, onSave, onCancel, busy 
     setUrl(parsed.url)
     setEnv(Object.keys(parsed.env).length ? JSON.stringify(parsed.env, null, 1).replace(/\n\s*/g, ' ') : '')
     const label = parsed.name || parsed.command || parsed.url
+    setPasteWarn(parsed.hasHeaders ? text.pasteHeaders : '')
     setPasteNote(parsed.count > 1 ? text.pastedMany.replace('{n}', String(parsed.count)).replace('{name}', label) : text.pasted.replace('{name}', label))
     setPasting(false)
     setError('')
@@ -38,6 +40,7 @@ export function McpServiceForm({ snapshot, initialScope, onSave, onCancel, busy 
   // 先试剪贴板；读不到或不是 MCP 配置时给一个框手动粘贴
   const paste = (): void => {
     setPasteNote('')
+    setPasteWarn('')
     void navigator.clipboard.readText().then((clip) => { if (!fill(clip)) setPasting(true) }).catch(() => setPasting(true))
   }
   const ready = !busy && !!name.trim() && !!(transport === 'local' ? command.trim() : url.trim())
@@ -62,6 +65,7 @@ export function McpServiceForm({ snapshot, initialScope, onSave, onCancel, busy 
       {pasteNote ? <Done testId="mcp-paste-note">{pasteNote}</Done> : <span />}
       <Button type="button" variant="outline" size="sm" disabled={busy} onClick={paste} data-testid="mcp-paste">{text.paste}</Button>
     </div>
+    {pasteWarn ? <Warn testId="mcp-paste-headers">{pasteWarn}</Warn> : null}
     {pasting ? <SettingsSubLine label={text.paste} fill control={ <TextBox label={text.pastePrompt} value={pasteText} rows={4} disabled={busy} testId="mcp-paste-box" placeholder={'{\n  "mcpServers": {\n    "name": { "command": "npx", "args": ["-y", "@scope/mcp"] }\n  }\n}'} onChange={(value) => { setPasteText(value); if (fill(value)) setPasteText('') }} />} /> : null}
     {pasting && pasteText.trim() && !parseMcpPaste(pasteText) ? <Warn>{text.pasteInvalid}</Warn> : null}
     <SettingsSubLine label={text.name} fill control={<Input size="sm" aria-label={text.name} value={name} onValueChange={setName} disabled={busy} autoFocus />} />

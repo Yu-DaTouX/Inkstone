@@ -154,7 +154,7 @@ export function useRightPanelAdapter(input: RightPanelAdapterInput): RightPanelA
   const texts = usePanelTexts()
   const labels = useSurfaceLabelContext(owner, entry.surfaces)
   const settings = useStore((state) => state.settings)
-  const actions = useLauncherActions(owner, input.onPick)
+  const actions = useLauncherActions(owner, input.onPick, entry.open)
   const menu = usePanelMenu()
   const pickTool = input.onPick
   const shortcutText = input.shortcutText

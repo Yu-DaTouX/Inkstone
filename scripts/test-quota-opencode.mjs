@@ -87,6 +87,19 @@ await runSuite(import.meta.url, async (ok, compile) => {
     globalThis.__opencodeQuotaKey = 'go-account-b'
     const otherAccount = await quota.providerQuotaWithFallback('opencode-go')
     ok(otherAccount.error === 'HTTP 503' && !otherAccount.windows && !otherAccount.staleError, 'Go 实时用量换 Key 不借用另一账号的缓存')
+    const realFetch = globalThis.fetch
+    try {
+      globalThis.__opencodeQuotaKey = 'or-account-a'
+      globalThis.fetch = async () => Response.json({ data: { total_credits: 10, total_usage: 4 } })
+      await quota.providerQuotaWithFallback('openrouter')
+      globalThis.fetch = async () => new Response('{}', { status: 503 })
+      ok((await quota.providerQuotaWithFallback('openrouter')).staleError === 'HTTP 503', '同一 Key 失败时沿用上次余额')
+      globalThis.__opencodeQuotaKey = 'or-account-b'
+      const other = await quota.providerQuotaWithFallback('openrouter')
+      ok(!!other.error && !other.staleError && other.remaining === undefined, '换 Key 后失败不显示另一账号的余额')
+    } finally {
+      globalThis.fetch = realFetch
+    }
   } finally {
     delete globalThis.__opencodeQuotaKey
     delete globalThis.__opencodeQuotaFetch

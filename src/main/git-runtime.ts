@@ -209,21 +209,36 @@ async function download(
     if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`)
     const hash = createHash('sha256')
     const out = createWriteStream(file)
+    let writeError: Error | null = null
+    let wake: (() => void) | null = null
+    out.on('error', (error) => {
+      writeError = error
+      wake?.()
+    })
     let received = 0
     try {
       const reader = response.body.getReader()
       for (;;) {
+        if (writeError) throw writeError
         const { done, value } = await reader.read()
         if (done) break
         arm()
         hash.update(value)
         received += value.byteLength
         onBytes(received)
-        if (!out.write(value)) await new Promise<void>((resolve) => out.once('drain', () => resolve()))
+        if (!out.write(value) && !writeError) {
+          await new Promise<void>((resolve) => {
+            wake = resolve
+            out.once('drain', resolve)
+          })
+          wake = null
+        }
       }
     } finally {
-      await new Promise<void>((resolve) => out.end(() => resolve()))
+      if (writeError) out.destroy()
+      else await new Promise<void>((resolve) => out.end(() => resolve()))
     }
+    if (writeError) throw writeError
     if (received !== expected.size) throw new Error(pick(`大小不符（${received} / ${expected.size}）`, `Size mismatch (${received} / ${expected.size})`))
     if (hash.digest('hex') !== expected.sha256) throw new Error(pick('SHA-256 校验失败', 'SHA-256 verification failed'))
   } finally {

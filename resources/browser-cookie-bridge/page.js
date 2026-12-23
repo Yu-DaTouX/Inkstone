@@ -76,7 +76,7 @@ function yanObserve(attr, frameKey, limit) {
     if (style.visibility === 'hidden' || style.display === 'none') continue
     let ref = el.getAttribute(attr)
     if (!ref || !pattern.test(ref)) {
-      globalThis.__yanRefSeq = (globalThis.__yanRefSeq || 0) + 1
+      globalThis.__yanRefSeq = (globalThis.__yanRefSeq || Math.floor(Math.random() * 1e9)) + 1
       ref = `${frameKey}${globalThis.__yanRefSeq}`
       el.setAttribute(attr, ref)
     }

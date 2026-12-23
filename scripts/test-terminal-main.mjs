@@ -590,6 +590,17 @@ async function runTerminalSessions() {
       mod.disposeTerminals()
     }
 
+    {
+      const missing = join(dir, 'no-such-dir')
+      const before = children.length
+      const strict = mod.startTerminalDetailed({ cwd: missing, strictCwd: true, fallbackCwd: dir, owner: 'strict-owner' })
+      eq(strict.ok, false, 'D-12：strictCwd 且目录不存在时启动失败')
+      eq(children.length, before, 'D-12：失败时未拉起 PTY，也不回退到别的目录')
+      const lax = mod.startTerminalDetailed({ cwd: missing, fallbackCwd: dir, owner: 'strict-owner' })
+      ok(lax.ok && lax.snapshot.cwd === dir, 'D-12：未设 strictCwd 时仍回退到 fallbackCwd')
+      mod.disposeTerminals()
+    }
+
     console.log(`test-terminal-sessions: ${checks.length} 项断言通过`)
   } finally {
     delete globalThis.__terminalFakePty

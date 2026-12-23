@@ -68,7 +68,7 @@ export function validateAction(value: unknown): GhPrFailure | null {
       if (typeof value.event !== 'string' || !['COMMENT', 'APPROVE', 'REQUEST_CHANGES'].includes(value.event) || !text(value.body, 65_536)) return invalid()
       // 与评审对话框一致：通过可不写总评；评论/要求修改须有总评或至少一条行内评论
       if (value.event !== 'APPROVE' && !value.body.trim() && !(Array.isArray(value.comments) && value.comments.length > 0)) return invalid()
-      if (value.comments !== undefined && (!Array.isArray(value.comments) || value.comments.length > 100 || !value.comments.every(c => record(c) && text(c.path, 1024, false) && !c.path.startsWith('/') && !c.path.includes('\\') && !c.path.split('/').some(part => part === '..' || part === '.') && !/^[a-z]:/i.test(c.path) && Number.isSafeInteger(c.line) && Number(c.line) > 0 && typeof c.side === 'string' && ['LEFT', 'RIGHT'].includes(c.side) && inlineRange(c) && text(c.body, 65_536, false)))) return invalid()
+      if (value.comments !== undefined && (!Array.isArray(value.comments) || value.comments.length > 100 || !value.comments.every(c => record(c) && text(c.path, 1024, false) && !c.path.startsWith('/') && !c.path.includes('\\') && !c.path.split('/').some(part => part === '..' || part === '.') && !/^[a-z]:/i.test(c.path) && Number.isSafeInteger(c.line) && Number(c.line) > 0 && typeof c.side === 'string' && ['LEFT', 'RIGHT'].includes(c.side) && inlineRange(c) && (c.commitId === undefined || typeof c.commitId === 'string' && /^[0-9a-f]{40,64}$/.test(c.commitId)) && text(c.body, 65_536, false)))) return invalid()
       return null
     case 'ready': case 'draft': case 'close': case 'reopen': case 'checkout': case 'delete-branch': return null
     default: return invalid()

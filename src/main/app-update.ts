@@ -154,6 +154,7 @@ export function registerAppUpdate(
     try { options.onChange?.() } catch {}
   }
   let downloadVersion: string | undefined
+  let recheckingDownloaded = false
   let verifyRun = 0
   const fail = (stage: AppUpdateFailedStage, raw: string): void => {
     downloadVersion = undefined
@@ -182,6 +183,7 @@ export function registerAppUpdate(
       updater.on('error', (error) => {
         const message = error instanceof Error ? error.message : String(error)
         logUpdate(`updater-error phase=${state.phase} ${errorDetail(error)}`)
+        if (recheckingDownloaded && state.phase === 'downloaded') return
         fail(state.phase === 'downloading' ? 'download' : state.phase === 'downloaded' ? 'install' : 'check', message)
       })
       updater.on('download-progress', (progress) => { if (downloadVersion) state.percent = progress.percent })
@@ -630,7 +632,8 @@ export function registerAppUpdate(
       const latest = release.tag_name.replace(/^v/i, '')
       if (compareAppVersions(latest, pending) <= 0 || !feedReady(release)) return snapshot()
       const updater = await getUpdater()
-      const result = await updater.checkForUpdates()
+      recheckingDownloaded = true
+      const result = await updater.checkForUpdates().finally(() => { recheckingDownloaded = false })
       const feedVersion = result?.updateInfo?.version
       if (result?.isUpdateAvailable === false || feedVersion !== latest) {
         logUpdate(`recheck-disagrees release=${latest} feed=${feedVersion ?? '?'}`)

@@ -9,6 +9,7 @@ const stubs = {
     export const sessionsToDelete = async (path) => globalThis.__del.extra.map((p) => ({ path: p }))
     export const deleteSession = async (path, current) => {
       globalThis.__del.log.push(['delete', path, current ?? null])
+      if (globalThis.__del.missing && path.toLowerCase().split(String.fromCharCode(92)).join('/').endsWith(globalThis.__del.missing)) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
       if (globalThis.__del.failOn && path.toLowerCase().split(String.fromCharCode(92)).join('/').endsWith(globalThis.__del.failOn)) throw new Error('磁盘错误')
       return 'token:' + path
     }
@@ -101,6 +102,13 @@ await withTestDir('inkstone-session-delete-', async (dir) => {
   assert.equal(result.ok, false, '回滚部分失败仍然报失败')
   assert.match(result.error, /恢复失败|撤销令牌/, '说明部分会话恢复失败')
   assert.equal(result.undoToken.toLowerCase(), 'token:c:/s/one.jsonl', '只保留没恢复成功的令牌供重试')
+
+  reset()
+  globalThis.__del.missing = 'one.jsonl'
+  fixture = makeHost({ chain })
+  result = await deleteSessionChain(fixture.host, 'C:/s/two.jsonl')
+  assert.equal(result.ok, true, '链里缺失的旧段不拦住整条删除')
+  assert.equal(result.undoToken.split('|').length, 2, '只为实际删除的段生成撤销令牌')
 
   console.log('session-delete: 当前会话保护、链整体删除、失败回滚、撤销令牌通过')
 })

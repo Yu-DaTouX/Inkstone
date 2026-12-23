@@ -4,6 +4,9 @@ export function browserResource(sessionId: string): string {
   return `browser-session:${sessionId}`
 }
 
+// 动作返回后才开始的下载（页面脚本延迟触发）仍归该动作的发起者
+const DOWNLOAD_OWNER_GRACE_MS = 8_000
+
 export interface UserHandoff {
   reason: string
   sessionId: string
@@ -14,6 +17,7 @@ export interface UserHandoff {
 export class BrowserSessionControl {
   private readonly handoffs = new Map<string, UserHandoff>()
   private readonly owners = new Map<string, string>()
+  private readonly graceOwners = new Map<string, { owner: string; until: number }>()
   private readonly downloadStarts = new Map<string, { name: string; at: number }>()
   private readonly agentSessions = new Set<string>()
   private paused = new Set<string>()
@@ -34,6 +38,8 @@ export class BrowserSessionControl {
   }
 
   request(key: string, request: { reason?: string; sessionId?: string; external?: boolean }): void {
+    if (request.sessionId) this.graceOwners.delete(request.sessionId)
+    this.graceOwners.delete(key)
     this.handoffs.set(key, { reason: request.reason ?? '', sessionId: request.sessionId ?? '', at: Date.now(), external: request.external === true })
   }
 
@@ -57,9 +63,25 @@ export class BrowserSessionControl {
     for (const [key, handoff] of this.handoffs) if (handoff.external) this.handoffs.delete(key)
   }
 
-  setOwner(sessionId: string, owner?: string): void {
-    if (owner) this.owners.set(sessionId, owner)
-    else this.owners.delete(sessionId)
+  setOwner(sessionId: string, owner?: string, now = Date.now()): void {
+    if (owner) {
+      this.owners.set(sessionId, owner)
+      this.graceOwners.delete(sessionId)
+      return
+    }
+    const previous = this.owners.get(sessionId)
+    this.owners.delete(sessionId)
+    if (previous) this.graceOwners.set(sessionId, { owner: previous, until: now + DOWNLOAD_OWNER_GRACE_MS })
+  }
+
+  downloadOwner(sessionId: string, now = Date.now()): string | undefined {
+    const active = this.owners.get(sessionId)
+    if (active) return active
+    const grace = this.graceOwners.get(sessionId)
+    if (!grace) return undefined
+    if (grace.until >= now) return grace.owner
+    this.graceOwners.delete(sessionId)
+    return undefined
   }
 
   owner(sessionId: string): string | undefined {
@@ -92,6 +114,7 @@ export class BrowserSessionControl {
   forget(sessionId: string): void {
     this.handoffs.delete(sessionId)
     this.owners.delete(sessionId)
+    this.graceOwners.delete(sessionId)
     this.downloadStarts.delete(sessionId)
     this.agentSessions.delete(sessionId)
   }
@@ -99,6 +122,7 @@ export class BrowserSessionControl {
   clear(): void {
     this.handoffs.clear()
     this.owners.clear()
+    this.graceOwners.clear()
     this.downloadStarts.clear()
     this.agentSessions.clear()
   }

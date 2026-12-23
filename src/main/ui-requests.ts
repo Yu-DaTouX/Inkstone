@@ -39,12 +39,13 @@ export function remoteNeedsDesktop(request: Pick<ExtensionUiRequest, 'method' | 
 }
 
 export class UiRequests {
-  constructor(private readonly host: UiRequestsHost) {}
+  constructor(private readonly host: UiRequestsHost, private readonly piGraceMs = 1500) {}
 
   readonly seen = new Set<string>()
   readonly pending = new Set<string>()
   readonly payloads = new Map<string, ExtensionUiRequest>()
   private readonly pendingHostUi = new Map<string, PendingHostUi>()
+  private readonly piExpiry = new Map<string, ReturnType<typeof setTimeout>>()
 
   requestHostUi(request: {
     method: 'select' | 'input'
@@ -207,6 +208,28 @@ export class UiRequests {
     const payload = { ...req, id, method, sensitive: Boolean(req.sensitive) } as unknown as ExtensionUiRequest
     if (id) this.payloads.set(id, payload)
     this.host.push({ ch: 'ui-request', payload })
+    const timeout = Number(req.timeout)
+    if (id && Number.isFinite(timeout) && timeout > 0) this.trackPiExpiry(id, timeout)
+  }
+
+  // pi 自己按 timeout 取默认值继续，不会通知宿主；这里只同步待答状态，不替 pi 作答
+  private trackPiExpiry(id: string, timeout: number): void {
+    this.clearPiExpiry(id)
+    const timer = setTimeout(() => {
+      this.piExpiry.delete(id)
+      if (!this.pending.has(id)) return
+      this.pending.delete(id)
+      this.payloads.delete(id)
+      this.host.push({ ch: 'ui-resolved', payload: { id, by: 'timeout' } })
+    }, Math.min(timeout, 2 ** 31 - 2000) + this.piGraceMs)
+    timer.unref?.()
+    this.piExpiry.set(id, timer)
+  }
+
+  private clearPiExpiry(id: string): void {
+    const timer = this.piExpiry.get(id)
+    if (timer) clearTimeout(timer)
+    this.piExpiry.delete(id)
   }
 
   pendingUiRequests(): ExtensionUiRequest[] {
@@ -257,7 +280,7 @@ export class UiRequests {
         written = false
       }
       if (!written) return { ok: false, code: wasPending ? 'pi_down' : 'not_pending' }
-      if (res.id) this.pending.delete(res.id)
+      if (res.id) { this.pending.delete(res.id); this.clearPiExpiry(res.id) }
     }
     if (res.id) this.payloads.delete(res.id)
     if (wasPending) this.host.push({ ch: 'ui-resolved', payload: { id: res.id, by } })
@@ -269,6 +292,7 @@ export class UiRequests {
     this.pending.clear()
     this.payloads.clear()
     this.seen.clear()
+    for (const id of [...this.piExpiry.keys()]) this.clearPiExpiry(id)
   }
 
   rejectPendingHostUi(reason: string): void {
@@ -279,7 +303,7 @@ export class UiRequests {
       this.pendingHostUi.delete(id)
       this.pending.delete(id)
       this.payloads.delete(id)
-      this.host.push({ ch: 'ui-resolved', payload: { id, by: 'timeout' } })
+      this.host.push({ ch: 'ui-resolved', payload: { id, by: 'discarded' } })
       pending.reject(error)
     }
   }
@@ -287,8 +311,9 @@ export class UiRequests {
   discardPending(): void {
     for (const id of [...this.pending]) {
       this.payloads.delete(id)
-      this.host.push({ ch: 'ui-resolved', payload: { id, by: 'timeout' } })
+      this.host.push({ ch: 'ui-resolved', payload: { id, by: 'discarded' } })
     }
     this.pending.clear()
+    for (const id of [...this.piExpiry.keys()]) this.clearPiExpiry(id)
   }
 }

@@ -193,6 +193,7 @@ const [ZH, EN] = defineLabels({
   commentPlaceholder: ['写下评论…', 'Add a comment…'],
   commentHint: ['回车加入输入框，Shift+回车换行', 'Enter adds it to the prompt, Shift+Enter for a new line'],
   commentCancelText: ['取消', 'Cancel'],
+  commentMoved: ['原代码已变', 'Code changed'],
   commentSave: ['加入输入框', 'Add to prompt'],
   commentCancel: ['取消评论', 'Cancel comment'],
   remoteImagesBlocked: ['{count} 张远程图片已拦截', 'Remote images blocked: {count}'],

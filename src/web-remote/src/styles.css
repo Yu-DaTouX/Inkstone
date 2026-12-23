@@ -1090,3 +1090,8 @@
 .rw-composer .t3-model-trigger__label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rw-speed span { display: inline-flex; align-items: center; gap: 3px; }
 .rw-speed [data-speed]:not([data-speed=standard]) { color: var(--accent-t); }
+
+.v3w-img-ph { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 4px 10px; border: 1px solid var(--line); border-radius: var(--r-sm); background: transparent; color: var(--fg3); font: inherit; font-size: 12px; cursor: pointer; vertical-align: middle; }
+.v3w-img-ph:hover { color: var(--fg1, inherit); }
+.v3w-img-ph:focus-visible { outline: 2px solid var(--accent-t, currentColor); outline-offset: 2px; }
+.v3w-img-ph-alt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

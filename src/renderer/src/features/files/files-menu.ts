@@ -63,9 +63,12 @@ export function copyTextFor(targets: readonly FilesMenuTarget[], cwd: string, ki
     .join('\n')
 }
 
-const CD_UNSAFE = /[\u0000-\u001f\u007f"$`%]/
+export interface FolderTerminalBridge {
+  start(request: { cwd: string; strictCwd: boolean; owner: string }): Promise<{ id: string } | null>
+}
 
-export function cdCommandFor(abs: string): string | null {
-  if (!abs.trim() || CD_UNSAFE.test(abs)) return null
-  return `cd "${abs}"\r`
+export async function startFolderTerminal(terminal: FolderTerminalBridge, ownerKey: string, abs: string): Promise<string | null> {
+  if (!abs.trim()) return null
+  const snapshot = await terminal.start({ cwd: abs, strictCwd: true, owner: ownerKey }).catch(() => null)
+  return snapshot?.id ?? null
 }

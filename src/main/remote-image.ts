@@ -43,6 +43,11 @@ export function createPinnedFetch(resolveAll: AddressResolver = resolveAllAddres
           else if (value !== undefined) responseHeaders.set(name, value)
         }
         const status = res.statusCode ?? 502
+        if (status < 200 || status > 599) {
+          res.resume()
+          reject(new Error(`unexpected status ${status}`))
+          return
+        }
         const bodyless = status < 200 || status === 204 || status === 205 || status === 304 || (status >= 300 && status < 400)
         if (bodyless) res.resume()
         resolve(new Response(bodyless ? null : (Readable.toWeb(res) as ReadableStream<Uint8Array>), { status, headers: responseHeaders }))

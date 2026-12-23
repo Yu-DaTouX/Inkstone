@@ -538,6 +538,17 @@ check('行评论：中文与英文序列化，空评论不入输入框', () => {
   assert.equal(lineComment.serializeLineComment({ path: 'a.ts', start: 2, end: 3, code: 'x', text: '   ', lang: 'en-US' }), '')
 })
 
+check('行评论：文件内容变化后按引用原文重新定位', () => {
+  const before = ['a', 'b', 'c', 'd']
+  assert.deepEqual(lineComment.reanchorRange(before, ['x', 'a', 'b', 'c', 'd'], 1, { start: 2, end: 3 }), { start: 3, end: 4 })
+  assert.deepEqual(lineComment.reanchorRange(before, before, 1, { start: 2, end: 3 }), { start: 2, end: 3 })
+  assert.equal(lineComment.reanchorRange(before, ['a', 'z', 'c'], 1, { start: 2, end: 3 }), null)
+  assert.equal(lineComment.reanchorRange(before, before, 1, { start: 9, end: 9 }), null)
+  assert.deepEqual(lineComment.clampRange({ start: 3, end: 4 }, 1, 2), { start: 2, end: 2 }, '文件变短时夹进范围')
+  assert.deepEqual(lineComment.clampRange({ start: 2, end: 3 }, 10, 5), { start: 10, end: 10 }, '首行号之前夹到首行')
+  assert.deepEqual(lineComment.clampRange({ start: 2, end: 3 }, 1, 9), { start: 2, end: 3 }, '范围内不动')
+})
+
 check('预览标签拖动：重排保留活动/预览/跳转，落点与插入位置换算', () => {
   let b = new Map()
   for (const p of ['a', 'b', 'd']) b = state.openPreviewTab(b, 'o', p)

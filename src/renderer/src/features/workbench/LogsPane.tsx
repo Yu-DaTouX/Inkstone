@@ -7,6 +7,7 @@ import { CloseButton, EmptyState, IconButton, InputGroup, InputGroupAddon, Input
 import { workbenchPaneText } from './pane-text'
 import type { LogsPaneProps } from './types'
 import { logLineTone, type LogTone } from './log-tone'
+import './workbench.css'
 
 const TAIL = 200
 const USER_SCROLL_MS = 800

@@ -19,7 +19,7 @@ const ZH = {
   conflict: '有重复的连接配置，请在配置文件里删掉一份。', computer: '电脑操作', openTools: '前往本机工具',
   failed: '操作失败，请重试。', envInvalid: '环境变量需要填写 JSON 字符串键值对象。', scopeLabel: '管理范围',
   paste: '粘贴配置', pastePrompt: '把项目说明里的 JSON 配置粘贴到这里', pasted: '已按配置填好「{name}」，核对后保存。', pastedMany: '配置里有 {n} 个服务，先填了「{name}」。',
-  pasteInvalid: '没认出 MCP 配置：需要含 command 或 url 的 JSON。', emptyChat: '也可以在对话里说「帮我连上 xx」。'
+  pasteInvalid: '没认出 MCP 配置：需要含 command 或 url 的 JSON。', pasteHeaders: '配置里的 headers 暂不支持，没有导入；需要鉴权请改用登录授权。', emptyChat: '也可以在对话里说「帮我连上 xx」。'
 }
 type Labels = typeof ZH
 const EN: Labels = {
@@ -43,6 +43,6 @@ const EN: Labels = {
   conflict: 'Duplicate connection config. Remove one from its file.', computer: 'Computer use', openTools: 'Open local tools',
   failed: 'Operation failed. Please retry.', envInvalid: 'Enter environment variables as a JSON object with string values.', scopeLabel: 'Scope',
   paste: 'Paste config', pastePrompt: 'Paste the JSON config from the project README here', pasted: 'Filled in “{name}” from the config. Check it, then save.', pastedMany: 'The config has {n} services; filled in “{name}” first.',
-  pasteInvalid: 'No MCP config found: paste JSON with a command or url.', emptyChat: 'You can also ask in a chat: “connect me to …”.'
+  pasteInvalid: 'No MCP config found: paste JSON with a command or url.', pasteHeaders: 'Headers in the config are not supported yet and were not imported; use sign-in authorization if the service needs auth.', emptyChat: 'You can also ask in a chat: “connect me to …”.'
 }
 export const mcpServicesText = (lang: string): Labels => lang === 'en-US' ? EN : ZH

@@ -278,6 +278,7 @@ export class RelayTunnel {
   private ws: TunnelSocket | null = null
   private channel: RelayChannel | null = null
   private ready: Promise<void> | null = null
+  private abortHandshake: ((error: Error) => void) | null = null
   private version = BASE64_WIRE
   private seq = 0
   private generation = 0
@@ -381,6 +382,10 @@ export class RelayTunnel {
         if (state !== 'open') reject(error)
         this.teardown(error)
       }
+      this.abortHandshake = (error) => {
+        clearTimeout(timer)
+        if (state !== 'open') reject(error)
+      }
       const timer = setTimeout(() => fail(new RelayError(pick('连接电脑超时：请确认电脑上的砚在运行', 'Timed out connecting to desktop'))), HANDSHAKE_MS)
       const hello = (): void => {
         if (this.ws !== ws) return
@@ -459,7 +464,10 @@ export class RelayTunnel {
     this.ws = null
     this.channel = null
     this.ready = null
+    const abort = this.abortHandshake
+    this.abortHandshake = null
     try { ws?.close() } catch {}
+    abort?.(error)
     for (const p of this.pending.values()) p.reject(error)
     this.pending.clear()
     const streams = [...this.tcpStreams.values()]

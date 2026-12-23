@@ -316,7 +316,7 @@ function xlsx(zip: ZipReader): { sections: OfficeSection[]; sheets: OfficeSheet[
     const lines: string[] = []
     const cells: { row: number; column: number; shown: string }[] = []
     let rowCursor = 0
-    for (const rowBlock of xml.match(/<row\b[^>]*>[\s\S]*?<\/row>/g) ?? []) {
+    for (const rowBlock of xml.match(/<row\b[^>]*?(?:\/>|>[\s\S]*?<\/row>)/g) ?? []) {
       const rowNumber = rowIndexOf(attr(/^<row\b[^>]*>/.exec(rowBlock)?.[0] ?? '', 'r'))
       rowCursor = rowNumber >= 0 ? rowNumber : rowCursor
       for (const cell of rowBlock.match(/<c\s[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g) ?? []) {

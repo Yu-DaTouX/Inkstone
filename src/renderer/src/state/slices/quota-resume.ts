@@ -86,15 +86,20 @@ export function createQuotaResumeSlice({ set, get }: SliceContext): QuotaResumeS
     const session = get().session
     const provider = session?.model?.provider
     if (!session || !provider) return false
-    if (get().quotaResume) return true
+    const waiting = get().quotaResume
+    if (waiting) {
+      if (waiting.sessionId === session.sessionId) return true
+      set({ notices: pushNotice(get().notices, 'info', uiText('state.quota.otherWaiting')) })
+      return false
+    }
     const armGen = quotaResumeGen
     const snapshot = await window.yan
       .providerQuota(provider, get().settings?.providerBudgets?.[provider])
       .catch(() => null)
-    if (armGen !== quotaResumeGen) return !!get().quotaResume
+    if (armGen !== quotaResumeGen) return get().quotaResume?.sessionId === session.sessionId
     if (ifWindowFull) {
       if (!snapshot?.windows?.length || snapshot.staleError || !blockedQuotaWindows(snapshot.windows).length) return false
-      if (get().quotaResume) return true
+      if (get().quotaResume) return get().quotaResume?.sessionId === session.sessionId
       await get().abortRetry()
     }
     if (!snapshot) {
@@ -125,8 +130,9 @@ export function createQuotaResumeSlice({ set, get }: SliceContext): QuotaResumeS
     void runQuotaResumeCheck(gen, snapshot.windows)
     return true
   },
-  cancelQuotaResume: () => {
+  cancelQuotaResume: (sessionId) => {
     const wait = get().quotaResume
+    if (wait && sessionId && wait.sessionId !== sessionId) return
     if (wait) suppressed = { sessionId: wait.sessionId, userMsgId: latestUserMessageId() }
     quotaResumeGen++
     clearTimeout(quotaResumeTimer)

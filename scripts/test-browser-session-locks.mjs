@@ -378,4 +378,16 @@ function controller(focus) {
   ok(opened.ok === true && log.opened === 1, '用户接管中（全局锁暂停）界面仍能接入外部 Chrome', opened)
 }
 
+{
+  const control = new BrowserSessionControl({ setPaused() {} })
+  control.setOwner('s', 'o1', 1000)
+  control.setOwner('s', undefined, 2000)
+  ok(control.owner('s') === undefined && control.downloadOwner('s', 5000) === 'o1', '动作结束后短时间内晚开始的下载仍认得归属')
+  ok(control.downloadOwner('s', 20000) === undefined, '宽限期过后不再归属')
+  control.setOwner('s', 'o2', 30000)
+  control.setOwner('s', undefined, 31000)
+  control.request('s', { reason: 'x' })
+  ok(control.downloadOwner('s', 32000) === undefined, '用户接管后立即清除宽限归属')
+}
+
 console.log(`browser-session-locks: ${checks} assertions passed (fake host, no Electron)`)

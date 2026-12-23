@@ -89,6 +89,38 @@ export function cleanRendererError(value: unknown): TelemetryRendererError | nul
   return { kind, message, ...(name ? { name } : {}), ...(stack ? { stack } : {}) }
 }
 
+const SCRUB_MAX_DEPTH = 12
+
+function scrubValue(value: unknown, scrub: (text: string) => string, depth: number): unknown {
+  if (typeof value === 'string') return scrub(value)
+  if (depth >= SCRUB_MAX_DEPTH || !value || typeof value !== 'object') return value
+  if (Array.isArray(value)) return value.map((item) => scrubValue(item, scrub, depth + 1))
+  const out: Record<string, unknown> = {}
+  for (const [key, item] of Object.entries(value)) out[key] = scrubValue(item, scrub, depth + 1)
+  return out
+}
+
+// 硬件上下文只清路径：密钥规则会把「Microsoft Basic Render Driver」这类设备名误判成凭据。
+// 反馈里的联系方式是用户主动填的，保留原值：邮箱或昵称里恰好含系统用户名时不能被替换。
+export function scrubEvent(
+  event: { contexts?: Record<string, unknown> },
+  full: (text: string) => string,
+  paths: (text: string) => string
+): unknown {
+  const { contexts, ...rest } = event
+  const next = scrubValue(rest, full, 0) as { contexts?: unknown }
+  if (contexts) {
+    const scrubbed = scrubValue(contexts, paths, 0) as Record<string, unknown>
+    const original = contexts.feedback as Record<string, unknown> | undefined
+    const feedback = scrubbed.feedback as Record<string, unknown> | undefined
+    if (original && feedback) {
+      for (const key of ['contact_email', 'name']) if (typeof original[key] === 'string') feedback[key] = original[key]
+    }
+    next.contexts = scrubbed
+  }
+  return next
+}
+
 // 用户名常出现在路径里（C:\Users\<name>\…、/home/<name>/…），上报前一律换成 ~ 或 <user>。
 export function scrubUserText(text: string, home: string, userName: string): string {
   let out = text

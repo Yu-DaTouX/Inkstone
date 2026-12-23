@@ -14,7 +14,7 @@ import {
 } from 'react'
 import { ArrowUpRight, ChevronsDownUp, Folder, FolderOpen, List, RefreshCw, Search, X } from '../../ui/icons'
 import { useI18n } from '../../i18n'
-import { useStore } from '../../state/store'
+import { pushNotice, useStore } from '../../state/store'
 import { markKeyboardModality } from '../../lib/focusModality'
 import { FileTypeIcon } from '../../ui/FileTypeIcon'
 import {
@@ -626,7 +626,11 @@ export function FilesPane({ owner, visible: paneVisible = true, onPreview, path:
         }}
         onAttach={attach}
         onPreview={(rel) => openFile(toAbsolutePath(owner.cwd, rel))}
-        onTerminal={(rel) => void openFolderInTerminal(owner.key, toAbsolutePath(owner.cwd, rel))}
+        onTerminal={(rel) =>
+          void openFolderInTerminal(owner.key, toAbsolutePath(owner.cwd, rel)).then((ok) => {
+            if (!ok) useStore.setState((s) => ({ notices: pushNotice(s.notices, 'error', text.openTerminalFailed) }))
+          })
+        }
       />
     </section>
   )

@@ -44,7 +44,7 @@ export class TurnTimingTracker {
       .find((m) => m.role === 'user' && /^m\d+$/.test(m.id))
     const anchorId = anchor?.id
     const anchorEntryId = anchor?.entryId
-    const logicalTurnId = anchorId ?? sourceIds[0]
+    const logicalTurnId = anchorEntryId ?? anchorId ?? sourceIds[0]
     const waitSpans = toolWaitSpans(
       messages
         .filter((m) => sourceIds.includes(m.id))

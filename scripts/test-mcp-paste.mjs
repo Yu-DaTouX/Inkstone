@@ -8,6 +8,8 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(bare?.name === 'fetch' && bare.command === 'uvx', '缺外层花括号、带尾逗号的 README 片段也能认', JSON.stringify(bare))
   const vscode = parseMcpPaste('{"servers": {"docs": {"type": "http", "url": "https://example.com/mcp"}, "two": {"command": "x"}}}')
   ok(vscode?.transport === 'remote' && vscode.url === 'https://example.com/mcp' && vscode.count === 2, '认 VS Code 的 servers 和网络服务，多个服务先填第一个', JSON.stringify(vscode))
+  const withHeaders = parseMcpPaste('{"mcpServers": {"r": {"url": "https://example.com/mcp", "headers": {"Authorization": "Bearer x"}}}}')
+  ok(withHeaders?.hasHeaders === true && !JSON.stringify(withHeaders).includes('Bearer'), '远程配置带 headers 时标记未导入，且不保留令牌值', JSON.stringify(withHeaders))
   const single = parseMcpPaste('{"command": "node", "args": ["server.js"]}')
   ok(single?.name === '' && single.command === 'node', '不带名称的单个配置也能认，名称留给人填', JSON.stringify(single))
   ok(parseMcpPaste('npx -y something') === null && parseMcpPaste('{"a": 1}') === null, '不是 MCP 配置时返回空')

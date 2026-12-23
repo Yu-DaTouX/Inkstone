@@ -84,6 +84,7 @@ import {
 import { createSessionListSlice } from './slices/session-list'
 import { createComposerSlice } from './slices/composer'
 import { blankViewKey, createSendSlice, pendingSendsForView, type PendingSend } from './slices/send'
+import { useLateQuestions } from '../features/session/late-question'
 import { applyQueueRecovery, heldQueueReclaims, holdQueueReclaim, takeHeldQueueReclaim, type QueueReclaim } from './slices/queue-recovery'
 import { createUiRequestsSlice } from './slices/ui-requests'
 import { alertAttention, alertTurnSettled } from './slices/attention'
@@ -260,7 +261,7 @@ export interface Store {
   applyQueueOrder: (next: QueueState) => Promise<void>
   applyQueueOp: (op: QueueOp) => Promise<boolean>
   armQuotaResume: (ifWindowFull?: boolean) => Promise<boolean>
-  cancelQuotaResume: () => void
+  cancelQuotaResume: (sessionId?: string) => void
   abort: (peerSessionId?: string) => Promise<void>
   abortTurn: (identity?: ComposerSubmitIdentity) => Promise<void>
   runBash: (command: string, options?: { excludeFromContext?: boolean }) => Promise<{ ok: boolean; error?: string }>
@@ -851,6 +852,10 @@ export const useStore = create<Store>((rawSet, get) => {
     if (route.patch) set(route.patch)
     if (!route.project) {
       if (m.ch === 'session-title') set({ titles: { ...get().titles, [m.payload.sessionId]: m.payload.title } })
+      if (m.ch === 'ui-resolved' && m.payload.by === 'timeout' && m.runtime) {
+        const expired = s.sessionRuntimes[sessionRuntimeKey(m.runtime)]?.uiRequests.find((r) => r.id === m.payload.id)
+        if (expired) useLateQuestions.getState().note(expired, m.runtime.sessionId)
+      }
       if (m.ch === 'ui-request' && route.patch && !m.replay) alertAttention(s.settings, 'question', m.payload.message ?? m.payload.title, undefined, null, m.runtime?.sessionId || undefined, m.payload.id)
       if (m.ch === 'turn-settled' && route.patch?.sessionRuntimes && m.payload.sessionId) {
         const event = attentionForOutcome(m.payload.outcome)
@@ -865,7 +870,7 @@ export const useStore = create<Store>((rawSet, get) => {
     }
 
     if (m.ch === 'quota-wait') {
-      if ((m.payload as { cancel?: boolean } | undefined)?.cancel === true) get().cancelQuotaResume()
+      if ((m.payload as { cancel?: boolean } | undefined)?.cancel === true) get().cancelQuotaResume(m.runtime?.sessionId)
       else if ((m.payload as { ifWindowFull?: boolean } | undefined)?.ifWindowFull === true) void stopRetryWhenQuotaWindowFull()
       return
     }
@@ -1149,7 +1154,13 @@ useStore.subscribe((state, previous) => {
   if (!session?.sessionId || session.compaction || !session.lastCompaction || state.switchLoading || state.pendingActivation) return
   if (session.sessionId === previous.session?.sessionId && !previous.session.compaction &&
       session.lastCompaction === previous.session.lastCompaction && !previous.switchLoading && !previous.pendingActivation) return
-  for (const item of pendingSendsForView(state)) void state.releaseSend(item.id, 'followUp')
+  const items = pendingSendsForView(state)
+  void (async () => {
+    for (const item of items) {
+      await state.releaseSend(item.id, 'followUp')
+      if (useStore.getState().pendingSends.includes(item)) break
+    }
+  })()
 })
 
 useStore.subscribe((state, previous) => {

@@ -20,6 +20,7 @@ interface LetterState {
   writing: boolean
   error: string | null
   picked: Choice | null
+  draft: string | null
 }
 
 const keyOf = (year: number): string => `yan.recap.letter.${year}`
@@ -42,10 +43,10 @@ function saveLetter(year: number, letter: SavedLetter): void {
 }
 
 // 从信封拆开那刻就开始写，要跨过好几页，也不随节目关闭而丢，所以不放在某一页的组件里
-export const useLetter = create<LetterState>(() => ({ year: 0, letter: null, writing: false, error: null, picked: null }))
+export const useLetter = create<LetterState>(() => ({ year: 0, letter: null, writing: false, error: null, picked: null, draft: null }))
 
 export function openLetter(year: number): void {
-  if (useLetter.getState().year !== year) useLetter.setState({ year, letter: readLetter(year), writing: false, error: null })
+  if (useLetter.getState().year !== year) useLetter.setState({ year, letter: readLetter(year), writing: false, error: null, draft: null })
 }
 
 export async function writeLetter({ provider, model }: Choice, name: string, prompt: string): Promise<void> {

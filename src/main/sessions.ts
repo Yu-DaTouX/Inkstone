@@ -488,7 +488,7 @@ function summaryOf(f: SessionFile): Promise<SessionSummary | undefined> {
   return read
 }
 
-export type SessionArchiveCandidate = Pick<SessionSummary, 'id' | 'path' | 'cwd' | 'title' | 'createdAt' | 'updatedAt' | 'lastActivityAt' | 'archivedAt' | 'pinned'>
+export type SessionArchiveCandidate = Pick<SessionSummary, 'id' | 'path' | 'cwd' | 'title' | 'createdAt' | 'updatedAt' | 'lastActivityAt' | 'archivedAt' | 'pinned' | 'projectId'>
 
 const archiveReads = new Map<string, { mtimeMs: number; size: number; candidate: SessionArchiveCandidate }>()
 

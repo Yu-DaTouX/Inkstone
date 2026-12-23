@@ -70,7 +70,7 @@ assert.equal(created.attachments.length, 2, '保留图片与文件引用')
 
 const bigImage = { ...image('i2'), data: 'A'.repeat(1_200_000), preview: 'A'.repeat(1_200_000) }
 const trimmed = createPromptStashEntry({ text: '带大图', attachments: [bigImage, fileRef('f2')] }, 1, 'ps-big')
-assert.deepEqual(trimmed.attachments.map((item) => item.id), ['f2'], '超出体积预算的图片被裁掉，文件引用保留')
+assert.equal(trimmed, null, '超出体积预算时不暂存，绝不静默丢图')
 
 const many = []
 for (let i = 0; i < PROMPT_STASH_LIMIT + 5; i++) many.push(entry(`id-${i}`, `第 ${i} 条`, 10_000 - i))
@@ -90,6 +90,10 @@ assert.equal(swapped.entry.text, '第二条', '取回的是该条目原文')
 assert.deepEqual(swapped.list.map((item) => item.id), ['ps-swap', 'a'], '取回后该条目出栈')
 assert.equal(swapped.list[0].text, '正在写的草稿', '当前输入先被暂存，排在最前')
 assert.equal(swapped.list[0].attachments.length, 1, '交换时带着当前的图片')
+
+const blockedSwap = swapPromptStash(list, 'b', { text: '草稿', attachments: [bigImage] }, 5_000)
+assert.equal(blockedSwap.entry, null, '当前大图存不下时不取回，避免丢图')
+assert.deepEqual(blockedSwap.list.map((item) => item.id), ['a', 'b'], '取回被拒时列表不变')
 
 const emptyCurrent = swapPromptStash(list, 'a', { text: '   ', attachments: [] }, 5_000)
 assert.deepEqual(emptyCurrent.list.map((item) => item.id), ['b'], '当前输入为空时不产生新条目')

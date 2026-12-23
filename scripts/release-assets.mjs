@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 
 const version = JSON.parse(readFileSync('package.json', 'utf8')).version
 // 没有内置更新签名公钥的版本会拒绝之后所有自动更新，装了它的人只能手动下载新版；所以发布前必须先放好公钥
@@ -44,6 +44,14 @@ const withApk = process.env.YAN_RELEASE_SKIP_APK !== '1'
 if (withApk) {
   if (!existsSync(apkSource)) throw new Error(`缺少签名 APK：${apkSource}（在 mobile/android 设好 YAN_ANDROID_KEYSTORE 等环境变量后运行 gradlew assembleRelease；只发 Windows 包时设 YAN_RELEASE_SKIP_APK=1）`)
   if (/(?:-debug|-unsigned)\.apk$/i.test(apkSource)) throw new Error(`不是正式签名的 APK：${apkSource}`)
+  // gradle 会在 APK 旁写 output-metadata.json；yanVersionName 漏传时会打出 0.0.0-dev 的包，改名后无法从文件名看出
+  const metadataPath = join(dirname(apkSource), 'output-metadata.json')
+  if (!existsSync(metadataPath)) throw new Error(`缺少 ${metadataPath}，无法核对 APK 版本（用 gradlew assembleRelease -PyanVersionName=${version} 重新打包）`)
+  let elements
+  try { elements = JSON.parse(readFileSync(metadataPath, 'utf8')).elements } catch { elements = undefined }
+  const element = Array.isArray(elements) ? elements.find((item) => item?.outputFile === basename(apkSource)) ?? (elements.length === 1 ? elements[0] : undefined) : undefined
+  if (typeof element?.versionName !== 'string') throw new Error(`${metadataPath} 里没有 ${basename(apkSource)} 的 versionName`)
+  if (element.versionName !== version) throw new Error(`APK 版本 ${element.versionName} 与 package.json 的 ${version} 不一致：${apkSource}`)
   // 只看 v2 签名块（以魔数结尾，魔数前 8 字节是块长）：调试密钥的证书带 CN=Android Debug，装新版时会和正式签名冲突
   const apk = readFileSync(apkSource)
   const magic = apk.lastIndexOf('APK Sig Block 42')

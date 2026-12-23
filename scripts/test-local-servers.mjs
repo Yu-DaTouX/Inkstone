@@ -98,6 +98,26 @@ eq(
   '合并候选：系统进程与自身进程被去掉，同一端口只留一行'
 )
 
+eq(
+  mod.parseNetstatListening('  TCP    [::1]:5173    [::]:0    LISTENING    321'),
+  [{ host: '::1', port: 5173, pid: 321 }],
+  'netstat：TCPv6 的 [::1] 监听被识别'
+)
+eq(
+  mod
+    .selectLocalServers(
+      [
+        { host: '::1', port: 5173, pid: 321, processName: 'node' },
+        { host: '127.0.0.1', port: 5173, pid: 321, processName: 'node' },
+        { host: '::1', port: 5174, pid: 322, processName: 'node' }
+      ],
+      1
+    )
+    .map((row) => `${row.host}|${row.port}`),
+  ['127.0.0.1|5173', '::1|5174'],
+  '合并候选：v4/v6 同端口只留 v4，仅 v6 的保留'
+)
+
 const LSOF = `COMMAND   PID    USER   FD   TYPE             DEVICE SIZE/OFF NODE NAME
 node    4040 yudatou   23u  IPv4 0x1234567890abcdef      0t0  TCP 127.0.0.1:5173 (LISTEN)
 node    4040 yudatou   24u  IPv6 0x1234567890abcdea      0t0  TCP [::1]:5173 (LISTEN)

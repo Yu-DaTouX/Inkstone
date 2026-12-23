@@ -51,4 +51,35 @@ await runSuite(import.meta.url, async (ok, compile) => {
   await new Promise((resolve) => setTimeout(resolve, 0))
   ok(JSON.stringify(sent) === JSON.stringify([['压缩时打的字', 'followUp'], ['第二条', 'followUp']]), '压缩结束的那次推送就按顺序排队发出，即使 isCompacting 还没刷新', JSON.stringify(sent))
   ok(pendingSendsForView(get()).length === 0, '发出后待发队列清空')
+
+  const log = []
+  useStore.setState({
+    session: { ...session, compaction: { ...running, id: 'c2' }, lastCompaction: done },
+    send: async (text) => {
+      log.push(`start:${text}`)
+      await new Promise((resolve) => setTimeout(resolve, text === '带图' ? 30 : 0))
+      log.push(`end:${text}`)
+      return true
+    }
+  })
+  get().holdSend('带图')
+  get().holdSend('纯文字')
+  get().applyPush({ ch: 'state', payload: { ...session, compaction: undefined, lastCompaction: { ...done, id: 'c2' } } })
+  await new Promise((resolve) => setTimeout(resolve, 80))
+  ok(log.join(',') === 'start:带图,end:带图,start:纯文字,end:纯文字', '前一条放行完成后才放行下一条，纯文字不会抢在前面', log.join(','))
+
+  const stashKeys = await compile('src/renderer/src/features/composer/prompt-stash.ts', DEFINE)
+  ok(stashKeys.stashDrawerYieldsKey('Backspace', 'x') && !stashKeys.stashDrawerYieldsKey('Enter', '正在写'), '非空编辑器里 Ctrl+Backspace 照常删词，Enter 仍取回选中的暂存')
+  ok(!stashKeys.stashDrawerYieldsKey('Backspace', '') && !stashKeys.stashDrawerYieldsKey('Backspace', null) && !stashKeys.stashDrawerYieldsKey('ArrowDown', 'x'), '空编辑器、焦点在抽屉里、其他键保持原样')
+  const recovery = await compile('src/renderer/src/state/slices/queue-recovery.ts', DEFINE)
+  const att = [{ id: 'i1', name: 'a.png', mimeType: 'image/png', size: 1, data: 'A', preview: 'A' }]
+  const restoredPatch = recovery.restoreComposerAttachments(get(), att)
+  useStore.setState(restoredPatch)
+  ok(get().sessionRuntimes.A?.draftAttachments?.[0]?.id === 'i1' && get().attachments[0].id === 'i1', '取回的暂存附件同时写进会话草稿缓存，切走再回来还在', JSON.stringify(Object.keys(get().sessionRuntimes)))
+
+  const turn = (await compile('src/renderer/src/features/session/turn-lines.ts', DEFINE)).promptForTurn
+  const imageOnly = { id: 'u2', role: 'user', text: '', images: [{ data: 'AAAA', mimeType: 'image/png' }] }
+  const prompt = turn(['a2'], [{ id: 'u1', role: 'user', text: '更早的指令' }, imageOnly, { id: 'a2', role: 'assistant', text: '' }])
+  ok(turn(['a2'], [{ id: 'u1', role: 'user', text: '更早的指令' }, { id: 'u2', role: 'user', text: '', images: [{ mimeType: 'image/png' }] }, { id: 'a2', role: 'assistant', text: '' }]) === null, '图片内容已取不到时不给重试，也不退回更早的指令')
+  ok(prompt && prompt.text === '' && prompt.images.length === 1, '纯图片回合重试取到这张图，而不是更早的指令', JSON.stringify(prompt))
 })

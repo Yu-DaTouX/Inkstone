@@ -2,7 +2,7 @@ import './lib/test-isolate.mjs'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, relative, resolve } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import { writePackageSourcesForTest } from './helpers/package-sources-fixture.mjs'
 import { selectedPiRuntime } from './lib/pi-runtime-location.mjs'
 import { runSuite } from './lib/test-suite.mjs'
@@ -64,6 +64,8 @@ export async function runPackagesTests(ok, packagesModule) {
     writeFileSync(f, JSON.stringify({ packages: ['npm:a', 'npm:b'], theme: 'dark' }))
     const got = readPackageSources(f)
     ok(got.length === 2 && got[0] === 'npm:a', '读出 packages 数组', JSON.stringify(got))
+    writeFileSync(f, JSON.stringify({ packages: ['..', '.', '~/pi-pkg', 'npm:a'] }))
+    ok(readPackageSources(f).length === 4 && packageDirOf(root, '..', root) === dirname(root), 'pi 写入的 .. 等本地来源不再让读取失败，且 .. 按设置目录解析', JSON.stringify(readPackageSources(f)))
     ok(readPackageSources(join(root, 'missing.json')).length === 0, '文件不存在 = 空数组（不是抛错）')
     writeFileSync(f, JSON.stringify({ packages: 'not-an-array' }))
     ok(readPackageSources(f).length === 0, '字段类型不对时当作空（不让脏数据炸开）')

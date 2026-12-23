@@ -33,6 +33,7 @@ try {
   check(errA instanceof Error && errB instanceof Error, '宿主提问被拒绝')
   const resolvedHost = events.filter((e) => e.ch === 'ui-resolved').map((e) => e.payload.id)
   check(resolvedHost.includes(first.id) && resolvedHost.includes(second.id), '每个宿主提问都推了 ui-resolved')
+  check(events.filter((e) => e.ch === 'ui-resolved' && e.payload.id === first.id).every((e) => e.payload.by === 'discarded'), '退出丢弃标记为 discarded 而非 timeout')
   check(!ui.payloads.has(first.id) && !ui.payloads.has(second.id) && ui.payloads.has('ext-1'), '宿主提问的 payload 已删除，扩展提问仍在')
   check(!ui.pendingUiRequests().some((q) => q.id === first.id), '恢复流程不再看到已拒绝提问')
 
@@ -61,6 +62,22 @@ try {
   const remoteBlocked = await ui.answerUiRemotely('ext-secret-1', { value: 'sk-123' })
   check(!remoteBlocked.ok && remoteBlocked.code === 'sensitive_confirmation_requires_desktop', '远程回答敏感输入框仍被拦截')
   ui.discardPending()
+
+  const piEvents = []
+  const piUi = new UiRequests({ push: (event) => piEvents.push(event), respondToPi: () => true }, 0)
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  piUi.handleUi({ id: 'pi-timeout', method: 'confirm', title: 't', timeout: 30 })
+  piUi.handleUi({ id: 'pi-answered', method: 'confirm', title: 't', timeout: 30 })
+  piUi.handleUi({ id: 'pi-none', method: 'confirm', title: 't' })
+  await piUi.respondUi({ id: 'pi-answered', confirmed: true })
+  await sleep(120)
+  const timedOut = piEvents.filter((e) => e.ch === 'ui-resolved' && e.payload.id === 'pi-timeout')
+  check(timedOut.length === 1 && timedOut[0].payload.by === 'timeout', 'pi 侧超时后主进程同步清掉待答并推一次 ui-resolved(timeout)')
+  check(!piUi.pending.has('pi-timeout') && !piUi.payloads.has('pi-timeout') && !piUi.pendingUiRequests().some((q) => q.id === 'pi-timeout'), '过期提问不再出现在快照里')
+  const answered = piEvents.filter((e) => e.ch === 'ui-resolved' && e.payload.id === 'pi-answered')
+  check(answered.length === 1 && answered[0].payload.by === 'desktop', '期间正常作答的只推一次，到期不重复推')
+  check(piUi.pending.has('pi-none'), '没有 timeout 的请求保持待答')
+  piUi.discardPending()
   console.log(`ui-request-reject: ${checks()} 项通过`)
 } finally {
   await rm(dir, { recursive: true, force: true })

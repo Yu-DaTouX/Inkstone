@@ -108,6 +108,7 @@ export interface RemoteServerOptions {
   tunnel?: RemoteTunnelHooks
   relayClientPaired?: (clientId: string) => void | Promise<void>
   relayClientRevoked?: (clientId: string) => void | Promise<void>
+  deviceRevoked?: (deviceId: string) => void | Promise<void>
   viewersChanged?: (sessionId: string) => void
   /** 设备表里有设备自己改的东西（比如交了 SSH 公钥），让设置页刷新 */
   devicesChanged?: () => void
@@ -332,7 +333,8 @@ export class RemoteServer {
     this.server = server
     const tunnel = this.options.tunnel
     server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
-      const path = new URL(req.url ?? '/', 'http://tunnel.local').pathname
+      let path = ''
+      try { path = new URL(req.url ?? '/', 'http://tunnel.local').pathname } catch { socket.destroy(); return }
       const origin = req.headers.origin
       let sameOrigin = !origin
       try { if (origin) sameOrigin = isNativeAppOrigin(origin) || new URL(origin).host === req.headers.host } catch { }
@@ -684,7 +686,11 @@ export class RemoteServer {
   }
 
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const url = new URL(req.url ?? '/', `http://${this.options.host}:${this.boundPort}`)
+    let url: URL
+    try { url = new URL(req.url ?? '/', `http://${this.options.host}:${this.boundPort}`) } catch {
+      writeError(res, 400, pick('请求路径无效', 'Invalid request path'))
+      return
+    }
     if (await this.serveStatic(req, res, url.pathname)) return
     if (req.headers.origin) {
       writeError(res, 403, pick('网页来源不受允许', 'Web origin not allowed'))
@@ -908,6 +914,7 @@ export class RemoteServer {
         const device = caller.device
         if (!device || !this.options.devices || !(await this.options.devices.revoke(device.id))) return { ok: false, status: 404, error: pick('设备已撤销', 'Device revoked') }
         this.options.handlers.stopDesktop?.(device.id)
+        void Promise.resolve(this.options.deviceRevoked?.(device.id)).catch(() => undefined)
         setImmediate(() => {
           this.disconnectDevice(device.id)
           if (device.tunnelClientId) void Promise.resolve(this.options.relayClientRevoked?.(device.tunnelClientId)).catch(() => undefined)
@@ -967,13 +974,13 @@ export class RemoteServer {
       if (before !== undefined && (!before || before.length > 2000 || /[\r\n]/.test(before))) return writeError(res, 400, pick('历史游标无效', 'Invalid history cursor'))
       const requested = Number(url.searchParams.get('limit') ?? WATCH_HISTORY_LIMIT)
       const limit = Number.isFinite(requested) ? Math.min(WATCH_HISTORY_LIMIT, Math.max(1, Math.floor(requested))) : WATCH_HISTORY_LIMIT
-      const result = await this.options.handlers.history(sessionId, limit, before)
-      const seq = this.watchSeq
+      // 游标要在读历史之前定下（与直连路径一致），读取期间发生的事件才能从它之后重放
+      let seq = this.watchSeq
+      const result = await this.options.handlers.history(sessionId, limit, before, () => (seq = this.watchSeq))
       if (!result.ok) return this.writeOperation(res, result)
       const data = isRecord(result.data) ? result.data : {}
       const session = isRecord(data.session) ? data.session : {}
       const messages = Array.isArray(data.messages) ? (data.messages as UIMessage[]).map(watchMessage) : []
-      // Capture seq before awaiting questions; later changes must remain replayable.
       // Never forward a question body, desktop-wide approval, or another session's ID.
       const questions = before === undefined ? await this.options.handlers.questions?.() : undefined
       const pendingIds = questions?.filter((item) => item.sessionId === sessionId).map((item) => item.id)

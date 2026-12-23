@@ -49,7 +49,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
         export { directTunnelHost } from './src/main/remote-computers'
         export { remoteSshAgentSummary, removeRemoteSshTarget, setRemoteSshTunnelPort, writeRemoteSshConfig } from './src/main/remote-control-ssh-targets'
         export { RemoteDeviceStore } from './src/main/remote-devices'
-        export { localSshInfo } from './src/main/remote-access'
+        export { localSshInfo, RemoteAccess } from './src/main/remote-access'
         export * from './src/main/remote-ssh-provision'
       `,
       resolveDir: process.cwd(),
@@ -366,6 +366,49 @@ await runSuite(import.meta.url, async (ok, compile) => {
     st = await p.status()
     ok(!st.provisioned.includes(DEVICE) && !st.installedByInkstone, '清理后状态归零')
     ok((await p.disable({ deviceId: DEVICE })) === null && calls.length === 2, '没写过授权的设备关掉时不弹管理员确认')
+
+    await withTestDir('inkstone-ssh-race-', async (raceDir) => {
+      let release
+      const gate = new Promise((resolve) => { release = resolve })
+      const raceCalls = []
+      const racing = new S.RemoteSshProvisioner({
+        dir: raceDir,
+        platform: 'win32',
+        detect: async () => detected,
+        runElevated: async (script) => {
+          raceCalls.push(script)
+          if (raceCalls.length === 1) await gate
+          return { exitCode: 0, result: raceCalls.length === 1 ? { ok: true, keyWritten: true } : { ok: true } }
+        },
+        editUserKey: async () => undefined
+      })
+      const enabling = racing.enable({ deviceId: DEVICE, publicKey: key, host: '100.101.1.2' })
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      const disabling = racing.disable({ deviceId: DEVICE })
+      release()
+      await enabling
+      const raced = await disabling
+      ok(raced !== null && raced.action === 'disable' && !(await racing.status()).provisioned.includes(DEVICE), '配置进行中吊销：授权写入后随即被清掉')
+    })
+
+    await withTestDir('inkstone-ssh-reset-', async (resetDir) => {
+      const elevated = []
+      const access = new S.RemoteAccess(resetDir, {}, () => undefined, {
+        staticDir: resetDir,
+        ssh: {
+          platform: 'win32',
+          detect: async () => detected,
+          runElevated: async (script) => { elevated.push(script); return { exitCode: 0, result: { ok: true, keyWritten: true } } },
+          editUserKey: async () => undefined
+        }
+      })
+      const paired = await access.devices.pair(access.devices.startPairing().code, '电脑 A')
+      await access.sshSetup.enable({ deviceId: paired.device.id, publicKey: key, host: '100.101.1.2' })
+      ok((await access.sshSetup.status()).provisioned.includes(paired.device.id), '重置前设备写过 SSH 授权')
+      await access.resetIdentity()
+      await access.sshSetup.idle()
+      ok(!(await access.sshSetup.status()).provisioned.includes(paired.device.id) && elevated.length === 2, '重置身份会清掉所有设备的 SSH 授权')
+    })
 
     outcome = { exitCode: 1_001_223, result: null }
     const declined = await p.enable({ deviceId: DEVICE, publicKey: key, host: '100.101.1.2' })

@@ -21,6 +21,8 @@ interface ConfirmOptions {
   cancelLabel?: string
   tone?: 'default' | 'danger'
   action?: () => Promise<void> | void
+  /** Esc / 点遮罩关闭时调用，用来区分「取消按钮」与「放弃整件事」 */
+  onDismiss?: () => void
 }
 
 type ConfirmFn = (options: ConfirmOptions) => Promise<boolean>
@@ -90,6 +92,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }): ReactEle
           confirmTestId="caps-confirm-accept"
           isPending={busy}
           closeOnConfirm={false}
+          onDismiss={pending.onDismiss}
           onConfirm={() => void accept()}
         >
           {pending.body ? <p className="m-0 whitespace-pre-wrap text-muted-foreground text-sm [overflow-wrap:anywhere]">{pending.body}</p> : null}

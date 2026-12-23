@@ -4,7 +4,7 @@ import { basename, dirname, extname, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fetchComfyWorkflow } from './discovery.mjs'
 import { toApiPrompt, workflowNodeTypes, isApiPrompt } from './workflow.mjs'
-import { comfyAbortRequests, comfyUpload, imageSignal, inside, loadSources, queuePosition, sniffFormat, sniffVideoFormat, VIDEO_MIME, SOURCE_MIME, VIDEO_SOURCE_MIME, watchComfyProgress } from './generation.mjs'
+import { comfyAbortRequests, comfyUpload, imageSignal, inside, loadSources, queuePosition, serviceGuard, sniffFormat, sniffVideoFormat, VIDEO_MIME, SOURCE_MIME, VIDEO_SOURCE_MIME, watchComfyProgress } from './generation.mjs'
 import { comboOptions, formatNodeErrors, inputType, suggestTypes, validatePrompt } from './validate.mjs'
 
 const MAX_WORKFLOW_BYTES = 8 * 1024 * 1024
@@ -244,6 +244,7 @@ export async function runPrompt(server, prompt, { managed, signal, onProgress, a
     try {
       if (signal?.aborted) { abort(); check() }
       const deadline = Date.now() + RUN_TIMEOUT_MS
+      const guard = serviceGuard()
       for (let tick = 0; Date.now() < deadline; tick++) {
         await delay(1_000, undefined, { signal })
         check()
@@ -251,8 +252,9 @@ export async function runPrompt(server, prompt, { managed, signal, onProgress, a
           const place = await queuePosition(server, promptId, signal)
           if (place) watcher.queued(place.position, place.running)
         }
-        const history = await fetch(`${server.baseUrl}/history/${encodeURIComponent(promptId)}`, { signal: imageSignal(10_000, signal) }).catch(() => null)
+        const history = await fetch(`${server.baseUrl}/history/${encodeURIComponent(promptId)}`, { signal: imageSignal(10_000, signal) }).catch((error) => guard.failed(error))
         check()
+        if (history) guard.alive()
         if (!history?.ok) continue
         const entry = (await history.json().catch(() => ({})))[promptId]
         if (!entry) continue

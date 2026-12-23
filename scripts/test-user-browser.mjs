@@ -6,6 +6,7 @@ import { existsSync } from 'node:fs'
 
 import { join, resolve } from 'node:path'
 import WebSocket from 'ws'
+import * as require_net from 'node:net'
 
 const ENTRY = [
   "export { BrowserCommands } from './src/main/browser-commands.ts'",
@@ -133,6 +134,13 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(rejected, '令牌不对的连接被拒绝')
     const originRejected = await new Promise((r) => { const ws = new WebSocket(`ws://127.0.0.1:${port}/browser-bridge?token=${discovery.token}`, { origin: 'https://evil.example' }); ws.on('open', () => r(false)); ws.on('error', () => r(true)) })
     ok(originRejected, '带网页 Origin 的连接被拒绝')
+    const malformed = await new Promise((r) => {
+      const socket = require_net.connect({ host: '127.0.0.1', port }, () => socket.write('GET // HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n'))
+      socket.on('close', () => r(true))
+      socket.on('error', () => r(true))
+      setTimeout(() => { socket.destroy(); r(false) }, 2000).unref()
+    })
+    ok(malformed, '畸形请求路径的 Upgrade 被直接断开')
 
     const answers = []
     let onConsent = null

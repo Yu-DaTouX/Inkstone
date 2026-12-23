@@ -23,7 +23,7 @@ import {
   type StreamState
 } from './api/client'
 import { mergeHistoryTail, readForSync, RemoteRefresh, settleQuestion, type LoadedHistory } from './api/refresh'
-import { registerServiceWorker } from './api/push'
+import { disableWebPush, registerServiceWorker } from './api/push'
 import {
   applyThemePref,
   loadActiveConnectionId,
@@ -719,7 +719,11 @@ export function App(): ReactElement {
     const desktop = desktopBridge()
     // 主程序那边负责通知对方吊销、删记录和 SSH 别名
     if (desktop) await desktop.forget(connection.id).catch(() => undefined)
-    else await client.revokeSelf().catch(() => undefined)
+    else {
+      // 吊销后凭据失效就退不了订了，所以先退；本机浏览器的订阅也一并取消
+      await disableWebPush(client).catch(() => undefined)
+      await client.revokeSelf().catch(() => undefined)
+    }
     RelayTunnel.for(connection.relay).close()
     const next = connections.filter((c) => c.id !== connection.id)
     setConnections(next)

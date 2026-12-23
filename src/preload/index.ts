@@ -146,6 +146,7 @@ const api: YanBridge = {
   regenerateTitle: (sessionId) => invoke('yan:regenerateTitle', sessionId),
   refreshTodos: () => invoke('yan:refreshTodos'),
   listSessions: () => invoke('yan:listSessions'),
+  listAllSessionRefs: () => invoke('yan:listAllSessionRefs'),
   checkpoints: {
     list: () => invoke('yan:checkpoints:list'),
     preview: (recordId) => invoke('yan:checkpoints:preview', recordId),

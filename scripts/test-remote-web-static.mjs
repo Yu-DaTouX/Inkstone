@@ -1,6 +1,7 @@
 import './lib/test-isolate.mjs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { request } from 'node:http'
+import { connect } from 'node:net'
 import { join } from 'node:path'
 import { importTestBundle } from './lib/test-bundle.mjs'
 import { withTestDir } from './lib/test-env.mjs'
@@ -111,6 +112,19 @@ await runSuite(import.meta.url, async (ok) => {
     ok(upgrades.length === 4, '同源网页和不带 Origin 的客户端照旧放行')
     const appHttp = await fetch(`http://127.0.0.1:${port}/remote/v1/health`, { headers: { origin: 'http://localhost' } })
     ok(appHttp.status === 403, '普通 HTTP 接口不因 App 来源放宽，网页端只走 WebSocket')
+    const raw = (head) => new Promise((resolveRaw, reject) => {
+      const socket = connect({ host: '127.0.0.1', port }, () => socket.write(head))
+      let text = ''
+      socket.on('data', (chunk) => { text += chunk })
+      socket.on('close', () => resolveRaw(text))
+      socket.on('error', reject)
+      setTimeout(() => socket.destroy(), 2000).unref()
+    })
+    const badHttp = await raw('GET // HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n')
+    ok(badHttp.startsWith('HTTP/1.1 400'), '畸形请求路径 HTTP 返回 400', badHttp.slice(0, 40))
+    const badUpgrade = await raw('GET // HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n')
+    ok(badUpgrade === '', '畸形请求路径的 Upgrade 直接断开且服务仍在', badUpgrade.slice(0, 40))
+    ok((await fetch(`http://127.0.0.1:${port}/remote/v1/health`)).status !== 0, '畸形请求之后服务仍能响应')
   } finally {
     await tunnelServer.stop()
   }

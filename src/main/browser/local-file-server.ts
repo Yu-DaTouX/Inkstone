@@ -90,7 +90,13 @@ function startRoot(root: string): Promise<LocalRoot> {
       res.writeHead(405).end()
       return
     }
-    const pathname = new URL(req.url ?? '/', 'http://127.0.0.1').pathname
+    let pathname: string
+    try {
+      pathname = new URL(req.url ?? '/', 'http://127.0.0.1').pathname
+    } catch {
+      res.writeHead(400).end()
+      return
+    }
     if (pathname !== prefix && !pathname.startsWith(`${prefix}/`)) {
       res.writeHead(404).end()
       return

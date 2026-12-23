@@ -700,7 +700,7 @@ export class BrowserController {
           const source = contents ? [...this.tabs.values()].find((candidate) => candidate.view.webContents?.id === contents.id) : undefined
           const sessionId = source?.sessionId
           if (sessionId) this.control.noteDownload(sessionId, item.getFilename())
-          const owner = source && sessionId && !this.control.controlled(sessionId) && this.activeMode !== 'external' && this.activeBySession.get(sessionId) === source.id ? this.control.owner(sessionId) : undefined
+          const owner = source && sessionId && !this.control.controlled(sessionId) && this.activeMode !== 'external' && this.activeBySession.get(sessionId) === source.id ? this.control.downloadOwner(sessionId) : undefined
           void this.handleDownload(item, sessionId, owner).catch((error) => {
             item.cancel()
             this.pushError(pick(`浏览器下载无法保存：${error instanceof Error ? error.message : String(error)}`, `Browser download cannot be saved: ${error instanceof Error ? error.message : String(error)}`))
@@ -856,7 +856,7 @@ export class BrowserController {
     this.removeForeignBrowserViews(win)
     this.showOnlyOwnedView(tab.id)
     if (!win.contentView.children.includes(tab.view)) win.contentView.addChildView(tab.view)
-    if (next !== tab.view.webContents.getURL()) {
+    if (next !== tab.view.webContents.getURL() || tab.state.loadError) {
       tab.state.url = next
       tab.state.title = ''
       tab.state.loading = true
@@ -1055,6 +1055,8 @@ export class BrowserController {
       if (this.external && this.activeMode === 'external') await this.navigateExternal(url)
       else await this.open(url)
       if (automated) await this.parts()?.input.showActivity('open')
+      const failed = this.activeMode === 'embedded' ? this.activeTab()?.state.loadError : undefined
+      if (failed) return { ok: false, error: pick(`网页加载失败：${failed.description || failed.code}`, `Page failed to load: ${failed.description || failed.code}`) }
       return { ok: true }
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) }

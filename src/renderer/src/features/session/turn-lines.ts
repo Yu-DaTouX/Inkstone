@@ -88,10 +88,12 @@ export function promptForTurn(
   if (start < 0) return null
   for (let i = start - 1; i >= 0; i -= 1) {
     const message = messages[i]
-    if (message.role !== 'user' || !message.text) continue
+    if (message.role !== 'user') continue
     const images = (message.images ?? [])
       .filter((image) => !!image.data || !!image.url)
       .map((image) => ({ data: image.data, mimeType: image.mimeType, url: image.url }))
+    if (!message.text && !message.images?.length) continue
+    if (!message.text && !images.length) return null
     return { text: message.text, images }
   }
   return null

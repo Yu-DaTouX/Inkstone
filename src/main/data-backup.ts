@@ -85,8 +85,8 @@ function freeSpaceBytes(dir: string): number | null {
 
 const YAN_V2_ROOT_FILES = ['session-chains.json', 'session-layout.json', 'manual-titles.json', 'titles.json']
 const YAN_V3_ROOT_FILES = ['mcp-servers.json', 'local-models.json', 'usage-stats.json']
-const YAN_V3_DIRS = ['skills', 'plugins', 'checkpoints', 'subagents', 'workflows', 'task-plans', 'sources', 'managed-packages', 'memory']
-const PI_V3_ROOT_FILES = ['settings.json', 'models.json', 'mcp.json', 'trust.json']
+const YAN_V3_DIRS = ['skills', 'plugins', 'checkpoints', 'subagents', 'workflows', 'task-plans', 'sources', 'managed-packages', 'memory', 'remote-projects']
+const PI_V3_ROOT_FILES = ['settings.json', 'models.json', 'mcp.json', 'trust.json', 'AGENTS.md']
 const PI_V3_DIRS = ['prompts', 'extensions', 'skills']
 
 // 更新前自动备份只留体积小、升级迁移会改写的核心文件；会话及随会话增长的旁路数据动辄数 GiB，整份复制必然超限并打断更新
@@ -122,7 +122,7 @@ function allowed(path: string, version: 1 | 2 | 3): boolean {
   if (version >= 3) {
     if (path === CREDENTIAL_BUNDLE_FILE || /^yan\/memory\/[a-f0-9]{64}\.json$/.test(path)) return true
     if (YAN_V3_ROOT_FILES.some((name) => path === `yan/${name}`)) return true
-    if (/^yan\/(skills|plugins|checkpoints|subagents|workflows|task-plans|sources|managed-packages)\/.+/.test(path)) return true
+    if (/^yan\/(skills|plugins|checkpoints|subagents|workflows|task-plans|sources|managed-packages)\/.+/.test(path) || /^yan\/remote-projects\/[a-f0-9]{64}\.json$/.test(path)) return true
     if (PI_V3_ROOT_FILES.some((name) => path === `pi-agent/${name}`)) return true
     if (/^pi-agent\/(prompts|extensions|skills)\/.+/.test(path)) return true
   }
@@ -138,7 +138,8 @@ export async function hashBackupFile(file: string): Promise<string> {
 function metadataFile(path: string): boolean {
   return (
     /^yan\/(desktop\.json|(?:manual-)?titles\.json|session-(?:chains|layout)\.json|mcp-servers\.json|local-models\.json|usage-stats\.json|interaction-state\/[a-f0-9]{64}\.json|antigravity-sessions\/[^/]+\.json|artifacts\/[^/]+\/manifest\.json)$/.test(path) ||
-    /^pi-agent\/(settings|models|mcp|trust)\.json$/.test(path) ||
+    /^pi-agent\/(settings|models|mcp|trust)\.json$/.test(path) || path === 'pi-agent/AGENTS.md' ||
+    /^yan\/remote-projects\/[a-f0-9]{64}\.json$/.test(path) ||
     path === CREDENTIAL_BUNDLE_FILE
   )
 }

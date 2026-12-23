@@ -418,7 +418,11 @@ export function ChangesPane({ owner, gitSource, loadPatch, lang, className, visi
     }
   }, [ownerKey, cwd, generation, tick, source, request])
 
-  const viewedRoot = repo?.root ?? ''
+  const ignoreWhitespace = useStore((state) => state.settings?.diffIgnoreWhitespace === true)
+  // 已查看按比较范围与空白设置分开记：同一文件在不同范围的补丁哈希不同，共用一条会互相抹掉
+  const viewedRoot = repo?.root
+    ? [repo.root, scopeKind === 'working' ? '' : scopeKind === 'commit' ? `commit:${scopeSha}` : scopeKind, ignoreWhitespace ? 'ws' : ''].filter(Boolean).join('#')
+    : ''
   const patchHashes = useMemo(() => {
     const map = new Map<string, string>()
     for (const [path, entry] of Object.entries(patches)) {

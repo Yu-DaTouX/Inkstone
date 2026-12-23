@@ -446,6 +446,24 @@ export async function runTurnTimingStoreTests(ok, mod) {
     )
   }
 
+  {
+    const s = 'sess-branch'
+    const base = { v: TURN_TIMING_VERSION, logicalTurnId: 'm1', anchorId: 'm1', terminalReason: 'completed', final: true, sourceIds: ['m2'], monotonicMs: 1 }
+    await appendTurnTiming(dir, s, { ...base, runId: 'r-old', anchorEntryId: 'entry-old', startedAt: 1000, endedAt: 301000, elapsedMs: 300000 })
+    await appendTurnTiming(dir, s, { ...base, runId: 'r-new', anchorEntryId: 'entry-new', startedAt: 400000, endedAt: 410000, elapsedMs: 10000 })
+    const records = await readTurnTimings(dir, s)
+    ok(records.length === 2, '同序号但不同入口的两个分支不合并成一个回合', `实际 ${records.length}`)
+    const messages = [{ id: 'm1', entryId: 'entry-new', role: 'user' }, { id: 'm2', entryId: 'a-new', role: 'assistant' }]
+    const applied = applyTurnTimings(messages, records)
+    ok(applied[1]?.turnTiming?.elapsedMs === 10000, '新分支的耗时不与旧分支相加', `实际 ${applied[1]?.turnTiming?.elapsedMs}`)
+    const onlyOld = applyTurnTimings([{ id: 'm1', entryId: 'entry-x', role: 'user' }, { id: 'm2', entryId: 'a-x', role: 'assistant' }], [records[0]])
+    ok(onlyOld[1]?.turnTiming === undefined, '入口对不上的旧分支记录不再回落到同序号消息')
+    await appendTurnTiming(dir, s, { ...base, logicalTurnId: 'm7', anchorId: 'm7', runId: 'r-a', startedAt: 1000, endedAt: 3000, elapsedMs: 2000 })
+    await appendTurnTiming(dir, s, { ...base, logicalTurnId: 'm7', anchorId: 'm7', runId: 'r-b', startedAt: 4000, endedAt: 7000, elapsedMs: 3000 })
+    const legacy = (await readTurnTimings(dir, s)).find((r) => r.logicalTurnId === 'm7')
+    ok(legacy?.elapsedMs === 5000, '没有入口 id 的旧记录仍按原逻辑合并续跑', `实际 ${legacy?.elapsedMs}`)
+  }
+
   await rm(dir, { recursive: true, force: true })
 }
 

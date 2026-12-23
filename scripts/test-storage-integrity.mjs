@@ -2,7 +2,7 @@ import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { createRequire, Module } from 'node:module'
 import { readFileSync, writeFileSync, readdirSync, lstatSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, writeFile, utimes } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, writeFile, utimes, symlink } from 'node:fs/promises'
 import { resolve, join } from 'node:path'
 import ts from 'typescript'
 
@@ -40,7 +40,7 @@ try {
     const session = JSON.parse(await readFile(join(restored.path, 'pi-agent', 'sessions', 'fixture.jsonl'), 'utf8'))
     assert.equal(session.attachment.path, rebound)
   })
-  for (const scenario of ['source-change', 'target-change', 'target-collision', 'success']) {
+  for (const scenario of ['source-change', 'target-change', 'target-collision', 'success', 'link']) {
     await test(`migration ${scenario}: content validation and retained backup`, async () => {
       const root = join(run, scenario)
       const home = join(root, 'home')
@@ -52,6 +52,14 @@ try {
       await mkdir(join(appdata, 'yan-desktop'), { recursive: true })
       await writeFile(join(from, 'note.txt'), 'old!')
       await writeFile(join(from, 'future.txt'), 'mask')
+      if (scenario === 'link') {
+        await mkdir(join(root, 'outside'))
+        await writeFile(join(root, 'outside', 'secret.txt'), 'outside')
+        await symlink(join(root, 'outside'), join(from, 'ln'), 'junction')
+        await mkdir(join(from, 'skills'))
+        await writeFile(join(from, 'skills', 'a.md'), 'inner')
+        await symlink(join(from, 'skills'), join(from, 'inner-ln'), 'junction')
+      }
       await utimes(join(from, 'future.txt'), new Date('2099-01-01'), new Date('2099-01-01'))
       await writeFile(join(appdata, 'yan-desktop', 'storage-move.json'), JSON.stringify({ target }))
       const saved = { ...process.env }
@@ -79,11 +87,17 @@ try {
             writeFileSync(join(target, 'concurrent.txt'), 'external file')
           }
         })
-        assert.equal(result.ok, scenario === 'success')
-        if (scenario === 'success') {
+        assert.equal(result.ok, scenario === 'success' || scenario === 'link', JSON.stringify(result))
+                if (scenario === 'success' || scenario === 'link') {
           assert(result.leftover)
           assert.equal(await readFile(join(result.leftover, 'note.txt'), 'utf8'), 'old!')
           assert.equal(await readFile(join(target, 'note.txt'), 'utf8'), 'old!')
+          if (scenario === 'link') {
+            assert.equal(await readFile(join(target, 'ln', 'secret.txt'), 'utf8'), 'outside')
+            assert.equal(await readFile(join(target, 'inner-ln', 'a.md'), 'utf8'), 'inner')
+            assert.equal(readdirSync(join(root, 'outside')).join(), 'secret.txt')
+            assert.equal(readdirSync(join(target, 'skills')).join(), 'a.md')
+          }
           const pointer = JSON.parse(await readFile(join(appdata, 'yan-desktop', 'data-root.json'), 'utf8'))
           assert.equal(pointer.root, target)
         } else {

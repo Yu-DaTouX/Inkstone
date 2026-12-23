@@ -48,6 +48,9 @@ export function CustomEndpointSettings(): ReactElement {
   const [modelsOpen, setModelsOpen] = useState(false)
   const reveal = useSyncExternalStore(subscribeSettingReveal, getSettingReveal, getSettingReveal)
   const alive = useRef(true)
+  const draftRef = useRef(draft)
+  draftRef.current = draft
+  const draftEpoch = useRef(0)
   useEffect(() => {
     alive.current = true
     return () => {
@@ -76,6 +79,7 @@ export function CustomEndpointSettings(): ReactElement {
   })
 
   const beginDraft = (next: CustomProviderInput): void => {
+    draftEpoch.current += 1
     setDraft(next)
     setModelsOpen(next.models.length <= MODELS_FOLD_AFTER)
     setMsg(null)
@@ -104,6 +108,7 @@ export function CustomEndpointSettings(): ReactElement {
   })
 
   const cancelDraft = (): void => {
+    draftEpoch.current += 1
     setDraft(null)
     setMsg(null)
   }
@@ -135,6 +140,7 @@ export function CustomEndpointSettings(): ReactElement {
         return
       }
       setList(result.providers ?? [])
+      draftEpoch.current += 1
       setDraft(null)
       setMsg({ kind: 'ok', text: t('customApi.saved') })
       refreshModelsAfterRestart()
@@ -169,10 +175,14 @@ export function CustomEndpointSettings(): ReactElement {
 
   const fetchModels = async (): Promise<void> => {
     if (!draft) return
+    const epoch = draftEpoch.current
+    const asked = draft
     setFetching(true)
     setMsg(null)
     try {
       const found = await window.yan.discoverCustomModels(draft)
+      const now = draftRef.current
+      if (!alive.current || epoch !== draftEpoch.current || !now || now.id !== asked.id || now.baseUrl !== asked.baseUrl || now.api !== asked.api) return
       if (!found.ok) {
         setMsg({ kind: 'fail', text: found.message })
         return

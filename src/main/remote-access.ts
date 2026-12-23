@@ -239,6 +239,7 @@ export class RemoteAccess {
       },
       relayClientPaired: (clientId) => this.relay.store.markPaired(clientId).then(() => undefined),
       relayClientRevoked: (clientId) => this.relay.revoke(clientId).then(() => undefined),
+      deviceRevoked: (deviceId) => this.cleanupSsh(deviceId),
       onLog: this.log
     })
     await server.start()
@@ -264,6 +265,7 @@ export class RemoteAccess {
           relayToken: this.relayToken,
           relayClientPaired: (clientId) => this.relay.store.markPaired(clientId).then(() => undefined),
           relayClientRevoked: (clientId) => this.relay.revoke(clientId).then(() => undefined),
+          deviceRevoked: (deviceId) => this.cleanupSsh(deviceId),
           viewersChanged: (sessionId) => this.onSharesChanged(sessionId),
           approveViewer: async ({ sessionId, deviceName }) => {
             const share = this.shares.get(sessionId)
@@ -474,7 +476,7 @@ export class RemoteAccess {
     const revoked = await this.devices.revoke(deviceId)
     if (revoked) {
       // 写过 SSH 授权的设备：吊销时一并清理（需要时再弹一次管理员确认）
-      void this.sshSetup.disable({ deviceId })
+      void this.cleanupSsh(deviceId)
       this.serverHandlers.stopDesktop?.(deviceId)
       this.server?.disconnectDevice(deviceId)
       this.relayServer?.disconnectDevice(deviceId)
@@ -540,7 +542,7 @@ export class RemoteAccess {
     const tunnelClientId = (await this.devices.list()).find((device) => device.id === deviceId)?.tunnelClientId
     const forgotten = await this.devices.forget(deviceId)
     if (forgotten) {
-      void this.sshSetup.disable({ deviceId })
+      void this.cleanupSsh(deviceId)
       void this.webPush.unsubscribe(deviceId).catch(() => undefined)
     }
     if (forgotten && tunnelClientId) {
@@ -548,6 +550,16 @@ export class RemoteAccess {
       await this.relay.forget(tunnelClientId)
     }
     return forgotten
+  }
+
+  /** 吊销已经生效，清理失败只记日志，不回滚；设置页仍能从 SSH 任务状态看到失败 */
+  private async cleanupSsh(deviceId: string): Promise<void> {
+    try {
+      const job = await this.sshSetup.disable({ deviceId })
+      if (job?.phase === 'failed') this.log(pick(`SSH 授权清理失败（设备 ${deviceId}）：${job.reason ?? 'failed'}`, `SSH authorization cleanup failed (device ${deviceId}): ${job.reason ?? 'failed'}`), 'error')
+    } catch (error) {
+      this.log(pick(`SSH 授权清理失败（设备 ${deviceId}）：${error instanceof Error ? error.message : String(error)}`, `SSH authorization cleanup failed (device ${deviceId}): ${error instanceof Error ? error.message : String(error)}`), 'error')
+    }
   }
 
   hostIdentity(): Promise<string> {
@@ -558,8 +570,8 @@ export class RemoteAccess {
     this.serverHandlers.stopDesktop?.()
     let revokedDevices = 0
     for (const device of await this.devices.list()) {
-      if (device.revokedAt !== null) continue
-      if (await this.devices.revoke(device.id)) revokedDevices += 1
+      if (device.revokedAt === null && await this.devices.revoke(device.id)) revokedDevices += 1
+      void this.cleanupSsh(device.id)
     }
     this.server?.disconnectAll()
     this.relayServer?.disconnectAll()

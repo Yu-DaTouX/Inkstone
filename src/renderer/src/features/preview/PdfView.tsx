@@ -41,6 +41,7 @@ const MAC = /Mac|iPhone|iPad/.test(typeof navigator === 'undefined' ? '' : navig
 const WORKER_URL = new URL(workerSrc, document.baseURI).href
 
 let worker: Worker | null = null
+let lastDestroy: Promise<unknown> = Promise.resolve()
 const FIND_TEXT_CACHE = new WeakMap<PDFDocumentProxy, string[][]>()
 try {
   worker = new Worker(WORKER_URL, { type: 'module' })
@@ -118,8 +119,10 @@ export function PdfView({
         setLoad({ status: file.issue === 'too_large' ? 'too-large' : 'failed' })
         return
       }
-      task = getDocument({ data: file.bytes, useSystemFonts: true })
       try {
+        await lastDestroy
+        if (!live) return
+        task = getDocument({ data: file.bytes, useSystemFonts: true })
         const loaded = await task.promise
         if (!live) {
           void task.destroy()
@@ -142,7 +145,7 @@ export function PdfView({
     })()
     return () => {
       live = false
-      void task?.destroy()
+      if (task) lastDestroy = task.destroy().catch(() => undefined)
     }
   }, [abs, cwd, attempt])
 

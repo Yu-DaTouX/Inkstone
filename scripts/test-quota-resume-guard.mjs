@@ -77,6 +77,17 @@ console.log('▌取消后不再自动续跑；连续失败达上限后停止')
   useStore.setState({ messages: [...useStore.getState().messages, { id: 'u2', role: 'user', text: '手动发送' }] })
   ok(quotaAutoBlocked('s1') === false, '用户手动发送新消息后恢复自动续跑资格')
   ok(quotaAutoBlocked('other') === false, '取消只影响原会话')
+  host.windows = [{ id: '5h', label: '5h', used: 99, total: 100, resetAt: Date.now() + 3_600_000 }]
+  useStore.setState({ quotaResume: null })
+  await useStore.getState().armQuotaResume()
+  useStore.getState().cancelQuotaResume('s-other')
+  ok(useStore.getState().quotaResume?.sessionId === 's1', 'B 会话的取消不会取消 A 的等待')
+  useStore.setState({ session: { sessionId: 's2', sessionFile: 'C:/s/s2.jsonl', model } })
+  ok(await useStore.getState().armQuotaResume() === false && useStore.getState().quotaResume?.sessionId === 's1', '槽位被别的会话占着时不接管并返回 false')
+  useStore.setState({ session: { sessionId: 's1', sessionFile: 'C:/s/s1.jsonl', model } })
+  useStore.getState().cancelQuotaResume('s1')
+  ok(useStore.getState().quotaResume === null, '同会话的取消生效')
+  useStore.setState({ messages: [...useStore.getState().messages, { id: 'u3', role: 'user', text: '再发' }] })
   host.windows = [{ id: '5h', label: '5h', used: 100, total: 100, resetAt: Date.now() - 1000 }]
   host.windows = []
   const gate = Date.now()

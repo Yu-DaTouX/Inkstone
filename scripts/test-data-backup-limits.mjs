@@ -106,6 +106,14 @@ await runSuite(import.meta.url, async (ok, compile) => {
     delete globalThis.__afterBackupCopy
     ok(withNew.changed?.some((item) => item.path === 'sessions/p/fresh.jsonl' && item.kind === 'added'), '备份期间新建的文件不收录，但在结尾比对中列为「新建」', JSON.stringify(withNew.changed))
     ok(!existsSync(join(withNew.path, 'sessions', 'p', 'fresh.jsonl')), '新建的文件没有进备份')
+    const pi = join(root, 'pi-src')
+    const binding = `${'a'.repeat(64)}.json`
+    put(join(pi, 'AGENTS.md'), '全局指令')
+    put(join(pi, 'auth.json'), '{"secret":"x"}')
+    put(join(yan, 'remote-projects', binding), '{"id":"1"}')
+    const withPi = await backup.createDataBackup(out, sessions, yan, { piAgent: pi })
+    ok(existsSync(join(withPi.path, 'pi-agent', 'AGENTS.md')) && existsSync(join(withPi.path, 'yan', 'remote-projects', binding)), '备份含全局指令与远程项目绑定')
+    ok(!existsSync(join(withPi.path, 'pi-agent', 'auth.json')), '凭据文件不进备份')
   } finally {
     delete globalThis.__afterBackupCopy
     rmSync(root, { recursive: true, force: true })

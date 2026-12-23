@@ -625,7 +625,7 @@ async function resolveRevert(
   gitRoot: string,
   repoPath: string,
   budgetRef: { value: number }
-): Promise<{ status: WorkspaceChangeFile['status']; beforeSize: number; afterSize: number; afterContent?: string } | null> {
+): Promise<{ status: WorkspaceChangeFile['status']; beforeSize: number; afterSize: number; afterContent?: string; beforeContent?: string } | null> {
   const bExists = entry.exists !== false
   if (!afterHead) {
     return bExists ? { status: 'deleted', beforeSize: entry.size, afterSize: -1 } : null
@@ -635,6 +635,13 @@ async function resolveRevert(
     return resolved.exists ? { status: 'created', beforeSize: -1, afterSize: resolved.size, afterContent: resolved.content } : null
   }
   if (!resolved.exists) return { status: 'deleted', beforeSize: entry.size, afterSize: -1 }
+  // autocrlf：工作区是 CRLF、提交里的 blob 是 LF，只差换行的不算改动，其余改动也按 LF 比较
+  if (entry.content !== undefined && resolved.content !== undefined && entry.content.includes('\r\n') && !resolved.content.includes('\r')) {
+    const normalized = entry.content.replace(/\r\n/g, '\n')
+    return normalized === resolved.content
+      ? null
+      : { status: 'modified', beforeSize: entry.size, afterSize: resolved.size, afterContent: resolved.content, beforeContent: normalized }
+  }
   if (entry.size !== resolved.size) return { status: 'modified', beforeSize: entry.size, afterSize: resolved.size, afterContent: resolved.content }
   if (entry.content !== undefined && resolved.content !== undefined) {
     return entry.content === resolved.content
@@ -746,7 +753,7 @@ async function buildGitWorkspaceChanges(
       continue
     }
     if (b && !a) {
-      if (b.untracked) {
+      if (b.untracked && !gitRoot) {
         const exists = b.exists !== false
         candidates.push({ key, status: 'deleted', beforeSize: exists ? b.size : -1, afterSize: -1, beforeContent: b.content })
       } else {
@@ -778,7 +785,7 @@ async function buildGitWorkspaceChanges(
       })
       for (const r of resolved) {
         if (!r.resolved) continue
-        candidates.push({ key: r.key, ...r.resolved, beforeContent: r.entry.content })
+        candidates.push({ key: r.key, ...r.resolved, beforeContent: r.resolved.beforeContent ?? r.entry.content })
       }
     } else {
       truncated = true

@@ -203,7 +203,7 @@ export function validateCloneUrl(raw: unknown): { ok: true; url: string; name: s
     if (segments.length < 2 || segments.some((part) => !/^[\w.@~-]+$/.test(part) || part === '.' || part === '..')) return { ok: false, error: pick('仓库地址不合法', 'Invalid repository URL') }
     name = segments[segments.length - 1]
   }
-  name = sanitizeWorkFolderName(name.replace(/.git$/, ''))
+  name = sanitizeWorkFolderName(name.replace(/\.git$/, ''))
   if (!name) return { ok: false, error: pick('无法从地址得到仓库名', 'Could not get a repository name from the URL') }
   return { ok: true, url: text, name }
 }

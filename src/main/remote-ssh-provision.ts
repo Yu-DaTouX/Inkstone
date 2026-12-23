@@ -538,8 +538,10 @@ export class RemoteSshProvisioner {
   /** 没写过授权的设备不用清理，返回 null（同时清掉之前失败的打开任务） */
   async disable(input: { deviceId: string }): Promise<RemoteSshJob | null> {
     const tag = remoteSshKeyTag(input.deviceId)
-    if (!tag || this.platform !== 'win32' || !(await this.load()).devices[input.deviceId]) {
-      if (this.jobs.get(input.deviceId)?.phase !== 'running') this.jobs.delete(input.deviceId)
+    const pending = this.jobs.get(input.deviceId)
+    const enabling = pending?.action === 'enable' && pending.phase === 'running'
+    if (!tag || this.platform !== 'win32' || (!enabling && !(await this.load()).devices[input.deviceId])) {
+      if (pending?.phase !== 'running') this.jobs.delete(input.deviceId)
       return null
     }
     return this.enqueue(input.deviceId, 'disable', async (job) => {

@@ -67,6 +67,7 @@ await withTestDir('inkstone-remote-image-', async (dir) => {
   const local = createServer((req, res) => {
     hits.push(req.url)
     if (req.url === '/redirect') { res.writeHead(302, { location: '/a.png' }); res.end(); return }
+    if (req.url === '/weird') { res.writeHead(600); res.end(); return }
     res.writeHead(200, { 'content-type': 'image/png' })
     res.end(png)
   })
@@ -85,6 +86,7 @@ await withTestDir('inkstone-remote-image-', async (dir) => {
     assert.equal(response.status, 200)
     assert.deepEqual(Buffer.from(await response.arrayBuffer()), png, '固定地址连接后能读到响应体')
     const redirected = await allowed(`http://pinned.example.test:${port}/redirect`, { redirect: 'manual' })
+    await assert.rejects(allowed(`http://pinned.example.test:${port}/weird`), /unexpected status 600/, '超出 200-599 的状态码按网络错误处理而不是抛 RangeError')
     assert.equal(redirected.status, 302)
     assert.equal(redirected.headers.get('location'), '/a.png', '重定向原样交给上层逐跳复查')
     r = await fetchRemoteImage({ gate: gate('allow'), fetchImpl: createPinnedFetch(async () => [{ address: '127.0.0.1', family: 4 }]), isPrivate: publicHost }, 's1', `http://rebind.example.test:${port}/a.png`, true)

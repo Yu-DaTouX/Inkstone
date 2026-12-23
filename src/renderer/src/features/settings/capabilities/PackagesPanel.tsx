@@ -99,9 +99,11 @@ export function PackagesPanel({
       })
       if (!accepted) return
     }
+    let dismissed = false
     const allowLifecycleScripts = kind === 'remove'
       ? false
       : await confirm({
+          onDismiss: () => { dismissed = true },
           title: t('pkg.scriptsTitle'),
           body: t('pkg.scriptsBody'),
           detail: src,
@@ -109,6 +111,7 @@ export function PackagesPanel({
           cancelLabel: t('pkg.scriptsSkip'),
           tone: 'danger'
         })
+    if (dismissed) return
     setShowRaw(false)
     setStaleNotice(null)
     await runGuardedOperation<PackageActionResultView>({

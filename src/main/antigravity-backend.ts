@@ -155,7 +155,8 @@ export type AntigravityTurn<Ctx extends AntigravityRunContext = AntigravityRunCo
   session: AntigravitySession
   stopped: boolean
   interjected: boolean
-  steer?: { item: QueueItem; prompt: AntigravitySteer }
+  steer?: { item: QueueItem; prompt: AntigravitySteer; notices: string[] }
+  steerLost?: QueueItem
   messages: UIMessage[]
   delegation: AbortController
   startedAt: number
@@ -167,6 +168,7 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
   connection?: AntigravityConnection
   turn?: AntigravityTurn<Ctx>
   compacting: { abort: AbortController; done: Promise<void>; sessionId: string } | null = null
+  compactCarry?: { item: QueueItem; lane: 'steering' | 'followUp' }
   queue: QueueState = { steering: [], followUp: [] }
   heldNotices: string[] = []
   todos: SessionTodo[] = []
@@ -292,10 +294,13 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
       turn.cancel?.()
       await turn.done
       if (turn.steer && this.turn?.stopped && this.turn.session === turn.session) await this.turn.done
+      if (turn.steerLost) reclaimed.steering = [...snapshotQueue({ steering: [turn.steerLost], followUp: [] }).steering, ...reclaimed.steering]
       return reclaimed
     }
     if (this.compacting) {
-      const reclaimed = snapshotQueue(this.queue)
+      const carry = this.compactCarry
+      this.compactCarry = undefined
+      const reclaimed = snapshotQueue(carry ? { ...this.queue, [carry.lane]: [carry.item, ...this.queue[carry.lane]] } : this.queue)
       this.queue = { steering: [], followUp: [] }
       this.publishQueue()
       this.compacting.abort.abort()
@@ -393,6 +398,11 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
     return { ok: true }
   }
 
+  requeueFront(item: QueueItem, lane: 'steering' | 'followUp'): void {
+    this.queue = { ...this.queue, [lane]: [item, ...this.queue[lane]] }
+    this.publishQueue()
+  }
+
   interject(): void {
     const turn = this.turn
     const connection = this.connection
@@ -408,7 +418,7 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
         return
       }
       if (prompt) {
-        turn.steer = { item, prompt }
+        turn.steer = { item, prompt, notices }
         this.heldNotices = []
         this.queue.steering.shift()
         this.publishQueue()
@@ -537,6 +547,8 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
       return proc.prompt(promptText, initial.model.id, initial.thinking?.current, expectedMode).then((stopReason) => {
         if (abortedHere || abort.signal.aborted || stopReason === 'cancelled') throw new Error('Compaction cancelled')
         if (stopReason !== 'end_turn') throw new Error(antigravityStopError(stopReason))
+        const reported = splitAntigravityErrorLine(out.trim())
+        if (reported) throw new Error(reported.error)
         return out.trim()
       }).finally(() => {
         abort.signal.removeEventListener('abort', onAbort)
@@ -1533,6 +1545,15 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
     }
     if (options.firstEvent) handleEvent(options.firstEvent)
     let nextQueued: QueueItem | undefined
+    let nextLane: 'steering' | 'followUp' = 'steering'
+    const sendQueued = (queued: QueueItem, lane: 'steering' | 'followUp'): void => {
+      void this.host.withOperation('send', owner.generation, () => this.host.withExecutionAdmission(() => this.send(queued.text, queued.images)))
+        .then((res) => {
+          if (res.ok) return
+          if (ownsTurn()) this.requeueFront(queued, lane)
+          if (res.error) this.host.push({ ch: 'notify', payload: { id: `acp-queue-fail-${Date.now()}`, method: 'notify', notifyType: 'error', message: res.error } })
+        })
+    }
     let handingOff = false
     let autoCompactNeeded: { used: number; size: number } | undefined
     let settledOutcome: 'completed' | 'stopped' | 'failed' | null = null
@@ -1701,7 +1722,16 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
           autoCompactNeeded = turnContext
         }
       }
+      if (!handingOff && turn.steer) {
+        this.heldNotices = [...turn.steer.notices, ...this.heldNotices]
+        if (turn.stopped) turn.steerLost = turn.steer.item
+        else {
+          this.queue = { ...this.queue, steering: [turn.steer.item, ...this.queue.steering] }
+          this.publishQueue()
+        }
+      }
       if (!handingOff && !turn.stopped && (this.queue.steering.length || this.queue.followUp.length)) {
+        nextLane = this.queue.steering.length ? 'steering' : 'followUp'
         nextQueued = this.queue.steering.shift() ?? this.queue.followUp.shift()
         this.publishQueue()
       }
@@ -1727,16 +1757,14 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
           if (settledOutcome) this.host.push({ ch: 'turn-settled', payload: { sessionId: connection.sessionId, outcome: settledOutcome } })
           if (autoCompactNeeded) {
             const triggerUsed = autoCompactNeeded.used
+            if (nextQueued) this.compactCarry = { item: nextQueued, lane: nextLane }
             void this.compact('threshold').then((compacted) => {
               if (!compacted.ok) this.compactHold = { sessionId: connection.sessionId, untilTokens: triggerUsed * 1.2 }
-              if (nextQueued && !compacted.aborted && ownsTurn()) {
-                const queued = nextQueued
-                void this.host.withOperation('send', owner.generation, () => this.host.withExecutionAdmission(() => this.send(queued.text, queued.images)))
-                  .then((res) => {
-                    if (!res.ok && res.error) {
-                      this.host.push({ ch: 'notify', payload: { id: `acp-queue-fail-${Date.now()}`, method: 'notify', notifyType: 'error', message: res.error } })
-                    }
-                  })
+              const carry = this.compactCarry
+              this.compactCarry = undefined
+              if (carry && ownsTurn()) {
+                if (compacted.aborted) this.requeueFront(carry.item, carry.lane)
+                else sendQueued(carry.item, carry.lane)
               }
             })
             return
@@ -1744,13 +1772,7 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
           void this.host.refreshState()
           void this.host.refreshStats()
           if (nextQueued) {
-            const queued = nextQueued
-            void this.host.withOperation('send', owner.generation, () => this.host.withExecutionAdmission(() => this.send(queued.text, queued.images)))
-              .then((res) => {
-                if (!res.ok && res.error) {
-                  this.host.push({ ch: 'notify', payload: { id: `acp-queue-fail-${Date.now()}`, method: 'notify', notifyType: 'error', message: res.error } })
-                }
-              })
+            sendQueued(nextQueued, nextLane)
           } else if (authBlipRetry && !turn.stopped) {
             void this.continueAfterAuthBlip(connection, owner)
           } else if (connection.mcpStale && connection.session === session) {

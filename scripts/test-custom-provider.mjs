@@ -150,6 +150,17 @@ export async function runCustomProviderTests(ok, mod) {
   ok(keptModel.myModelField === 'keep-me', '同名模型里的未知字段在保存后仍保留')
   ok(keptModel.name === 'Demo 改名', '模型里改过的字段覆盖旧值')
 
+  const clearedDisk = { providers: { 'yan-demo': { api: 'openai-completions', baseUrl: 'https://api.example.com/v1', models: [{ id: 'demo-1', name: 'Demo', reasoning: true, contextWindow: 8000, myModelField: 'keep-me' }] } } }
+  const cleared = mergeCustomProviders(clearedDisk, [
+    { id: 'yan-demo', api: 'openai-completions', baseUrl: 'https://api.example.com/v1', models: [{ id: 'demo-1' }] }
+  ])
+  const clearedModel = (cleared.next.providers)['yan-demo'].models[0]
+  ok(!('reasoning' in clearedModel) && !('name' in clearedModel) && !('contextWindow' in clearedModel), '关掉推理、清空名称与上下文长度后旧值不再回来')
+  ok(clearedModel.myModelField === 'keep-me', '清除字段时未知字段仍保留')
+  const handDisk = { providers: { 'yan-demo': { api: 'openai-completions', baseUrl: 'https://api.example.com/v1', models: [{ id: 'demo-1', name: 'Demo', api: 'bedrock-converse-stream' }] } } }
+  const hand = mergeCustomProviders(handDisk, [{ id: 'yan-demo', api: 'openai-completions', baseUrl: 'https://api.example.com/v1', models: [{ id: 'demo-1' }] }]).next.providers['yan-demo'].models[0]
+  ok(hand.api === 'bedrock-converse-stream' && !('name' in hand), '界面显示不了的手写协议不当成被清空')
+
   const withNewKey = mergeCustomProviders(disk, [
     { id: 'yan-demo', api: 'openai-completions', baseUrl: 'https://api.example.com/v1', models: [{ id: 'demo-1' }], apiKey: 'sk-new' }
   ])

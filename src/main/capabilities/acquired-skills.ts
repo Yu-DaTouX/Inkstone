@@ -228,6 +228,19 @@ async function readMeta(dir: string): Promise<Record<string, unknown> | null> {
   }
 }
 
+export async function acquiredSkillToReplace(root: string, scope: AcquiredSkillScope, sessionId: string, name: string, candidateId: string): Promise<string | null> {
+  return withSkillLock(root, async () => {
+    if (scope === 'user') {
+      const meta = await readMeta(join(userSkillsDir(root), name))
+      if (!meta || meta.candidateId === undefined || meta.candidateId === candidateId) return null
+      return String(meta.url ?? meta.repository ?? meta.candidateId)
+    }
+    const previous = (await readIndex(root, sessionId)).skills.find((skill) => skill.name === name)
+    if (!previous || previous.candidateId === candidateId) return null
+    return previous.sourceUrl ?? previous.candidateId
+  })
+}
+
 export function installAcquiredSkill(input: Parameters<typeof installAcquiredSkillUnlocked>[0]) {
   return withSkillLock(input.root, () => installAcquiredSkillUnlocked(input))
 }

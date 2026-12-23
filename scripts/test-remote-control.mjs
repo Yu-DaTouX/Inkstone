@@ -2,7 +2,7 @@ import './lib/test-isolate.mjs'
 import { createServer } from 'node:http'
 import assert from 'node:assert/strict'
 import { createServer as createTcpServer } from 'node:net'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join, sep } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { importTestBundle } from './lib/test-bundle.mjs'
@@ -106,6 +106,36 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(S.remoteControlAssetPath(root, 'inkstone-remote://evil/a.js') === null, '其它来源的请求不映射')
   const csp = S.remoteControlCsp('<script>console.log(1)</script><script src="/a.js"></script>')
   ok(/script-src 'self' 'sha256-[A-Za-z0-9+/=]+'/.test(csp) && csp.includes("connect-src 'self' data: blob:") && !csp.includes('ws:'), 'CSP 只放行自家脚本和内联脚本哈希，网页不能自己开网络连接')
+
+  // 配对文件读不了时不能当成空列表再保存覆盖
+  await withTestDir('inkstone-remote-computers-file-', async (dataDir) => {
+    const file = join(dataDir, 'computers.json')
+    await writeFile(file, '{ not json', 'utf8')
+    const broken = S.createRemoteComputers({ file, sshDir: join(dataDir, 'ssh') })
+    ok((await broken.list()).length === 0, '损坏的配对文件从空列表开始')
+    ok((await readdir(dataDir)).some((name) => name.startsWith('computers.json.corrupt-')), '损坏的原文件先另存备份')
+    await mkdir(join(dataDir, 'dir'))
+    const unreadable = S.createRemoteComputers({ file: join(dataDir, 'dir'), sshDir: join(dataDir, 'ssh') })
+    await assert.rejects(unreadable.list())
+    ok((await readFile(file, 'utf8')) === '{ not json', '读取失败时不改写原文件')
+  })
+
+  // 握手中途重置隧道：连接要以失败返回，不能一直挂着
+  {
+    const key = Buffer.alloc(32, 7).toString('base64url')
+    const socket = { onopen: null, onmessage: null, onerror: null, onclose: null, send() {}, close() {} }
+    const tunnel = new S.NodeRelayTunnel({ join: 'wss://relay.example/join', hostKey: key, clientKey: key }, 'test', {
+      primitives: S.nodeRelayPrimitives,
+      randomBytes: (length) => new Uint8Array(length).fill(1),
+      openSocket: () => socket,
+      secureOnly: () => false
+    })
+    const attempt = tunnel.connect().then(() => 'connected', (error) => `rejected ${error.message}`)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    tunnel.reset()
+    const outcome = await Promise.race([attempt, new Promise((resolve) => setTimeout(() => resolve('hung'), 1000))])
+    ok(outcome.startsWith('rejected'), '握手中途重置隧道，连接立即失败而不是挂起', outcome)
+  }
 
   // 4. 两端互连：被控端监听 127.0.0.2；控制端主进程配对、交公钥、登记 SSH，面板经主进程代开的隧道拉快照、发消息、回答审批
   await withTestDir('inkstone-remote-control-', async (dataDir) => {

@@ -29,7 +29,7 @@ const {
   symlinkSync,
   writeFileSync
 } = rawFs
-const { cp, lstat, readlink, readdir, stat, statfs } = rawFsp
+const { cp, lstat, readdir, readlink, stat, statfs, symlink } = rawFsp
 
 function controlDir(): string {
   const base = process.env.APPDATA?.trim() || join(homedir(), 'AppData', 'Roaming')
@@ -144,6 +144,41 @@ export interface StorageMoveProgress {
 
 const SKIP_MOVE_NAMES = new Set(['.runtime-writer', '.runtime-writer-guard'])
 
+function linkTarget(link: string, raw: string): string {
+  return resolve(dirname(link), raw.replace(/^\\\\\?\\/, ''))
+}
+
+function linkShape(root: string, link: string, raw: string): string {
+  const target = linkTarget(link, raw)
+  const tail = relative(root, target)
+  const inside = !isAbsolute(tail) && tail !== '..' && !tail.startsWith(`..${sep}`)
+  return inside ? `in:${tail.toLowerCase()}` : `out:${target.toLowerCase()}`
+}
+
+async function recreateLinks(from: string, to: string): Promise<void> {
+  const walk = async (d: string, depth: number): Promise<void> => {
+    for (const ent of await readdir(d, { withFileTypes: true })) {
+      if (depth <= 1 && SKIP_MOVE_NAMES.has(ent.name)) continue
+      const p = join(d, ent.name)
+      if (ent.isDirectory()) await walk(p, depth + 1)
+      else if (ent.isSymbolicLink()) {
+        const target = linkTarget(p, await readlink(p))
+        const tail = relative(from, target)
+        const inside = !isAbsolute(tail) && tail !== '..' && !tail.startsWith(`..${sep}`)
+        const mapped = inside ? join(to, tail) : target
+        const dest = join(to, relative(from, p))
+        const isDir = await stat(target).then((info) => info.isDirectory(), () => false)
+        try {
+          await symlink(mapped, dest, process.platform === 'win32' ? (isDir ? 'junction' : 'file') : undefined)
+        } catch (error) {
+          throw new Error(pick(`无法在新目录重建链接 ${p}：${error instanceof Error ? error.message : String(error)}`, `Could not recreate link ${p} in the new folder: ${error instanceof Error ? error.message : String(error)}`))
+        }
+      }
+    }
+  }
+  await walk(from, 0)
+}
+
 async function tally(
   dir: string,
   onProgress?: (files: number, bytes: number) => void
@@ -165,7 +200,7 @@ async function tally(
         entries.push([relative(dir, p), 'directory', ''])
         await walk(p, depth + 1)
       } else if (ent.isSymbolicLink()) {
-        entries.push([relative(dir, p), 'link', await readlink(p)])
+        entries.push([relative(dir, p), 'link', linkShape(dir, p, await readlink(p))])
       } else if (ent.isFile()) {
         entries.push([relative(dir, p), 'file', await hash(p)])
         const info = await stat(p)
@@ -564,6 +599,7 @@ async function copyAndSwitch(from: string, to: string, onProgress?: (progress: S
         }
       })
     }
+    await recreateLinks(from, to)
     report({ phase: 'verify', files: 0, bytes: 0 })
     const [afterQuick, after] = await Promise.all([
       quickFingerprint(from),

@@ -168,7 +168,8 @@ export function selectLocalServers(
 ): LocalServerListener[] {
   const seenPorts = new Set<number>()
   const selected: LocalServerListener[] = []
-  for (const listener of [...listeners].sort((a, b) => a.port - b.port)) {
+  const v6 = (host: string): number => (host.includes(':') ? 1 : 0)
+  for (const listener of [...listeners].sort((a, b) => a.port - b.port || v6(a.host) - v6(b.host))) {
     if (listener.pid !== undefined && listener.pid === selfPid) continue
     if (isSystemProcessName(listener.processName)) continue
     if (seenPorts.has(listener.port)) continue
@@ -207,7 +208,7 @@ export function parseHtmlTitle(html: string): string | undefined {
   return title ? title.slice(0, TITLE_LIMIT) : undefined
 }
 
-function probeHttp(port: number): Promise<{ title?: string } | null> {
+function probeHttp(port: number, host = '127.0.0.1'): Promise<{ title?: string } | null> {
   return new Promise((resolve) => {
     let settled = false
     const finish = (value: { title?: string } | null): void => {
@@ -217,7 +218,7 @@ function probeHttp(port: number): Promise<{ title?: string } | null> {
     }
     const request = httpGet(
       {
-        host: '127.0.0.1',
+        host,
         port,
         path: '/',
         timeout: PROBE_TIMEOUT_MS,
@@ -266,11 +267,12 @@ function runCommand(command: string, args: string[]): Promise<string> {
 
 async function readListeners(): Promise<LocalServerListener[]> {
   if (process.platform === 'win32') {
-    const [netstat, tasklist] = await Promise.all([
+    const [netstat, netstatV6, tasklist] = await Promise.all([
       runCommand('netstat', ['-ano', '-p', 'TCP']),
+      runCommand('netstat', ['-ano', '-p', 'TCPv6']),
       runCommand('tasklist', ['/FO', 'CSV', '/NH'])
     ])
-    return attachProcessNames(parseNetstatListening(netstat), parseWindowsTasklist(tasklist))
+    return attachProcessNames([...parseNetstatListening(netstat), ...parseNetstatListening(netstatV6)], parseWindowsTasklist(tasklist))
   }
   const lsof = await runCommand('lsof', ['-nP', '-iTCP', '-sTCP:LISTEN'])
   return parseLsofListening(lsof)
@@ -309,10 +311,16 @@ async function collectLocalServers(): Promise<LocalServerInfo[]> {
     candidates,
     PROBE_CONCURRENCY,
     async (listener) => {
-      const probe = await probeHttp(listener.port)
+      const v6Only = listener.host === '::1'
+      let probe = await probeHttp(listener.port, v6Only ? '::1' : '127.0.0.1')
+      let viaV6 = v6Only
+      if (!probe && listener.host === '::') {
+        probe = await probeHttp(listener.port, '::1')
+        viaV6 = probe !== null
+      }
       if (!probe) return null
       const server: LocalServerInfo = {
-        url: `http://127.0.0.1:${listener.port}`,
+        url: viaV6 ? `http://[::1]:${listener.port}` : `http://127.0.0.1:${listener.port}`,
         port: listener.port,
         host: listener.host,
         pid: listener.pid,

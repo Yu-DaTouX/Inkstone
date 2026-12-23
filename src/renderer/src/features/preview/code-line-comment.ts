@@ -39,6 +39,33 @@ export function commentQuoteLines(
   return [...lines.slice(0, maxLines - 1), '…']
 }
 
+/** 文件内容变了：按评论原来引用的那几行，在新内容里找离原位置最近的同样一段；找不到返回 null */
+export function reanchorRange(
+  before: readonly string[],
+  after: readonly string[],
+  firstNumber: number,
+  range: LineCommentRange
+): LineCommentRange | null {
+  const from = range.start - firstNumber
+  const to = range.end - firstNumber
+  if (from < 0 || to < from || to >= before.length) return null
+  const block = before.slice(from, to + 1)
+  const fits = (at: number): boolean => at >= 0 && at + block.length <= after.length && block.every((line, i) => after[at + i] === line)
+  for (let distance = 0; distance < after.length; distance += 1) {
+    for (const at of distance === 0 ? [from] : [from - distance, from + distance]) {
+      if (fits(at)) return { start: at + firstNumber, end: at + block.length - 1 + firstNumber }
+    }
+  }
+  return null
+}
+
+/** 原文找不到时把评论停在原位置附近：行号夹进新文件范围 */
+export function clampRange(range: LineCommentRange, firstNumber: number, lineCount: number): LineCommentRange {
+  const last = firstNumber + Math.max(0, lineCount - 1)
+  const start = Math.min(Math.max(range.start, firstNumber), last)
+  return { start, end: Math.min(Math.max(range.end, start), last) }
+}
+
 function quote(code: string): string {
   return code
     .replace(/\r\n?/g, '\n')

@@ -1,6 +1,7 @@
 import { pick } from '../shared/ui-lang'
 import { execFile, spawn } from 'node:child_process'
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { cp, mkdtemp, rename, rm } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { PI_AGENT_DIR, YAN_DIR } from './paths'
@@ -38,7 +39,7 @@ function gitPackageRepo(source: string): ReturnType<typeof parseRemoteUrl> {
   return remote
 }
 
-const LOCAL_PATH_SOURCE = /^(?:\.{1,2}[\\/]|[a-zA-Z]:[\\/]|\/)/
+const LOCAL_PATH_SOURCE = /^(?:\.{1,2}(?:[\\/]|$)|~(?:[\\/]|$)|[a-zA-Z]:[\\/]|\/)/
 
 export function packageNameOf(source: string): string {
   const raw = String(source ?? '').trim()
@@ -94,7 +95,7 @@ export function readPackageSources(settingsPath: string, includeObjects = true):
 
 export function packageDirOf(agentDir: string, source: string, settingsDir = agentDir): string | null {
   const raw = String(source ?? '').trim()
-  if (LOCAL_PATH_SOURCE.test(raw)) return resolve(settingsDir, raw)
+  if (LOCAL_PATH_SOURCE.test(raw)) return raw === '~' || /^~[\\/]/.test(raw) ? join(homedir(), raw.slice(2)) : resolve(settingsDir, raw)
   if (raw.startsWith('npm:') && NPM_SOURCE_BODY.test(raw.slice(4))) {
     return join(settingsDir, 'npm', 'node_modules', packageNameOf(raw))
   }
@@ -428,7 +429,7 @@ export async function runPackageAction(request: PackageActionRequest): Promise<P
   const asArg =
     request.kind === 'install'
       ? source
-      : /^\.{1,2}[\\/]/.test(source) || /^[a-zA-Z]:[\\/]/.test(source)
+      : LOCAL_PATH_SOURCE.test(source)
         ? (packageDirOf(agentDirNow(), source, local ? join(cwd, '.pi') : agentDirNow()) ?? source)
         : source
   const args =

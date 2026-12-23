@@ -204,6 +204,11 @@ export async function runAppUpdateTests(ok, compile) {
     model.feedVersion = '0.3.5'
     const recheck = await retry('check')
     ok(recheck.phase === 'downloaded' && recheck.latest === '0.3.4' && retryControl.pendingVersion() === '0.3.4' && verified.at(-1) === '0.3.4', '待装时遇到源差异，不用未对齐的新版本替换已校验版本')
+    const origCheck = updater.checkForUpdates
+    updater.checkForUpdates = async () => { const error = new Error('feed unreachable'); updater.emit('error', error); throw error }
+    const feedDown = await retry('check')
+    updater.checkForUpdates = origCheck
+    ok(feedDown.phase === 'downloaded' && !feedDown.error && retryControl.pendingVersion() === '0.3.4', '待装时复查更新源失败，保持待装，不变成安装失败', JSON.stringify(feedDown))
     delete model.feedVersion
     await retry('check')
     answerOldDialog(1)

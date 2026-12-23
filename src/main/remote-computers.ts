@@ -2,7 +2,7 @@
 // 记录（设备令牌、隧道客户端钥匙）只存在本机用户数据目录，不交给渲染进程；主窗口只看到不含令牌的概况。
 
 import { randomBytes, randomUUID } from 'node:crypto'
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:net'
 import { hostname } from 'node:os'
 import { dirname } from 'node:path'
@@ -171,10 +171,19 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
   const load = (): Promise<RemoteComputerConnection[]> => {
     if (records) return Promise.resolve(records)
     loading ??= readFile(deps.file, 'utf8')
-      .then((text) => {
-        const raw = JSON.parse(text)
-        if (Array.isArray(raw?.linux)) {
-          for (const entry of raw.linux.slice(0, MAX_COMPUTERS)) {
+      .then(async (text) => {
+        let raw: unknown
+        try {
+          raw = JSON.parse(text)
+        } catch (error) {
+          // 保留损坏的原文件再从空列表开始，否则下次保存会把它覆盖掉
+          await copyFile(deps.file, `${deps.file}.corrupt-${Date.now()}`)
+          deps.log?.(pick(`配对的电脑文件已损坏，已另存备份：${error instanceof Error ? error.message : String(error)}`, `The paired computers file is corrupted and was backed up: ${error instanceof Error ? error.message : String(error)}`), 'error')
+          return [] as RemoteComputerConnection[]
+        }
+        const linuxEntries = (raw as { linux?: unknown } | null)?.linux
+        if (Array.isArray(linuxEntries)) {
+          for (const entry of linuxEntries.slice(0, MAX_COMPUTERS)) {
             if (!validHost(entry?.host)) continue
             const id = typeof entry.id === 'string' && /^ssh:[a-f0-9-]{36}$/.test(entry.id) ? entry.id : `ssh:${entry.host}`
             linux.set(entry.host, { id, nickname: localName(entry.nickname) })
@@ -182,7 +191,11 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
         }
         return parseRemoteComputers(raw)
       })
-      .catch(() => [] as RemoteComputerConnection[])
+      .catch((error: NodeJS.ErrnoException) => {
+        if (error?.code === 'ENOENT') return [] as RemoteComputerConnection[]
+        loading = null
+        throw error
+      })
       .then((list) => (records ??= list))
     return loading
   }

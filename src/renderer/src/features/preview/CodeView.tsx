@@ -53,7 +53,7 @@ import {
 import { parseLineLocation, goToLineShortcut, validateLineLocation, type LineLocation } from './code-go-to-line'
 import { findOptionEntries, isFindOptionKey } from './find-options'
 import { LineCommentCard } from './LineCommentCard'
-import { commentQuoteLines, commentRange, type LineCommentRange } from './code-line-comment'
+import { clampRange, commentQuoteLines, commentRange, reanchorRange, type LineCommentRange } from './code-line-comment'
 import type { FileViewSettings } from './file-view-settings'
 import { pickLanguage } from './preview-language'
 import '../../patterns/highlighted-code.css'
@@ -94,6 +94,7 @@ export interface CodeViewText {
   commentSave: string
   commentCancel: string
   commentCancelText: string
+  commentMoved: string
   tooManyLines: string
 }
 
@@ -120,6 +121,7 @@ interface CommentDraft {
   start: number
   end: number
   body: string
+  moved?: boolean
 }
 
 const SPACER = -1
@@ -283,6 +285,7 @@ const CodeLineRow = memo(function CodeLineRow({
           <LineCommentCard
             range={{ start: comment.start, end: comment.end }}
             body={comment.body}
+            note={comment.moved ? labels.commentMoved : undefined}
             labels={labels}
             onChange={(body) => onCommentChange(comment.key, body)}
             onSave={() => onCommentSave(comment.key)}
@@ -334,7 +337,18 @@ export function CodeView({ text, name, settings, firstNumber = 1, target, labels
     setSeenTexts(texts)
     setFolded(new Set())
     setCurrent(null)
-    setDrafts([])
+    setDrafts((prev) => {
+      const seen = new Set<string>()
+      return prev.flatMap((draft) => {
+        if (!draft.body.trim()) return []
+        const found = reanchorRange(seenTexts, texts, firstNumber, draft)
+        const range = found ?? clampRange(draft, firstNumber, texts.length)
+        const key = `${range.start}:${range.end}`
+        if (seen.has(key)) return []
+        seen.add(key)
+        return [{ ...draft, ...range, key, moved: found ? draft.moved : true }]
+      })
+    })
     setPendingComment(null)
   }
   const rows = useMemo(() => visibleLineIndexes(lines.length, regions, folded), [lines.length, regions, folded])

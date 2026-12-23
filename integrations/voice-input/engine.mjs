@@ -19,12 +19,14 @@ import {
   recommendVoiceModel,
   voiceModelSpec
 } from './catalog.mjs'
+import { holdBusy } from './busy.mjs'
 import { ZipReader } from './zip.mjs'
 import { adoptSharedModel, holdSharedModel, sharedModelPath, sharedModelPresent, sharedPartPath } from './shared-models.mjs'
 import { TRANSCRIBE_RUNTIME_BYTES, TRANSCRIBE_VERSION, TranscribeWorker, hasSpeech, installRuntime, runtimeDir, runtimeReady, splitPcm, transcribeSupported, wavToPcm } from './transcribe-engine.mjs'
 const VOICE_DIR = join(process.env.INKSTONE_DATA_ROOT ?? '', 'voice')
 const MODELS_DIR = join(VOICE_DIR, 'models')
 const BIN_DIR = join(VOICE_DIR, 'bin')
+const STALE_PART_MS = 60 * 60_000
 const BINARY_NAMES = ['whisper-cli.exe', 'whisper-cli']
 const MAX_BINARY_ZIP_BYTES = 100 * 1024 * 1024
 const MAX_BINARY_ENTRY_BYTES = 64 * 1024 * 1024
@@ -384,7 +386,8 @@ class VoiceService {
     const { plan } = pending
     this.abort = new AbortController()
     this.progress = { planId, label: plan.label, received: 0, total: plan.bytes, state: 'running' }
-    void this.runDownload(plan, asset, this.abort.signal)
+    const release = holdBusy(`download:${planId}`)
+    void this.runDownload(plan, asset, this.abort.signal).finally(release)
     return { ok: true }
   }
   cancel() {
@@ -620,7 +623,15 @@ async function installBinaryZip(zipPath) {
     if (name.startsWith('bin-backup-')) await rm(join(VOICE_DIR, name), { recursive: true, force: true }).catch(() => void 0)
   }
 }
+async function cleanStaleParts(now = Date.now()) {
+  const own = [join(VOICE_DIR, 'whisper-bin.part'), ...VOICE_MODELS.map((model) => join(MODELS_DIR, `${model.file}.part`))]
+  for (const path of own) {
+    const info = await stat(path).catch(() => null)
+    if (info?.isFile() && now - info.mtimeMs > STALE_PART_MS) await rm(path, { force: true }).catch(() => void 0)
+  }
+}
 export {
+  cleanStaleParts,
   VoiceService,
   installBinaryZip,
   whisperAssetProblem,

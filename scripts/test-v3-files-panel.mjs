@@ -78,15 +78,14 @@ assert.equal(menu.filesMenuModel([{ path: 'x', name: 'x', dir: true, blocked: tr
 assert.equal(menu.canOpenWithSystem('run.bat'), false, '脚本不交给系统打开')
 assert.equal(menu.canOpenWithSystem('a.lnk'), false)
 assert.equal(menu.canOpenWithSystem('a.png'), true)
-assert.equal(menu.cdCommandFor('C:\\a b'), 'cd "C:\\a b"\r')
-assert.equal(menu.cdCommandFor('/work/my dir'), 'cd "/work/my dir"\r', 'POSIX 路径同样加引号')
-assert.equal(menu.cdCommandFor('/work/a\nb'), null, '含换行的目录名不注入命令')
-assert.equal(menu.cdCommandFor('/work/a' + String.fromCharCode(7)), null, '含控制字符的目录名不注入命令')
-assert.equal(menu.cdCommandFor('/work/a"b'), null, '含双引号的目录名不注入命令')
-assert.equal(menu.cdCommandFor('/work/a$(id)'), null, '含 $ 的目录名不注入命令')
-assert.equal(menu.cdCommandFor('/work/a' + String.fromCharCode(96) + 'id'), null, '含反引号的目录名不注入命令')
-assert.equal(menu.cdCommandFor('/work/a%b'), null, '含百分号的目录名不注入命令')
-assert.equal(menu.cdCommandFor('   '), null, '空路径不生成命令')
+{
+  const calls = []
+  const ok = await menu.startFolderTerminal({ start: async (r) => (calls.push(r), { id: 't1' }) }, 'owner', 'C:\\a b')
+  assert.equal(ok, 't1', '返回新终端 id')
+  assert.deepEqual(calls, [{ cwd: 'C:\\a b', strictCwd: true, owner: 'owner' }], '目录走 cwd 参数且严格校验，不拼 shell 字符串')
+  assert.equal(await menu.startFolderTerminal({ start: async () => null }, 'o', '/x'), null, '启动失败返回 null')
+  assert.equal(await menu.startFolderTerminal({ start: async () => { throw new Error('x') } }, 'o', '/x'), null, '抛错也返回 null')
+}
 assert.equal(menu.attachablePaths(Array.from({ length: 150 }, (_, i) => ({ path: `f${i}`, name: `f${i}`, dir: false }))).length, 100, '附加最多 100 项')
 
 const layout = (over) => split.filesSplitLayout({ hasPreview: true, hasFile: true, paneWidth: 900, treeShown: true, narrowTree: false, ...over })

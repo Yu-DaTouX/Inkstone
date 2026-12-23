@@ -242,9 +242,10 @@ export async function readTurnTimings(
     const record = parseRecord(line)
     if (!record) continue
     if (liveRunId && record.runId === liveRunId && record.final === false) continue
-    const list = byId.get(record.logicalTurnId)
+    const key = record.anchorEntryId ? `${record.logicalTurnId}\u0000${record.anchorEntryId}` : record.logicalTurnId
+    const list = byId.get(key)
     if (list) list.push(record)
-    else byId.set(record.logicalTurnId, [record])
+    else byId.set(key, [record])
   }
   const finishedRuns = new Set<string>()
   for (const list of byId.values()) {
@@ -252,7 +253,7 @@ export async function readTurnTimings(
   }
   return [...byId.entries()]
     .filter(([, list]) => !list.every((record) => record.final === false && !!record.runId && finishedRuns.has(record.runId)))
-    .map(([id, list]) => mergeTurnRecords(id, list))
+    .map(([, list]) => mergeTurnRecords(list[0].logicalTurnId, list))
 }
 
 export function applyTurnTimings(messages: UIMessage[], records: TurnTimingRecord[]): UIMessage[] {
@@ -269,7 +270,9 @@ export function applyTurnTimings(messages: UIMessage[], records: TurnTimingRecor
     assistantByStamp.set(m.timestamp, assistantByStamp.has(m.timestamp) ? null : m.id)
   }
 
+  const hasEntryIds = indexByEntryId.size > 0
   const assistantsOf = (record: TurnTimingRecord): { list: UIMessage[]; anchored: boolean } => {
+    if (hasEntryIds && record.anchorEntryId && !indexByEntryId.has(record.anchorEntryId)) return { list: [], anchored: false }
     const start = (record.anchorEntryId ? indexByEntryId.get(record.anchorEntryId) : undefined) ??
       (record.anchorId ? indexById.get(record.anchorId) : undefined)
     if (start !== undefined) {

@@ -6,7 +6,7 @@ import { YAN_DIR } from '../paths'
 import { searchCapabilities } from '../../shared/capabilities'
 import { buildCatalog } from './catalog'
 import type { McpCatalogEntry } from './catalog'
-import { acquisitionServiceFor, operationIdOf } from './acquisition-service'
+import { acquisitionServiceFor, operationIdOf, stagingDirOf } from './acquisition-service'
 import { PackageAuthorizationService } from './package-authorization-service'
 import { readRepoState } from '../git-service'
 import { fetchNpmPackageMetadata } from './npm-artifact'
@@ -18,6 +18,7 @@ import { fetchSkillFiles } from './skill-source'
 import { fetchGithubSkillFiles, formatBytes, parseSkillRepo } from './github-skills'
 import {
   acquiredSkillName,
+  acquiredSkillToReplace,
   declaredSkillFile,
   installAcquiredSkill,
   listSessionSkills,
@@ -440,8 +441,17 @@ export class CapabilityAcquisition {
         }
       }
     } else if (tx.state === 'verifying') {
-      const verified = await service.verifyStaged(tx.operationId)
-      if (verified.ok) {
+      // 上次审查未答复就重启：已 staged 但没批准过，这里补审查
+      const decision = canStageNpmPackage
+        ? await this.reviewStagedPackage(join(stagingDirOf(YAN_DIR, tx.operationId), 'payload', 'package'), candidate.title)
+        : { approved: true }
+      const verified = decision.approved ? await service.verifyStaged(tx.operationId) : { ok: false as const, problems: [] as string[] }
+      if (!decision.approved) {
+        npmFailure = pick('用户看过内容审查后没有批准安装', 'The user did not approve the install after the content review')
+        await service.rollback(tx.operationId).catch(() => undefined)
+        const latest = await service.get(tx.operationId)
+        tx = latest && latest.state !== 'failed' && latest.state !== 'cancelled' && latest.state !== 'resumed' ? await service.fail(tx.operationId, npmFailure) : latest ?? tx
+      } else if (verified.ok) {
         tx = await service.markBoundary(tx.operationId, '受管 npm staging 已复核；等待项目 runner 空闲后再安装')
       } else {
         npmFailure = `staging 复核失败：${verified.problems.join('；')}`
@@ -593,6 +603,7 @@ export class CapabilityAcquisition {
     warnings: SkillSecurityFinding[]
     truncated: boolean
     userBlocked?: string
+    replaces?: string[]
     modelReview?: SkillModelReview
   }): string {
     const { candidate, files } = input
@@ -617,6 +628,7 @@ export class CapabilityAcquisition {
       pick(`风险：${risk}${scripts.length > 0 ? `，含 ${scripts.length} 个脚本` : ''}`, `Risk: ${risk}${scripts.length > 0 ? `, ${scripts.length} scripts` : ''}`),
       ...(input.modelReview ? [formatSkillModelReview(input.modelReview)] : []),
       ...(input.userBlocked ? [input.userBlocked] : []),
+      ...(input.replaces ?? []),
       '',
       pick('详情', 'Details'),
       pick(`来源：${source}`, `Source: ${source}`),
@@ -701,6 +713,12 @@ export class CapabilityAcquisition {
         : undefined
     const options = userBlocked ? [SKILL_SCOPE_OPTIONS.session] : [SKILL_SCOPE_OPTIONS.session, SKILL_SCOPE_OPTIONS.user]
 
+    const replaces: string[] = []
+    for (const scope of (userBlocked ? ['session'] : ['session', 'user']) as AcquiredSkillScope[]) {
+      const from = await acquiredSkillToReplace(YAN_DIR, scope, sessionId, name, candidate.candidateId).catch(() => null)
+      if (from) replaces.push(pick(`选「${SKILL_SCOPE_OPTIONS[scope]}」会替换已接入的同名技能（原来源：${from}）`, `"${SKILL_SCOPE_OPTIONS[scope]}" replaces the existing skill of the same name (from ${from})`))
+    }
+
     const flagged = warnings.length > 0 || review.truncated
     const reviewOption = flagged
       ? pick('先让模型深度审查（建议）', 'Have the model review it first (recommended)')
@@ -712,7 +730,7 @@ export class CapabilityAcquisition {
         const askOptions = modelReview ? options : flagged ? [reviewOption, ...options] : [...options, reviewOption]
         answer = await this.host.requestApproval({
           title: pick(`Agent 想接入技能「${name}」`, `Agent wants to add skill "${name}"`),
-          message: this.skillApprovalMessage({ name, description, candidate, files, warnings, truncated: review.truncated, userBlocked, modelReview }),
+          message: this.skillApprovalMessage({ name, description, candidate, files, warnings, truncated: review.truncated, userBlocked, replaces, modelReview }),
           options: askOptions,
           placeholder: pick('或告诉 Agent 换个做法（不安装）', 'Or tell the Agent to do it another way (no install)'),
           timeout: UI_TIMEOUT_APPROVAL

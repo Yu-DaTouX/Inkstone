@@ -67,7 +67,14 @@ export function createGithubPrBackend(run: GhRunner = runGh, git = { pushCurrent
     const pr = await readPr(cwd, number)
     if (!pr.merged) throw new ActionFailure(prFailure('invalid-input', pick('仅允许删除已合并 PR 的远端分支', 'Only remote branches of merged PRs can be deleted')))
     const endpoint = deletionTarget(pr)
-    const ref = parse<{ object?: { sha?: string } }>(await api(cwd, endpoint.replace('/git/refs/', '/git/ref/')))
+    let refText: string
+    try {
+      refText = await api(cwd, endpoint.replace('/git/refs/', '/git/ref/'))
+    } catch (error) {
+      if (error instanceof ActionFailure && error.failure.code === 'pr-not-found') return
+      throw error
+    }
+    const ref = parse<{ object?: { sha?: string } }>(refText)
     if (ref.object?.sha !== pr.head.sha) throw new ActionFailure(prFailure('invalid-input', pick('远端分支已有新提交，不删除', 'The remote branch has new commits; not deleted'), true, pick('请刷新并手动核对分支', 'Refresh and check the branch manually')))
     await api(cwd, endpoint, 'DELETE')
   }
@@ -145,7 +152,12 @@ export function createGithubPrBackend(run: GhRunner = runGh, git = { pushCurrent
           break
         case 'review': {
           const pr = await readPr(cwd, request.number)
-          await step('review', () => api(cwd, `${pull}/reviews`, 'POST', { event: request.event, body: request.body, commit_id: pr.head.sha, comments: (request.comments ?? []).map(({ startLine, startSide, ...comment }) => ({ ...comment, ...(startLine === undefined ? {} : { start_line: startLine, start_side: startSide ?? comment.side }) })) }))
+          // 行号只对写评论时的提交有效：PR 有新提交后仍按那个提交发出，GitHub 会标成 outdated；通过则必须针对最新提交
+          const commits = new Set((request.comments ?? []).map(comment => comment.commitId ?? pr.head.sha))
+          const commit = commits.size === 1 ? [...commits][0] : pr.head.sha
+          if (commits.size > 1) throw new ActionFailure(prFailure('invalid-input', pick('待提交的行内评论写在不同的提交上，不能一起提交', 'Pending inline comments were written on different commits and cannot be submitted together'), true, pick('请删掉较早的评论，或在最新改动上重新添加；草稿已保留', 'Delete the older comments or add them again on the latest changes; drafts are kept')))
+          if (request.event === 'APPROVE' && commit !== pr.head.sha) throw new ActionFailure(prFailure('invalid-input', pick('写评论后 PR 又有新提交，不能连同旧评论一起通过', 'The PR has new commits since these comments were written, so they cannot be submitted with an approval'), true, pick('请先选「评论」提交它们，刷新看过新改动后再通过；草稿已保留', 'Submit them as a comment first, then refresh, review the new changes and approve; drafts are kept')))
+          await step('review', () => api(cwd, `${pull}/reviews`, 'POST', { event: request.event, body: request.body, commit_id: commit, comments: (request.comments ?? []).map(({ startLine, startSide, commitId: _commitId, ...comment }) => ({ ...comment, ...(startLine === undefined ? {} : { start_line: startLine, start_side: startSide ?? comment.side }) })) }))
           break
         }
         case 'checkout': {

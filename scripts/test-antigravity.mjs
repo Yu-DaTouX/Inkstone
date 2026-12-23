@@ -987,6 +987,57 @@ await runSuite(import.meta.url, async (ok, compile) => {
       const result = await compact.ctl.acp.runCompaction('manual', undefined, { holdAdmission: true })
       ok(result.ok && compact.requests().length === 0 && compact.saved[0]?.includes('提问结果 · cancelled'), '压缩回调直接取消交互题，不显示用户提问卡片', JSON.stringify(result))
     } finally { await compact.ctl.acp.close() }
+
+    const prepareCompaction = (agent) => {
+      agent.ctl.rpc = { running: true }
+      agent.ctl.hydrate = async () => ({ ok: true })
+      agent.connection.hasContext = true
+      agent.ctl.messages = [
+        { id: 'u1', entryId: 'u1', role: 'user', text: '历史任务' },
+        { id: 'a1', entryId: 'a1', role: 'assistant', text: '历史答案' }
+      ]
+    }
+    const badSummary = await makeAgent('default', 'summary-error')
+    try {
+      prepareCompaction(badSummary)
+      const result = await badSummary.ctl.acp.runCompaction('manual', undefined, { holdAdmission: true })
+      ok(!result.ok && badSummary.saved.length === 0, '摘要以接口错误行结尾时压缩失败，不把错误行存成摘要', JSON.stringify(result))
+    } finally { await badSummary.ctl.acp.close() }
+
+    const hanging = await makeAgent('default', 'summary-hang')
+    try {
+      prepareCompaction(hanging)
+      hanging.ctl.state = { ...hanging.ctl.state, autoCompactionEnabled: true }
+      hanging.ctl.acp.queue = { steering: [], followUp: [{ id: 'q1', text: '排队A' }, { id: 'q2', text: '排队B' }] }
+      await hanging.prompt('上下文超限').done
+      await wait(() => hanging.ctl.acp.compacting)
+      const reclaimed = await hanging.ctl.acp.abort()
+      ok(reclaimed.followUp.join() === '排队A,排队B' && reclaimed.steering.length === 0, '自动压缩期间停止：已出队的排队消息并回收结果，只有一份且顺序不变', JSON.stringify(reclaimed))
+      await delay(100)
+      ok(hanging.saved.length === 1 && hanging.ctl.acp.queue.followUp.length === 0, '停止后既不发送也不留在队列里重复')
+    } finally { await hanging.ctl.acp.close() }
+
+    const failing = await makeAgent('default')
+    try {
+      prepareCompaction(failing)
+      failing.ctl.state = { ...failing.ctl.state, autoCompactionEnabled: true }
+      failing.ctl.acp.queue = { steering: [], followUp: [{ id: 'q1', text: '排队A' }, { id: 'q2', text: '排队B' }] }
+      failing.ctl.acp.send = async () => ({ ok: false, error: '发送失败夹具' })
+      await failing.prompt('上下文超限').done
+      await wait(() => failing.pushed.some((event) => event.ch === 'notify' && event.payload.message === '发送失败夹具'))
+      ok(failing.ctl.acp.queue.followUp.map((item) => item.text).join() === '排队A,排队B', '自动压缩后发送失败：消息放回队首，顺序不变且只有一份', JSON.stringify(failing.ctl.acp.queue))
+    } finally { await failing.ctl.acp.close() }
+
+    const unclaimed = await makeAgent('auto', '--version=1.5.0')
+    try {
+      const old = unclaimed.prompt('原生插话阻塞')
+      await wait(() => unclaimed.pushed.some((e) => e.payload?.patch?.textDelta === '旧轮首块'))
+      await unclaimed.ctl.steer('STALL')
+      await wait(() => old.steer)
+      ok(unclaimed.ctl.acp.queue.steering.length === 0, '前置：插话已出队等待接管')
+      const reclaimed = await unclaimed.ctl.acp.abort()
+      ok(reclaimed.steering.join() === 'STALL', '插话未接管时停止：内容并入回收结果且只有一份', JSON.stringify(reclaimed))
+    } finally { await unclaimed.ctl.acp.close() }
   }
 
   {

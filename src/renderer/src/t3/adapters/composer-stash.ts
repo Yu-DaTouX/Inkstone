@@ -4,12 +4,14 @@ import {
   PROMPT_STASH_SAVE_EVENT,
   deletePromptStashEntry,
   isPromptStashShortcut,
+  stashAttachmentsFit,
   stashPromptInput,
   swapPromptStashInStore,
   type PromptStashEntry
 } from '@/features/composer/prompt-stash'
 import { usePromptStashEntries } from '@/features/composer/usePromptStash'
 import { useT } from '@/i18n'
+import { restoreComposerAttachments } from '@/state/slices/queue-recovery'
 import { useStore } from '@/state/store'
 
 export interface PromptStashAdapterInput {
@@ -47,6 +49,10 @@ export function usePromptStashAdapter(input: PromptStashAdapterInput): PromptSta
   const toggle = useCallback(() => setIsOpen((current) => !current), [])
 
   const stash = useCallback((): boolean => {
+    if (!stashAttachmentsFit(useStore.getState().attachments)) {
+      notify('info', t('stash.tooLarge'))
+      return false
+    }
     const entry = stashPromptInput({
       text: value,
       attachments: useStore.getState().attachments,
@@ -64,19 +70,24 @@ export function usePromptStashAdapter(input: PromptStashAdapterInput): PromptSta
 
   const restore = useCallback(
     (entry: PromptStashEntry): void => {
+      if (!stashAttachmentsFit(useStore.getState().attachments)) {
+        notify('info', t('stash.tooLarge'))
+        return
+      }
       const taken = swapPromptStashInStore(entry.id, {
         text: value,
         attachments: useStore.getState().attachments,
         sessionKey
       })
       if (!taken) return
-      useStore.setState({
-        attachments: taken.attachments.map((item) => ({ ...item })),
-        editorInject: { text: taken.text, mode: 'replace' }
-      })
+      const restored = taken.attachments.map((item) => ({ ...item }))
+      useStore.setState((s) => ({
+        ...restoreComposerAttachments(s, restored),
+        editorInject: { text: taken.text, mode: 'replace' as const }
+      }))
       setIsOpen(false)
     },
-    [sessionKey, value]
+    [notify, sessionKey, t, value]
   )
 
   const remove = useCallback((entry: PromptStashEntry): void => {

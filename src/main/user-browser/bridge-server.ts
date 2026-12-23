@@ -9,7 +9,7 @@ import type { BridgeBrowser } from './native-host'
 export const BRIDGE_PATH = '/browser-bridge'
 export const DEFAULT_CALL_TIMEOUT_MS = 45_000
 const HELLO_TIMEOUT_MS = 10_000
-export const BRIDGE_REVISION = 4
+export const BRIDGE_REVISION = 5
 
 export interface BridgeConnectionInfo {
   id: string
@@ -144,7 +144,13 @@ export class BrowserBridgeServer extends EventEmitter<BrowserBridgeEvents> {
       response.end()
     })
     server.on('upgrade', (request, socket, head) => {
-      const url = new URL(request.url ?? '/', 'http://127.0.0.1')
+      let url: URL
+      try {
+        url = new URL(request.url ?? '/', 'http://127.0.0.1')
+      } catch {
+        socket.destroy()
+        return
+      }
       const given = Buffer.from(url.searchParams.get('token') ?? '')
       const expected = Buffer.from(this.token)
       if (url.pathname !== BRIDGE_PATH || request.headers.origin || given.length !== expected.length || !timingSafeEqual(given, expected)) {

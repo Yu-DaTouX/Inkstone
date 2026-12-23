@@ -1480,7 +1480,8 @@ async function runHeadlessMode(specFile: string): Promise<void> {
       send: async (sessionId, text) => commandResult(await executeRemoteCommand({ action: 'send', sessionId, text })),
       status: runnerFor,
       activeSubagents: (sessionId) => (subagentService.current()?.list() ?? [])
-        .filter((run) => run.parentSessionId === sessionId && (run.status === 'starting' || run.status === 'running')).length,
+        .filter((run) => run.parentSessionId === sessionId && (run.status === 'starting' || run.status === 'running')).length +
+        (subagentService.current()?.hasActiveParentRun(sessionId, '') || notifySubagentFinished.hasPending(sessionId) ? 1 : 0),
       expireQuestion: (id) => (runners?.agents() ?? []).some((agent) => agent.expireHostUiNow(id)),
       abort: async (sessionId) => {
         const status = runnerFor(sessionId)

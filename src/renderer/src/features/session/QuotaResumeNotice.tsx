@@ -58,7 +58,7 @@ export function QuotaResumeNotice({ sessionId }: { sessionId: string | null | un
       <CardActions
         className="v3-wrapup-actions"
         lead={
-          <Button variant="secondary" onPress={cancel} data-testid="quota-resume-cancel">
+          <Button variant="secondary" onPress={() => cancel()} data-testid="quota-resume-cancel">
             {t('quota.resume.cancelAuto')}
           </Button>
         }

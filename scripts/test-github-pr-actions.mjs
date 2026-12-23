@@ -89,6 +89,16 @@ result = await act({ kind: 'merge', number: 12, method: 'squash', confirmed: tru
 assert.equal(result.branchDeletion, 'deleted')
 assert.ok(calls.some(c => c.args[1] === 'repos/acme/app/git/refs/heads/feat/pr' && c.args[3] === 'DELETE'))
 assert.ok(!calls.some(c => c.args.includes('--delete-branch')))
+respond = call => {
+  if (call.args[1]?.includes('/git/ref/')) return failure('HTTP 404 Not Found')
+  if (call.args[0] === 'pr' && call.args[1] === 'view') return success({ number: 12, url })
+  if (call.args[0] === 'api' && call.args[1].endsWith('/pulls/12') && call.args.includes('GET')) return success(rest)
+  return success({})
+}
+result = await act({ kind: 'merge', number: 12, method: 'squash', confirmed: true, deleteBranch: true })
+assert.equal(result.ok, true)
+assert.equal(result.branchDeletion, 'deleted')
+respond = undefined
 rest.merged = false
 result = await act({ kind: 'merge', number: 12, method: 'merge', confirmed: true, autoMerge: true, deleteBranch: true })
 assert.equal(result.branchDeletion, 'pending')
@@ -116,6 +126,24 @@ for (const event of ['COMMENT', 'APPROVE', 'REQUEST_CHANGES']) {
   result = await act({ kind: 'review', number: 12, event, body, comments })
   assert.equal(result.ok, true)
   assert.deepEqual(calls[1].json, { event, body, commit_id: sha, comments })
+}
+{
+  const staleSha = 'b'.repeat(40)
+  const stale = await act({ kind: 'review', number: 12, event: 'COMMENT', body, comments: [{ path: 'src/a.ts', line: 3, side: 'RIGHT', body: 'x', commitId: staleSha }] })
+  assert.equal(stale.ok, true)
+  assert.equal(calls[1].json.commit_id, staleSha, '行内评论按写下时的提交发出，不会错位到新提交的行上')
+  for (const request of [
+    { event: 'APPROVE', comments: [{ path: 'src/a.ts', line: 3, side: 'RIGHT', body: 'x', commitId: staleSha }] },
+    { event: 'COMMENT', comments: [staleSha, sha].map(commitId => ({ path: 'src/a.ts', line: 3, side: 'RIGHT', body: 'x', commitId })) }
+  ]) {
+    const refused = await act({ kind: 'review', number: 12, body, ...request })
+    assert.equal(refused.ok, false)
+    assert.equal(refused.failure.code, 'invalid-input')
+    assert.ok(!calls.some(c => c.args[1]?.endsWith('/reviews')))
+  }
+  const fresh = await act({ kind: 'review', number: 12, event: 'COMMENT', body, comments: [{ path: 'src/a.ts', line: 3, side: 'RIGHT', body: 'x', commitId: sha }] })
+  assert.equal(fresh.ok, true)
+  assert.deepEqual(calls[1].json.comments, [{ path: 'src/a.ts', line: 3, side: 'RIGHT', body: 'x' }])
 }
 result = await act({ kind: 'checkout', number: 12 })
 assert.equal(result.ok, true)

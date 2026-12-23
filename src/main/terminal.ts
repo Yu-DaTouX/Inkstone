@@ -41,6 +41,7 @@ export interface TerminalSnapshot extends TerminalSessionInfo {
 
 export interface TerminalStartOptions {
   cwd?: string
+  strictCwd?: boolean
   fallbackCwd?: string
   cols?: number
   rows?: number
@@ -223,6 +224,7 @@ export function startTerminalDetailed(options: TerminalStartOptions = {}): Termi
   const pty = ptyOrNull()
   if (!pty) return { ok: false, reason: 'unavailable', message: loadError ?? 'node-pty is not loaded' }
 
+  if (options.strictCwd && !validDir(options.cwd)) return { ok: false, reason: 'spawn', message: 'cwd is not a directory' }
   const cwd = validDir(options.cwd) ?? validDir(options.fallbackCwd) ?? process.cwd()
   const cols = clampDimension(options.cols, 80)
   const rows = clampDimension(options.rows, 24)

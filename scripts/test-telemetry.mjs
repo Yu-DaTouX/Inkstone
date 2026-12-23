@@ -12,7 +12,7 @@ function sourceText(dir) {
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const {
-    scrubUserText, cleanFeedbackRequest, cleanRendererError, TELEMETRY_FEEDBACK_MAX_CHARS, TELEMETRY_ERROR_MAX_CHARS,
+    scrubUserText, scrubEvent, cleanFeedbackRequest, cleanRendererError, TELEMETRY_FEEDBACK_MAX_CHARS, TELEMETRY_ERROR_MAX_CHARS,
     FEEDBACK_ATTACHMENT_MAX_COUNT, FEEDBACK_ATTACHMENT_MAX_BYTES, FEEDBACK_ATTACHMENTS_MAX_TOTAL_BYTES,
     TELEMETRY_FEATURE_CHANNELS, featuresFromIpc, telemetryModelAttrs,
     telemetryErrorKey, admitError, TELEMETRY_ERRORS_PER_RUN, TELEMETRY_ERRORS_PER_DAY
@@ -21,6 +21,9 @@ await runSuite(import.meta.url, async (ok, compile) => {
   const home = 'C:\\Users\\Alice'
   const win = scrubUserText("ENOENT: open 'C:\\Users\\Alice\\.inkstone\\yan\\x.json'", home, 'Alice')
   ok(!win.includes('Alice') && win.includes("'~\\.inkstone"), 'Windows 反斜杠家目录换成 ~', win)
+  const scrubName = (text) => scrubUserText(text, home, 'Alice')
+  const sent = scrubEvent({ message: 'at C:\\Users\\Alice\\x', contexts: { feedback: { contact_email: 'alice@example.com', name: 'Alice', message: 'hi Alice' }, device: { path: 'C:\\Users\\Alice' } } }, scrubName, scrubName)
+  ok(sent.contexts.feedback.contact_email === 'alice@example.com' && sent.contexts.feedback.name === 'Alice' && !sent.contexts.feedback.message.includes('Alice') && !sent.message.includes('Alice') && !sent.contexts.device.path.includes('Alice'), '反馈联系方式保留原值，其余字段照旧清洗', JSON.stringify(sent))
   const slash = scrubUserText('at file:///C:/Users/Alice/AppData/Local/Programs/Inkstone/app.js:1:2', home, 'Alice')
   ok(!slash.includes('Alice') && slash.includes('file:///~/AppData'), '正斜杠与 file URL 形式的家目录也替换', slash)
   const escaped = scrubUserText('{"cwd":"C:\\\\Users\\\\Alice\\\\proj"}', home, 'Alice')

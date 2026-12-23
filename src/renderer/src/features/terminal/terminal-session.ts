@@ -133,6 +133,7 @@ export class TerminalSession {
   private rows = 24
   private epoch = 0
   private terminalId: string | null = null
+  private bound: { id: string; ownerKey: string } | null = null
   private seq = 0
   private attached = false
   private pending: { seq: number; data: string }[] = []
@@ -222,6 +223,7 @@ export class TerminalSession {
     if (!this.owner?.active || !this.visible) return
     this.epoch += 1
     this.started = true
+    this.bound = null
     this.detachLocal()
     this.publishCleared({ phase: 'starting', notice: '' })
     await this.createTerminal(this.epoch)
@@ -232,6 +234,7 @@ export class TerminalSession {
     const id = this.terminalId
     if (!id) return
     this.epoch += 1
+    this.bound = null
     this.detachLocal()
     this.publishCleared({ phase: 'idle', notice: '' })
     try {
@@ -245,6 +248,7 @@ export class TerminalSession {
     if (!this.owner?.active || !this.visible) return
     const id = this.terminalId
     this.epoch += 1
+    this.bound = null
     this.detachLocal()
     if (id) {
       this.deps.release('terminal:' + id)
@@ -308,6 +312,24 @@ export class TerminalSession {
 
     const adopt = this.deps.adopt ?? 'latest'
     if (adopt === 'none') {
+      const bound = this.bound?.ownerKey === owner.key ? this.bound.id : null
+      if (bound) {
+        let known: TerminalSnapshot[]
+        try {
+          known = await this.deps.bridge.list()
+        } catch {
+          known = []
+        }
+        if (this.stale(my)) return
+        if (!this.visible || !this.owner?.active) {
+          this.started = false
+          return
+        }
+        if (known.some((item) => item.id === bound && item.alive)) {
+          await this.connect(bound, my)
+          return
+        }
+      }
       await this.createTerminal(my)
       return
     }
@@ -378,6 +400,7 @@ export class TerminalSession {
     this.pending = []
     this.pendingBytes = 0
     this.terminalId = id
+    if (this.owner) this.bound = { id, ownerKey: this.owner.key }
     this.seq = 0
     this.sink?.reset()
     this.publishCleared({ phase: 'connecting', terminalId: id, notice: '' })

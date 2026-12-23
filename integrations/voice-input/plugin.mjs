@@ -1,9 +1,10 @@
 import { readFile, rm } from 'node:fs/promises'
 import { join, relative, isAbsolute } from 'node:path'
-import { VoiceService } from './engine.mjs'
+import { VoiceService, cleanStaleParts } from './engine.mjs'
 
 const inbox = join(process.env.INKSTONE_PLUGIN_DATA ?? '', 'inbox')
 let settings
+void cleanStaleParts()
 const voice = new VoiceService(async () => settings)
 
 async function transcribe({ path, language, prompt }) {

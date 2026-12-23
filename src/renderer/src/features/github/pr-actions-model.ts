@@ -103,6 +103,7 @@ export interface PendingComment {
   startLine: number
   side: 'LEFT' | 'RIGHT'
   body: string
+  sha?: string
 }
 
 export function addPendingComment(list: readonly PendingComment[], input: Omit<PendingComment, 'id'>, id: string): PendingComment[] {
@@ -124,6 +125,7 @@ export function removePendingComment(list: readonly PendingComment[], id: string
 export function inlineCommentsOf(list: readonly PendingComment[]): GhPrInlineComment[] {
   return list.map((item) => {
     const comment: GhPrInlineComment = { path: item.path, line: item.line, side: item.side, body: item.body }
+    if (item.sha) comment.commitId = item.sha
     if (item.startLine > 0 && item.startLine < item.line) {
       comment.startLine = item.startLine
       comment.startSide = item.side
@@ -150,7 +152,8 @@ export function parsePending(raw: string | null): PendingComment[] {
         typeof entry.startLine === 'number' &&
         (entry.side === 'LEFT' || entry.side === 'RIGHT') &&
         typeof entry.body === 'string' &&
-        entry.body.trim().length > 0
+        entry.body.trim().length > 0 &&
+        (entry.sha === undefined || typeof entry.sha === 'string')
       )
     })
   } catch {

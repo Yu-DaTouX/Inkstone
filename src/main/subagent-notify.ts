@@ -59,7 +59,7 @@ export interface SubagentNotifierDeps {
   store?: SubagentNoticeStore
 }
 
-export type SubagentNotifier = ((run: SubagentRun) => void) & { retry(): void }
+export type SubagentNotifier = ((run: SubagentRun) => void) & { retry(): void; hasPending(key: string): boolean }
 
 export interface NoticeTargetLookup<T> {
   agentForSession(sessionId: string): T | null | undefined
@@ -151,6 +151,7 @@ export function createSubagentNotifier(deps: SubagentNotifierDeps): SubagentNoti
   const pending = new Map<string, PendingBatch>()
   const undelivered = new Map<string, SubagentRun[]>()
   const failedAttempts = new Map<string, number>()
+  const deciding = new Map<string, number>()
   let sent: SentBatch[] = []
   let retrying = false
   const persist = (): void => {
@@ -464,6 +465,7 @@ export function createSubagentNotifier(deps: SubagentNotifierDeps): SubagentNoti
     if (interruptedOnExit(run)) holdInterrupted(run)
     const key = run.parentSessionId || run.parentRunId
     if (!key) return
+    deciding.set(key, (deciding.get(key) ?? 0) + 1)
     void (async () => {
       if (!(await deps.enabled())) return
       const interrupted = interruptedOnExit(run)
@@ -494,8 +496,12 @@ export function createSubagentNotifier(deps: SubagentNotifierDeps): SubagentNoti
       pending.set(key, batch)
       rearm(key, batch, delay)
       if (!short) startPoll(key)
-    })().catch(() => undefined)
+    })().catch(() => undefined).finally(() => {
+      const left = (deciding.get(key) ?? 1) - 1
+      if (left > 0) deciding.set(key, left)
+      else deciding.delete(key)
+    })
   }
 
-  return Object.assign(notify, { retry })
+  return Object.assign(notify, { retry, hasPending: (key: string) => pending.has(key) || deciding.has(key) })
 }

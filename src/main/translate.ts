@@ -144,6 +144,7 @@ export async function modelTranslate(text: string, target: Exclude<TranslateTarg
     env: { PI_CODING_AGENT_DIR: PI_AGENT_DIR, YAN_DATA_DIR: YAN_DIR }
   })
   let output = ''
+  let failure = ''
   return new Promise<string>((resolve, reject) => {
     let settled = false
     const finish = (error: Error | null, value = ''): void => {
@@ -157,10 +158,23 @@ export async function modelTranslate(text: string, target: Exclude<TranslateTarg
     const timer = setTimeout(() => finish(new TranslateError(pick('模型翻译超时，请重试', 'The model took too long to translate. Try again.'))), MODEL_TIMEOUT_MS)
     rpc.on('event', (event) => {
       const type = String(event.type ?? '')
-      if (type === 'message_update') {
+      const message = event.message as Record<string, unknown> | undefined
+      const isAssistant = message?.role === 'assistant'
+      if (type === 'message_start' && isAssistant) {
+        output = ''
+        failure = ''
+      } else if (type === 'message_update') {
         const inner = event.assistantMessageEvent as Record<string, unknown> | undefined
         if (inner?.type === 'text_delta') output += String(inner.delta ?? '')
+      } else if (type === 'message_end' && isAssistant) {
+        const reason = message?.stopReason
+        if (reason === 'error' || reason === 'aborted' || reason === 'length') {
+          failure = typeof message?.errorMessage === 'string' && message.errorMessage ? message.errorMessage : pick('模型翻译中断，请重试', 'The model translation was interrupted. Try again.')
+        } else {
+          failure = ''
+        }
       } else if (type === 'agent_settled') {
+        if (failure) return finish(new TranslateError(failure))
         const value = output.trim()
         finish(value ? null : new TranslateError(pick('模型没有返回译文', 'The model returned no translation')), value)
       }

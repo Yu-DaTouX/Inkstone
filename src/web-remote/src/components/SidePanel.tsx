@@ -1,4 +1,4 @@
-import { useEffect, useState, type PointerEvent, type ReactElement } from 'react'
+import { useEffect, useRef, useState, type PointerEvent, type ReactElement } from 'react'
 import type { RemoteArtifact, RemoteInsight, RemoteJob, RemoteQuota, RemoteUsage, RemoteWorkflow } from '@shared/remote-protocol'
 import type { Connection, RemoteClient, SubagentItem, RemoteBranch } from '../api/client'
 import { PrivateText } from '@coss/private-mask'
@@ -105,55 +105,82 @@ export function SidePanel({
   const [pushMsg, setPushMsg] = useState('')
   const [busy, setBusy] = useState(false)
 
+  // 异步结果回来时会话或连接可能已切走：对不上就丢弃
+  const liveRef = useRef({ client, sessionId })
+  liveRef.current = { client, sessionId }
+  const isLive = (c: RemoteClient, sid: string | null): boolean => liveRef.current.client === c && liveRef.current.sessionId === sid
+
   useEffect(() => {
     if (tab !== 'overview' || !sessionId) return
-    void client.insight(sessionId).then(setInsight, () => setInsight(null))
+    let current = true
+    void client.insight(sessionId).then(
+      (r) => { if (current) setInsight(r) },
+      () => { if (current) setInsight(null) }
+    )
+    return () => { current = false }
   }, [tab, client, sessionId])
 
   useEffect(() => {
     if (tab !== 'artifact' || !sessionId || !artifact) return
     setArtifactData(null)
     setArtifactErr('')
+    let current = true
     void client.fetchArtifact(sessionId, artifact.id).then(
-      (res) => setArtifactData(res),
-      (err) => setArtifactErr(err instanceof Error ? err.message : String(err))
+      (res) => { if (current) setArtifactData(res) },
+      (err) => { if (current) setArtifactErr(err instanceof Error ? err.message : String(err)) }
     )
+    return () => { current = false }
   }, [tab, client, sessionId, artifact])
 
   const loadActivity = (): void => {
     if (!sessionId) return
+    const live = (): boolean => isLive(client, sessionId)
     void Promise.all([
-      client.subagents(sessionId).then((r) => setSubagents(r.runs ?? []), () => setSubagents([])),
-      client.jobs(sessionId).then((r) => setJobs(r.jobs ?? []), () => setJobs([])),
-      client.workflows(sessionId).then((r) => setWorkflows(r.workflows ?? []), () => setWorkflows([]))
+      client.subagents(sessionId).then((r) => { if (live()) setSubagents(r.runs ?? []) }, () => { if (live()) setSubagents([]) }),
+      client.jobs(sessionId).then((r) => { if (live()) setJobs(r.jobs ?? []) }, () => { if (live()) setJobs([]) }),
+      client.workflows(sessionId).then((r) => { if (live()) setWorkflows(r.workflows ?? []) }, () => { if (live()) setWorkflows([]) })
     ])
   }
 
+  const [activityErr, setActivityErr] = useState('')
+  const runActivity = (action: Promise<unknown>): void => {
+    const sid = sessionId
+    setActivityErr('')
+    void action.then(loadActivity, (err) => {
+      if (isLive(client, sid)) setActivityErr(err instanceof Error ? err.message : String(err))
+    })
+  }
+
   useEffect(() => {
+    setActivityErr('')
+  }, [client, sessionId])
+
+  useEffect(() => {
+    let current = true
     if (tab === 'activity') loadActivity()
     if (tab === 'branches' && sessionId) {
       setBranchErr('')
       void client.branches(sessionId).then(
-        (r) => setBranches(r),
+        (r) => { if (current) setBranches(r) },
         (err) => {
+          if (!current) return
           setBranches({ branches: [] })
           setBranchErr(err instanceof Error ? err.message : String(err))
         }
       )
     }
     if (tab === 'usage') {
-      void client.quota().then(setQuota, () => setQuota(null))
-      void client.usage('7d').then(setUsage, () => setUsage(null))
+      void client.quota().then((r) => { if (current) setQuota(r) }, () => { if (current) setQuota(null) })
+      void client.usage('7d').then((r) => { if (current) setUsage(r) }, () => { if (current) setUsage(null) })
     }
     if (tab === 'settings') {
-      let current = true
       setPushState('unsupported')
       void getPushSupportState(client).then(
         state => { if (current) setPushState(state) },
         error => { if (current) setPushMsg(String(error)) }
       )
-      return () => { current = false }
     }
+    return () => { current = false }
   }, [tab, client, sessionId])
 
   const onDragHandleDown = (e: PointerEvent<HTMLDivElement>): void => {
@@ -367,6 +394,7 @@ export function SidePanel({
                 <span>子 Agent（{subagents.length}）</span>
                 <button type="button" className="v3w-icon-btn" style={{ width: 22, height: 22 }} onClick={loadActivity}><RefreshIcon size={13} /></button>
               </div>
+              {activityErr ? <div className="v3w-msg-error" role="alert">{activityErr}</div> : null}
               {subagents.length === 0 ? <div className="v3w-muted">当前会话没有子 Agent</div> : subagents.map((sa) => (
                 <div key={sa.runId} style={{ display: 'flex', flexDirection: 'column', gap: 5, paddingTop: 6, borderTop: '1px solid var(--line)' }}>
                   <div className="v3w-kv-row">
@@ -377,12 +405,12 @@ export function SidePanel({
                   {sa.diff ? <div className="v3w-muted">{sa.diff.files} 文件 · +{sa.diff.additions} / -{sa.diff.deletions}</div> : null}
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                     {sa.status === 'running' && sessionId ? (
-                      <button type="button" className="v3w-btn danger sm" onClick={() => void client.stopSubagent(sessionId, sa.runId).then(loadActivity)}>停止</button>
+                      <button type="button" className="v3w-btn danger sm" onClick={() => runActivity(client.stopSubagent(sessionId, sa.runId))}>停止</button>
                     ) : null}
                     {sa.review === 'pending' && sessionId ? (
                       <>
-                        <button type="button" className="v3w-btn primary sm" onClick={() => void client.reviewSubagent(sessionId, sa.runId, 'merge').then(loadActivity)}>合并改动</button>
-                        <button type="button" className="v3w-btn danger sm" onClick={() => void client.reviewSubagent(sessionId, sa.runId, 'discard').then(loadActivity)}>放弃</button>
+                        <button type="button" className="v3w-btn primary sm" onClick={() => runActivity(client.reviewSubagent(sessionId, sa.runId, 'merge'))}>合并改动</button>
+                        <button type="button" className="v3w-btn danger sm" onClick={() => { if (window.confirm('确定放弃这个子 Agent 的改动吗？放弃后无法找回。')) runActivity(client.reviewSubagent(sessionId, sa.runId, 'discard')) }}>放弃</button>
                       </>
                     ) : null}
                   </div>

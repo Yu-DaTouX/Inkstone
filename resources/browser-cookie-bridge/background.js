@@ -2,7 +2,7 @@ if (typeof importScripts === 'function') importScripts('page.js')
 
 const api = globalThis.browser ?? globalThis.chrome
 const HOST_NAME = 'app.inkstone.browser_bridge'
-const BRIDGE_REVISION = 4
+const BRIDGE_REVISION = 5
 const REF_ATTR = 'data-yan-ref'
 const OBSERVE_LIMIT = 800
 const LOAD_TIMEOUT_MS = 30000

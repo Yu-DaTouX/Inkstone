@@ -5,7 +5,7 @@ import { existsSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { AUTO_BACKUPS_DIR, DEFAULT_INKSTONE_ROOT, ELECTRON_USER_DATA_DIR, INKSTONE_ROOT, PI_AGENT_DIR, YAN_DIR, clearDataRootPointer, readDataRootPointer } from './paths'
 import { applyPendingCoreRestore } from './core-restore'
-import { estimateLegacyPiMigration, legacyMigrationResumeChoice, pendingLegacyPiMigration, runLegacyPiMigration, type LegacyMigrationChoice, type LegacyMigrationResult } from './legacy-pi-migration'
+import { estimateLegacyPiMigration, legacyMigrationResumeChoice, pendingLegacyPiMigration, runLegacyPiMigration, topUpLegacyPiFiles, type LegacyMigrationChoice, type LegacyMigrationResult } from './legacy-pi-migration'
 import type { LegacyMigrationPlan } from './paths'
 import { assertStorageStartupSafe, hasPendingStorageMove, runPendingStorageMove, storageMovable, type StorageMoveProgress } from './storage-move'
 import { appLog, appLogDir, appLogNote, errorDetail } from './app-log'
@@ -375,6 +375,7 @@ export const storageMoveReady: Promise<void> =
       } else {
         const legacyPlan = pendingLegacyPiMigration()
         if (legacyPlan) await migrateLegacyOrStop(legacyPlan)
+        else await topUpLegacyPiFiles()
       }
       await requireReachableDataRoot()
       assertStorageStartupSafe()

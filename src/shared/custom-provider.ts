@@ -200,6 +200,24 @@ export function validateCustomProvider(input: Partial<CustomProviderInput>): Val
 
 type Json = Record<string, unknown>
 
+function readModel(m: Json): CustomProviderModel {
+  const model: CustomProviderModel = { id: typeof m.id === 'string' ? m.id : '' }
+  if (typeof m.name === 'string') model.name = m.name
+  if (typeof m.contextWindow === 'number') model.contextWindow = m.contextWindow
+  if (typeof m.maxTokens === 'number') model.maxTokens = m.maxTokens
+  if (m.reasoning === true) model.reasoning = true
+  if (Array.isArray(m.input)) {
+    model.input = m.input.filter((k): k is 'text' | 'image' => k === 'text' || k === 'image')
+  }
+  if (isCustomApiId(m.api)) model.api = m.api
+  if (typeof m.baseUrl === 'string' && m.baseUrl) model.baseUrl = m.baseUrl
+  const map = m.reasoning === true ? cleanThinkingLevelMap(m.thinkingLevelMap) : undefined
+  if (map) model.thinkingLevelMap = map
+  const cost = cleanModelCost(m.cost)
+  if (cost) model.cost = cost
+  return model
+}
+
 export function readCustomProviders(modelsJson: unknown): CustomProviderView[] {
   const providers = (modelsJson as Json | undefined)?.providers
   if (!providers || typeof providers !== 'object') return []
@@ -214,23 +232,7 @@ export function readCustomProviders(modelsJson: unknown): CustomProviderView[] {
       baseUrl: typeof entry.baseUrl === 'string' ? entry.baseUrl : '',
       models: models
         .filter((m): m is Json => !!m && typeof m === 'object')
-        .map((m) => {
-          const model: CustomProviderModel = { id: typeof m.id === 'string' ? m.id : '' }
-          if (typeof m.name === 'string') model.name = m.name
-          if (typeof m.contextWindow === 'number') model.contextWindow = m.contextWindow
-          if (typeof m.maxTokens === 'number') model.maxTokens = m.maxTokens
-          if (m.reasoning === true) model.reasoning = true
-          if (Array.isArray(m.input)) {
-            model.input = m.input.filter((k): k is 'text' | 'image' => k === 'text' || k === 'image')
-          }
-          if (isCustomApiId(m.api)) model.api = m.api
-          if (typeof m.baseUrl === 'string' && m.baseUrl) model.baseUrl = m.baseUrl
-          const map = m.reasoning === true ? cleanThinkingLevelMap(m.thinkingLevelMap) : undefined
-          if (map) model.thinkingLevelMap = map
-          const cost = cleanModelCost(m.cost)
-          if (cost) model.cost = cost
-          return model
-        })
+        .map(readModel)
         .filter((m) => m.id),
       hasApiKey: typeof entry.apiKey === 'string' && entry.apiKey.length > 0
     })
@@ -262,7 +264,11 @@ export function mergeCustomProviders(
     const previousModels = Array.isArray(previous.models) ? (previous.models as unknown[]).filter((m): m is Json => !!m && typeof m === 'object') : []
     entry.models = update.models.map((model) => {
       const prior = previousModels.find((item) => item.id === model.id)
-      return prior ? { ...prior, ...model } : model
+      if (!prior) return model
+      const merged: Json = { ...prior }
+      // 只清界面读得出、用户能看到的字段；手写的其他值界面没显示过，不能当成被清空
+      for (const key of Object.keys(readModel(prior))) if (!(key in model)) delete merged[key]
+      return { ...merged, ...model }
     })
     const sameHost = typeof previous.baseUrl === 'string' && sameBaseUrl(previous.baseUrl, update.baseUrl)
     if (update.apiKey) entry.apiKey = update.apiKey

@@ -110,6 +110,7 @@ export interface GhPrReviewThreadJson {
 
 export interface GhPrDetailJson extends GhPrListItemJson {
   mergeStateStatus?: string
+  headRefOid?: string
   reviewThreads?: GhPrReviewThreadJson[]
   reviewThreadsTruncated?: boolean
   reviewThreadsError?: string
@@ -214,6 +215,7 @@ export interface GhPrInlineComment {
   side: 'LEFT' | 'RIGHT'
   startLine?: number
   startSide?: 'LEFT' | 'RIGHT'
+  commitId?: string
   body: string
 }
 

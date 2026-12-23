@@ -226,7 +226,7 @@ export function DrawOverlay({ frame, view, context }: CanvasToolOverlayProps): R
           data-canvas-draw-input
           style={{ left: label.x * zoom, top: label.y * zoom }}
         >
-          <TextField aria-label={text.labelInput} defaultValue="">
+          <TextField key={label.token} aria-label={text.labelInput} defaultValue="">
             <Input
               ref={labelRef}
               autoFocus

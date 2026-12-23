@@ -95,10 +95,27 @@ async function identity(provider: OAuthAccountProvider, credential: Credential):
   return { identity: `${provider}:${domain}:credential:${fingerprint}`, email }
 }
 
+const isProvisional = (account: StoredAccount): boolean => account.identity.includes(':credential:')
+
 async function upsert(store: Store, provider: OAuthAccountProvider, credential: Credential): Promise<StoredAccount> {
   const accounts = store.providers[provider] ??= []
   let account = accounts.find((a) => sameCredential(a.credential, credential))
-  if (!account) {
+  if (account && isProvisional(account)) {
+    // 上次查身份失败留下的指纹记录：这次查到了就并回原记录
+    const info = await identity(provider, credential)
+    if (!info.identity.includes(':credential:')) {
+      const original = accounts.find((a) => a !== account && a.identity === info.identity)
+      if (original) {
+        accounts.splice(accounts.indexOf(account), 1)
+        original.email = info.email ?? original.email
+        account = original
+      } else {
+        account.identity = info.identity
+        account.email = info.email ?? account.email
+        if (info.label) account.label ??= info.label
+      }
+    }
+  } else if (!account) {
     const info = await identity(provider, credential)
     account = accounts.find((a) => a.identity === info.identity)
     if (!account) {
@@ -137,7 +154,10 @@ export function findActiveOAuthAccountKey(provider: string): Promise<string | un
     const matched = accounts?.find((a) => sameCredential(a.credential, current))
     if (matched) return matched.key
     const subject = string(decodeJwtClaims(current.access).sub)
-    if (!subject) return undefined
+    if (!subject) {
+      const info = await identity(provider, current)
+      return accounts?.find((a) => a.identity === info.identity)?.key
+    }
     const identityKey = `${provider}:${string(current.enterpriseUrl) ?? 'github.com'}:${subject}`
     return accounts?.find((a) => a.identity === identityKey)?.key
   })

@@ -198,6 +198,9 @@ await withTestDir('yan-acquired-', async (root) => {
   const user = await acq.installAcquiredSkill({ root, scope: 'user', name: 'docx', description: '', files: [{ path: 'SKILL.md', content: enc('x') }], source })
   ok(user.scope === 'user' && existsSync(join(root, 'skills', 'docx', 'SKILL.md')), '安装到我的技能')
   ok((await acq.acquiredUserSkillNames(root)).has('docx') && !(await acq.acquiredUserSkillNames(root)).has('xlsx'), '能区分接入的与自己写的')
+  ok(await acq.acquiredSkillToReplace(root, 'user', sessionId, 'docx', 'other-candidate') === source.url, '同名但来源不同的已接入技能，返回原来源')
+  ok(await acq.acquiredSkillToReplace(root, 'user', sessionId, 'docx', pdf.candidateId) === null && await acq.acquiredSkillToReplace(root, 'user', sessionId, 'nothing', 'x') === null, '同来源或不存在时没有替换提示')
+  ok(await acq.acquiredSkillToReplace(root, 'session', sessionId, 'pdf', 'other-candidate') === source.url, '会话里同名技能也返回原来源')
 
   await acq.promoteSessionSkill(root, sessionId, 'pdf')
   ok(existsSync(join(root, 'skills', 'pdf', 'scripts', 'fill.py')) && (await acq.listSessionSkills(root, sessionId)).length === 0, '会话技能保留到我的技能后从会话移除')

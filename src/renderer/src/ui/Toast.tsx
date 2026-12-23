@@ -261,7 +261,7 @@ function ToastItem({ toast }: { toast: ToastObject }): JSX.Element {
           data-testid="toast-detail"
           onPress={() => {
             detail.onOpen()
-            toastQueue.close(key)
+            if (!content.action) toastQueue.close(key)
           }}
         >
           {detail.label}

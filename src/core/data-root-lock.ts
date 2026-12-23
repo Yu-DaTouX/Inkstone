@@ -22,13 +22,27 @@ async function runningImage(pid: number): Promise<string | null> {
   }
 }
 
-async function ownerAlive(owner: { pid: number; image?: string }): Promise<boolean> {
+async function processStart(pid: number): Promise<string | null> {
+  if (process.platform !== 'linux') return null
+  try {
+    const stat = await readFile(`/proc/${pid}/stat`, 'utf8')
+    return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19] || null
+  } catch {
+    return null
+  }
+}
+
+async function ownerAlive(owner: { pid: number; image?: string; start?: string }): Promise<boolean> {
   try {
     process.kill(owner.pid, 0)
   } catch (probeError) {
     const code = (probeError as NodeJS.ErrnoException).code
     if (code === 'ESRCH') return false
     if (code !== 'EPERM') throw probeError
+  }
+  if (typeof owner.start === 'string') {
+    const start = await processStart(owner.pid)
+    if (start !== null && start !== owner.start) return false
   }
   const expected = typeof owner.image === 'string' ? owner.image.toLowerCase() : OWN_IMAGE
   const actual = await runningImage(owner.pid)
@@ -75,7 +89,7 @@ export async function lockDataRoot(root: string): Promise<() => Promise<void>> {
   for (let attempt = 0; attempt < 2; attempt++) {
     try { await mkdir(lock); break } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
-      let owner: { pid: number; nonce: string; image?: string }
+      let owner: { pid: number; nonce: string; image?: string; start?: string }
       try { owner = JSON.parse(await readFile(join(lock, 'owner.json'), 'utf8')) } catch {
         if (attempt !== 0 || !(await abandonedLock(lock))) throw new Error('数据目录存在未知写入者，拒绝启动；请核实 .runtime-writer')
         await rm(lock, { recursive: true, force: true })
@@ -89,7 +103,7 @@ export async function lockDataRoot(root: string): Promise<() => Promise<void>> {
       await rm(lock, { recursive: true })
     }
   }
-  await writeFile(join(lock, 'owner.json'), JSON.stringify({ pid: process.pid, nonce, image: OWN_IMAGE }), { flag: 'wx' })
+  await writeFile(join(lock, 'owner.json'), JSON.stringify({ pid: process.pid, nonce, image: OWN_IMAGE, start: await processStart(process.pid) ?? undefined }), { flag: 'wx' })
   })
   return async () => {
     await guard(async () => {

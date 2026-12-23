@@ -368,6 +368,11 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
   handle('yan:refreshTodos', async () => host.ac()?.refreshTodos() ?? [])
   ipc.rawHandle('yan:searchSessions', async (event, query: unknown, limit?: unknown) =>
     searchSessionText(typeof query === 'string' ? query.slice(0, 200) : '', typeof limit === 'number' ? limit : 30, `sender:${event.sender.id}`))
+  handle('yan:listAllSessionRefs', async () => {
+    const settings = await getSettings()
+    const all = await filterChainRepresentatives(await listSessionArchiveCandidates(settings.projects))
+    return all.map(({ id, path, cwd, projectId, archivedAt }) => ({ id, path, cwd, projectId, archivedAt }))
+  })
   handle('yan:listSessions', async () => {
     const settings = await getSettings()
     const requested = Number(process.env.YAN_TEST_SESSION_LIST_LIMIT)

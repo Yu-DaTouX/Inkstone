@@ -247,18 +247,19 @@ function hasQuotaData(q: ProviderQuota): boolean {
 }
 
 async function lastGoodKey(provider: string, monthlyBudget?: number, resolvedSecret?: string): Promise<string> {
-  if (provider === 'opencode-go') return `${provider}|${createHash('sha256').update(resolvedSecret ?? '').digest('hex')}`
   if (provider === 'openai-codex') {
     const entry = await readAuthEntry(provider).catch(() => undefined) as { access?: unknown; accountId?: unknown } | undefined
     const accountId = typeof entry?.accountId === 'string' ? entry.accountId : undefined
     return `${provider}|${chatGptIdentity(entry?.access, undefined, accountId).key ?? ''}`
   }
-  return `${provider}|${monthlyBudget ?? ''}`
+  const credential = provider === 'openai' ? process.env.OPENAI_ADMIN_KEY || resolvedSecret : resolvedSecret
+  const account = credential ? createHash('sha256').update(credential).digest('hex') : ''
+  return provider === 'opencode-go' ? `${provider}|${account}` : `${provider}|${monthlyBudget ?? ''}|${account}`
 }
 
 export async function providerQuotaWithFallback(rawProvider: string, monthlyBudget?: number): Promise<ProviderQuota> {
   const provider = rawProvider.trim().toLowerCase()
-  const secret = provider === 'opencode-go' ? await resolveQuotaProviderSecret(provider) : undefined
+  const secret = provider === 'openai-codex' ? undefined : await resolveQuotaProviderSecret(provider).catch(() => undefined)
   const fresh = await providerQuota(rawProvider, monthlyBudget, secret)
   const key = await lastGoodKey(provider, monthlyBudget, secret)
   if (fresh.windows?.length) fresh.windows = await quotaSamples.withForecasts(`provider|${key}`, fresh.windows, fresh.checkedAt)

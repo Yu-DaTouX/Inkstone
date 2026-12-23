@@ -43,7 +43,14 @@ interface Connection {
   completions: Map<number, AbortController>
   idleTimeoutMs?: number
   idleTimer?: NodeJS.Timeout
+  busySince?: number
+  busyBeat?: number
   stderr: string
+}
+const BUSY_BEAT_MS = 90_000
+const BUSY_MAX_MS = 6 * 60 * 60_000
+function pluginBusy(connection: Connection, now = Date.now()): boolean {
+  return connection.busySince !== undefined && connection.busyBeat !== undefined && now - connection.busyBeat < BUSY_BEAT_MS && now - connection.busySince < BUSY_MAX_MS
 }
 const STDERR_TAIL_CHARS = 4000
 const MARKER = '.installed-by-inkstone'
@@ -469,6 +476,11 @@ export class BundledPlugins {
         const pending = connection.pending.get(message.id)
         if (pending) { clearTimeout(pending.timer); connection.pending.delete(message.id); if (message.error) pending.reject(Object.assign(new Error(message.error), { code: message.code })); else pending.resolve(message.value) }
       }
+      if (message.type === 'busy') {
+        const busy = (message as { busy?: unknown }).busy === true
+        if (!busy) { connection.busySince = undefined; connection.busyBeat = undefined; this.scheduleIdleDisconnect(manifest.id, connection) }
+        else { const now = Date.now(); connection.busySince ??= now; connection.busyBeat = now; if (!connection.idleTimer) this.scheduleIdleDisconnect(manifest.id, connection) }
+      }
       if (message.type === 'cancel') connection.completions.get(message.id)?.abort()
       if (message.type === 'capability') void this.capability(manifest, connection, message)
     })
@@ -536,6 +548,7 @@ export class BundledPlugins {
       connection.idleTimer = undefined
       if (this.connections.get(id) !== connection) return
       if (connection.pending.size > 0 || connection.completions.size > 0) return
+      if (pluginBusy(connection)) { this.scheduleIdleDisconnect(id, connection); return }
       void this.disconnect(id).catch(() => undefined)
     }, connection.idleTimeoutMs)
     connection.idleTimer.unref?.()

@@ -604,7 +604,7 @@ export class SubagentController {
     const archiveDir = this.opts.archiveDir ?? join(YAN_DIR, 'subagents')
     for (const record of this.history.list()) {
       const { run } = record
-      if (run.isolation !== 'worktree' || run.status !== 'cancelled' || run.endReason !== 'interrupted' || (run.review ?? 'none') !== 'none' || run.diff?.patchPath || this.runs.has(run.id)) continue
+      if (run.isolation !== 'worktree' || run.status !== 'cancelled' || run.endReason !== 'interrupted' || ((run.review ?? 'none') !== 'none' && !((run.review === 'pending' || run.review === 'conflict') && !run.diff)) || run.diff?.patchPath || this.runs.has(run.id)) continue
       try {
         const workspace = record.resume?.workspace ?? await recoverWorktree(run.cwd, record.rootCwd)
         if (!workspace?.worktreePath || !existsSync(workspace.worktreePath)) continue

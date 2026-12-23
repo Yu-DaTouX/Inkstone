@@ -277,7 +277,7 @@ export function PullRequestDetail({ cwd, number, seedTitle, tab, onTabChange, on
       }
       setSideNote(false)
       const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
-      updatePending((prev) => addPendingComment(prev, { path, line: annotation.end, startLine: annotation.start, side, body: annotation.text }, id))
+      updatePending((prev) => addPendingComment(prev, { path, line: annotation.end, startLine: annotation.start, side, body: annotation.text, ...(detail?.headRefOid ? { sha: detail.headRefOid } : {}) }, id))
     }
   })
 

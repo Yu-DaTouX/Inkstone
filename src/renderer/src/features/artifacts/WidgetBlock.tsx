@@ -228,6 +228,7 @@ export function WidgetBlock({ html, fallback, blockId }: WidgetBlockProps): JSX.
   const insertIntoComposer = useStore((s) => s.insertIntoComposer)
   const [form, setForm] = useState<ArtifactForm>('inline')
   const [ask, setAsk] = useState<string | null>(null)
+  const [link, setLink] = useState<string | null>(null)
   const [savedAt, setSavedAt] = useState(0)
   const widgetId = useId()
   const markdownIdentity = useWidgetIdentity()
@@ -256,6 +257,7 @@ export function WidgetBlock({ html, fallback, blockId }: WidgetBlockProps): JSX.
 
   const [near, nearRef] = useNearViewport<HTMLElement>()
   const figureRef = useRef<HTMLElement | null>(null)
+  const linkRef = useRef<HTMLDivElement | null>(null)
   const setFigure = useCallback(
     (node: HTMLElement | null) => {
       figureRef.current = node
@@ -272,6 +274,17 @@ export function WidgetBlock({ html, fallback, blockId }: WidgetBlockProps): JSX.
   })
   const error = snapshot.status === 'error' ? (snapshot.error ?? 'read') : null
   const generation = build?.generation
+
+  // 小组件脚本不经点击也能请求打开网址，网址里可能带着对话内容，所以每次都要用户看过再开。
+  // 等待期间不接受新请求，否则脚本能在用户点下去之前换掉网址
+  const requestLink = (url: string): void => {
+    if (link) return
+    setLink(url)
+    if (form !== 'inline') setForm('inline')
+  }
+  useEffect(() => {
+    if (link) linkRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [link])
 
   useEffect(() => {
     if (generation === undefined) return
@@ -328,7 +341,7 @@ export function WidgetBlock({ html, fallback, blockId }: WidgetBlockProps): JSX.
           bridge
           bridgeGeneration={build.generation}
           onDisplayModeRequest={setForm}
-          onOpenLink={(link) => void openLink(link)}
+          onOpenLink={requestLink}
           onMessage={(text) => setAsk(text)}
           onStateSave={(text) => {
             rememberWidgetState(key, text)
@@ -357,6 +370,25 @@ export function WidgetBlock({ html, fallback, blockId }: WidgetBlockProps): JSX.
       {savedAt ? (
         <div className="v3-visual-source" role="status" data-testid="v3-visual-widget-saved">
           {t('widget.saved')}
+        </div>
+      ) : null}
+      {link ? (
+        <div ref={linkRef} className="v3-visual-ask" role="status" data-testid="v3-visual-widget-link">
+          <span className="v3-visual-ask-label">{t('vb.linkLabel')}</span>
+          <span className="v3-visual-ask-text">{link}</span>
+          <Button
+            size="sm"
+            variant="primary"
+            onPress={() => {
+              setLink(null)
+              void openLink(link)
+            }}
+          >
+            {t('vb.linkOpen')}
+          </Button>
+          <Button size="sm" variant="ghost" onPress={() => setLink(null)}>
+            {t('vb.askDismiss')}
+          </Button>
         </div>
       ) : null}
       {ask ? (

@@ -25,6 +25,8 @@ function QuickAskApp(): ReactElement {
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<QuickAskResult | null>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
+  const picked = useRef({ project: false, model: false })
+  const viewRef = useRef<QuickAskStateView | null>(null)
 
   const focusInput = useCallback(() => {
     wrapRef.current?.querySelector('textarea')?.focus()
@@ -34,10 +36,11 @@ function QuickAskApp(): ReactElement {
     if (!bridge) return
     const loadState = (): void => {
       void bridge.quickAsk.state().then((next) => {
+        viewRef.current = next
         setView(next)
         setTarget((cur) => (cur === 'current' && !next.currentSession ? next.defaultTarget : cur))
-        setProjectId(next.defaultProjectId)
-        setModelKey(next.defaultModelId)
+        setProjectId((cur) => (picked.current.project && (cur === null || next.projects.some((item) => item.id === cur)) ? cur : next.defaultProjectId))
+        setModelKey((cur) => (picked.current.model && (cur === null || next.models.some((item) => item.key === cur)) ? cur : next.defaultModelId))
       })
     }
     loadState()
@@ -99,6 +102,9 @@ function QuickAskApp(): ReactElement {
       const result = await bridge.quickAsk.submit(payload)
       if (result.ok) {
         setPrompt((current) => current === prompt ? '' : current)
+        picked.current = { project: false, model: false }
+        setProjectId(viewRef.current?.defaultProjectId ?? null)
+        setModelKey(viewRef.current?.defaultModelId ?? null)
       } else {
         setSubmitting(false)
         setError(result)
@@ -170,7 +176,7 @@ function QuickAskApp(): ReactElement {
               aria-label={dict.project}
               className="aux-ask__pick"
               selectedKey={projectId ?? ''}
-              onSelectionChange={(key) => setProjectId(!key || key === '' ? null : String(key))}
+              onSelectionChange={(key) => { picked.current.project = true; setProjectId(!key || key === '' ? null : String(key)) }}
             >
               {projectOptions.map((item) => (
                 <ListBoxItem key={item.id} id={item.id}>
@@ -183,7 +189,7 @@ function QuickAskApp(): ReactElement {
             aria-label={dict.model}
             className="aux-ask__pick"
             selectedKey={modelKey ?? ''}
-            onSelectionChange={(key) => setModelKey(!key || key === '' ? null : String(key))}
+            onSelectionChange={(key) => { picked.current.model = true; setModelKey(!key || key === '' ? null : String(key)) }}
           >
             {modelOptions.map((item) => (
               <ListBoxItem key={item.key} id={item.key} textValue={item.label}>

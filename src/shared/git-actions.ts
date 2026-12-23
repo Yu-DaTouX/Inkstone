@@ -346,7 +346,7 @@ export function validateBranchName(name: string): string | null {
 }
 
 export function buildStageArgs(paths: string[]): string[] {
-  return ['add', '--', ...paths]
+  return ['--literal-pathspecs', 'add', '--', ...paths]
 }
 
 export function buildStageAllArgs(): string[] {
@@ -354,8 +354,8 @@ export function buildStageAllArgs(): string[] {
 }
 
 export function buildUnstageArgs(paths: string[], hasHead: boolean): string[] {
-  if (hasHead) return ['reset', '--quiet', 'HEAD', '--', ...paths]
-  return ['rm', '--cached', '--quiet', '--', ...paths]
+  if (hasHead) return ['--literal-pathspecs', 'reset', '--quiet', 'HEAD', '--', ...paths]
+  return ['--literal-pathspecs', 'rm', '--cached', '--quiet', '--', ...paths]
 }
 
 export function buildUnstageAllArgs(hasHead: boolean): string[] {

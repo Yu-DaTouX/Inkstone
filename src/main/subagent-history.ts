@@ -31,6 +31,7 @@ const RUN_FIELDS: readonly (keyof SubagentRun)[] = [
   'projectId',
   'fork',
   'modelPinned',
+  'mcp',
   'resultPath',
   'savedOutputsPath',
   'pendingOutputs',

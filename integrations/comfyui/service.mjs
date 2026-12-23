@@ -2,6 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { detectLocalImageService } from './discovery.mjs'
+import { holdBusy } from './busy.mjs'
 import { comfyStatus, ensureComfyRunning, holdManagedComfy, stopManagedComfy } from './launcher.mjs'
 import { nodeCatalog, readWorkflow, validateWorkflow, uploadMedia, runPrompt, RawError } from './raw.mjs'
 import { comfyGenerate, loadSources, loadVideoSource, sniffFormat, sniffVideoFormat, VIDEO_MIME } from './generation.mjs'
@@ -133,6 +134,7 @@ export function createComfyService({ confirm, artifactDir, sourceArtifactDir = a
       const stageChanged = patch.stage && patch.stage !== job.progress.stage && !('message' in patch)
       job.progress = { ...job.progress, ...(stageChanged ? { message: undefined } : {}), ...patch }
     }
+    const releaseBusy = holdBusy('job:' + job.id)
     job.promise = produce(media, params, request, job.controller.signal, progress).then(
       result => { job.state = 'done'; job.result = result; job.progress = { stage: 'done', workflow: result.workflow } },
       error => {
@@ -140,7 +142,7 @@ export function createComfyService({ confirm, artifactDir, sourceArtifactDir = a
         job.error = String(error?.message ?? error)
         job.code = typeof error?.code === 'string' ? error.code : undefined
       }
-    ).finally(() => { job.finishedAt = Date.now(); pruneJobs() })
+    ).finally(() => { job.finishedAt = Date.now(); releaseBusy(); pruneJobs() })
     jobs.set(job.id, job)
     return job
   }

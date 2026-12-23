@@ -8,6 +8,7 @@ import {
   stashFiles,
   stashImages,
   stashSnippet,
+  stashDrawerYieldsKey,
   type PromptStashEntry
 } from '@/features/composer/prompt-stash'
 import type { PromptStashAdapter } from '@/t3/adapters/composer-stash'
@@ -96,6 +97,9 @@ export function ComposerStashMenuV3(props: {
         return
       }
       const list = latest.current.entries
+      const editor = target instanceof Element ? target.closest('[contenteditable="true"], textarea') : null
+      const editorText = editor && !drawer.contains(editor) ? (editor as HTMLTextAreaElement).value ?? editor.textContent ?? '' : null
+      if (stashDrawerYieldsKey(event.key, editorText)) return
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         if (list.length === 0) return
         event.preventDefault()

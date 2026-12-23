@@ -5,6 +5,8 @@ export interface PastedMcpServer {
   args: string[]
   url: string
   env: Record<string, string>
+  // 仅记有无，值可能是令牌，不外传
+  hasHeaders: boolean
   // 片段里一共有几个服务；只预填第一个
   count: number
 }
@@ -57,6 +59,7 @@ export function parseMcpPaste(text: string): PastedMcpServer | null {
     args,
     url: command ? '' : url,
     env: stringMap(server.env),
+    hasHeaders: !command && Object.keys(stringMap(server.headers)).length > 0,
     count: entries.length
   }
 }

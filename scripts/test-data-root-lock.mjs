@@ -40,6 +40,11 @@ try {
     await seed(same, { pid: 4, image: 'system' })
     await assert.rejects(lockDataRoot(same), /正由进程 4 使用/)
   }
+  if (process.platform === 'linux') {
+    const recycled = join(dir, 'recycled')
+    await seed(recycled, { pid: process.pid, start: '1' })
+    await (await lockDataRoot(recycled))()
+  }
   console.log('data-root-lock: ok')
 } finally {
   await rm(dir, { recursive: true, force: true })

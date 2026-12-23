@@ -15,7 +15,19 @@ try {
   await build({
     stdin: { contents: "export * from './src/main/translate.ts'; export * from './src/shared/translate.ts'", resolveDir: process.cwd() },
     outfile, bundle: true, format: 'esm', platform: 'node', packages: 'external', logLevel: 'silent',
-    plugins: [{ name: 'electron-stub', setup(b) {
+    plugins: [{ name: 'protocol-stub', setup(b) {
+      b.onResolve({ filter: /^\.\/protocol$/ }, () => ({ path: 'protocol', namespace: 'fake-protocol' }))
+      b.onLoad({ filter: /.*/, namespace: 'fake-protocol' }, () => ({ contents: `
+        import { EventEmitter } from 'node:events'
+        export class PiRpc extends EventEmitter {
+          spawn() {}
+          async close() {}
+          async command(name) {
+            if (name === 'prompt') setTimeout(() => { for (const event of globalThis.__fakeModelEvents) this.emit('event', event) }, 5)
+            return { success: true }
+          }
+        }` }))
+    } }, { name: 'electron-stub', setup(b) {
       b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'stub' }))
       b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: `export const app = { isPackaged: false, getPath: () => ${JSON.stringify(dataDir)}, getLocale: () => 'zh-CN', getVersion: () => '0' }; export default { app }` }))
     } }]
@@ -79,6 +91,18 @@ try {
       ok(retry.ok && !retry.cached && retry.text === input, `${service}/${damage}: failure is not cached and intact placeholders restore exactly`)
     }
   }
+
+  const asst = (stopReason, errorMessage) => ({ type: 'message_end', message: { role: 'assistant', stopReason, errorMessage } })
+  const delta = (text) => ({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: text } })
+  const modelRun = (text, events) => { globalThis.__fakeModelEvents = events; return m.translateText(text, { service: 'model', target: 'zh-Hans' }, remotes) }
+  for (const reason of ['error', 'aborted', 'length']) {
+    const failed = await modelRun('Model ' + reason + ' text', [{ type: 'message_start', message: { role: 'assistant' } }, delta('半截'), asst(reason, reason === 'error' ? 'upstream 500' : undefined), { type: 'agent_settled' }])
+    ok(!failed.ok, 'model ' + reason + ' does not return a partial translation')
+    const again = await modelRun('Model ' + reason + ' text', [{ type: 'message_start', message: { role: 'assistant' } }, delta('完整'), asst('stop'), { type: 'agent_settled' }])
+    ok(again.ok && again.text === '完整' && again.cached === false, 'model ' + reason + ' failure is not cached')
+  }
+  const retried = await modelRun('Model retried text', [{ type: 'message_start', message: { role: 'assistant' } }, delta('半截'), asst('error', 'x'), { type: 'message_start', message: { role: 'assistant' } }, delta('重试后'), asst('stop'), { type: 'agent_settled' }])
+  ok(retried.ok && retried.text === '重试后', 'a retried assistant message discards the earlier partial output')
 
   const failing = await m.translateText('Will fail', { service: 'bing', target: 'zh-Hans' }, { bing: async () => { throw new Error('boom') }, google: async () => ['should not run'] })
   ok(!failing.ok && failing.error === 'boom', 'a failure is reported and never falls back to another service')

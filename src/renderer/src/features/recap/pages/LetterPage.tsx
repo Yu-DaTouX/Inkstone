@@ -34,7 +34,10 @@ interface LetterPageProps extends PageProps {
 export function LetterPage({ data, lang, text, onPicker, onSetup }: LetterPageProps) {
   const { letter, writing, error } = useLetter()
   const source = useLetterModel(data.material.models)
-  const [prompt, setPrompt] = useState(() => letterPrompt(data, lang))
+  const draft = useLetter((s) => s.draft)
+  const initial = useMemo(() => letterPrompt(data, lang), [data, lang])
+  const prompt = draft ?? initial
+  const setPrompt = (next: string): void => useLetter.setState({ draft: next })
   const [editing, setEditing] = useState(false)
   const [open, setOpen] = useState(false)
   const toggle = (next: boolean): void => {

@@ -1017,6 +1017,7 @@ function TextView({
       commentPlaceholder: text.commentPlaceholder,
       commentHint: text.commentHint,
       commentCancelText: text.commentCancelText,
+      commentMoved: text.commentMoved,
       commentSave: text.commentSave,
       commentCancel: text.commentCancel,
       tooManyLines: text.tooManyLines

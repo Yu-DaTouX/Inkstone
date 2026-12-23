@@ -245,6 +245,14 @@ check('xlsx 结构化：行从 C3 开始时保留起始行号与列号', async (
   assert.equal(shared.officeColumnName(26), 'AA')
 })
 
+check('xlsx 结构化：自闭合空行不吞掉下一行', async () => {
+  const files = workbookFiles([['值']])
+  files['xl/worksheets/sheet1.xml'] =
+    '<?xml version="1.0"?><worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>头</t></is></c></row><row r="2" /><row r="3"><c r="A3" t="inlineStr"><is><t>尾</t></is></c></row></sheetData></worksheet>'
+  const view = await extract.extractOffice(zipOf(files), 'xlsx')
+  assert.deepEqual(view.sheets[0].rows, [['头'], [''], ['尾']])
+})
+
 function pptxFiles() {
   return {
     'ppt/slides/slide1.xml': `<?xml version="1.0"?><p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree>

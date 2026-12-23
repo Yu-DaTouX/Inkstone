@@ -354,6 +354,12 @@ for await (const line of input) {
         raw.includes('超限起点') ? '- 保留超限历史锚点：超限起点' : ''
       ].filter(Boolean).join('\n')
       if (process.argv.includes('summary-question')) { askQuestion(); continue }
+      if (process.argv.includes('summary-hang')) continue
+      if (process.argv.includes('summary-error')) {
+        chunk('## Goal\n半截摘要\n\n⚠ INTERNAL_ERROR (code 500): upstream failed\n')
+        reply(id, { stopReason: 'end_turn' })
+        continue
+      }
       chunk(`## Goal\n继续当前夹具任务\n\n## Progress\n### Done\n- [x] 完成前期步骤\n\n## Facts & Details\n${facts || '- 已生成测试摘要'}`)
       saveSession()
       reply(id, { stopReason: 'end_turn' })

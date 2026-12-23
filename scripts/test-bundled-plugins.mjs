@@ -432,6 +432,40 @@ process.send({ type: 'ready' })
     }
   }
   {
+    const busyPlugin = join(sources, 'busy-idle')
+    await mkdir(busyPlugin)
+    await writeFile(join(busyPlugin, 'inkstone-plugin.json'), JSON.stringify({ id: 'busy-idle', version: '1', process: 'plugin.mjs', startup: 'lazy', idleTimeoutMs: 1000 }))
+    await writeFile(join(busyPlugin, 'plugin.mjs'), `
+let beat
+process.on('message', message => {
+  if (message.type !== 'request') return
+  if (message.action === 'start') {
+    process.send({ type: 'busy', busy: true })
+    beat = setInterval(() => process.send({ type: 'busy', busy: true }), 200)
+  } else if (message.action === 'finish') {
+    clearInterval(beat)
+    process.send({ type: 'busy', busy: false })
+  }
+  process.send({ type: 'response', id: message.id, value: { pid: process.pid } })
+})
+process.on('disconnect', () => process.exit(0))
+process.send({ type: 'ready' })
+`)
+    const busyHost = new BundledPlugins({ sources: [sources], dataDir, runtime: process.execPath, complete: async () => '', showWindow: () => undefined, listProcesses: noScan })
+    const busyInstall = await busyHost.action('busy-idle', 'install')
+    ok(busyInstall.ok, '忙碌申报插件安装成功' + JSON.stringify(busyInstall))
+    try {
+      const started = await busyHost.invoke('busy-idle', 'start')
+      await new Promise(resolve => setTimeout(resolve, 2200))
+      ok(alive(started.pid), '插件申报忙碌并持续心跳时，超过 idleTimeoutMs 也不被回收')
+      await busyHost.invoke('busy-idle', 'finish')
+      await new Promise(resolve => setTimeout(resolve, 2200))
+      ok(!alive(started.pid), '插件结束忙碌后恢复空闲回收')
+    } finally {
+      await busyHost.close()
+    }
+  }
+  {
     const { isNewerVersion } = await import(pathToFileURL(bundle).href)
     ok(isNewerVersion('1.1.0', '1.0.0') && isNewerVersion('1.10.0', '1.9.9') && !isNewerVersion('1.0.0', '1.1.0') && !isNewerVersion('1.0.0', '1.0.0'), '版本号按数字段比较')
     ok(!isNewerVersion('2', '1') && !isNewerVersion('1.1.0-beta', '1.0.0') && !isNewerVersion('1.1.0', undefined), '非 x.y.z 的版本号不触发自动升级')

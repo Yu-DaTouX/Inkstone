@@ -42,6 +42,43 @@ function CodeBlock({ className, children }: { className?: string; children?: Rea
   )
 }
 
+// 本次页面会话内点过的外链图片，流式重渲染或重挂后不再退回占位
+const loadedExternal = new Set<string>()
+
+function MarkdownImage({ src, alt }: { src?: string; alt?: string }): ReactElement | null {
+  const [, bump] = useState(0)
+  if (!src) return null
+  let url: URL
+  try {
+    url = new URL(src, location.href)
+  } catch {
+    return null
+  }
+  const img = (
+    <img className="v3-md-image" loading="lazy" referrerPolicy="no-referrer" src={src} alt={alt ?? ''} />
+  )
+  if (url.protocol === 'data:' || url.protocol === 'blob:') return img
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
+  if (url.origin === location.origin || loadedExternal.has(url.href)) return img
+  return (
+    <button
+      type="button"
+      className="v3w-img-ph"
+      title={url.href}
+      onClick={(event) => {
+        // 占位可能在链接里，点它只加载图片，不跟着跳转
+        event.preventDefault()
+        event.stopPropagation()
+        loadedExternal.add(url.href)
+        bump((n) => n + 1)
+      }}
+    >
+      <span className="v3w-img-ph-host">{url.hostname}</span>
+      {alt ? <span className="v3w-img-ph-alt">{alt}</span> : null}
+    </button>
+  )
+}
+
 export const MarkdownView = memo(function MarkdownView({ text, live = false }: { text: string; live?: boolean }): ReactElement {
   return (
     <div className="v3-prose">
@@ -53,7 +90,7 @@ export const MarkdownView = memo(function MarkdownView({ text, live = false }: {
             return <p data-lead={isLeadParagraph(node) ? '' : undefined}>{children}</p>
           },
           img({ src, alt }) {
-            return <img className="v3-md-image" loading="lazy" referrerPolicy="no-referrer" src={src} alt={alt ?? ''} />
+            return <MarkdownImage src={src} alt={alt} />
           },
           pre({ children }) {
             const first = Array.isArray(children) ? children[0] : children

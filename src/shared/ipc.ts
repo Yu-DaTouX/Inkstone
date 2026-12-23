@@ -915,6 +915,7 @@ export interface TerminalSnapshot extends TerminalSessionInfo {
 
 export interface TerminalStartRequest {
   cwd?: string
+  strictCwd?: boolean
   fallbackCwd?: string
   cols?: number
   rows?: number
@@ -1200,7 +1201,7 @@ export type MainPushBody =
   | { ch: 'todo-history'; payload: SessionTodoSnapshot[] }
   | { ch: 'ui-request'; payload: ExtensionUiRequest }
   | { ch: 'ui-deadline'; payload: { id: string; timeout: number; deadline: number } }
-  | { ch: 'ui-resolved'; payload: { id: string; by: 'desktop' | 'remote' | 'timeout' } }
+  | { ch: 'ui-resolved'; payload: { id: string; by: 'desktop' | 'remote' | 'timeout' | 'discarded' } }
   | { ch: 'question-log'; payload: { sessionId: string; entries: QuestionLogEntry[] } }
   | { ch: 'approval-log'; payload: { sessionId: string; entries: ApprovalReceipt[] } }
   | { ch: 'notify'; payload: ExtensionUiRequest }
@@ -1675,6 +1676,8 @@ export interface YanBridge {
   refreshTodos(): Promise<SessionTodo[]>
 
   listSessions(): Promise<SessionSummary[]>
+  /** 不受侧栏 200 条上限限制的全量会话，仅含删除项目所需字段 */
+  listAllSessionRefs(): Promise<Array<Pick<SessionSummary, 'id' | 'path' | 'cwd' | 'projectId' | 'archivedAt'>>>
   checkpoints: {
     list(): Promise<CheckpointRecord[]>
     preview(recordId: string): Promise<CheckpointPreview>

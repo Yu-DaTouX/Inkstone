@@ -43,7 +43,12 @@ export async function deleteSessionChain(host: SessionHost, path: string): Promi
     }
     for (const target of affected) await host.runners()?.stopBySessionFile(target)
     for (const target of targets) {
-      tokens.push(await deleteSession(target, host.ac()?.getState()?.sessionFile))
+      try {
+        tokens.push(await deleteSession(target, host.ac()?.getState()?.sessionFile))
+      } catch (error) {
+        // 旧链里早已不在磁盘上的段无可删，其余段照常删除
+        if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT' || resolve(target) === resolve(path)) throw error
+      }
     }
     for (const target of targets) closeTerminalsForOwner(target)
     await closeBrowserForSessions(sessionIds)

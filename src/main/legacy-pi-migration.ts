@@ -63,6 +63,9 @@ export interface LegacyMigrationEstimate {
   copyExtraBytes: number
 }
 
+const PI_TOP_UP_FILES = ['AGENTS.md', 'AGENTS.override.md', 'CLAUDE.md', 'SYSTEM.md', 'APPEND_SYSTEM.md']
+const PI_TOP_UP_MARKER = '.inkstone-pi-topup.json'
+
 const SKIP_TOP_LEVEL = new Set(['.runtime-writer', '.runtime-writer-guard'])
 // Only copy real pi-agent files/dirs so unrelated third-party folders sitting in ~/.pi/agent are never duplicated.
 const PI_AGENT_MIGRATE_ENTRIES = new Set([
@@ -76,7 +79,9 @@ const PI_AGENT_MIGRATE_ENTRIES = new Set([
   'prompts',
   'skills',
   'bin',
-  'npm'
+  'npm',
+  ...PI_TOP_UP_FILES,
+  'themes'
 ])
 const MIN_FREE_MARGIN_BYTES = 512 * 1024 ** 2
 const COPY_YAN_HEADROOM_BYTES = 1024 ** 3
@@ -122,6 +127,38 @@ export function legacyMigrationDone(roots: readonly string[]): boolean {
     // Older builds could leave a marker behind after rolling the data back.
     try { return JSON.parse(rawFs.readFileSync(marker, 'utf8'))?.version === 2 } catch { return false }
   })
+}
+
+// Users migrated before these entries joined the whitelist: copy only what is missing, once. The marker keeps a file the user later deletes from coming back.
+export async function topUpPiFiles(from: string, targetPi: string, doneFile: string): Promise<number> {
+  if (existsSync(doneFile) || !existsSync(targetPi)) return 0
+  let copied = 0
+  for (const name of [...PI_TOP_UP_FILES, 'themes']) {
+    const source = join(from, name)
+    const dest = join(targetPi, name)
+    let info
+    try { info = await lstat(source) } catch (error) {
+      if (entryMissing(error)) continue
+      throw error
+    }
+    if (await lstat(dest).then(() => true, (error) => { if (entryMissing(error)) return false; throw error })) continue
+    if (info.isFile()) await rawFsp.copyFile(source, dest, rawFs.constants.COPYFILE_EXCL)
+    else if (info.isDirectory() && name === 'themes') await cp(source, dest, { recursive: true, force: false, errorOnExist: true })
+    else continue
+    copied += 1
+  }
+  writeLegacyRecord(doneFile, { version: 1, copied, at: Date.now() })
+  return copied
+}
+
+export async function topUpLegacyPiFiles(): Promise<void> {
+  if (IS_PORTABLE || hasExplicitDataDirOverride() || !existsSync(join(INKSTONE_ROOT, LEGACY_MIGRATION_MARKER))) return
+  try {
+    const copied = await topUpPiFiles(LEGACY_PI_AGENT_DIR, join(INKSTONE_ROOT, 'pi-agent'), join(INKSTONE_ROOT, PI_TOP_UP_MARKER))
+    if (copied) log(`legacy top-up copied=${copied}`)
+  } catch (error) {
+    log(`legacy top-up failed\n${errorDetail(error)}`, 'warn')
+  }
 }
 
 export function pendingLegacyPiMigration(): LegacyMigrationPlan | null {
@@ -702,6 +739,7 @@ export async function runLegacyPiMigration(
     // Written last: its presence is what tells later starts that the data is complete in the new location.
     step = 'write marker'
     writeLegacyRecord(join(to, LEGACY_MIGRATION_MARKER), { version: 2, mode: plan.mode, choice, yanMovedInPlace, migratedFrom: from, legacyAgentDir: LEGACY_PI_AGENT_DIR, ...(asideDir ? { asideDir } : {}), at: Date.now() })
+    try { writeLegacyRecord(join(to, PI_TOP_UP_MARKER), { version: 1, copied: 0, at: Date.now() }) } catch { /* A later start just tops up missing files. */ }
     // The committed destination remains authoritative even when housekeeping cannot remove the journal.
     try { rmSync(progressFile, { force: true }) } catch (error) {
       log(`legacy could not remove migration journal\n${errorDetail(error)}`, 'warn')

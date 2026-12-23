@@ -43,10 +43,17 @@ await runSuite(import.meta.url, async (ok) => {
     })
     const sums = async (out) => (await readFile(join(root, out, 'SHA256SUMS.txt'), 'utf8')).trim().split('\n')
 
+    const meta = (versions) => JSON.stringify({ elements: Object.entries(versions).map(([outputFile, versionName]) => ({ outputFile, versionName })) })
     const missing = run('out-missing')
     ok(missing.status !== 0 && missing.stderr.includes('缺少签名 APK'), '没有签名 APK 时拒绝整理，提示怎么打包或显式跳过', missing.stderr.slice(-200))
 
     await put(DEFAULT_APK, signed)
+    const noMeta = run('out-nometa')
+    ok(noMeta.status !== 0 && noMeta.stderr.includes('output-metadata.json'), 'APK 旁没有 output-metadata.json 时拒绝，无法核对版本', noMeta.stderr.slice(-200))
+    await put(join(dirname(DEFAULT_APK), 'output-metadata.json'), meta({ 'app-release.apk': '0.0.0-dev' }))
+    const wrong = run('out-wrong')
+    ok(wrong.status !== 0 && wrong.stderr.includes('0.0.0-dev') && wrong.stderr.includes(VERSION), 'APK versionName 与 package.json 不一致时拒绝', wrong.stderr.slice(-200))
+    await put(join(dirname(DEFAULT_APK), 'output-metadata.json'), meta({ 'app-release.apk': VERSION }))
     const done = run('out-ok')
     ok(done.status === 0, '默认取 gradle assembleRelease 的产物；签名块外的同样字样不算调试签名', done.stderr.slice(-300))
     const copied = await readFile(join(root, 'out-ok', APK))
@@ -54,6 +61,7 @@ await runSuite(import.meta.url, async (ok) => {
     const lines = await sums('out-ok')
     ok(lines.includes(`${createHash('sha256').update(signed).digest('hex')}  ${APK}`) && lines.length === 5, 'SHA256SUMS 里有 APK 那一行', lines.join(' | '))
 
+    await put('custom/output-metadata.json', meta({ 'inkstone.apk': VERSION, 'debug-key.apk': VERSION, 'plain.apk': VERSION }))
     await put('custom/inkstone.apk', signed)
     const custom = run('out-custom', { YAN_RELEASE_APK: 'custom/inkstone.apk' })
     ok(custom.status === 0 && (await readdir(join(root, 'out-custom'))).includes(APK), 'YAN_RELEASE_APK 可指定别的 APK 路径', custom.stderr.slice(-200))

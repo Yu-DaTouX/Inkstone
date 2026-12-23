@@ -53,7 +53,8 @@ export async function runFileSearchJob<K extends keyof FileSearchReply>(
     const onAbort = (): void => {
       pending.take(id)
       const reason = String(signal.reason ?? 'aborted')
-      if (reason === 'timeout' || reason === 'disposed') {
+      // 文件名任务超时只放弃等待，让 worker 继续把索引建完；grep 无法中途取消，仍需重启
+      if (reason === 'disposed' || (reason === 'timeout' && job.kind === 'grep')) {
         worker.stopIfCurrent(proc)
         failPending(proc)
       } else {

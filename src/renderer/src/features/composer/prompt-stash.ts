@@ -92,7 +92,12 @@ export function parsePromptStash(raw: unknown, limit = PROMPT_STASH_LIMIT): Prom
   return out
 }
 
+export function stashAttachmentsFit(attachments: readonly Attachment[] = []): boolean {
+  return trimDraftAttachments(attachments).length === attachments.length
+}
+
 export function createPromptStashEntry(input: PromptStashInput, now: number, id?: string): PromptStashEntry | null {
+  if (!stashAttachmentsFit(input.attachments ?? [])) return null
   const attachments = trimDraftAttachments(input.attachments ?? [])
   if (!stashHasContent(input.text, attachments)) return null
   return {
@@ -131,9 +136,9 @@ export function swapPromptStash(
   const entry = list.find((item) => item.id === id) ?? null
   if (!entry) return { list: [...list], entry: null }
   const rest = removePromptStash(list, id)
-  const swapped = stashHasContent(current.text, current.attachments ?? [])
-    ? createPromptStashEntry(current, now, options?.swapId)
-    : null
+  const hasCurrent = stashHasContent(current.text, current.attachments ?? [])
+  const swapped = hasCurrent ? createPromptStashEntry(current, now, options?.swapId) : null
+  if (hasCurrent && !swapped) return { list: [...list], entry: null }
   return { list: swapped ? pushPromptStash(rest, swapped, options?.limit) : rest, entry }
 }
 
@@ -200,6 +205,10 @@ export function swapPromptStashInStore(id: string, current: PromptStashInput, no
   if (!entry) return null
   writePromptStash(list)
   return entry
+}
+
+export function stashDrawerYieldsKey(key: string, editorText: string | null): boolean {
+  return editorText !== null && editorText.length > 0 && key === 'Backspace'
 }
 
 export function isPromptStashShortcut(event: {

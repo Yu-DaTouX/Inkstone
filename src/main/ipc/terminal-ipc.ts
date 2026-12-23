@@ -25,6 +25,7 @@ export function registerTerminalIpc(ipc: IpcRegistrar, fallbackCwd: () => string
   rawHandle('yan:terminal:start', (_e, request?: TerminalStartRequest) =>
     startTerminal({
       cwd: request?.cwd,
+      strictCwd: request?.strictCwd === true,
       fallbackCwd: fallbackCwd(),
       cols: request?.cols,
       rows: request?.rows,

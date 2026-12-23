@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement } from 'react'
+import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { GitPullRequestCreate } from '../../ui/icons'
 import { Button, IconButton, Notice, Spinner } from '../../ui'
 import { Button as CossButton } from '../../ui-coss/button'
@@ -30,6 +30,8 @@ export function CreatePullRequestDialog({ cwd, isOpen, onOpenChange, lang }: Cre
   const [draft, setDraft] = useState<CreateDraft>(EMPTY)
   const [touched, setTouched] = useState(false)
   const [refresh, setRefresh] = useState(0)
+  const edited = useRef(false)
+  const seenRefresh = useRef(0)
   const action = usePrAction(cwd, (_request, result) => {
     if (typeof result.number !== 'number') return
     onOpenChange(false)
@@ -39,6 +41,8 @@ export function CreatePullRequestDialog({ cwd, isOpen, onOpenChange, lang }: Cre
   useEffect(() => {
     if (!isOpen) return undefined
     let alive = true
+    if (seenRefresh.current === refresh) edited.current = false
+    seenRefresh.current = refresh
     setLoading(true)
     setTouched(false)
     action.reset()
@@ -65,7 +69,7 @@ export function CreatePullRequestDialog({ cwd, isOpen, onOpenChange, lang }: Cre
           unpushed: repo?.unpushedCount ?? null
         })
         setDefaults(next)
-        setDraft({ title: next.title, body: next.body, base: next.base, head: next.head, draft: false, pushFirst: next.pushFirst })
+        setDraft((prev) => ({ title: edited.current ? prev.title : next.title, body: edited.current ? prev.body : next.body, base: next.base, head: next.head, draft: edited.current ? prev.draft : false, pushFirst: next.pushFirst }))
       } catch {
         if (alive) setDefaults(createDefaults({ branch: null, detached: true, baseRef: null, upstream: null, unpushed: null }))
       } finally {
@@ -80,7 +84,10 @@ export function CreatePullRequestDialog({ cwd, isOpen, onOpenChange, lang }: Cre
   const problem = createProblem(draft)
   const blocked = defaults?.blocked ?? null
   const busy = action.busy
-  const set = (patch: Partial<CreateDraft>): void => setDraft((prev) => ({ ...prev, ...patch }))
+  const set = (patch: Partial<CreateDraft>): void => {
+    if ('title' in patch || 'body' in patch) edited.current = true
+    setDraft((prev) => ({ ...prev, ...patch }))
+  }
 
   const submit = (): void => {
     setTouched(true)

@@ -50,23 +50,47 @@ function swatchOf(status: WorkflowModelCellStatus): Swatch {
 /** 运行视图每次推送都会变；只在点阵状态串或计数变化时重新拉逐次调用表，运行中再节流 */
 function useModelCalls(run: WorkflowRunView): WorkflowModelCall[] | null {
   const [calls, setCalls] = useState<WorkflowModelCall[] | null>(null)
-  const loaded = useRef(false)
   const models = run.models
   const signature = `${run.attempt}:${run.status}:${models?.cells ?? ''}:${models?.cost ?? 0}`
   const live = isLiveWorkflow(run.status)
+  const kick = useRef<((live: boolean) => void) | null>(null)
   useEffect(() => {
     if (typeof window.yan?.workflows?.modelCalls !== 'function') return undefined
     let alive = true
-    const timer = window.setTimeout(() => {
+    let loaded = false
+    let busy = false
+    let dirty = false
+    let timer: number | null = null
+    const fetchCalls = (): void => {
+      timer = null
+      busy = true
       void window.yan.workflows.modelCalls(run.id).then((found) => {
-        loaded.current = true
+        loaded = true
         if (alive) setCalls(found)
-      }).catch(() => undefined)
-    }, loaded.current && live ? REFRESH_MS : 0)
+      }).catch(() => undefined).finally(() => {
+        busy = false
+        if (alive && dirty) schedule(true)
+      })
+    }
+    const schedule = (isLive: boolean): void => {
+      dirty = false
+      timer = window.setTimeout(fetchCalls, loaded && isLive ? REFRESH_MS : 0)
+    }
+    kick.current = (isLive) => {
+      if (timer !== null || busy) {
+        dirty = true
+        return
+      }
+      schedule(isLive)
+    }
     return () => {
       alive = false
-      window.clearTimeout(timer)
+      kick.current = null
+      if (timer !== null) window.clearTimeout(timer)
     }
+  }, [run.id])
+  useEffect(() => {
+    kick.current?.(live)
   }, [run.id, signature, live])
   return calls
 }

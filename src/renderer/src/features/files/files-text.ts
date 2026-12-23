@@ -61,6 +61,7 @@ const [ZH, EN] = defineLabels({
   openPreview: ['在预览中打开', 'Open in preview'],
   reveal: ['在资源管理器中显示', 'Show in Explorer'],
   openTerminal: ['在终端中打开', 'Open in terminal'],
+  openTerminalFailed: ['无法在终端中打开（目录不存在或终端数已达上限）', 'Could not open a terminal here (folder missing or terminal limit reached)'],
   selectedCount: ['已选择 {n} 项', '{n} items selected'],
   linkTo: ['链接到 {target}', 'Link to {target}'],
   linkDangling: ['链接目标不存在', 'Link target is missing'],

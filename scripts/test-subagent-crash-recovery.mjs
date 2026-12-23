@@ -98,6 +98,25 @@ try {
     ok((await restarted.merge(id)).ok, `${label}：重复合并幂等`)
   }
 
+  for (const review of ['pending', 'conflict']) {
+    const repo = await newRepo(`repo-resumed-${review}`)
+    const crashed = make(repo)
+    const started = await crashed.start('续接中崩溃', undefined, 'worktree')
+    const id = started.run.id
+    await writeFile(join(started.run.cwd, 'a.txt'), 'changed after resume\n')
+    const savedFile = join(archive, `${id}.json`)
+    const saved = JSON.parse(await readFile(savedFile, 'utf8'))
+    delete saved.diff
+    saved.review = review
+    saved.worktreeNeedsReview = true
+    await writeFile(savedFile, JSON.stringify(saved))
+    const restarted = make(repo)
+    await restarted.loadHistory()
+    const run = restarted.get(id)
+    ok(run.diff?.files === 1 && existsSync(run.diff.patchPath ?? ''), `续接后崩溃（review=${review} 且缺 diff）：重启后重新收集补丁`, JSON.stringify(run.diff))
+    ok((await restarted.merge(id)).ok, `续接后崩溃（review=${review}）：可以直接合并`)
+  }
+
   {
     const repo = await newRepo('repo-mixed')
     await writeFile(join(repo, 'gone.txt'), 'to delete\n')

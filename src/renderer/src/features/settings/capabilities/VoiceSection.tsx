@@ -95,10 +95,20 @@ export function useVoiceSetup() {
     setBusy(true)
     try {
       const result = await window.yan.voice.download(plan.planId)
-      if (result.ok && plan.target.kind === 'model') await save({ ...(saved ?? {}), model: { kind: 'catalog', id: plan.target.id } })
       if (!result.ok) setError(result.error ?? t('voice.downloadFailed'))
       setPlan(null)
       await refresh()
+      if (result.ok && plan.target.kind === 'model') {
+        let next = await window.yan.voice.status()
+        while (alive.current && next?.download?.state === 'running') {
+          await new Promise((resolve) => window.setTimeout(resolve, 1000))
+          next = await window.yan.voice.status()
+        }
+        if (!alive.current) return
+        if (next?.download?.state === 'done') await save({ ...(useStore.getState().settings?.voiceInput ?? {}), model: { kind: 'catalog', id: plan.target.id } })
+        else setError(next?.download?.error ?? t('voice.downloadFailed'))
+        await refresh()
+      }
     } catch (cause) {
       if (alive.current) setError(cause instanceof Error ? cause.message : String(cause))
     } finally {

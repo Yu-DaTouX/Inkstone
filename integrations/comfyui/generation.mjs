@@ -55,6 +55,24 @@ class ImageProviderError extends Error {
         this.reason = reason;
     }
 }
+const SERVICE_LOST_MS = 90_000;
+// 加载大模型时 ComfyUI 可能很久不回应，只有连接被拒绝才说明进程不在了
+function serviceGuard(limitMs = SERVICE_LOST_MS) {
+    let refusedAt;
+    return {
+        alive: () => { refusedAt = undefined; },
+        failed: (error) => {
+            if ((error?.cause?.code ?? error?.code) !== 'ECONNREFUSED') {
+                refusedAt = undefined;
+                return null;
+            }
+            refusedAt ??= Date.now();
+            if (Date.now() - refusedAt >= limitMs)
+                throw new ImageProviderError('local_service_lost', 'ComfyUI 已退出（可能崩溃了），任务未完成');
+            return null;
+        }
+    };
+}
 async function httpError(prefix, response) {
     const reason = await errorReason(response);
     if (response.status === 401 || response.status === 403)
@@ -399,6 +417,7 @@ async function comfyGenerate(req, sources, server, managed, report, signal, conf
         }
         report?.('generating', `${server.name} · ${chosen.name}`);
         const deadline = Date.now() + (media === 'video' ? LOCAL_VIDEO_TIMEOUT_MS : LOCAL_TIMEOUT_MS);
+        const guard = serviceGuard();
         for (let tick = 0; Date.now() < deadline; tick++) {
             await delay(1_000, undefined, { signal });
             checkImageCancelled(signal);
@@ -407,8 +426,10 @@ async function comfyGenerate(req, sources, server, managed, report, signal, conf
                 if (place)
                     watcher.queued(place.position, place.running);
             }
-            const history = await fetch(`${server.baseUrl}/history/${encodeURIComponent(promptId)}`, { signal: imageSignal(10_000, signal) }).catch(() => null);
+            const history = await fetch(`${server.baseUrl}/history/${encodeURIComponent(promptId)}`, { signal: imageSignal(10_000, signal) }).catch((error) => guard.failed(error));
             checkImageCancelled(signal);
+            if (history)
+                guard.alive();
             if (!history?.ok)
                 continue;
             const entry = (await history.json())[promptId];
@@ -443,4 +464,4 @@ async function comfyGenerate(req, sources, server, managed, report, signal, conf
     }
 }
 const comfyImage = (req, sources, server, managed, report, signal, confirmCloudNodes) => comfyGenerate(req, sources, server, managed, report, signal, confirmCloudNodes);
-export { comfyGenerate, comfyImage, loadSources, loadVideoSource, sniffFormat, sniffVideoFormat, VIDEO_MIME, watchComfyProgress, queuePosition, comfyUpload, httpError, imageSignal, ImageProviderError, inside, SOURCE_MIME, VIDEO_SOURCE_MIME };
+export { serviceGuard, comfyGenerate, comfyImage, loadSources, loadVideoSource, sniffFormat, sniffVideoFormat, VIDEO_MIME, watchComfyProgress, queuePosition, comfyUpload, httpError, imageSignal, ImageProviderError, inside, SOURCE_MIME, VIDEO_SOURCE_MIME };

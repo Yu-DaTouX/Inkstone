@@ -56,6 +56,17 @@ async function suite(ok, compile, work) {
   ok(saved['interrupted:sess-1'].every((run) => run.transcript.length === 0), '落盘不带转录')
   ok(!JSON.stringify(saved).includes('sub-0000a003') && !JSON.stringify(saved).includes('sub-0000a004'), '父会话还是 pending、用户手动停止的不记')
 
+  {
+    const pendingNotifier = createSubagentNotifier({ enabled: async () => { await new Promise((r) => setTimeout(r, 20)); return true }, find: () => null })
+    const finished = { ...interrupted('sub-0000b001'), status: 'done', endReason: undefined, review: 'none', worktreeNeedsReview: false }
+    ok(!pendingNotifier.hasPending('sess-1'), '没有完成通知时不算待投递')
+    pendingNotifier(finished)
+    ok(pendingNotifier.hasPending('sess-1'), '通知刚交给 notifier、批次还没建立时就算待投递')
+    await new Promise((r) => setTimeout(r, 80))
+    ok(pendingNotifier.hasPending('sess-1'), '批次建立后到发出前仍算待投递')
+    ok(!pendingNotifier.hasPending('sess-other'), '其他会话不受影响')
+  }
+
   const latest = new Map([
     ['sub-0000a001', interrupted('sub-0000a001')],
     ['sub-0000a002', interrupted('sub-0000a002', { isolation: 'shared-cwd', review: 'none', resultPath: undefined })]

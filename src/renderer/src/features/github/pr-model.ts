@@ -96,6 +96,7 @@ export interface PrThread {
 
 export interface PrDetail {
   number: number
+  headRefOid: string
   title: string
   author: string
   state: PrState
@@ -451,7 +452,8 @@ export function normalizePrDetail(json: GhPrDetailJson, options: { repo: string;
     timeline: timelineOf(json.comments, json.reviews, json.commits),
     threads: threadsOf(json.reviewThreads),
     threadsTruncated: json.reviewThreadsTruncated === true,
-    threadsError: text(json.reviewThreadsError)
+    threadsError: text(json.reviewThreadsError),
+    headRefOid: text(json.headRefOid)
   }
 }
 
