@@ -11,7 +11,7 @@ import { disposeUsageStatsWorker, readUsageStatsOffThread } from './usage-stats-
 import { disposeSessionSearch } from './session-search'
 import { accountQuotaReport } from './account-quota'
 import { noteClaudeRuns } from './claude-usage'
-import { providerQuota, providerQuotaWithFallback } from './quota'
+import { providerQuotaWithFallback } from './quota'
 import { createQuotaCache, readTextHead, remoteJobsFor, remoteQuotaOf, remoteStopJob, remoteSubagentPatch, remoteUsageOf, remoteWorkflowControl, remoteWorkflowsFor } from './remote-activity'
 import { stopTerminalJob } from './terminal-job-stop'
 import { disposeGitReadHost } from './git-read-host'
@@ -109,8 +109,8 @@ import { BundledPlugins } from './bundled-plugins'
 import { COMMANDCODE_PROXY_PLUGIN, ensureCommandCodeProxyProvider } from './commandcode-proxy-provider'
 import { installServicesFor } from './install-services'
 import { loadPluginCatalog } from './plugin-catalog'
+import { sendSubscriptionPing, subscriptionAccountLabel, subscriptionSignedIn, subscriptionWindows } from './subscription-accounts'
 import { dailyRequests } from './subscription-schedule'
-import { providerUsesOAuth } from './auth-blip'
 import { appModelRuntime, completePluginText, setModelCallProviderExtensions } from './plugin-completion'
 import { callModel } from './model-call'
 import { ProjectMemory } from './memory/project-memory'
@@ -3551,19 +3551,20 @@ app.whenReady().then(async () => {
     const stop = dailyRequests({
       dir: YAN_DIR,
       load: async () => (await getSettings()).subscriptionSchedule,
-      signedIn: providerUsesOAuth,
-      windows: async (provider) => (await providerQuota(provider)).windows,
-      notify: (provider) => {
+      signedIn: subscriptionSignedIn,
+      windows: subscriptionWindows,
+      notify: async (provider, account) => {
         if (!Notification.isSupported()) return
-        const label = provider === 'anthropic' ? 'Claude' : 'GPT'
+        const name = await subscriptionAccountLabel(provider, account)
+        const label = [provider === 'anthropic' ? 'Claude' : 'GPT', name].filter(Boolean).join(' · ')
         attentionNotices.show({
-          key: `quota-reset:${provider}`,
+          key: `quota-reset:${provider}${account ? `:${account}` : ''}`,
           title: pick(`${label} · 5 小时额度已刷新`, `${label} · 5-hour quota reset`),
           body: pick('新的 5 小时额度已可用。', 'Your next 5-hour allowance is available.'),
           icon: trayResources.iconPath()
         })
       },
-      send: (model, signal) => completePluginText(model, 'Reply only with OK.', 'ping', signal)
+      send: (model, signal, account) => sendSubscriptionPing(model.startsWith('anthropic/') ? 'anthropic' : 'openai-codex', model, signal, account)
     }).start()
     app.once('will-quit', stop)
   }

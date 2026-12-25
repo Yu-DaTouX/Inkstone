@@ -162,7 +162,7 @@ type ModelsEntryLookup =
   | { kind: 'invalid' }
   | { kind: 'entry'; entry: unknown }
 
-function parseModelsJson(raw: string): unknown {
+export function parseModelsJson(raw: string): unknown {
   const json = raw.replace(/^\uFEFF/, '').replace(/"(?:\\.|[^"\\])*"|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g, (part) => part.startsWith('/') ? ' ' : part)
   return JSON.parse(json)
 }

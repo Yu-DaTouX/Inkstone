@@ -1,0 +1,85 @@
+@layer primitives {
+  /* 选中条横跨所有列，由容器画一次；列本身透明，文字从条上滚过 */
+  .ui-time-wheel {
+    position: relative;
+    display: flex;
+    align-items: stretch;
+    height: 186px;
+    padding: 0 var(--s-16);
+    user-select: none;
+  }
+
+  .ui-time-wheel::before {
+    content: '';
+    position: absolute;
+    inset: calc(50% - 17px) var(--s-8) auto;
+    height: 34px;
+    border-radius: var(--r-ctl);
+    background: var(--press);
+  }
+
+  .ui-time-wheel__column {
+    position: relative;
+    width: 52px;
+    overflow: hidden;
+    perspective: 520px;
+    cursor: grab;
+    outline: none;
+    touch-action: none;
+    mask-image: linear-gradient(transparent, #000 28%, #000 72%, transparent);
+  }
+
+  .ui-time-wheel__column:active {
+    cursor: grabbing;
+  }
+
+  .ui-time-wheel__drum {
+    position: absolute;
+    inset: calc(50% - 17px) 0 auto;
+    height: 34px;
+    transform: translateZ(-96px);
+    transform-style: preserve-3d;
+  }
+
+  .ui-time-wheel__slot {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    backface-visibility: hidden;
+    color: var(--fg3);
+    font-size: 20px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .ui-time-wheel__slot[data-selected] {
+    color: var(--fg);
+    font-weight: 500;
+  }
+
+  .ui-time-wheel__column:focus-visible::after {
+    content: '';
+    position: absolute;
+    inset: calc(50% - 15px) var(--s-4) auto;
+    height: 30px;
+    border-radius: var(--r-sm);
+    box-shadow: var(--ring-focus-inset);
+    pointer-events: none;
+  }
+
+  .ui-time-wheel__colon {
+    align-self: center;
+    color: var(--fg);
+    font-size: 20px;
+    line-height: 34px;
+    translate: 0 -1px;
+  }
+
+  @media (forced-colors: active) {
+    .ui-time-wheel::before {
+      border: 1px solid Highlight;
+    }
+  }
+}

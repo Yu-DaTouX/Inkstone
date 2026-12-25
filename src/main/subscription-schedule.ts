@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { QuotaWindow } from '../shared/ipc'
@@ -8,24 +9,30 @@ import { atomicWriteFile } from './atomic-write'
 interface ScheduleHost {
   dir: string
   load: () => Promise<SubscriptionSchedule | undefined>
-  signedIn: (provider: Subscription) => Promise<boolean>
-  windows: (provider: Subscription) => Promise<QuotaWindow[] | undefined>
-  notify: (provider: Subscription) => void
-  send: (model: string, signal: AbortSignal) => Promise<unknown>
+  // account 不传表示跟随当前账号
+  signedIn: (provider: Subscription, account?: string) => Promise<boolean>
+  windows: (provider: Subscription, account?: string) => Promise<QuotaWindow[] | undefined>
+  notify: (provider: Subscription, account?: string) => void | Promise<void>
+  send: (model: string, signal: AbortSignal, account?: string) => Promise<unknown>
 }
 
 const minute = 60_000
 interface Watch { nextCheck: number; resetAt?: number }
+interface Target { id: string; provider: Subscription; account?: string }
+
+const targetsOf = (provider: Subscription, accounts: string[]): Target[] =>
+  accounts.length ? accounts.map(account => ({ id: `${provider}|${account}`, provider, account })) : [{ id: provider, provider }]
 
 export function dailyRequests(host: ScheduleHost) {
   const controller = new AbortController()
   const { signal } = controller
-  const busy = new Set<Subscription>()
-  const watches = new Map<Subscription, Watch>()
+  const busy = new Set<string>()
+  const watches = new Map<string, Watch>()
   const pad = (n: number): string => String(n).padStart(2, '0')
 
-  async function claimDay(provider: Subscription, day: string): Promise<boolean> {
-    const file = join(host.dir, `daily-request-${provider}.txt`)
+  async function claimDay({ provider, account }: Target, day: string): Promise<boolean> {
+    const suffix = account ? `-${createHash('sha256').update(account).digest('hex').slice(0, 16)}` : ''
+    const file = join(host.dir, `daily-request-${provider}${suffix}.txt`)
     const last = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT') throw error
       return ''
@@ -35,11 +42,12 @@ export function dailyRequests(host: ScheduleHost) {
     return true
   }
 
-  async function checkReset(provider: Subscription, watch: Watch, now: number) {
+  async function checkReset({ provider, account }: Target, watch: Watch, now: number) {
     // 只认运行期间观察到的未来截止时间，不推算离线期间的窗口。
     const due = watch.resetAt !== undefined && watch.resetAt <= now
-    watch.nextCheck = due ? now + minute : Math.min(now + 5 * minute, watch.resetAt ?? Infinity)
-    const windows = await host.windows(provider)
+    const late = due && now - watch.resetAt! > 5 * minute
+    watch.nextCheck = due ? now + (late ? 5 : 1) * minute : Math.min(now + 5 * minute, watch.resetAt ?? Infinity)
+    const windows = await host.windows(provider, account)
     const current = windows?.find(w => w.durationMs === WINDOW_DURATION.fiveHour && !w.estimated && !w.informational)
     if (!current || !windows || signal.aborted) return
     const reset = current.resetAt
@@ -47,7 +55,7 @@ export function dailyRequests(host: ScheduleHost) {
     const previous = watch.resetAt
     watch.resetAt = reset
     watch.nextCheck = Math.min(now + 5 * minute, reset ?? Infinity)
-    if (!due || previous === undefined || now - previous > 5 * minute) return
+    if (!due || late) return
     // 额度接口可能在边界后仍返回旧用量；已有新用量时也无需再发 ping。
     if (reset === undefined && current.used !== 0) {
       watch.resetAt = previous
@@ -58,37 +66,39 @@ export function dailyRequests(host: ScheduleHost) {
     return { renew: current.used === 0 && !blocked }
   }
 
-  async function run(provider: Subscription, schedule: SubscriptionSchedule, now: number, day: string, time: string) {
-    if (busy.has(provider) || signal.aborted) return
+  async function run(target: Target, schedule: SubscriptionSchedule, now: number, day: string, time: string) {
+    const { id, provider, account } = target
+    if (busy.has(id) || signal.aborted) return
     const row = schedule[provider]
     const daily = row.enabled && row.time === time
-    if (!row.notifyReset && !row.autoRenew) watches.delete(provider)
-    else if (!watches.has(provider)) watches.set(provider, { nextCheck: now })
-    const watch = watches.get(provider)
+    if (!row.notifyReset && !row.autoRenew) watches.delete(id)
+    else if (!watches.has(id)) watches.set(id, { nextCheck: now })
+    const watch = watches.get(id)
     const check = watch && watch.nextCheck <= now
     if (!daily && !check) return
-    busy.add(provider)
+    busy.add(id)
     try {
-      if (!await host.signedIn(provider)) {
-        watches.delete(provider)
+      if (!await host.signedIn(provider, account)) {
+        watches.delete(id)
         return
       }
-      const reset = check ? await checkReset(provider, watch, now).catch(() => undefined) : undefined
+      const reset = check ? await checkReset(target, watch, now).catch(() => undefined) : undefined
       if (signal.aborted) return
       const latest = subscriptionSchedule(await host.load())[provider]
+      if (!targetsOf(provider, latest.accounts).some(item => item.id === id)) return
       if (reset && latest.notifyReset) {
-        try { host.notify(provider) } catch { console.warn(`[daily-request] ${provider} notification failed`) }
+        try { await host.notify(provider, account) } catch { console.warn(`[daily-request] ${provider} notification failed`) }
       }
-      const sendDaily = daily && latest.enabled && latest.time === time && await claimDay(provider, day)
+      const sendDaily = daily && latest.enabled && latest.time === time && await claimDay(target, day)
       if (!sendDaily && !(reset?.renew && latest.autoRenew)) return
-      if (signal.aborted || !await host.signedIn(provider) || signal.aborted) return
+      if (signal.aborted || !await host.signedIn(provider, account) || signal.aborted) return
       // 两个触发条件同一分钟只发一次；发送前已消耗本次触发，超时不重试。
       if (watch) watch.nextCheck = now + minute
-      await host.send(`${provider}/${latest.model}`, signal)
+      await host.send(`${provider}/${latest.model}`, signal, account)
     } catch {
       if (!signal.aborted) console.warn(`[daily-request] ${provider} failed`)
     } finally {
-      busy.delete(provider)
+      busy.delete(id)
     }
   }
 
@@ -96,7 +106,9 @@ export function dailyRequests(host: ScheduleHost) {
     const schedule = subscriptionSchedule(await host.load())
     const day = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
     const time = `${pad(now.getHours())}:${pad(now.getMinutes())}`
-    await Promise.all(subscriptions.map(provider => run(provider, schedule, now.getTime(), day, time)))
+    const targets = subscriptions.flatMap(provider => targetsOf(provider, schedule[provider].accounts))
+    for (const id of watches.keys()) if (!targets.some(target => target.id === id)) watches.delete(id)
+    await Promise.all(targets.map(target => run(target, schedule, now.getTime(), day, time)))
   }
 
   function start(): () => void {

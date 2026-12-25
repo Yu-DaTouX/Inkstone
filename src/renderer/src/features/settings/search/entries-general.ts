@@ -58,7 +58,7 @@ export const GENERAL_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   { id: 'session-prompt-suggestions-local', section: 'session', zh: '本地模型也预测', en: 'Local models too', keywords: ['本地模型', '本地', '预测', '显存', '显卡', 'local', 'gpu', 'suggestion'], more: true },
   { id: 'session-response-detail', section: 'session', zh: '回复详细程度', en: 'Response detail', keywords: ['详细', '简洁', '详略', '回复', 'brief', 'detailed', 'verbosity'], more: true },
   { id: 'session-loop-auto-continue', section: 'session', zh: '循环停止后自动继续', en: 'Auto-continue after a loop stop', keywords: ['循环', '续跑', '自动继续', 'loop', 'continue'], more: true },
-  { id: 'session-subscription-schedule', section: 'session', zh: '订阅定时请求', en: 'Scheduled subscription requests', keywords: ['刷新', '5 小时窗口', '刷新通知', '自动续窗', '自动续下一个窗口', 'auto renew', 'reset notification', '定时任务', 'GPT', 'Claude', 'quota', 'schedule'] },
+  { id: 'session-subscription-schedule', section: 'session', zh: '订阅定时请求', en: 'Scheduled subscription requests', keywords: ['刷新', '5 小时窗口', '刷新通知', '自动续窗', '自动续下一个窗口', 'auto renew', 'reset notification', '定时任务', '账号', 'account', 'GPT', 'Claude', 'quota', 'schedule'] },
   { id: 'session-quota-auto-resume', section: 'session', zh: '额度用完自动等待并续跑', en: 'Wait for quota and resume automatically', keywords: ['额度', '用完', '续跑', '等待', 'quota', 'resume', 'wait'] },
   { id: 'session-idle-timeout', section: 'session', zh: '连接空闲超时', en: 'Connection idle timeout', keywords: ['超时', '本地模型', 'timeout', 'idle'], more: true },
   { id: 'session-cache-warming', section: 'session', zh: '缓存预热', en: 'Cache warming', keywords: ['缓存', '预热', 'cache', 'warm'], more: true },

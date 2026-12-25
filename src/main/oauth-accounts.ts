@@ -5,7 +5,8 @@ import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { net } from 'electron'
 import { YAN_DIR } from './paths'
-import { electronUserAgentHeader } from './net-identity'
+import { electronUserAgentHeader, NODE_USER_AGENT } from './net-identity'
+import { refreshClaudeTokens } from './claude-token'
 import { readAuth, readAuthEntry, updateAuthFile } from './credentials'
 import { readCredentialFile, writeCredentialFile } from './credential-vault'
 import { decodeJwtClaims } from '../shared/account-quota'
@@ -250,6 +251,41 @@ export function oauthAccountTargets(provider: OAuthAccountProvider): Promise<OAu
     const active = isCredential(current) ? await upsert(store, provider, current) : undefined
     if (active) await writeStore(store, true)
     return (store.providers[provider] ?? []).map((a) => ({ ...view(a, active?.key), credential: a.credential }))
+  })
+}
+
+const CLAUDE_REFRESH_MARGIN_MS = 60_000
+
+/** 取一个 Claude 账号（不传 key 就是当前账号），访问令牌快过期时先刷新并存回；不切换当前账号 */
+export function freshClaudeAccount(key?: string): Promise<OAuthAccountTarget | undefined> {
+  return serial(async () => {
+    const provider = 'anthropic'
+    const expiring = (credential: Credential): boolean => credential.expires <= Date.now() + CLAUDE_REFRESH_MARGIN_MS
+    const refreshed = async (credential: Credential): Promise<Credential> => ({
+      ...credential,
+      ...await refreshClaudeTokens(credential.refresh, (url, init) => net.fetch(url, { ...init, headers: { ...(init.headers as Record<string, string>), 'User-Agent': NODE_USER_AGENT } }))
+    })
+    const store = await readStore()
+    const current = await readAuthEntry(provider)
+    const active = isCredential(current) ? await upsert(store, provider, current) : undefined
+    const account = key === undefined ? active : store.providers[provider]?.find((a) => a.key === key)
+    if (!account) return undefined
+    if (expiring(account.credential)) {
+      if (account === active) {
+        // pi 也会刷新当前账号：拿同一把锁，在锁内重读，已被刷新或换号就不再动
+        account.credential = await updateAuthFile(async (auth) => {
+          const latest = auth[provider]
+          if (!isCredential(latest) || !sameCredential(latest, account.credential) || !expiring(latest)) {
+            return { write: false, result: isCredential(latest) && sameCredential(latest, account.credential) ? latest : account.credential }
+          }
+          const next = await refreshed(latest)
+          auth[provider] = next
+          return { write: true, result: next }
+        })
+      } else account.credential = await refreshed(account.credential)
+    }
+    await writeStore(store, true)
+    return { ...view(account, active?.key), credential: account.credential }
   })
 }
 

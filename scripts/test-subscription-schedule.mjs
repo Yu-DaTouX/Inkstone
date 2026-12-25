@@ -107,4 +107,39 @@ assert.equal(notices.length, 4)
 quota.resetAt += five
 await poll(6 * five + 10 * 60_000)
 assert.equal(calls.length, 6, '长时间休眠后不补发')
+
+const picked = []
+const gptRow = rows['openai-codex']
+for (const row of Object.values(rows)) row.enabled = row.notifyReset = row.autoRenew = false
+gptRow.accounts = ['a', 'b', 'gone']
+gptRow.enabled = true
+gptRow.time = '08:00'
+const quotas = { a: { ...quota, used: 40, resetAt: at(20).getTime() + 60_000 }, b: { ...quota, used: 10, resetAt: at(20).getTime() + 3600_000 } }
+host.signedIn = async (_provider, account) => account !== 'gone'
+host.send = async (model, _signal, account) => picked.push(`${model}@${account}`)
+host.notify = (_provider, account) => notices.push(account)
+host.windows = async (_provider, account) => [quotas[account]]
+notices.length = 0
+await tick(at(20))
+await tick(at(20))
+await dailyRequests(host).tick(at(20))
+assert.deepEqual(picked.sort(), ['openai-codex/gpt-6-luna@a', 'openai-codex/gpt-6-luna@b'], '每个选中账号每天各发一次，已移除的账号跳过')
+gptRow.enabled = false
+gptRow.notifyReset = gptRow.autoRenew = true
+await tick(at(20))
+quotas.a = { ...quotas.a, used: 0, resetAt: quotas.a.resetAt + five }
+await tick(at(20, 1))
+assert.deepEqual(notices, ['a'], '只有到期的账号通知')
+assert.equal(picked.length, 3)
+assert.equal(picked.at(-1), 'openai-codex/gpt-6-luna@a')
+quotas.b = { ...quotas.b, used: 0, resetAt: quotas.b.resetAt + five }
+const load = host.load
+let loads = 0
+host.load = async () => (++loads > 1 ? { ...rows, 'openai-codex': { ...gptRow, accounts: ['a'] } } : rows)
+await tick(new Date(at(20).getTime() + 3600_000))
+host.load = load
+assert.equal(picked.length, 3, '检查途中取消勾选的账号不再发送')
+assert.deepEqual(subscriptionSchedule({ anthropic: { accounts: ['x', 'x', 3, ''] } }).anthropic.accounts, ['x'])
+assert.deepEqual(subscriptionSchedule({ anthropic: { accounts: 'x' } }).anthropic.accounts, [])
+console.log('✓ 多账号：各自计日、各自窗口、移除与取消勾选')
 console.log('✓ 每日请求、登录与配置校验、真实窗口边界、并发和重启去重、续窗与每日撞期、周限额、已有用量、独立通知')

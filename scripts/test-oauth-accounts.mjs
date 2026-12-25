@@ -144,6 +144,34 @@ export async function runOAuthAccountTests(ok) {
     const merged = (await pool.listOAuthAccounts()).anthropic
     ok(merged?.length === 1 && merged[0].active && merged[0].email === 'a@example.com', '查到身份后临时账号并回原记录，不留两条', JSON.stringify(merged))
 
+    await pool.clearOAuthAccounts('anthropic')
+    const refreshes = []
+    globalThis.__oauthAccountFetch = async (url, init) => {
+      if (url.endsWith('/oauth/token')) {
+        const { refresh_token: used } = JSON.parse(init.body)
+        refreshes.push(used)
+        return { ok: true, json: async () => ({ access_token: `${used}-access`, refresh_token: `${used}-next`, expires_in: 28800 }) }
+      }
+      const user = init.headers.Authorization.includes('-b') ? 'b' : 'a'
+      return { ok: true, json: async () => ({ account: { uuid: user, email_address: `${user}@example.com` }, organization: { uuid: 'workspace' } }) }
+    }
+    await writeCurrent('anthropic', { ...credential('anthropic', 'a'), expires: 0 })
+    const spare = await pool.captureActiveOAuthAccount('anthropic')
+    await writeCurrent('anthropic', credential('anthropic', 'b'))
+    const current = await pool.captureActiveOAuthAccount('anthropic')
+    const authBefore = await readFile(authFile, 'utf8')
+    const [fresh, again] = await Promise.all([pool.freshClaudeAccount(spare.key), pool.freshClaudeAccount(spare.key)])
+    ok(fresh.credential.access === 'anthropic-a-refresh-access' && again.credential.access === fresh.credential.access && refreshes.length === 1, '备用 Claude 账号过期时只刷新一次')
+    ok(!fresh.active && await readFile(authFile, 'utf8') === authBefore, '刷新备用账号不改动当前登录')
+    ok((await pool.oauthAccountTargets('anthropic')).find((row) => row.key === spare.key).credential.refresh === 'anthropic-a-refresh-next', '轮换后的刷新令牌已存回')
+    await pool.freshClaudeAccount()
+    ok(refreshes.length === 1, '当前账号未过期时不刷新')
+    await writeCurrent('anthropic', { ...credential('anthropic', 'b'), expires: 0 })
+    const active = await pool.freshClaudeAccount()
+    ok(active.active && active.key === current.key && refreshes.length === 2 && (await readAuth()).anthropic.refresh === 'anthropic-b-refresh-next', '当前账号过期时刷新并写回 auth.json')
+    ok((await readAuth()).deepseek.key === 'do-not-touch' && (await pool.listOAuthAccounts()).anthropic.length === 2, '刷新不影响其他凭证，也不新增账号')
+    ok(await pool.freshClaudeAccount('missing') === undefined, '已移除的账号返回空')
+
     const before = await readFile(authFile, 'utf8')
     await writeFile(storeFile, '{broken')
     await assert.rejects(pool.listOAuthAccounts(), /已拒绝写入/)

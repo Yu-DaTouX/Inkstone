@@ -3,13 +3,17 @@ import { subscriptionDefaults, subscriptionSchedule, subscriptions, type DailyRe
 import { useI18n } from '../../../i18n'
 import { useStore } from '../../../state/store'
 import { Bell, Clock, RefreshCw } from '../../../ui/icons'
-import { Input, SettingsCard, SettingsSelect, SettingsSwitch } from '../coss/kit'
+import { SettingsCard, SettingsSelect, SettingsSwitch } from '../coss/kit'
+import { TimePicker } from '../../../ui/TimePicker'
+import { SubscriptionAccounts, useSubscriptionAccounts } from './SubscriptionAccounts'
 import './SubscriptionRequests.css'
 
 let saves = Promise.resolve()
 
 export function SubscriptionRequests(): ReactElement {
-  const en = useI18n().lang === 'en-US'
+  const { lang } = useI18n()
+  const en = lang === 'en-US'
+  const { accounts, reload } = useSubscriptionAccounts()
   const models = useStore((s) => s.models)
   const schedule = subscriptionSchedule(useStore((s) => s.settings?.subscriptionSchedule))
   return (
@@ -51,8 +55,9 @@ export function SubscriptionRequests(): ReactElement {
         }
         return (
           <div key={provider} role="group" aria-label={label} className="subscription-provider px-4 py-3">
-            <div className="mb-2 flex items-center justify-between gap-4">
-              <strong className="text-sm font-semibold">{label}</strong>
+            <div className="mb-2 flex flex-wrap items-center justify-end gap-2">
+              <strong className="me-auto text-sm font-semibold">{label}</strong>
+              <SubscriptionAccounts provider={provider} name={label} accounts={accounts[provider]} selected={row.accounts} onOpen={reload} onChange={(keys) => update({ accounts: keys })} />
               <div className="min-w-0 w-60 [&>*]:w-full">
                 <SettingsSelect label={`${label} ${en ? 'model' : '模型'}`} value={row.model}
                   options={Array.from(choices, ([value, name]) => ({ value, label: name }))}
@@ -60,25 +65,8 @@ export function SubscriptionRequests(): ReactElement {
               </div>
             </div>
             {option('enabled', daily, 'daily-request', Clock,
-              <Input nativeInput type="time" size="sm" className="w-auto tabular-nums" key={row.time} defaultValue={row.time}
-                aria-label={`${label} ${en ? 'daily time' : '每日时间'}`}
-                onKeyDown={(event) => {
-                  if (event.key !== 'Enter' && event.key !== 'Escape') return
-                  event.preventDefault()
-                  event.stopPropagation()
-                  const input = event.currentTarget
-                  if (event.key === 'Enter' && input.value && input.value !== row.time) {
-                    update({ time: input.value })
-                  } else {
-                    input.value = row.time
-                    input.blur()
-                  }
-                }}
-                onBlur={(event) => {
-                  const input = event.currentTarget
-                  if (!input.value) input.value = row.time
-                  else if (input.value !== row.time) update({ time: input.value })
-                }} />
+              <TimePicker label={`${label} ${en ? 'daily time' : '每日时间'}`} value={row.time} lang={lang} testId={`daily-time-${provider}`}
+                onCommit={(time) => update({ time })} />
             )}
             {option('notifyReset', en ? 'Notify on 5-hour reset' : '5 小时额度刷新时通知', 'notify-reset', Bell)}
             {option('autoRenew', en ? 'Auto-start the next 5-hour window' : '自动续下一个 5 小时窗口', 'auto-renew', RefreshCw)}
