@@ -1,0 +1,162 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "stale-snapshot-preserves-newer-live-stream",
+      "liveWrites": [
+        {
+          "id": "m1",
+          "at": 1
+        },
+        {
+          "id": "m2",
+          "at": 5
+        }
+      ],
+      "tombstones": [],
+      "requestedAt": 3,
+      "previous": [
+        {
+          "id": "m1",
+          "role": "user",
+          "text": "hi"
+        },
+        {
+          "id": "m2",
+          "role": "assistant",
+          "text": "streaming answer"
+        }
+      ],
+      "snapshot": [
+        {
+          "id": "m1",
+          "role": "user",
+          "text": "hi"
+        }
+      ],
+      "expectedIds": [
+        "m1",
+        "m2"
+      ],
+      "expectedSendKeys": [
+        "m1",
+        "m2"
+      ],
+      "expectedBlockedRemovals": 1
+    },
+    {
+      "name": "fresh-snapshot-removes-older-dropped-message",
+      "liveWrites": [
+        {
+          "id": "m1",
+          "at": 1
+        },
+        {
+          "id": "m2",
+          "at": 2
+        }
+      ],
+      "tombstones": [],
+      "requestedAt": 4,
+      "previous": [
+        {
+          "id": "m1",
+          "role": "user",
+          "text": "hi"
+        },
+        {
+          "id": "m2",
+          "role": "assistant",
+          "text": "old draft"
+        }
+      ],
+      "snapshot": [
+        {
+          "id": "m1",
+          "role": "user",
+          "text": "hi"
+        }
+      ],
+      "expectedIds": [
+        "m1"
+      ],
+      "expectedSendKeys": [
+        "m1"
+      ],
+      "expectedBlockedRemovals": 0
+    },
+    {
+      "name": "tombstone-blocks-stale-resurrection",
+      "liveWrites": [
+        {
+          "id": "m1",
+          "at": 1
+        }
+      ],
+      "tombstones": [
+        "m2"
+      ],
+      "requestedAt": 2,
+      "previous": [
+        {
+          "id": "m1",
+          "role": "user",
+          "text": "hi"
+        }
+      ],
+      "snapshot": [
+        {
+          "id": "m1",
+          "role": "user",
+          "text": "hi"
+        },
+        {
+          "id": "m2",
+          "role": "assistant",
+          "text": "deleted turn"
+        }
+      ],
+      "expectedIds": [
+        "m1"
+      ],
+      "expectedSendKeys": [
+        "m1"
+      ],
+      "expectedBlockedRemovals": 0
+    },
+    {
+      "name": "optimistic-client-id-keeps-stable-send-key",
+      "liveWrites": [
+        {
+          "id": "opt-1",
+          "at": 2
+        }
+      ],
+      "tombstones": [],
+      "requestedAt": 1,
+      "previous": [
+        {
+          "id": "opt-1",
+          "clientId": "send-42",
+          "role": "user",
+          "text": "hello"
+        }
+      ],
+      "snapshot": [
+        {
+          "id": "srv-99",
+          "clientId": "send-42",
+          "role": "user",
+          "text": "hello"
+        }
+      ],
+      "expectedIds": [
+        "srv-99"
+      ],
+      "expectedSendKeys": [
+        "c:send-42"
+      ],
+      "expectedBlockedRemovals": 0
+    }
+  ]
+}

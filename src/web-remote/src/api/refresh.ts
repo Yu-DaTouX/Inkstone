@@ -1,13 +1,25 @@
 import type { RemoteEventEnvelope } from '@shared/remote-protocol'
+import { isTurnCompletionEvent, sendKeyOf, ThreadLedger } from '@shared/thread-ledger'
 import { RemoteHttpError, type HistoryPage } from './client'
+
+export { isTurnCompletionEvent, sendKeyOf }
 
 export type LoadedHistory = Pick<HistoryPage, 'messages' | 'hasMore' | 'nextBefore'>
 
-export function mergeHistoryTail(previous: LoadedHistory, page: LoadedHistory): LoadedHistory {
+export function mergeHistoryTail(
+  previous: LoadedHistory,
+  page: LoadedHistory,
+  ledger?: ThreadLedger,
+  requestedAt?: number
+): LoadedHistory {
   const first = page.messages[0]
   const overlap = page.hasMore && first ? previous.messages.findIndex(message => message.id === first.id) : -1
-  if (overlap >= 0) return { ...previous, messages: [...previous.messages.slice(0, overlap), ...page.messages] }
-  return { messages: page.messages, hasMore: page.hasMore, nextBefore: page.nextBefore }
+  const combined = overlap >= 0
+    ? { ...previous, messages: [...previous.messages.slice(0, overlap), ...page.messages] }
+    : { messages: page.messages, hasMore: page.hasMore, nextBefore: page.nextBefore }
+  if (!ledger || requestedAt === undefined) return combined
+  const reconciled = ledger.reconcileSnapshot(previous.messages, combined.messages, requestedAt)
+  return { ...combined, messages: reconciled.messages }
 }
 
 // A reconnect may invalidate the first read after a resync. Never retry writes here.
@@ -59,8 +71,9 @@ export class RemoteRefresh {
   }
 
   private snapshot?: RemoteEventEnvelope[]
-  private history?: { sid: string; events: RemoteEventEnvelope[] }
+  private history?: { sid: string; events: RemoteEventEnvelope[]; requestedAt: number }
   private cursor?: { sid: string; seq: number }
+  readonly ledger = new ThreadLedger()
 
   reading(sid: string): boolean {
     return this.history?.sid === sid
@@ -71,6 +84,7 @@ export class RemoteRefresh {
     this.snapshot = undefined
     this.history = undefined
     this.cursor = undefined
+    this.ledger.reset()
   }
 
   beginSnapshot(): () => RemoteEventEnvelope[] | null {
@@ -83,15 +97,18 @@ export class RemoteRefresh {
     }
   }
 
-  beginHistory(sid: string): (seq?: number) => RemoteEventEnvelope[] | null {
-    const pending = { sid, events: [] as RemoteEventEnvelope[] }
+  beginHistory(sid: string): ((seq?: number) => RemoteEventEnvelope[] | null) & { requestedAt: number } {
+    const requestedAt = this.ledger.tick()
+    const pending = { sid, events: [] as RemoteEventEnvelope[], requestedAt }
     this.history = pending
-    return (seq) => {
+    const finish = ((seq?: number) => {
       if (this.history !== pending) return null
       this.history = undefined
       if (seq !== undefined) this.cursor = { sid, seq }
       return pending.events.filter(event => seq === undefined || !messageChannels.has(event.channel) || event.seq > seq)
-    }
+    }) as ((seq?: number) => RemoteEventEnvelope[] | null) & { requestedAt: number }
+    finish.requestedAt = requestedAt
+    return finish
   }
 
   accept(event: RemoteEventEnvelope, sid: string | null, invalidate?: () => void): boolean {
@@ -102,6 +119,11 @@ export class RemoteRefresh {
     if (event.channel === 'session-title' || event.channel === 'runners') this.snapshot?.push(event)
     const message = messageChannels.has(event.channel)
     if (message && this.cursor?.sid === sid && event.seq <= this.cursor.seq) return false
+    if (message) {
+      const payload = event.payload as Record<string, unknown> | null
+      const id = typeof payload?.id === 'string' ? payload.id : typeof payload?.msgId === 'string' ? payload.msgId : ''
+      if (id) this.ledger.markLiveWrite(id)
+    }
     if (this.history && this.history.sid === sid && (message || event.channel === 'state' || event.channel === 'queue')) {
       this.history.events.push(event)
     }

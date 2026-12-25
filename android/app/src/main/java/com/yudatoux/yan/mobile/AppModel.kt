@@ -363,6 +363,7 @@ class AppModel(private val app: Application) {
 
     private fun loadHistory(sid: String, tailOnly: Boolean = false) {
         val c = client ?: return
+        val requestedAt = refresh.ledger.tick()
         val finish = refresh.beginHistory(sid)
         if (history.messages.isEmpty()) loadingHistory = true
         scope.launch {
@@ -370,7 +371,7 @@ class AppModel(private val app: Application) {
                 val page = readTwice(c) { c.history(sid, if (tailOnly) 8 else 150) }
                 val events = finish(page.messageSeq) ?: return@launch
                 if (!current(c, sid)) return@launch
-                history = if (cached && !tailOnly) page else mergeTail(history, page)
+                history = if (cached && !tailOnly) page else mergeTail(history, page, refresh.ledger, requestedAt)
                 livePage = true
                 unreadRuns = page.unreadRunIds
                 cached = false
@@ -431,7 +432,8 @@ class AppModel(private val app: Application) {
             }
             "turn-settled", "agent-error" -> {
                 if (sid != null && sid == sessionId) loadHistory(sid)
-                if (!foreground && stream?.replaying != true && event.sessionId != null) {
+                val reason = event.body?.str("reason")
+                if (isTurnCompletionEvent(reason) && !foreground && stream?.replaying != true && event.sessionId != null) {
                     val owner = connection?.id ?: return
                     Notifier.done(app, owner, event.sessionId ?: return, sessions.find { it.id == sid }?.label, failed = event.channel == "agent-error")
                 }

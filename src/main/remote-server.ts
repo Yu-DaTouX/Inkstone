@@ -22,6 +22,7 @@ import {
   type RemoteQueueOp
 } from '../shared/remote-protocol'
 import type { RemoteDesktopCall, RemoteHumanApproval, RemoteImageInput, RemoteSshInfo, RemoteWebPushSubscription } from '../shared/remote-protocol'
+import { artifactResponseSecurityHeaders, isSafeArtifactId } from '../shared/artifact-security'
 import type { RemoteDeviceStore } from './remote-devices'
 import { isRecord, remoteAction, validSessionId, type ActionContext } from './remote-actions'
 import { WATCH_EVENT_BUFFER, WATCH_HISTORY_LIMIT, WATCH_MAX_VIEWERS, watchMessage, watchSessionState, type WatchEventChannel } from '../shared/session-watch'
@@ -949,7 +950,7 @@ export class RemoteServer {
       writeError(res, 404, pick('这台电脑不支持远程读取成果', 'This computer does not support reading artifacts remotely'))
       return
     }
-    if (!validSessionId(sessionId) || !/^[A-Za-z0-9._-]{1,200}$/.test(artifactId) || artifactId === '.' || artifactId.includes('..')) {
+    if (!validSessionId(sessionId) || !isSafeArtifactId(artifactId)) {
       writeError(res, 400, pick('成果 id 无效', 'Invalid artifact id'))
       return
     }
@@ -963,6 +964,7 @@ export class RemoteServer {
       'content-length': found.bytes,
       'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(found.filename)}`,
       'cache-control': 'no-store',
+      ...artifactResponseSecurityHeaders(found.mediaType),
       ...CORS_HEADERS
     })
     this.pipeStream(createReadStream(found.path), res)

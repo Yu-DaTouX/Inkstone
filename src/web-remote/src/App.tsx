@@ -475,7 +475,7 @@ export function App(): ReactElement {
       if (!events || activeClient.current !== c || activeSessionRef.current !== sid) return
       refresh.recordRead(true)
       setHistory(previous => ({
-        ...mergeHistoryTail(previous.cached && !signalOnly ? { messages: [] } : previous, page),
+        ...mergeHistoryTail(previous.cached && !signalOnly ? { messages: [] } : previous, page, refresh.ledger, finish.requestedAt),
         unreadRunIds: page.unreadRunIds, owner: JSON.stringify([c.connection.id, sid])
       }))
       if (!signalOnly) c.reading.save(sid, page.messages)
