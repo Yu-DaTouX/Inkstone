@@ -1,0 +1,94 @@
+import './lib/test-isolate.mjs'
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { withTestDir } from './lib/test-env.mjs'
+import { importTestBundle } from './lib/test-bundle.mjs'
+import { runSuite } from './lib/test-suite.mjs'
+
+await runSuite(import.meta.url, async ok => {
+  const { RemoteSendReceipts, RemoteClient, RemoteHttpError, RemoteEventStream, RemoteRefresh } = await importTestBundle({
+    stdin: {
+      contents: `
+        export { RemoteSendReceipts } from './src/main/remote-send-receipts'
+        export { RemoteClient, RemoteHttpError, RemoteEventStream } from './src/web-remote/src/api/client'
+        export { RemoteRefresh } from './src/web-remote/src/api/refresh'`,
+      resolveDir: process.cwd(), loader: 'ts'
+    }, alias: { '@shared': `${process.cwd()}/src/shared` }
+  })
+  await withTestDir('remote-send-recovery-', async dir => {
+    let now = Date.now()
+    const open = () => new RemoteSendReceipts(dir, () => now)
+    const store = open()
+    let calls = 0
+    const run = async () => { calls++; return { ok: true, data: { text: '不落盘的正文' } } }
+    const send = (db, fingerprint = 'fp') => db.execute('phone', 'send-test-1', fingerprint, run)
+    const results = await Promise.all([send(store), send(store)])
+    assert.ok(results.some(r => r.ok))
+    now += 3_600_000
+    const restarted = open()
+    assert.equal(await restarted.lookup('other-phone', 'send-test-1'), 'missing')
+    assert.equal((await send(restarted, 'different-session')).code, 'idempotency_key_reused')
+    assert.equal((await send(restarted)).ok, true)
+    assert.equal(calls, 1)
+    const raw = await readFile(join(dir, 'remote-send-receipts.json'), 'utf8')
+    ok(!raw.includes('不落盘的正文') && !raw.includes('send-test-1'), '并发和跨重启重试只执行一次，磁盘不留原文、幂等键')
+    await assert.rejects(restarted.execute('phone', 'send-test-2', 'fp2', async () => { throw Error('interrupted') }))
+    const next = open()
+    assert.equal((await next.execute('phone', 'send-test-2', 'fp2', run)).code, 'send_uncertain')
+    assert.equal(calls, 1)
+    now += 49 * 3600_000
+    ok(await next.lookup('phone', 'send-test-2') === 'missing', '执行中断保留占位，不猜测结果，回执按期失效')
+  })
+
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  const storage = Object.create(null)
+  Object.defineProperties(storage, {
+    getItem: { value: key => storage[key] ?? null }, setItem: { value: (key, value) => { storage[key] = value } },
+    removeItem: { value: key => { delete storage[key] } }
+  })
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage })
+  try {
+    const connect = (hostKey = 'host1') => new RemoteClient({ deviceId: 'phone', relay: { hostKey, clientKey: 'client' } })
+    const offline = connect()
+    const sent = []
+    offline.call = async (_, args, opts) => { sent.push(opts.key); throw new RemoteHttpError(0, 'offline') }
+    await assert.rejects(offline.send('s1', '第一条消息'))
+    await assert.rejects(offline.send('s2', '第二条消息', [{ mimeType: 'image/png', data: 'image-body-not-stored' }]))
+    assert.equal(Object.keys(storage).length, 2)
+    assert.doesNotMatch(JSON.stringify(storage), /消息|image-body-not-stored/)
+    assert.equal(connect('host2').outbox.latest('s1'), undefined)
+    const restored = connect()
+    const actions = []
+    restored.call = async (action, args, opts) => {
+      actions.push(action)
+      if (action === 'session.receipt') return { state: args.key === sent[1] ? 'accepted' : 'missing' }
+      assert.equal(opts.key, sent[0])
+      return {}
+    }
+    assert.equal((await restored.recoverSend('s1')).text, '第一条消息')
+    assert.equal(await restored.recoverSend('s2'), undefined)
+    assert.deepEqual(actions, ['session.receipt', 'session.receipt'])
+    await restored.send('s1', '第一条消息')
+    assert.equal(connect().outbox.latest('s1'), undefined)
+    ok(actions.filter(a => a === 'session.send').length === 1, '换电脑隔离，刷新后只查回执，手动重试复用原键，已送达不重发')
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'localStorage', original)
+    else delete globalThis.localStorage
+  }
+
+  const events = []
+  const stream = new RemoteEventStream({}, { onEvent: e => events.push(e.seq), onResync: e => events.push(e.reason) })
+  const ready = (streamId, latestSeq) => stream.dispatch(`event: ready\ndata: ${JSON.stringify({ streamId, latestSeq })}`)
+  const emit = seq => stream.dispatch(`event: state\ndata: ${JSON.stringify({ seq })}`)
+  ready('first', 0)
+  emit(1); emit(1); emit(3); emit(4)
+  ready('second', 10)
+  emit(5); emit(10); emit(11)
+  assert.deepEqual(events, [1, 'buffer_overflow', 4, 'server_restarted', 11])
+  const sync = new RemoteRefresh()
+  for (let i = 0; i < 10; i++) sync.recordRead(false)
+  assert.equal(sync.readDelay, 8000)
+  sync.recordRead(true)
+  ok(sync.readDelay === 500, '重复事件去重，跳号和重启补快照，弱网补读退避、恢复后复位')
+})

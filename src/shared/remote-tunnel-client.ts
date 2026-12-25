@@ -33,6 +33,7 @@ export interface RelayTunnelEnv {
   openSocket(url: string): TunnelSocket
   /** 页面本身是 https 时只能连 wss */
   secureOnly(): boolean
+  trace?(event: string): void
 }
 
 export interface RelayTcpHandlers {
@@ -45,7 +46,7 @@ const PROTOCOL_VERSION = RELAY_PROTOCOL_VERSION
 const BASE64_WIRE = 1
 const TEXT_PROTOCOL = 2
 const HANDSHAKE_MS = 15_000
-const DIRECT_MS = 2_500
+const DIRECT_HEAD_START_MS = 250
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: false })
@@ -293,64 +294,35 @@ export class RelayTunnel {
     this.codec = relayFrameCodec(env.primitives)
   }
 
-  private openDirect(): Promise<TunnelSocket | null> {
-    const urls = compatibleDirectUrls(this.config.direct, this.env.secureOnly())
-    if (!urls.length) return Promise.resolve(null)
-    const winners = new Map<TunnelSocket, string>()
-    return new Promise<TunnelSocket | null>((resolve) => {
-      let settled = false
-      let left = urls.length
-      const sockets: TunnelSocket[] = []
-      const finish = (winner: TunnelSocket | null): void => {
-        if (settled) return
-        settled = true
-        clearTimeout(timer)
-        for (const s of sockets) {
-          if (s !== winner) {
-            try { s.close() } catch {}
-          }
-        }
-        resolve(winner)
-      }
-      const timer = setTimeout(() => finish(null), DIRECT_MS)
-      for (const url of urls) {
-        let s: TunnelSocket
-        try {
-          s = this.env.openSocket(url)
-        } catch {
-          if (--left === 0) finish(null)
-          continue
-        }
-        sockets.push(s)
-        winners.set(s, url)
-        const drop = (): void => {
-          if (--left === 0) finish(null)
-        }
-        s.onopen = () => {
-          s.onopen = s.onerror = s.onclose = null
-          finish(s)
-        }
-        s.onerror = drop
-        s.onclose = drop
-      }
-    }).then((winner) => {
-      this.directUrl = winner ? winners.get(winner) ?? null : null
-      return winner
-    })
+  private disconnectedAt?: number
+  private preferRelayUntil = 0
+  private probeTimer?: ReturnType<typeof setTimeout>
+  lastFailure: 'timeout' | 'offline' | 'socket' | 'heartbeat' | 'handshake' | 'blocked' | null = null
+
+  // 换网和回前台可能同时触发。共用一次探活，任一通过认证的回包都证明链路仍可用。
+  checkNetwork(reason: 'network-change' | 'wake' = 'network-change'): void {
+    if (reason === 'network-change') this.preferRelayUntil = 0
+    if (!this.ws || !this.channel || this.probeTimer) return
+    this.env.trace?.(`${reason}: probe`)
+    this.probeTimer = setTimeout(() => {
+      this.reset('heartbeat')
+    }, 3000)
+    try { this.ws.send(this.channel.seal({ t: 'ping' })) } catch {
+      this.lastFailure = 'socket'
+      this.reset()
+    }
   }
 
   connect(pairCode?: string): Promise<void> {
     if (this.ready) return this.ready
     const generation = ++this.generation
-    const attempt = this.openDirect().then((direct) => new Promise<void>((resolve, reject) => {
-      if (generation !== this.generation) {
-        try { direct?.close() } catch {}
-        reject(new RelayError(pick('与电脑的连接断开了', 'Disconnected from desktop')))
-        return
-      }
+    const started = Date.now()
+    const attempt = new Promise<void>((resolve, reject) => {
       const https = this.env.secureOnly()
-      const joinUrl = this.config.join && (!https || this.config.join.startsWith('wss://')) ? this.config.join : undefined
-      if (!direct && !joinUrl) {
+      const urls = [...new Set(compatibleDirectUrls(this.config.direct, https))]
+      const join = this.config.join && (!https || this.config.join.startsWith('wss://')) ? this.config.join : undefined
+      if (!urls.length && !join) {
+        this.lastFailure = 'blocked'
         reject(new RelayError(
           https && this.config.direct?.length
             ? pick('当前页面为 HTTPS，无法直连明文 ws:// 地址；请开启公网中继或通过电脑本地地址访问', 'HTTPS pages cannot connect to plaintext ws://; enable relay or open the local address')
@@ -358,97 +330,144 @@ export class RelayTunnel {
         ))
         return
       }
-      if (!relayConfigCurrent(this.config)) {
-        try { direct?.close() } catch {}
-        reject(new RelayError(relayUpgradeText(), true))
-        return
-      }
+      if (!relayConfigCurrent(this.config)) return reject(new RelayError(relayUpgradeText(), true))
 
       const clientSecret = fromB64u(this.config.clientKey)
-      const ephSecret = this.env.randomBytes(RELAY_KEY_BYTES)
-      let ws: TunnelSocket
-      try {
-        ws = direct ?? this.env.openSocket(joinUrl!)
-      } catch (error) {
-        reject(new RelayError(error instanceof Error ? error.message : pick('无法建立加密连接', 'Failed to open encrypted connection')))
-        return
+      const sockets = new Set<TunnelSocket>()
+      let settled = false
+      let claimed = false
+      let relayStarted = false
+      let left = urls.length + (join ? 1 : 0)
+      let hedge: ReturnType<typeof setTimeout> | undefined
+      const stopOthers = (winner?: TunnelSocket): void => {
+        clearTimeout(hedge)
+        for (const socket of sockets) {
+          if (socket === winner) continue
+          sockets.delete(socket)
+          try { socket.close() } catch {}
+        }
       }
-      this.ws = ws
-      this.via = direct ? 'direct' : 'relay'
-      let state: 'hello' | 'auth' | 'open' = 'hello'
-      const fail = (error: Error): void => {
-        clearTimeout(timer)
-        if (this.ws !== ws) return
-        if (state !== 'open') reject(error)
-        this.teardown(error)
+      const finish = (error: Error): void => {
+        if (settled) return
+        settled = true
+        clearTimeout(deadline)
+        stopOthers()
+        reject(error)
       }
-      this.abortHandshake = (error) => {
-        clearTimeout(timer)
-        if (state !== 'open') reject(error)
-      }
-      const timer = setTimeout(() => fail(new RelayError(pick('连接电脑超时：请确认电脑上的砚在运行', 'Timed out connecting to desktop'))), HANDSHAKE_MS)
-      const hello = (): void => {
-        if (this.ws !== ws) return
-        ws.send(JSON.stringify({
-          t: 'hi',
-          v: PROTOCOL_VERSION,
-          x: TEXT_PROTOCOL,
-          c: toB64u(this.env.primitives.publicKey(clientSecret)),
-          e: toB64u(this.env.primitives.publicKey(ephSecret))
-        }))
-      }
-      if (direct) hello()
-      else ws.onopen = hello
+      const deadline = setTimeout(() => {
+        this.lastFailure = 'timeout'
+        finish(new RelayError(pick('连接电脑超时：请确认电脑上的砚在运行', 'Timed out connecting to desktop')))
+      }, HANDSHAKE_MS)
+      this.abortHandshake = finish
 
-      ws.onmessage = (event) => {
-        if (this.ws !== ws) return
-        const text = String(event.data)
-        try {
-          if (state === 'hello') {
-            const hi = JSON.parse(text) as { t?: unknown; x?: unknown; e?: unknown }
-            if (hi.t === RELAY_UPGRADE_MESSAGE) throw new RelayError(relayUpgradeText(), true)
-            if (hi.t !== 'hi' || typeof hi.e !== 'string') throw new RelayError(pick('电脑的握手消息不对', 'Invalid handshake from desktop'))
-            this.version = hi.x === TEXT_PROTOCOL ? TEXT_PROTOCOL : BASE64_WIRE
-            this.channel = new RelayChannel(
-              relayClientKeys(this.env.primitives, {
-                clientSecret,
-                ephSecret,
-                hostRaw: fromB64u(this.config.hostKey),
-                hostEphRaw: fromB64u(hi.e)
-              }),
-              this.codec
-            )
-            state = 'auth'
-            ws.send(this.channel.seal({ t: 'auth', name: this.deviceName, ...(pairCode ? { pair: pairCode } : {}) }))
+      const dial = (url: string, direct: boolean): void => {
+        if (settled || claimed || generation !== this.generation) return
+        if (!direct) {
+          if (relayStarted) return
+          relayStarted = true
+        }
+        let ws: TunnelSocket
+        let state: 'hello' | 'auth' | 'open' = 'hello'
+        let version = BASE64_WIRE
+        let channel: RelayChannel | null = null
+        const failed = (error: Error, cause: NonNullable<RelayTunnel['lastFailure']>): void => {
+          if (generation !== this.generation) return
+          if (state === 'open') {
+            this.lastFailure = cause
+            this.teardown(error)
             return
           }
-          const msg = this.channel!.open(text)
-          if (state === 'auth') {
-            if (msg.t === 'denied') throw new RelayError(String(msg.reason ?? pick('电脑拒绝了连接', 'Desktop refused the connection')), true)
-            if (msg.t !== 'welcome') throw new RelayError(pick('电脑的回应不对', 'Invalid response from desktop'))
-            state = 'open'
-            clearTimeout(timer)
-            resolve()
-            return
+          if (settled || (ws && !sockets.delete(ws))) return
+          try { ws?.close() } catch {}
+          if (--left === 0 || claimed || (error instanceof RelayError && error.denied)) {
+            this.lastFailure = cause
+            finish(error)
+          } else if (direct && join && left === 1 && !relayStarted) dial(join, false)
+        }
+        const broken = (): void => failed(new RelayError(direct ? pick('与电脑的连接断开了', 'Disconnected from desktop') : pick('连不上中继服务器：请检查网络或中继地址', 'Cannot reach relay server')), 'socket')
+        const ephSecret = this.env.randomBytes(RELAY_KEY_BYTES)
+        try { ws = this.env.openSocket(url) } catch { broken(); return }
+        sockets.add(ws)
+        ws.onopen = () => {
+          if (!sockets.has(ws) || generation !== this.generation) return
+          try {
+            ws.send(JSON.stringify({
+              t: 'hi', v: PROTOCOL_VERSION, x: TEXT_PROTOCOL,
+              c: toB64u(this.env.primitives.publicKey(clientSecret)),
+              e: toB64u(this.env.primitives.publicKey(ephSecret))
+            }))
+          } catch { broken() }
+        }
+        ws.onmessage = (event) => {
+          if (!sockets.has(ws) || generation !== this.generation) return
+          const text = String(event.data)
+          try {
+            if (state === 'hello') {
+              const hi = JSON.parse(text) as { t?: unknown; x?: unknown; e?: unknown }
+              if (hi.t === RELAY_UPGRADE_MESSAGE) throw new RelayError(relayUpgradeText(), true)
+              if (hi.t !== 'hi' || typeof hi.e !== 'string') throw new RelayError(pick('电脑的握手消息不对', 'Invalid handshake from desktop'))
+              version = hi.x === TEXT_PROTOCOL ? TEXT_PROTOCOL : BASE64_WIRE
+              channel = new RelayChannel(
+                relayClientKeys(this.env.primitives, {
+                  clientSecret,
+                  ephSecret,
+                  hostRaw: fromB64u(this.config.hostKey),
+                  hostEphRaw: fromB64u(hi.e)
+                }),
+                this.codec
+              )
+              // 一次性配对码只送到一条路上，不能让多个候选重复消费。
+              if (pairCode) {
+                claimed = true
+                stopOthers(ws)
+              }
+              state = 'auth'
+              ws.send(channel.seal({ t: 'auth', name: this.deviceName, ...(pairCode ? { pair: pairCode } : {}) }))
+              return
+            }
+            const msg = channel!.open(text)
+            if (state === 'auth') {
+              if (msg.t === 'denied') throw new RelayError(String(msg.reason ?? pick('电脑拒绝了连接', 'Desktop refused the connection')), true)
+              if (msg.t !== 'welcome') throw new RelayError(pick('电脑的回应不对', 'Invalid response from desktop'))
+              state = 'open'
+              settled = true
+              clearTimeout(deadline)
+              stopOthers(ws)
+              this.abortHandshake = null
+              this.ws = ws
+              this.channel = channel
+              this.version = version
+              this.via = direct ? 'direct' : 'relay'
+              this.directUrl = direct ? url : null
+              this.preferRelayUntil = direct ? 0 : Date.now() + 60_000
+              const recovery = this.disconnectedAt === undefined ? '' : ` recovery=${Date.now() - this.disconnectedAt}ms`
+              this.env.trace?.(`connected via=${this.via} handshake=${Date.now() - started}ms${recovery}`)
+              this.disconnectedAt = undefined
+              this.lastFailure = null
+              resolve()
+              return
+            }
+            clearTimeout(this.probeTimer)
+            this.probeTimer = undefined
+            this.frame(msg)
+          } catch (error) {
+            failed(error instanceof Error ? error : new RelayError(String(error)), 'handshake')
           }
-          this.frame(msg)
-        } catch (error) {
-          fail(error instanceof Error ? error : new RelayError(String(error)))
+        }
+        ws.onerror = broken
+        ws.onclose = ({ code }) => {
+          if (state === 'hello' && (code === RELAY_UPGRADE_CLOSE_CODE || code === 4400)) {
+            failed(new RelayError(relayUpgradeText(), true), 'handshake')
+          } else if (code === 4004) {
+            failed(new RelayError(pick('电脑不在线：请确认电脑开机、砚在运行并开启了中继接入', 'Desktop offline. Check that Inkstone is running with relay enabled.')), 'offline')
+          } else broken()
         }
       }
-      ws.onerror = () => fail(new RelayError(direct ? pick('与电脑的连接断开了', 'Disconnected from desktop') : pick('连不上中继服务器：请检查网络或中继地址', 'Cannot reach relay server')))
-      ws.onclose = (event) => {
-        if (state === 'hello' && (event.code === RELAY_UPGRADE_CLOSE_CODE || event.code === 4400)) {
-          fail(new RelayError(relayUpgradeText(), true))
-          return
-        }
-        fail(new RelayError(
-          event.code === 4004
-            ? pick('电脑不在线：请确认电脑开机、砚在运行并开启了中继接入', 'Desktop offline. Check that Inkstone is running with relay enabled.')
-            : pick('与电脑的连接断开了', 'Disconnected from desktop')
-        ))
-      }
-    }))
+      if (join && urls.length && Date.now() >= this.preferRelayUntil) {
+        hedge = setTimeout(() => dial(join, false), DIRECT_HEAD_START_MS)
+      } else if (join) dial(join, false)
+      for (const url of urls) dial(url, true)
+    })
 
     const ready = attempt.catch((error: unknown) => {
       if (this.ready === ready) this.teardown(error instanceof Error ? error : new RelayError(String(error)))
@@ -460,7 +479,15 @@ export class RelayTunnel {
 
   private teardown(error: Error): void {
     const ws = this.ws
+    if (this.lastFailure && this.disconnectedAt === undefined) {
+      this.disconnectedAt = Date.now()
+      this.env.trace?.(`disconnected via=${this.via ?? 'connecting'} cause=${this.lastFailure}`)
+    }
     this.generation++
+    clearTimeout(this.probeTimer)
+    this.probeTimer = undefined
+    this.via = null
+    this.directUrl = null
     this.ws = null
     this.channel = null
     this.ready = null
@@ -510,7 +537,8 @@ export class RelayTunnel {
     }
   }
 
-  reset(): void {
+  reset(cause?: 'heartbeat'): void {
+    if (cause) this.lastFailure = cause
     this.teardown(new RelayError(pick('与电脑的连接断开了', 'Disconnected from desktop')))
   }
 
@@ -564,7 +592,9 @@ export class RelayTunnel {
   private async send(frame: Record<string, unknown> | (() => Record<string, unknown>)): Promise<void> {
     await this.connect()
     if (!this.ws || !this.channel) throw new RelayError(pick('与电脑的连接断开了', 'Disconnected from desktop'))
-    this.ws.send(this.channel.seal(typeof frame === 'function' ? frame() : frame))
+    const message = typeof frame === 'function' ? frame() : frame
+    if (message.t === 'req' && !this.pending.has(String(message.id))) return
+    this.ws.send(this.channel.seal(message))
   }
 
   async request(method: 'GET' | 'POST', path: string, init: { headers?: Record<string, string>; body?: string; timeoutMs?: number } = {}): Promise<TunnelResponse> {
@@ -572,7 +602,7 @@ export class RelayTunnel {
     const result = new Promise<TunnelResponse>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id)
-        void this.send({ t: 'abort', id }).catch(() => undefined)
+        if (this.channel) void this.send({ t: 'abort', id }).catch(() => undefined)
         reject(new RelayError(pick('请求超时：请确认电脑上的砚在运行', 'Timed out waiting for desktop'), false, true))
       }, init.timeoutMs ?? 20_000)
       this.pending.set(id, {
@@ -583,20 +613,18 @@ export class RelayTunnel {
         stream: false
       })
     })
-    try {
-      const body = init.body
-      await this.send(() => ({
-        t: 'req',
-        id,
-        method,
-        path,
-        headers: init.headers ?? {},
-        ...(body === undefined ? {} : this.version >= TEXT_PROTOCOL ? { text: body } : { body: toB64(utf8ToBytes(body)) })
-      }))
-    } catch (error) {
+    const body = init.body
+    void this.send(() => ({
+      t: 'req',
+      id,
+      method,
+      path,
+      headers: init.headers ?? {},
+      ...(body === undefined ? {} : this.version >= TEXT_PROTOCOL ? { text: body } : { body: toB64(utf8ToBytes(body)) })
+    })).catch((error: unknown) => {
       this.pending.get(id)?.reject(error instanceof Error ? error : new RelayError(String(error)))
       this.pending.delete(id)
-    }
+    })
     return result
   }
 

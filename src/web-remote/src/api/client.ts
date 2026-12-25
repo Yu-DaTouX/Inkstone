@@ -31,6 +31,7 @@ import {
 import { pick } from '@shared/ui-lang'
 import { newClientKey, RelayError, RelayTunnel, type RelayConfig, type RelayPairing } from './tunnel'
 import { desktopBridge } from './desktop'
+import { attachmentDigest, SendOutbox, type SendIntent } from './send-outbox'
 import type { RemoteComputerConnection } from '@shared/remote-control'
 
 /** 本地分支；busy 表示已在别的工作树检出，不能切过去 */
@@ -269,22 +270,33 @@ export async function pairViaPayload(pairing: RelayPairing, deviceName = default
 
 export class RemoteClient {
   private pendingNew?: { projectId?: string; worktree: boolean; key: string; at: number }
-  private pendingSend?: { taskId?: string; sessionId: string; text: string; images?: RemoteImageInput[]; mode?: string; key: string; at: number }
+  readonly outbox: SendOutbox
 
-  // Only transport failures leave the outcome unknown. A confirmed response ends the intent.
-  private async submit<T>(kind: 'pendingNew' | 'pendingSend', key: string, run: () => Promise<T>): Promise<T> {
-    let uncertain = false
+  constructor(readonly connection: Connection) {
+    this.outbox = new SendOutbox(connection, !desktopBridge())
+  }
+
+  private async receipt(intent: SendIntent): Promise<string> {
     try {
-      return await run()
+      return (await this.call<{ state: string }>('session.receipt', { key: intent.key })).state
     } catch (error) {
-      uncertain = error instanceof RemoteHttpError && error.status === 0
+      if (error instanceof RemoteHttpError && error.status === 404 && Date.now() - intent.at < REMOTE_IDEMPOTENCY_TTL_MS) return 'legacy'
       throw error
-    } finally {
-      if (!uncertain && this[kind]?.key === key) this[kind] = undefined
     }
   }
 
-  constructor(readonly connection: Connection) {}
+  async recoverSend(sessionId: string): Promise<SendIntent | undefined> {
+    const intent = this.outbox.latest(sessionId)
+    if (!intent) return
+    const state = await this.receipt(intent).catch(() => 'unknown')
+    if (this.outbox.latest(sessionId)?.key !== intent.key) return
+    if (state === 'accepted') {
+      this.outbox.remove(intent.key)
+      return
+    }
+    if (state === 'rejected') this.outbox.remove(intent.key)
+    return intent
+  }
 
   get via(): 'direct' | 'relay' | null {
     return RelayTunnel.for(this.connection.relay).via
@@ -334,26 +346,54 @@ export class RemoteClient {
     return this.call('session.select', { sessionId })
   }
 
-  newSession(projectId?: string, worktree = false): Promise<{ sessionId?: string }> {
+  async newSession(projectId?: string, worktree = false): Promise<{ sessionId?: string }> {
     const last = this.pendingNew
     const intent = last && last.projectId === projectId && last.worktree === worktree && Date.now() - last.at < REMOTE_IDEMPOTENCY_TTL_MS
       ? last : { projectId, worktree, key: idempotencyKey(), at: Date.now() }
     this.pendingNew = intent
-    return this.submit('pendingNew', intent.key, () => this.call<{ sessionId?: string }>('session.new',
-      { ...(projectId ? { projectId } : {}), ...(worktree ? { worktree: true } : {}) },
-      { key: intent.key, timeoutMs: worktree ? 45_000 : 20_000 }))
+    try {
+      const result = await this.call<{ sessionId?: string }>('session.new',
+        { ...(projectId ? { projectId } : {}), ...(worktree ? { worktree: true } : {}) },
+        { key: intent.key, timeoutMs: worktree ? 45_000 : 20_000 })
+      if (this.pendingNew === intent) this.pendingNew = undefined
+      return result
+    } catch (error) {
+      if (this.pendingNew === intent && !(error instanceof RemoteHttpError && error.status === 0)) this.pendingNew = undefined
+      throw error
+    }
   }
 
-  send(sessionId: string, text: string, images?: RemoteImageInput[], mode?: 'steer' | 'followUp', taskId?: string): Promise<unknown> {
-    const last = this.pendingSend
-    const intent = last && last.sessionId === sessionId && last.text === text && last.mode === mode && last.taskId === taskId &&
-      Date.now() - last.at < REMOTE_IDEMPOTENCY_TTL_MS && (last.images?.length ?? 0) === (images?.length ?? 0) &&
-      (images ?? []).every((image, i) => image.mimeType === last.images?.[i].mimeType && image.data === last.images[i].data)
-      ? last : { sessionId, taskId, text, images: images?.map(image => ({ ...image })), mode, key: idempotencyKey(), at: Date.now() }
-    this.pendingSend = intent
-    return this.submit('pendingSend', intent.key, () => this.call('session.send',
-      { sessionId, text, ...(taskId ? { taskId } : {}), ...(images?.length ? { images } : {}), ...(mode ? { mode } : {}) },
-      { key: intent.key, timeoutMs: images?.length ? 60_000 : 25_000 }))
+  async send(sessionId: string, text: string, images?: RemoteImageInput[], mode?: 'steer' | 'followUp', taskId?: string): Promise<unknown> {
+    const attachments = attachmentDigest(images)
+    let intent = this.outbox.latest(sessionId, text, attachments)
+    if (intent) {
+      const state = await this.receipt(intent)
+      if (state === 'accepted') {
+        this.outbox.remove(intent.key)
+        return { accepted: true }
+      }
+      if (state === 'pending') throw new RemoteHttpError(409, pick('上次发送结果未确认，请核对会话，未重复发送', 'Previous send unconfirmed. Check the conversation; nothing was resent.'), 'send_uncertain')
+      if (state === 'rejected') {
+        this.outbox.remove(intent.key)
+        intent = undefined
+      } else if (intent.mode !== mode || intent.taskId !== taskId) {
+        throw new RemoteHttpError(409, pick('目标任务或发送模式已变化，请核对上次发送结果后修改草稿', 'Target or send mode changed. Check the previous send before editing the draft.'))
+      }
+    }
+    if (!intent) {
+      intent = { sessionId, text, mode, taskId, attachments, key: idempotencyKey(), at: Date.now() }
+      this.outbox.put(intent)
+    }
+    try {
+      const result = await this.call('session.send',
+        { sessionId, text, ...(taskId ? { taskId } : {}), ...(images?.length ? { images } : {}), ...(mode ? { mode } : {}) },
+        { key: intent.key, timeoutMs: images?.length ? 60_000 : 25_000 })
+      this.outbox.remove(intent.key)
+      return result
+    } catch (error) {
+      if (error instanceof RemoteHttpError && error.status >= 400 && error.status < 500 && error.code !== 'send_uncertain') this.outbox.remove(intent.key)
+      throw error
+    }
   }
 
   abort(runId: string, taskId?: string): Promise<unknown> {
@@ -559,6 +599,7 @@ const EVENT_WAKE_STALE_MS = 55_000 // Allow two 25s heartbeats plus scheduling j
 export class RemoteEventStream {
   private cancelRelay: (() => void) | null = null
   private lastSeq = 0
+  private streamId?: string
   private buffer = ''
   private retryMs = 1000
   private retryTimer: ReturnType<typeof setTimeout> | null = null
@@ -601,6 +642,13 @@ export class RemoteEventStream {
       return
     }
     if (Date.now() - this.lastActivity > EVENT_WAKE_STALE_MS) this.reconnectNow()
+    else RelayTunnel.for(this.connection.relay).checkNetwork('wake')
+  }
+
+  networkChanged(): void {
+    if (this.stopped) return
+    if (this.retryTimer) this.wake()
+    else RelayTunnel.for(this.connection.relay).checkNetwork()
   }
 
   private checkIdle(): void {
@@ -614,7 +662,7 @@ export class RemoteEventStream {
     const cancel = this.cancelRelay
     this.cancelRelay = null
     cancel?.()
-    RelayTunnel.for(this.connection.relay).reset()
+    RelayTunnel.for(this.connection.relay).reset('heartbeat')
     if (this.retryTimer) { clearTimeout(this.retryTimer); this.retryTimer = null }
     this.retryMs = 1000
     this.open()
@@ -707,7 +755,18 @@ export class RemoteEventStream {
     } catch {
       return
     }
-    if (eventName === 'ready') return
+    if (eventName === 'ready') {
+      const ready = parsed as { streamId?: string; latestSeq?: number }
+      if (ready.streamId && Number.isSafeInteger(ready.latestSeq)) {
+        // 电脑重启后序号可能已追过旧游标，不能仅凭大小判断是否漏掉事件。
+        if (this.streamId && ready.streamId !== this.streamId && this.lastSeq <= ready.latestSeq!) {
+          this.lastSeq = ready.latestSeq!
+          this.handlers.onResync({ reason: 'server_restarted', latestSeq: this.lastSeq })
+        }
+        this.streamId = ready.streamId
+      }
+      return
+    }
     if (eventName === 'resync') {
       const resync = parsed as RemoteResyncEvent
       this.lastSeq = resync.latestSeq
@@ -717,7 +776,12 @@ export class RemoteEventStream {
     const envelope = parsed as RemoteEventEnvelope
     if (typeof envelope.seq === 'number') {
       if (envelope.seq <= this.lastSeq) return
+      const gap = this.lastSeq > 0 && envelope.seq > this.lastSeq + 1
       this.lastSeq = envelope.seq
+      if (gap) {
+        this.handlers.onResync({ reason: 'buffer_overflow', latestSeq: this.lastSeq })
+        return
+      }
     }
     this.handlers.onEvent(envelope)
   }

@@ -52,6 +52,7 @@ const webEnv: RelayTunnelEnv = {
   primitives: webRelayPrimitives,
   randomBytes,
   openSocket: openTunnelSocket,
+  trace: event => console.debug('[remote]', event),
   secureOnly: () => typeof location !== 'undefined' && location.protocol === 'https:'
 }
 

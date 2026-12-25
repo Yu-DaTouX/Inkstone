@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { pick } from '../shared/ui-lang'
 import {
+  REMOTE_IDEMPOTENCY_KEY_RE,
   REMOTE_MESSAGE_MAX_BYTES,
   type RemoteAction,
   type RemoteActionArgs,
@@ -84,6 +85,7 @@ export function fingerprintOf(...parts: unknown[]): string {
 }
 
 export interface ActionContext {
+  receipt(key: string): Promise<RemoteOperationResult>
   sequence?: () => number
   handlers: RemoteServerHandlers
   device: RemoteDeviceSummary | null
@@ -179,11 +181,16 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
     run: (ctx, args) => ctx.handlers.command({ action: 'new', ...args })
   },
   'session.select': { parse: session, run: (ctx, args) => ctx.handlers.command({ action: 'select', sessionId: args.sessionId }) },
+  'session.receipt': {
+    paired: true,
+    parse: body => typeof body.key === 'string' && REMOTE_IDEMPOTENCY_KEY_RE.test(body.key) ? { key: body.key } : 'Invalid send key',
+    run: (ctx, args) => ctx.receipt(args.key)
+  },
   'session.send': {
     maxBytes: REMOTE_MESSAGE_MAX_BYTES,
     idempotency: {
       required: (args) => !!args.images?.length,
-      fingerprint: (args) => fingerprintOf('send', args.taskId ?? null, args.text, args.mode ?? null, args.images?.map((image) => [image.mimeType, image.data.length, createHash('sha256').update(image.data).digest('hex')]) ?? [])
+      fingerprint: (args) => fingerprintOf('send', args.sessionId, args.taskId ?? null, args.text, args.mode ?? null, args.images?.map((image) => [image.mimeType, image.data.length, createHash('sha256').update(image.data).digest('hex')]) ?? [])
     },
     parse: (body) => {
       let images: RemoteImageInput[] | undefined

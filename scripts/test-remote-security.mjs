@@ -196,6 +196,11 @@ try {
   assert.equal(msgB.status, 409, '同一幂等键换了消息正文被拒绝')
   const msgAgain = await act('session.send', phone, { sessionId: 's', text: 'A' }, { 'idempotency-key': 'key-msg-00001' })
   assert.equal(msgAgain.body.replayed, true)
+  const receipt = device => act('session.receipt', device, { key: 'key-msg-00001' })
+  assert.equal((await receipt(phone)).body.data.state, 'accepted', '本设备能查询发送结果')
+  assert.equal((await receipt(phone2)).body.data.state, 'missing', '另一台设备不能查询发送结果')
+  const wrongSession = await act('session.send', phone, { sessionId: 'other', text: 'A' }, { 'idempotency-key': 'key-msg-00001' })
+  assert.equal(wrongSession.body.code, 'idempotency_key_reused', '相同内容跨会话不能复用幂等键')
   assert.equal(calls.filter((entry) => entry[0] === 'command' && entry[1] === 'send').length, 1, '重放不重复发送')
 
   let release

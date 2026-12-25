@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactElement, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ReactElement, type ReactNode } from 'react'
 import type { RemoteImageInput, RemoteModel, RemoteSpeed, RemoteQueue, RemoteQueueOp } from '@shared/remote-protocol'
 import { changeDraft, draftKey, emptyDraft, finishSend, moveDraft, type Draft } from '../api/composer-drafts'
+import { attachmentDigest } from '../api/send-outbox'
 import { useOverlayBack } from '../useOverlayBack'
 import { ModelPicker } from './ModelPicker'
 import { CheckIcon, ZapIcon, CornerUpRight, PaperclipIcon, Trash2, X } from '@icons'
@@ -14,6 +15,7 @@ export interface ComposerAnswerTarget {
 }
 
 interface ComposerProps {
+  recoverSend?: (sessionId: string) => Promise<{ text: string; attachments?: string } | undefined>
   sessionId: string | null
   disabled: boolean
   running: boolean
@@ -125,6 +127,7 @@ function TextSelect({ className, title, onChange, value, children, options, disa
 }
 
 export function Composer({
+  recoverSend,
   sessionId,
   disabled,
   running,
@@ -148,7 +151,24 @@ export function Composer({
   const [drafts, setDrafts] = useState(() => new Map<string, Draft>())
   const key = draftKey(sessionId, answer?.id)
   const draft = drafts.get(key) ?? emptyDraft
-  const { text, images, sending, converting, warning } = draft
+  const { text, images, sending, converting, expectedImages } = draft
+  const missingImages = useMemo(() => !!expectedImages && attachmentDigest(images) !== expectedImages, [expectedImages, images])
+  const warning = missingImages ? '上次发送未确认，请重新选择原图片，或修改草稿作为新消息发送' : draft.warning
+  const tried = useRef(new Set<string>())
+  useEffect(() => {
+    if (!recoverSend || !sessionId || answer || drafts.has(key) || tried.current.has(key)) return
+    let active = true
+    void recoverSend(sessionId).then(entry => {
+      if (!active) return
+      tried.current.add(key)
+      if (!entry) return
+      setDrafts(previous => previous.has(key) ? previous : changeDraft(previous, key, () => ({
+        text: entry.text, images: [], expectedImages: entry.attachments,
+        warning: '上次发送未确认，请核对会话后再发送'
+      })))
+    })
+    return () => { active = false }
+  }, [recoverSend, sessionId, answer, key, drafts])
   const [sendMode, setSendMode] = useState<'steer' | 'followUp'>('steer')
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
@@ -203,7 +223,7 @@ export function Composer({
   }
 
   const hasContent = text.trim().length > 0 || images.length > 0
-  const canSend = !disabled && !changing && !sending && !converting && hasContent
+  const canSend = !disabled && !changing && !sending && !converting && !missingImages && hasContent
 
   const submit = async (): Promise<void> => {
     if (!canSend) return
@@ -320,7 +340,7 @@ export function Composer({
                               value={text}
                               onChange={(e) => {
                                 const value = e.target.value
-                                updateDraft(d => ({ ...d, text: value, warning: undefined }))
+                                updateDraft(d => ({ ...d, text: value, warning: undefined, expectedImages: undefined }))
                               }}
                               enterKeyHint="enter"
                               data-testid="remote-composer-input"

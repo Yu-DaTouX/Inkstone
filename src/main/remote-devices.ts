@@ -1,3 +1,4 @@
+import { RemoteSendReceipts } from './remote-send-receipts'
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto'
 import { mkdir, readFile, rename, unlink, writeFile, copyFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -51,6 +52,7 @@ export type ViewerPairResult =
   | { ok: false; error: 'invalid_code' | 'device_limit' }
 
 export class RemoteDeviceStore {
+  readonly receipts: RemoteSendReceipts
   private readonly file: string
   private devices: StoredDevice[] | null = null
   private loading: Promise<StoredDevice[]> | null = null
@@ -63,6 +65,7 @@ export class RemoteDeviceStore {
 
   constructor(dir: string, private readonly now: () => number = Date.now) {
     this.file = join(dir, 'remote-devices.json')
+    this.receipts = new RemoteSendReceipts(dir, now)
   }
 
   private enqueue<T>(task: () => Promise<T>): Promise<T> {

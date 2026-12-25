@@ -6,6 +6,7 @@ export const REMOTE_PAIRING_TTL_MS = 5 * 60_000
 export const REMOTE_PAIRING_CODE_RE = /^\d{6}$/
 export const REMOTE_EVENT_BUFFER = 1_000
 export const REMOTE_IDEMPOTENCY_HEADER = 'idempotency-key'
+export const REMOTE_SEND_TTL_MS = 48 * 60 * 60_000
 export const REMOTE_IDEMPOTENCY_TTL_MS = 10 * 60_000
 export const REMOTE_IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9._:-]{8,128}$/
 export const REMOTE_ARTIFACT_MAX_BYTES = 10 * 1024 * 1024
@@ -423,6 +424,7 @@ export interface RemoteActionArgs {
   'session.models': SessionArgs
   'session.new': { projectId?: string; worktree?: boolean }
   'session.select': SessionArgs
+  'session.receipt': { key: string }
   'session.send': SessionArgs & { taskId?: string; text: string; images?: RemoteImageInput[]; mode?: 'steer' | 'followUp' }
   'session.model': SessionArgs & { provider: string; modelId: string }
   'session.speed': SessionArgs & { provider: string; modelId: string; speed: RemoteSpeed['value'] }

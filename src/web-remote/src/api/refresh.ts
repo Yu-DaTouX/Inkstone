@@ -50,6 +50,14 @@ function needsHistoryRead(event: RemoteEventEnvelope): boolean {
 
 // Live events are applied immediately. Reapply only the part overwritten by a late response.
 export class RemoteRefresh {
+  private delay = 500
+
+  get readDelay(): number { return this.delay }
+
+  recordRead(success: boolean): void {
+    this.delay = success ? 500 : Math.min(8000, this.delay * 2)
+  }
+
   private snapshot?: RemoteEventEnvelope[]
   private history?: { sid: string; events: RemoteEventEnvelope[] }
   private cursor?: { sid: string; seq: number }
@@ -59,6 +67,7 @@ export class RemoteRefresh {
   }
 
   reset(): void {
+    this.delay = 500
     this.snapshot = undefined
     this.history = undefined
     this.cursor = undefined

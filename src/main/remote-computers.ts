@@ -150,6 +150,7 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
     primitives: nodeRelayPrimitives,
     randomBytes: (length) => new Uint8Array(randomBytes(length)),
     openSocket: (url) => openNodeTunnelSocket(url, { log: (text) => deps.log?.(text, 'error') }),
+    trace: event => deps.log?.(`[remote] ${event}`, 'info'),
     secureOnly: () => false
   }
   const deviceName = (): string => cleanText(deps.deviceName?.() ?? hostname(), 60) || 'Inkstone'

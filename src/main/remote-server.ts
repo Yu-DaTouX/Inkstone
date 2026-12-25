@@ -281,6 +281,7 @@ export class RemoteServer {
   private readonly openStreams = new Set<Readable>()
   private readonly token: string | null
   private boundPort: number
+  private readonly streamId = randomUUID()
   private seq = 0
   private readonly buffer: RemoteEventEnvelope[] = []
   private bufferBytes = 0
@@ -584,7 +585,8 @@ export class RemoteServer {
     caller: Caller,
     required: boolean,
     run: () => Promise<RemoteOperationResult>,
-    fingerprint?: string
+    fingerprint?: string,
+    send = false
   ): Promise<void> {
     const header = req.headers[REMOTE_IDEMPOTENCY_HEADER]
     const key = typeof header === 'string' ? header.trim() : ''
@@ -612,7 +614,10 @@ export class RemoteServer {
       this.writeOperation(res, result, true)
       return
     }
-    const result = run().catch((error: unknown): RemoteOperationResult => {
+    const execution = send && caller.device && fingerprint && this.options.devices
+      ? this.options.devices.receipts.execute(caller.device.id, key, fingerprint, run)
+      : run()
+    const result = execution.catch((error: unknown): RemoteOperationResult => {
       const status = requestErrorStatus(error)
       if (status !== null && error instanceof Error) return { ok: false, status, error: error.message }
       this.log(`远程操作失败：${error instanceof Error ? error.message : String(error)}`, 'error')
@@ -887,6 +892,7 @@ export class RemoteServer {
     if (typeof args === 'string') return writeError(res, 400, args)
     const ctx: ActionContext = {
       handlers: this.options.handlers,
+      receipt: async key => ({ ok: true, data: { state: await this.options.devices!.receipts.lookup(caller.device!.id, key) } }),
       sequence: () => this.seq,
       device: caller.device,
       info: async () => {
@@ -925,7 +931,7 @@ export class RemoteServer {
     const run = async () => spec.run(ctx, args)
     if (!spec.idempotency) return this.writeOperation(res, await run())
     const required = typeof spec.idempotency.required === 'function' ? spec.idempotency.required(args) : spec.idempotency.required
-    await this.idempotent(req, res, caller, required, run, spec.idempotency.fingerprint?.(args))
+    await this.idempotent(req, res, caller, required, run, spec.idempotency.fingerprint?.(args), name === 'session.send')
   }
 
   private async artifact(res: ServerResponse, sessionId: string, artifactId: string): Promise<void> {
@@ -1061,7 +1067,7 @@ export class RemoteServer {
       connection: 'keep-alive',
       'x-accel-buffering': 'no'
     })
-    if (!this.writeSse(res, `event: ready\ndata: ${JSON.stringify({ apiVersion: REMOTE_API_VERSION, at: Date.now(), latestSeq: this.seq })}\n\n`)) return
+    if (!this.writeSse(res, `event: ready\ndata: ${JSON.stringify({ apiVersion: REMOTE_API_VERSION, at: Date.now(), streamId: this.streamId, latestSeq: this.seq })}\n\n`)) return
     const lastEventId = req.headers['last-event-id']
     const since = Number(sinceRaw ?? (typeof lastEventId === 'string' ? lastEventId : NaN))
     if (Number.isSafeInteger(since) && since >= 0) {

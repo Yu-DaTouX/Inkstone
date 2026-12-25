@@ -41,10 +41,19 @@ await runSuite(import.meta.url, async (ok) => {
     }
     close() { this.readyState = 3 }
   }
+  const delayed = 'ws://100.64.0.9:37892/remote/v1/tunnel'
+  let lostSocket
   const prevWs = globalThis.WebSocket
   globalThis.WebSocket = class {
     constructor(url) {
       this.url = url
+      if (url === delayed) {
+        lostSocket = this
+        this.send = () => {}
+        this.close = () => { this.closed = true }
+        setTimeout(() => this.onopen?.({}), 0)
+        return
+      }
       this.id = relay.next++
       if (!relay.host) { setTimeout(() => this.onclose?.({ code: 4004 }), 0); return }
       relay.clients.set(this.id, this)
@@ -158,24 +167,47 @@ await runSuite(import.meta.url, async (ok) => {
         const conn = await W.pairViaPayload(parsedRelay, 'iPhone Safari')
         ok(!!conn.token && !!conn.deviceId, 'Web/PWA 完成 E2EE 配对并获取设备令牌')
 
+        const race = W.RelayTunnel.for({ ...conn.relay, direct: [delayed] })
+        try {
+          const connecting = race.connect()
+          await assert.rejects(race.request('POST', '/remote/v1/call/session.send', {
+            timeoutMs: 20, headers: { authorization: 'Bearer ' + conn.token },
+            body: JSON.stringify({ sessionId: 's1', text: '已在握手中超时' })
+          }), { timedOut: true })
+          await connecting
+          ok(lostSocket.closed && race.via === 'relay' && !race.directUrl, '直连已打开但握手悬挂，中继认证后胜出并关闭落选连接')
+          lostSocket.onclose?.({ code: 1006 })
+          race.checkNetwork()
+          await race.request('GET', '/remote/v1/health')
+          ok(race.via === 'relay' && !race.probeTimer && !sentMessages.some(m => m.text === '已在握手中超时'), '迟到关闭不影响胜出连接，换网探活不重发已超时的写请求')
+        } finally { race.close() }
         const client = new W.RemoteClient(conn)
         const snap = await client.snapshot()
         ok(snap.sessions.length === 1 && snap.sessions[0].title === '测试会话', '经加密隧道拉取会话快照')
 
         ok(snap.activeSessionId === 's1' && snap.runners[0].runId === 'run1', '从桌面 agent 快照读取活动会话和实例')
+        const tunnel = W.RelayTunnel.for(conn.relay)
+        const healthy = tunnel.ws
         const wake = new W.RemoteEventStream(conn, {})
         let resets = 0
         wake.reconnectNow = () => resets++
         wake.lastActivity = Date.now() - 23_000
         wake.wake()
-        ok(resets === 0, '一次心跳间隔内回前台不重置共享隧道')
+        const probe = tunnel.probeTimer
+        wake.wake()
+        wake.networkChanged()
+        ok(probe && tunnel.probeTimer === probe && resets === 0, '短时唤醒立即探活，重复唤醒和换网共用一次探测')
+        await client.snapshot()
+        ok(!tunnel.probeTimer && tunnel.ws === healthy, '收到加密回包后撤销超时，健康连接和请求不受影响')
         wake.lastActivity = Date.now() - 90_000
         wake.wake()
         ok(resets === 1, '持续静默后仍会尝试重连')
         await client.send('s1', '帮我跑单测')
         ok(sentMessages.some((m) => m.action === 'send' && m.text === '帮我跑单测'), '经加密隧道发送消息')
 
-        const tunnel = W.RelayTunnel.for(conn.relay)
+        wake.stop()
+        wake.wake()
+        ok(resets === 1 && !tunnel.probeTimer, '停止订阅后唤醒不能重连或发起探测')
         const request = tunnel.request.bind(tunnel)
         const loseReceipt = () => {
           tunnel.request = async (...args) => {
@@ -240,7 +272,35 @@ await runSuite(import.meta.url, async (ok) => {
         })
         ok(events.some((e) => e.channel === 'session-title' && e.payload.title === '新标题'), '经加密隧道实时接收 SSE 事件流')
 
-        W.RelayTunnel.closeAll()
+        // 保留 WebSocket 的打开状态，只丢弃旧连接的下行帧，模拟短时锁屏后半开连接。
+        let opens = 0
+        const titles = []
+        const resumed = Promise.withResolvers()
+        const resumeStream = new W.RemoteEventStream(conn, {
+          onEvent: event => {
+            if (event.channel !== 'session-title') return
+            titles.push(event.payload.title)
+            if (titles.length === 1) {
+              tunnel.ws.onmessage = () => {}
+              server.publish({ ch: 'session-title', payload: { sessionId: 's1', title: '锁屏期间' } })
+              resumeStream.wake()
+            } else resumed.resolve()
+          },
+          onState: state => { if (state === 'open') opens++ },
+          onResync: () => resumed.reject(new Error('unexpected resync')),
+          onUnauthorized: () => resumed.reject(new Error('unexpected unauthorized'))
+        })
+        const deadline = setTimeout(() => resumed.reject(new Error('短时假死未及时恢复')), 7000)
+        try {
+          resumeStream.start()
+          await resumed.promise
+          assert.deepEqual(titles, ['新标题', '锁屏期间'])
+          ok(opens === 2 && tunnel.ws !== healthy && !tunnel.probeTimer, '假死探活超时后只重连一次，从旧游标补齐事件')
+        } finally {
+          clearTimeout(deadline)
+          resumeStream.stop()
+          W.RelayTunnel.closeAll()
+        }
       } finally {
         bridge.stop()
         await server.stop()

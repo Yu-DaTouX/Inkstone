@@ -376,6 +376,7 @@ export class TunnelSession {
       if (streaming) {
         this.post({ t: 'res', id, status, headers: resHeaders, stream: true })
         let buf: Buffer[] = []
+        let queuedBytes = 0
         let timer: ReturnType<typeof setTimeout> | undefined
         let finished = false
         const finish = (error?: string, discard = false) => {
@@ -396,18 +397,24 @@ export class TunnelSession {
           req.destroy()
         }
         const flush = () => {
+          clearTimeout(timer)
           timer = undefined
           if (!buf.length || finished) return
           if (this.load() > STREAM_BACKLOG_BYTES) return overflow()
-          chunk(Buffer.concat(buf))
+          chunk(Buffer.concat(buf, queuedBytes))
           buf = []
+          queuedBytes = 0
         }
         entry.finish = finish
         res.on('data', (c: Buffer) => {
           if (finished) return
           buf.push(c)
-          if (this.load() > STREAM_BACKLOG_BYTES) return overflow()
-          timer ??= setTimeout(flush, COALESCE_MS)
+          queuedBytes += c.length
+          const load = this.load()
+          if (load > STREAM_BACKLOG_BYTES) return overflow()
+          // 慢链路合并更多小事件；历史回放突发时按字节提前发，避免单帧过大。
+          if (queuedBytes >= CHUNK - 64 * 1024) return flush()
+          timer ??= setTimeout(flush, load > SEND_LOW_BYTES ? COALESCE_MS * 2 : COALESCE_MS)
         })
         res.on('end', () => finish())
         res.on('error', () => finish(STREAM_BROKEN()))

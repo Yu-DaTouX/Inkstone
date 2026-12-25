@@ -6,6 +6,7 @@ export interface Draft {
   converting?: boolean
   sending?: boolean
   warning?: string
+  expectedImages?: string
 }
 
 export const emptyDraft: Draft = { text: '', images: [] }
@@ -35,6 +36,8 @@ export function finishSend(current: Draft, sent: Draft, accepted: boolean): Draf
   if (!accepted) return { ...current, sending: false }
   return {
     ...current,
+    warning: current.text === sent.text ? undefined : current.warning,
+    expectedImages: current.text === sent.text ? undefined : current.expectedImages,
     sending: false,
     text: current.text === sent.text ? '' : current.text,
     images: current.images.filter(image => !sent.images.includes(image))

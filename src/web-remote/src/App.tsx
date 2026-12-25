@@ -110,6 +110,17 @@ function eventSessionId(event: RemoteEventEnvelope): string | undefined {
   return undefined
 }
 
+function connectionIssue(cause: RelayTunnel['lastFailure']): string {
+  switch (cause) {
+    case 'blocked': return pick('当前页面没有可用的安全连接地址', 'No compatible secure route')
+    case 'offline': return pick('中继已连接，电脑不在线', 'Relay reachable, computer offline')
+    case 'timeout': return pick('连接电脑超时', 'Connection timed out')
+    case 'heartbeat': return pick('电脑未响应连接探测', 'Connection check timed out')
+    case 'handshake': return pick('加密连接未能建立', 'Encrypted handshake failed')
+    default: return pick('连不上电脑', 'Can’t reach the computer')
+  }
+}
+
 function mergeToolCall(list: readonly HistoryToolCall[] | undefined, call: HistoryToolCall, outputDelta?: string): HistoryToolCall[] {
   const next = list ? [...list] : []
   const idx = next.findIndex((item) => item.id === call.id)
@@ -145,6 +156,7 @@ export function App(): ReactElement {
 
   const connection = useMemo(() => connections.find((c) => c.id === activeId) ?? connections[0] ?? null, [connections, activeId])
   const client = useMemo(() => (connection ? new RemoteClient(connection) : null), [connection])
+  const recoverSend = useMemo(() => client?.recoverSend.bind(client), [client])
 
   // Viewport + left/right resizable & half-screen layout state
   const [vw, setVw] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1280))
@@ -428,6 +440,7 @@ export function App(): ReactElement {
       const page = await readForSync(() => c.history(sid, signalOnly ? 8 : 150), () => activeClient.current === c && activeSessionRef.current === sid)
       const events = finish(page.messageSeq)
       if (!events || activeClient.current !== c || activeSessionRef.current !== sid) return
+      refresh.recordRead(true)
       setHistory(previous => mergeHistoryTail(previous, page))
       setSessionState(page.state ?? null)
       setQueue(page.queue ?? null)
@@ -438,6 +451,7 @@ export function App(): ReactElement {
       }
     } catch (err) {
       if (finish() && activeClient.current === c && activeSessionRef.current === sid) {
+        if (signalOnly) refresh.recordRead(false)
         setErrorBanner(err instanceof Error ? err.message : String(err))
       }
     }
@@ -512,10 +526,10 @@ export function App(): ReactElement {
       const read = (): void => {
         pendingRead.current = undefined
         if (activeClient.current !== client || activeSessionRef.current !== sid) return
-        if (refresh.reading(sid)) pendingRead.current = setTimeout(read, 500)
+        if (refresh.reading(sid)) pendingRead.current = setTimeout(read, refresh.readDelay)
         else void loadHistory(client, sid, true)
       }
-      pendingRead.current = setTimeout(read, 500)
+      pendingRead.current = setTimeout(read, refresh.readDelay)
     })) return
     switch (event.channel) {
       case 'approval':
@@ -557,8 +571,14 @@ export function App(): ReactElement {
         void loadSnapshot(client)
       }
     }
+    const network = (navigator as Navigator & { connection?: EventTarget }).connection
+    const onNetwork = (): void => stream.networkChanged()
+    window.addEventListener('online', onNetwork)
+    network?.addEventListener?.('change', onNetwork)
     document.addEventListener('visibilitychange', onVisible)
     return () => {
+      window.removeEventListener('online', onNetwork)
+      network?.removeEventListener?.('change', onNetwork)
       document.removeEventListener('visibilitychange', onVisible)
       stream.stop()
       refresh.reset()
@@ -724,6 +744,7 @@ export function App(): ReactElement {
       await disableWebPush(client).catch(() => undefined)
       await client.revokeSelf().catch(() => undefined)
     }
+    client.outbox.clear()
     RelayTunnel.for(connection.relay).close()
     const next = connections.filter((c) => c.id !== connection.id)
     setConnections(next)
@@ -1046,7 +1067,7 @@ export function App(): ReactElement {
         ) : streamState !== 'open' && stalled ? (
           <div className="v3w-banner error stalled" data-testid="remote-stalled">
             <div>
-              <strong>{pick('连不上电脑', 'Can’t reach the computer')}</strong>
+              <strong>{connectionIssue(RelayTunnel.for(connection.relay).lastFailure)}</strong>
               <ul className="rw-checklist">
                 <li><MonitorIcon size={14} />{pick('电脑醒着、砚开着吗？', 'Is the computer awake with Inkstone open?')}</li>
                 {connection.relay.direct?.length ? (
@@ -1110,6 +1131,7 @@ export function App(): ReactElement {
         {pendingModel && <div className="rw-pending-model" role="status">模型设置待生效</div>}
         <Composer
           key={connection.id}
+          recoverSend={recoverSend}
           sessionId={activeSessionId}
           dock={<ApprovalAndQuestion questions={visibleQuestions} onApprove={onApprove} onAnswer={onAnswer} onProtected={onProtected} />}
           answer={answerTarget}
