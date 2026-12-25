@@ -204,6 +204,7 @@ export interface RemotePendingQuestion {
   title: string
   message: string
   options?: string[]
+  optionDetails?: import('./question-form').QuestionFieldOption[]
   form?: import('./question-form').QuestionField[]
   placeholder?: string
   sensitive: boolean

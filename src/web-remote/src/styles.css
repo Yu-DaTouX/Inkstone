@@ -1029,7 +1029,10 @@
 /* 让底栏以整张卡为定位范围，长说明和标题也能从按钮下方滚过。 */
 .rw-ask-list .v3-qbody:not([hidden]):has(.v3-qfoot), .rw-ask-list .v3-qform { display: contents; }
 .rw-ask-list .v3-qbody:has(.v3-qfoot) > .v3-qmsg,
-.rw-ask-list .v3-qfield { margin-inline: var(--s-16); }
+.rw-ask-list .v3-qbody:has(.v3-qfoot) .v3-qfield { margin-inline: var(--s-16); }
+.rw-ask-list .v3-qstep { cursor: default; }
+/* 左边有返回键，右边留同样的宽度，进度条才在正中 */
+.rw-steps-balance { flex: none; width: var(--size-btn-sm); }
 .rw-ask-list .v3-qhead { margin-bottom: var(--s-4); }
 .rw-ask-list .v3-qfoot {
   margin: 0;

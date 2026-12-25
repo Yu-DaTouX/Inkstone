@@ -85,6 +85,17 @@ export async function runVisualBlockTests(ok) {
     { name: 'budget', label: '预算', kind: 'range', min: 0, max: 5000, step: 100 }
   ])
   ok(fields.length === 4 && fields[0].options[1].label === '乙方', '表单：选项可写文字或对象')
+  const picked = form.parseQuestionOptions(['甲', { label: '乙（推荐）', description: '说明', preview: '\n  ┌─┐\n\t└─┘\n' }, { label: '丙', recommended: true }], 'options', 'choice')
+  ok(picked[0].label === '乙' && picked[0].recommended === true && picked[0].preview === '  ┌─┐\n  └─┘' && picked.filter((o) => o.recommended).length === 1 && picked[1].label === '甲', '选项：推荐写进名字也认，只留一个并排第一，示意图保留首行缩进')
+  await build({ entryPoints: ['src/shared/mono-cells.ts'], outfile: 'out/test/mono-cells.mjs', bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
+  const { monoRuns } = await import(pathToFileURL('out/test/mono-cells.mjs').href)
+  const runs = monoRuns('│ 登录 ok，│')
+  ok(runs.map((r) => r.text).join('') === '│ 登录 ok，│' && runs.filter((r) => r.wide).map((r) => r.text).join('') === '登录，', '示意图：中文和全角标点单独成格，边框和英文不动')
+  const many = form.parseQuestionOptions([{ label: 'a', recommended: true, preview: 'x' }, { label: 'b', recommended: true }], 'options', 'multi')
+  ok(many.every((o) => o.recommended) && !many[0].preview, '选项：多选可以推荐几项，不带示意图')
+  const longPreview = (preview) => { try { form.parseQuestionOptions([{ label: 'a', preview }], 'options', 'choice'); return false } catch (e) { return e instanceof form.QuestionFormError } }
+  ok(longPreview('x'.repeat(2001)) && longPreview('x\n'.repeat(41) + 'x'), '选项：示意图超长拒绝')
+  ok(!JSON.stringify(form.withoutPreviews([{ name: 'a', label: 'A', kind: 'choice', options: picked }])).includes('┌'), '回给模型的字段不带示意图')
   const bad = (raw) => { try { form.parseQuestionFields(raw); return false } catch (e) { return e instanceof form.QuestionFormError } }
   ok(bad([{ name: 'a', label: 'x', kind: 'choice', options: ['1', '2', '3', '4'] }]), '表单：单选沿用最多 3 个选项')
   ok(bad([{ name: 'a', label: 'x', kind: 'range' }]) && bad([{ name: 'a', label: 'x' }, { name: 'a', label: 'y' }]) && bad([]), '表单：滑块缺范围、重名、空表单都拒绝')

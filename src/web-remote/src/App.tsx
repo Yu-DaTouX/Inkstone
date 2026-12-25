@@ -43,9 +43,9 @@ import {
 } from './api/storage'
 import { parsePairingPayload, RelayTunnel, type RelayPairing } from './api/tunnel'
 import { ActionSheet, RenameSheet, type SheetAction } from './components/ActionSheet'
-import { ApprovalAndQuestion, freeAnswerQuestion } from './components/ApprovalAndQuestion'
+import { ApprovalAndQuestion, composerQuestion } from './components/ApprovalAndQuestion'
 import { sortByProviderThenNewest } from '@shared/model-selection'
-import { Composer } from './components/Composer'
+import { Composer, type ComposerAnswerTarget } from './components/Composer'
 import { BranchIcon, HalfFoldIcon, MonitorIcon, PanelLeftIcon, PanelRightIcon, RefreshIcon, ShieldIcon, WifiIcon } from './components/Icons'
 import { Archive, EllipsisVertical, Minimize2, PencilLine, Pin, PinOff, SquarePenIcon, Trash2, Undo2 } from '@icons'
 import { MessageList } from './components/MessageList'
@@ -221,6 +221,8 @@ export function App(): ReactElement {
   const [projects, setProjects] = useState<ProjectItem[]>([])
   const [runners, setRunners] = useState<RunnerItem[]>([])
   const [questions, setQuestions] = useState<RemotePendingQuestion[]>([])
+  const [chosenQuestion, setChosenQuestion] = useState<string | null>(null)
+  const [formTarget, setFormTarget] = useState<ComposerAnswerTarget | null>(null)
   // 砚主窗口里的面板收起或主窗口不在前台时，新的审批和提问用系统通知提醒；首屏已有的不重复提醒
   const notifiedQuestions = useRef<Set<string> | null>(null)
   useEffect(() => {
@@ -1021,8 +1023,8 @@ export function App(): ReactElement {
     )
   }
 
-  const answerQuestion = freeAnswerQuestion(visibleQuestions)
-  const answerTarget = answerQuestion
+  const answerQuestion = composerQuestion(visibleQuestions, chosenQuestion)
+  const answerTarget = answerQuestion?.form?.length ? formTarget : answerQuestion
     ? {
       id: answerQuestion.id,
       placeholder: answerQuestion.placeholder || '输入回答',
@@ -1270,7 +1272,7 @@ export function App(): ReactElement {
           key={connection.id}
           recoverSend={recoverSend}
           sessionId={activeSessionId}
-          dock={<ApprovalAndQuestion questions={visibleQuestions} onApprove={onApprove} onAnswer={onAnswer} onProtected={onProtected} />}
+          dock={<ApprovalAndQuestion questions={visibleQuestions} composerTargetId={answerQuestion?.id ?? null} onChoose={setChosenQuestion} onTarget={setFormTarget} onApprove={onApprove} onAnswer={onAnswer} onProtected={onProtected} />}
           answer={answerTarget}
           disabled={unauthorized || !client || !!cached}
           running={isRunning}

@@ -8,7 +8,8 @@ import { Button, IconButton, Kbd, TextArea, TextField } from '../../ui'
 import { Card, CardActions, CardChevron, CardControl, CardHead, CardMeta, CardStatus, CardTitle } from '../../ui/Card'
 import { Icon } from './Icon'
 import { QuestionForm } from './QuestionForm'
-import { answersInComposer, composerFormField, focusComposerEditor, releaseComposerQuestion, setComposerQuestion } from './question-composer'
+import { OptionCopy } from './QuestionOption'
+import { answersInComposer, focusComposerEditor, releaseComposerQuestion, setComposerQuestion } from './question-composer'
 import { useSessionText } from './text'
 import { approvalSlotClaimed, useApprovalSlotVersion, useClaimApprovalSlot } from './approval-slot'
 import { claimDigitKeys, digitChoiceIndex, optionClickAnswer, repeatedOptionKey } from './question-keys'
@@ -26,7 +27,7 @@ function questionFocusTarget(card: HTMLElement): HTMLElement {
 
 // 回答写在主输入框的题：没有选项可点时直接把焦点交给输入框
 function composerFocusTarget(card: HTMLElement): HTMLElement {
-  return card.querySelector<HTMLElement>('.v3-qoption-row, .v3-qoption') ?? document.querySelector<HTMLElement>('[data-testid="composer-input"]') ?? card
+  return card.querySelector<HTMLElement>('.v3-qoption-row, .v3-qoption, .v3-qform input') ?? document.querySelector<HTMLElement>('[data-testid="composer-input"]') ?? card
 }
 
 // 选项上直接打字：转到输入框接着写（数字键留给选项）
@@ -131,14 +132,17 @@ function PanelBody({ req, fallbackStart, collapsed, setCollapsed, page, onPrev, 
   }, [deadline, reqId, dismissRequest, req])
 
   const viaComposer = answersInComposer(req)
-  const formField = viaComposer ? composerFormField(req) : null
+  const isForm = !!req.form?.length
+  const paged = (req.form?.length ?? 0) > 1
+  const [stepsSlot, setStepsSlot] = useState<HTMLElement | null>(null)
   const deferred = useTypingDeferredFocus(cardRef, reqId, viaComposer ? composerFocusTarget : questionFocusTarget, true)
 
   useEffect(() => {
-    if (!viaComposer) return undefined
+    // 表单按当前页决定要不要占用主输入框，由 QuestionForm 自己登记
+    if (!viaComposer || isForm) return undefined
     setComposerQuestion(reqId)
     return () => releaseComposerQuestion(reqId)
-  }, [reqId, viaComposer])
+  }, [reqId, viaComposer, isForm])
 
   const optionsOnly = !!(req.nativeConfirmation || req.packageConsentIds)
   const digitOptions = useMemo(
@@ -218,7 +222,7 @@ function PanelBody({ req, fallbackStart, collapsed, setCollapsed, page, onPrev, 
       aria-labelledby={titleId}
       tabIndex={-1}
     >
-      <CardHead className="v3-qhead">
+      <CardHead className="v3-qhead" data-steps={paged || undefined}>
         <CardStatus
           tone="ask"
           icon={<Icon name={req.purpose === 'approval' ? 'shield' : req.method === 'confirm' ? 'alert' : 'message'} size={14} />}
@@ -227,8 +231,9 @@ function PanelBody({ req, fallbackStart, collapsed, setCollapsed, page, onPrev, 
         >
           {needsApproval ? tt('awaitApproval') : tt('awaitAnswer')}
         </CardStatus>
+        {paged ? <span className="v3-qsteps-slot" ref={setStepsSlot} hidden={collapsed} /> : null}
         <CardTitle className="v3-qtitle" id={titleId}>{title}</CardTitle>
-        {deadline || page.total > 1 || viaComposer ? (
+        {deadline || page.total > 1 || viaComposer || paged ? (
           <CardMeta>
             {viaComposer && !collapsed ? (
               <Button size="xs" variant="ghost" isDisabled={busy} onPress={() => answer({ cancelled: true })} data-testid="v3-question-skip">{t('q.skip')}</Button>
@@ -283,14 +288,13 @@ function PanelBody({ req, fallbackStart, collapsed, setCollapsed, page, onPrev, 
 
           {req.form?.length ? (
             <QuestionForm
-              draftId={reqId}
+              requestId={reqId}
               fields={req.form as QuestionField[]}
               question={req.message || title}
               busy={busy}
               submitLabel={page.total > 1 ? t('q.next') : t('q.submit')}
               onSubmit={(json) => answer({ value: json })}
-              onSkip={() => answer({ cancelled: true })}
-              composer={formField ? { requestId: reqId, field: formField } : undefined}
+              stepsSlot={stepsSlot}
             />
           ) : null}
 
@@ -309,7 +313,7 @@ function PanelBody({ req, fallbackStart, collapsed, setCollapsed, page, onPrev, 
                   onClick={(event) => selectOption(i, event.detail)}
                   data-testid={`v3-question-option-${i}`}
                 >
-                  <span className="v3-qoption-t">{o}</span>
+                  {req.optionDetails?.[i] ? <OptionCopy option={req.optionDetails[i]} /> : <span className="v3-qoption-t">{o}</span>}
                   {!optionsOnly && i < 9 ? <Kbd className="v3-qoption-n" aria-hidden>{i + 1}</Kbd> : null}
                 </button>
               ))}

@@ -12,6 +12,7 @@ export function remoteUiQuestion(request: ExtensionUiRequest, sessionId: string 
     id: request.id, sessionId, runId, method: request.method as RemotePendingQuestion['method'],
     title: request.title ?? '', message: request.message ?? '',
     ...(request.options ? { options: request.options } : {}),
+    ...(request.optionDetails ? { optionDetails: request.optionDetails } : {}),
     ...(request.form?.length ? { form: request.form } : {}),
     ...(request.placeholder ? { placeholder: request.placeholder } : {}),
     sensitive: remoteNeedsDesktop(request), deadline: request.deadline ?? 0

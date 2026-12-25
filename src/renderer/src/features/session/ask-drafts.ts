@@ -1,13 +1,13 @@
 import { create } from 'zustand'
+import type { FormValue } from '../../../../shared/question-answers'
 
 // 问答卡表单和审批卡「说明理由」里填了一半的内容，按请求 id 存在组件外：
 // 切会话、关右栏、卡片重新挂载都还在，答完、跳过、到点或被别处处理后清掉。
-export type FormValue = string | string[]
-
 export interface FormDraft {
   values: Record<string, FormValue>
   other: Record<string, string>
   plain: string[]
+  page?: number
 }
 
 export interface FeedbackDraft {

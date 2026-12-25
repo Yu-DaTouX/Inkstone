@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import type { ExtensionUiRequest } from '../../../../shared/ipc'
+import type { QuestionFieldKind } from '../../../../shared/question-form'
 import { useStore } from '../../state/store'
 
 let activeId: string | null = null
@@ -11,19 +12,22 @@ function subscribe(listener: () => void): () => void {
 }
 
 const formAnswers = new Map<string, (text: string) => boolean>()
-const formPicks = new Map<string, number>()
-const pickListeners = new Set<() => void>()
-let textPort: { read: () => string; clear: () => void } | null = null
-
-export function composerFormField(req: Pick<ExtensionUiRequest, 'form' | 'sensitive' | 'purpose'>): string | null {
-  if (!req.form?.length || req.sensitive === true || req.purpose === 'approval') return null
-  if (req.form.some((field) => field.kind === 'secret')) return null
-  const targets = req.form.filter((field) => field.kind === 'choice' || field.kind === 'multi' || field.kind === 'text')
-  return targets.length === 1 ? targets[0].name : null
+/** 表单当前这一页：主输入框据此换提示和按钮 */
+export interface ComposerFormPage {
+  kind: QuestionFieldKind | null
+  picks: number
+  /** 不写字也能往下走：已选、已填或选填 */
+  ready: boolean
+  last: boolean
 }
+const NO_PAGE: ComposerFormPage = { kind: null, picks: 0, ready: false, last: true }
+const formPages = new Map<string, ComposerFormPage>()
+const pageListeners = new Set<() => void>()
+interface TextPort { read: () => string; clear: () => void; write: (text: string) => void }
+let textPort: TextPort | null = null
 
 export function answersInComposer(req: Pick<ExtensionUiRequest, 'method' | 'form' | 'sensitive' | 'purpose'>): boolean {
-  if (req.form?.length) return composerFormField(req) !== null
+  if (req.form?.length) return req.purpose !== 'approval'
   if (req.sensitive === true || req.purpose === 'approval') return false
   return req.method === 'select' || req.method === 'input'
 }
@@ -35,26 +39,24 @@ export function setComposerFormAnswer(id: string, answer: (text: string) => bool
   }
 }
 
-// 卡片里勾了几项：输入框没字时「提交回答」也能点
-export function setComposerFormPicks(id: string, count: number): () => void {
-  if (formPicks.get(id) !== count) {
-    formPicks.set(id, count)
-    for (const listener of pickListeners) listener()
-  }
+export function setComposerFormPage(id: string, page: ComposerFormPage): () => void {
+  formPages.set(id, page)
+  for (const listener of pageListeners) listener()
   return () => {
-    if (!formPicks.delete(id)) return
-    for (const listener of pickListeners) listener()
+    if (formPages.get(id) !== page) return
+    formPages.delete(id)
+    for (const listener of pageListeners) listener()
   }
 }
 
-export function useComposerFormPicks(): number {
+export function useComposerFormPage(): ComposerFormPage {
   const id = useSyncExternalStore(subscribe, () => activeId)
   return useSyncExternalStore(
     (listener) => {
-      pickListeners.add(listener)
-      return () => pickListeners.delete(listener)
+      pageListeners.add(listener)
+      return () => pageListeners.delete(listener)
     },
-    () => (id ? formPicks.get(id) ?? 0 : 0)
+    () => (id ? formPages.get(id) ?? NO_PAGE : NO_PAGE)
   )
 }
 
@@ -80,7 +82,7 @@ export function answerComposerForm(id: string, text: string): boolean {
   return formAnswers.get(id)?.(text) ?? false
 }
 
-export function setComposerTextPort(port: { read: () => string; clear: () => void }): () => void {
+export function setComposerTextPort(port: TextPort): () => void {
   textPort = port
   return () => {
     if (textPort === port) textPort = null
@@ -93,6 +95,10 @@ export function readComposerText(): string {
 
 export function clearComposerText(): void {
   textPort?.clear()
+}
+
+export function writeComposerText(text: string): void {
+  textPort?.write(text)
 }
 
 export function setComposerQuestion(id: string | null): void {

@@ -29,7 +29,8 @@ export function lateQuestionOf(request: ExtensionUiRequest, sessionId: string, a
   const title = (request.title ?? request.message ?? '').replace(/\s+/g, ' ').trim()
   if (!title) return null
   const confirm = request.method === 'confirm' && !request.form?.length
-  const options = request.form?.length || confirm ? [] : (request.options ?? []).slice(0, 9)
+  const only = request.form?.length === 1 && request.form[0].kind === 'choice' ? request.form[0].options : undefined
+  const options = only ? only.map((option) => option.label) : request.form?.length || confirm ? [] : (request.options ?? []).slice(0, 9)
   return { id: request.id, sessionId, title, confirm, options, freeform: !confirm && !options.length, at }
 }
 

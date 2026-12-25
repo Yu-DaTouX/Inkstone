@@ -6,6 +6,9 @@ export interface QuestionFieldOption {
   label: string
   description?: string
   icon?: string
+  recommended?: boolean
+  /** 等宽文字的示意图，只有单选项带它 */
+  preview?: string
 }
 
 export interface QuestionField {
@@ -26,6 +29,10 @@ export type QuestionAnswers = Record<string, string | string[] | number | null>
 export const QUESTION_FORM_MAX_FIELDS = 5
 const KINDS: readonly QuestionFieldKind[] = ['choice', 'multi', 'text', 'date', 'number', 'range', 'secret']
 const SECRET_MAX_CHARS = 16000
+const PREVIEW_MAX_CHARS = 2000
+const PREVIEW_MAX_LINES = 40
+// 模型常把推荐写进选项名，收成标记，免得答案里也带着这几个字
+const RECOMMENDED_SUFFIX = /\s*[（(]\s*(?:推荐|建议|recommended)\s*[)）]\s*$/i
 export const QUESTION_PLAIN_KEY = '__plain'
 
 export class QuestionFormError extends Error {}
@@ -48,6 +55,49 @@ function finite(value: unknown, where: string): number | undefined {
   return value
 }
 
+function previewText(value: unknown, where: string): string | undefined {
+  if (typeof value !== 'string') return undefined
+  // 首行缩进是图的一部分，只去掉首尾空行
+  const body = value.replace(/\r\n?/g, '\n').replace(/\t/g, '  ').replace(/^(?:[ ]*\n)+/, '').trimEnd()
+  if (!body) return undefined
+  if (body.length > PREVIEW_MAX_CHARS || body.split('\n').length > PREVIEW_MAX_LINES) {
+    throw new QuestionFormError(`${where} 不能超过 ${PREVIEW_MAX_CHARS} 个字符或 ${PREVIEW_MAX_LINES} 行`)
+  }
+  return body
+}
+
+export function parseQuestionOptions(raw: readonly unknown[], where: string, kind: 'choice' | 'multi', labelMax = 80): QuestionFieldOption[] {
+  const options = raw.map((option, j): QuestionFieldOption => {
+    const at = `${where}[${j}]`
+    if (typeof option !== 'string' && (!option || typeof option !== 'object')) throw new QuestionFormError(`${at} 应为文字或对象`)
+    const o: Record<string, unknown> = typeof option === 'string' ? { label: option } : option as Record<string, unknown>
+    const written = text(o.label, `${at}.label`, labelMax + 16)!
+    const label = text(written.replace(RECOMMENDED_SUFFIX, '') || written, `${at}.label`, labelMax)!
+    const out: QuestionFieldOption = { label }
+    const description = text(o.description, `${at}.description`, 160, true)
+    const icon = text(o.icon, `${at}.icon`, 32, true)
+    const preview = kind === 'choice' ? previewText(o.preview, `${at}.preview`) : undefined
+    if (description) out.description = description
+    if (icon) out.icon = icon
+    if (o.recommended === true || label !== written) out.recommended = true
+    if (preview) out.preview = preview
+    return out
+  })
+  if (kind === 'multi') return options
+  // 单选只认一个推荐，并排到第一位
+  const best = options.findIndex((option) => option.recommended)
+  if (best < 0) return options
+  const rest = options.filter((_, j) => j !== best).map(({ recommended: _drop, ...option }) => option)
+  return [options[best], ...rest]
+}
+
+/** 存档和回给模型的字段不带示意图：原文已在工具参数里 */
+export function withoutPreviews(fields: readonly QuestionField[]): QuestionField[] {
+  return fields.map((field) => field.options?.some((option) => option.preview)
+    ? { ...field, options: field.options.map(({ preview: _drop, ...option }) => option) }
+    : field)
+}
+
 export function parseQuestionFields(raw: unknown): QuestionField[] {
   if (!Array.isArray(raw)) throw new QuestionFormError('fields 应为数组')
   if (raw.length < 1 || raw.length > QUESTION_FORM_MAX_FIELDS) throw new QuestionFormError(`fields 应有 1–${QUESTION_FORM_MAX_FIELDS} 项`)
@@ -67,16 +117,7 @@ export function parseQuestionFields(raw: unknown): QuestionField[] {
       if (!Array.isArray(field.options) || field.options.length < 2 || field.options.length > limit) {
         throw new QuestionFormError(`fields[${i}].options 应有 2–${limit} 项`)
       }
-      out.options = field.options.map((option, j) => {
-        if (typeof option === 'string') return { label: text(option, `fields[${i}].options[${j}]`, 80)! }
-        if (!option || typeof option !== 'object') throw new QuestionFormError(`fields[${i}].options[${j}] 应为文字或对象`)
-        const o = option as Record<string, unknown>
-        return {
-          label: text(o.label, `fields[${i}].options[${j}].label`, 80)!,
-          description: text(o.description, `fields[${i}].options[${j}].description`, 160, true),
-          icon: text(o.icon, `fields[${i}].options[${j}].icon`, 32, true)
-        }
-      })
+      out.options = parseQuestionOptions(field.options, `fields[${i}].options`, kind)
     }
     if (kind === 'number' || kind === 'range') {
       out.min = finite(field.min, `fields[${i}].min`)

@@ -35,12 +35,17 @@ function buildCard(q: ExtensionUiRequest, field: QuestionField | undefined, inde
   if (q.sensitive || q.form?.some(f => f.kind === 'secret')) return desktop
   if (!q.id.startsWith('yan-question-') || !['input', 'select'].includes(q.method)) return desktop
   const question = [q.title, q.message].filter(Boolean).join('\n')
-  const title = field ? `${index + 1}/${q.form!.length} ${field.label}` : question.length > 120 ? '砚的提问' : question
+  const step = q.form && q.form.length > 1 ? `${index + 1}/${q.form.length} ` : ''
+  const title = field && (step || field.label !== question) ? `${step}${field.label}` : question.length > 120 ? '砚的提问' : question
   const bounds = field && ['number', 'range'].includes(field.kind)
     ? [field.min != null ? `最小 ${field.min}` : '', field.max != null ? `最大 ${field.max}` : '', field.step ? `步长 ${field.step}` : ''].filter(Boolean).join('，') : ''
-  const message = [field || question.length > 120 ? question : '', bounds, field?.kind === 'date' ? 'YYYY-MM-DD' : '',
-    field?.optional && !field.options ? '输入 /skip 跳过此项' : '',
-    ...field?.options?.filter(o => o.description).map(o => `${o.label}：${o.description}`) ?? []].filter(Boolean).join('\n')
+  const lead = [(field && field.label !== question) || question.length > 120 ? question : '', bounds, field?.kind === 'date' ? 'YYYY-MM-DD' : '',
+    field?.optional && !field.options ? '输入 /skip 跳过此项' : ''].filter(Boolean).join('\n')
+  const notes = (field?.options ?? q.optionDetails ?? []).filter(o => o.description || o.recommended)
+    .map(o => `${o.label}${o.recommended ? '（推荐）' : ''}${o.description ? `：${o.description}` : ''}`)
+  // 说明只是辅助，放不下就不带，不能因此让整张卡改去电脑上答
+  const full = [lead, ...notes].filter(Boolean).join('\n')
+  const message = full.length > 500 ? lead : full
   if (!title || title.length > 120 || message.length > 500) return desktop
   const base = { title, message, answerable: true as const }
   if (field ? field.kind === 'choice' || field.kind === 'multi' : q.method === 'select') {

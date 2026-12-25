@@ -101,7 +101,7 @@ import { isSafeSessionId } from './session-id'
 
 import { questionLog } from './question-log'
 import { approvalLog } from './approval-log'
-import { parseQuestionAnswers, parseQuestionFields, QuestionFormError, separateSecrets, summarizeAnswers, type QuestionField } from '../shared/question-form'
+import { parseQuestionAnswers, parseQuestionFields, parseQuestionOptions, QuestionFormError, separateSecrets, summarizeAnswers, withoutPreviews, type QuestionField, type QuestionFieldOption } from '../shared/question-form'
 
 import { requestedTimeout } from '../shared/ui-timeout'
 import { createStreamLoopDetector, type LoopHit } from '../shared/stream-loop-detector'
@@ -1779,7 +1779,7 @@ export class AgentController extends EventEmitter {
     const entries = questionLog.append(this.state?.sessionId, { question, options: [], answer, cancelled, at: Date.now() })
     if (entries) this.pushQuestionLog()
     return {
-      data: { question, fields, answers, answer, cancelled, autonomous: false },
+      data: { question, fields: withoutPreviews(fields), answers, answer, cancelled, autonomous: false },
       summary: { kind: 'question', action: 'ask', mode: 'standard', form: true, answered: answer !== null, cancelled },
       ...(secrets ? { secrets } : {})
     }
@@ -1796,19 +1796,16 @@ export class AgentController extends EventEmitter {
     if (params.fields !== undefined) return this.runQuestionForm(question, params, signal)
 
     const rawOptions = params.options
-    const options = Array.isArray(rawOptions)
-      ? rawOptions.map((item) => {
-          if (typeof item === 'string') return item.trim()
-          if (item && typeof item === 'object' && 'label' in item && typeof item.label === 'string') {
-            return item.label.trim()
-          }
-          return ''
-        }).filter(Boolean)
-      : []
-    if (options.length > 3) throw new CapabilityCommandError('question_options_too_many', '问题最多提供 3 个选项')
-    if (options.some((option) => option.length > 60)) {
-      throw new CapabilityCommandError('question_option_too_long', '问题选项不能超过 60 个字符，细节写进问题')
+    if (Array.isArray(rawOptions) && rawOptions.length > 3) throw new CapabilityCommandError('question_options_too_many', '问题最多提供 3 个选项')
+    let details: QuestionFieldOption[]
+    try {
+      details = parseQuestionOptions(Array.isArray(rawOptions) ? rawOptions.filter((item) => item !== '') : [], 'options', 'choice', 60)
+    } catch (error) {
+      if (error instanceof QuestionFormError) throw new CapabilityCommandError('question_option_invalid', error.message)
+      throw error
     }
+    const options = details.map((option) => option.label)
+    const compares = options.length > 1 && details.some((option) => option.preview)
 
     const timeout = requestedTimeout(params.timeout)
     const toolCallId = questionToolCallId(params)
@@ -1821,11 +1818,18 @@ export class AgentController extends EventEmitter {
         signal,
         ...(toolCallId ? { toolCallId } : {})
       })
+    } else if (compares) {
+      // 要对比示意图的题先选后交，不能一点就答
+      const form: QuestionField[] = [{ name: 'answer', kind: 'choice', label: question, options: details }]
+      response = await this.ui.requestHostUi({ method: 'input', message: question, form, timeout, signal, ...(toolCallId ? { toolCallId } : {}) })
+      const picked = typeof response.value === 'string' ? parseQuestionAnswers(form, response.value)?.answer : null
+      response = { ...response, value: typeof picked === 'string' ? picked : undefined }
     } else {
       response = await this.ui.requestHostUi({
         method: 'select',
         message: question,
         options,
+        ...(details.some((option) => option.description || option.recommended) ? { optionDetails: details } : {}),
         timeout,
         signal,
         ...(toolCallId ? { toolCallId } : {})

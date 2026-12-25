@@ -19,8 +19,12 @@ async function runWithoutHost(ok) {
 
   const schema = mod.createQuestionTool().parameters.properties
   const fields = schema.fields.items.properties
-  ok(schema.question.maxLength === 4000 && schema.options.items.maxLength === 60, '问题与普通选项的长度上限写入工具 schema（选项 60 字，卡片上最多两行）')
-  ok(fields.name.maxLength === 40 && fields.label.maxLength === 200 && fields.options.items.maxLength === 80, '表单字段名、标签与选项的长度上限写入工具 schema')
+  const option = schema.options.items.properties
+  ok(schema.question.maxLength === 4000 && option.label.maxLength === 60 && option.description.maxLength === 120 && option.preview.maxLength === 2000, '问题、选项、说明与示意图的长度上限写入工具 schema')
+  ok(fields.name.maxLength === 40 && fields.label.maxLength === 200 && fields.options.items.properties.label.maxLength === 60, '表单字段名、标签与选项的长度上限写入工具 schema')
+  const prepared = mod.createQuestionTool().prepareArguments({ question: 'Q', options: ['A', { label: 'B', recommended: true }], fields: [{ name: 'x', label: 'X', kind: 'choice', options: ['1', '2'] }, { name: 'n', label: 'N', kind: 'number' }] })
+  ok(prepared.options[0].label === 'A' && prepared.options[1].recommended === true && prepared.fields[0].options[1].label === '2' && !('options' in prepared.fields[1]), '纯文字选项先转成对象，不被参数校验拦下')
+  ok(/Settle technical trade-offs yourself/.test(mod.TOOL_GUIDANCE) && /Settle technical trade-offs yourself/.test(mod.CLI_GUIDANCE), '技术取舍由模型自己定，不抛给用户')
 
   const handlers = {}
   let registerCalls = 0

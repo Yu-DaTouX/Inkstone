@@ -18,6 +18,7 @@ assert.equal(lateQuestionOf(ask({ title: '', message: '' }), 's1'), null, '没�
 assert.equal(lateQuestionOf(ask({ method: 'confirm', options: undefined }), 's1').confirm, true, '确认题由卡片补是 / 否')
 assert.equal(lateQuestionOf(ask({ method: 'input', options: undefined }), 's1').freeform, true, '填空题点「回答」放进输入框')
 assert.equal(lateQuestionOf(ask({ form: [{ name: 'a', label: 'A', kind: 'text' }] }), 's1').freeform, true, '表单题改成自己写')
+assert.deepEqual(lateQuestionOf(ask({ method: 'input', options: undefined, form: [{ name: 'answer', label: 'Q', kind: 'choice', options: [{ label: '甲', preview: 'x' }, { label: '乙' }] }] }), 's1').options, ['甲', '乙'], '只有一项单选的表单仍能点选项补答')
 assert.equal(lateQuestionOf(ask({ title: undefined, message: '  多行\n说明  ' }), 's1').title, '多行 说明', '没有标题用说明，压成一行')
 
 const store = useLateQuestions.getState()

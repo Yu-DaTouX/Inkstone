@@ -1,45 +1,94 @@
-import { useEffect, useRef, useState, type JSX } from 'react'
+import { useEffect, useMemo, useRef, useState, type JSX } from 'react'
+import { createPortal } from 'react-dom'
 import { useT } from '../../i18n'
-import { QUESTION_PLAIN_KEY, type QuestionField } from '../../../../shared/question-form'
-import { Button, Kbd, Slider, TextArea, TextField } from '../../ui'
+import { QUESTION_PLAIN_KEY, type QuestionField, type QuestionFieldOption } from '../../../../shared/question-form'
+import { Button, IconButton, Kbd, Slider, TextField } from '../../ui'
 import { CardActions } from '../../ui/Card'
 import { CheckIcon } from '../../ui/icons'
-import { clearComposerText, focusComposerEditor, onComposerText, readComposerText, setComposerFormAnswer, setComposerFormPicks } from './question-composer'
+import { clearComposerText, focusComposerEditor, onComposerText, readComposerText, releaseComposerQuestion, setComposerFormAnswer, setComposerFormPage, setComposerQuestion, writeComposerText } from './question-composer'
+import { Icon } from './Icon'
 import { claimDigitKeys, digitChoiceIndex } from './question-keys'
 import { isTypingKey } from './typing-guard'
-import { useAskDrafts, type FormValue } from './ask-drafts'
+import { OptionCopy, OptionPreviews } from './QuestionOption'
+import { useAskDrafts } from './ask-drafts'
+import { initialFormValues, isBlankAnswer, isMaskedField, keepTyped, stepForm, typedAnswer, type FormValue } from '../../../../shared/question-answers'
 import { keyYieldsToModal } from '../../lib/modalLayer'
 
 type Value = FormValue
 
-export function QuestionForm({ draftId, fields, question, busy, submitLabel, onSubmit, onSkip, composer }: {
-  /** 填了一半的内容按它存，切会话回来还在 */
-  draftId?: string
+export function QuestionForm({ requestId, fields, question, busy, submitLabel, onSubmit, stepsSlot }: {
+  /** 填了一半的内容也按它存，切会话回来还在 */
+  requestId: string
   fields: QuestionField[]
   question?: string
   busy: boolean
   submitLabel: string
   onSubmit: (json: string) => void
-  onSkip: () => void
-  composer?: { requestId: string; field: string }
+  stepsSlot?: HTMLElement | null
 }): JSX.Element {
   const t = useT()
-  const saved = draftId ? useAskDrafts.getState().forms[draftId] : undefined
+  const saved = useAskDrafts.getState().forms[requestId]
   const [values, setValues] = useState<Record<string, Value>>(() => ({
-    ...Object.fromEntries(fields.map((f) => [f.name, f.kind === 'multi' ? [] : f.kind === 'range' ? String(f.min ?? 0) : ''])),
+    ...initialFormValues(fields),
     ...saved?.values
   }))
   const [other, setOther] = useState<Record<string, string>>(() => saved?.other ?? {})
   const [missing, setMissing] = useState<string[]>([])
   const [plain, setPlain] = useState<string[]>(() => saved?.plain ?? [])
   const edited = useRef(!!saved)
+  const paged = fields.length > 1
+  const [page, setPage] = useState(() => Math.min(saved?.page ?? 0, fields.length - 1))
+  const [peek, setPeek] = useState<string | null>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const turned = useRef(false)
+  const current = fields[page]
+  // 密文页让出主输入框，在卡片的密码框里填
+  const masked = isMaskedField(current, plain)
+  const leftMasked = useRef(false)
+  useEffect(() => {
+    if (masked) return undefined
+    setComposerQuestion(requestId)
+    return () => releaseComposerQuestion(requestId)
+  }, [requestId, masked])
+  // 主输入框只有一个：离开一页时把字存回那一页，进入时再取出来
+  const turnTo = (next: number, typed = masked ? '' : readComposerText()): void => {
+    if (!masked) {
+      const kept = keepTyped(current, typed, { values, other, plain })
+      edited.current = true
+      setValues(kept.values)
+      setOther(kept.other)
+    }
+    leftMasked.current = masked
+    turned.current = true
+    setPeek(null)
+    setPage(next)
+  }
+  // 翻页后接着用键盘答；首次出现时的焦点由卡片决定
+  useEffect(() => {
+    if (!turned.current) return undefined
+    turned.current = false
+    const own = masked ? '' : typedAnswer(current, { values, other, plain })
+    // 密文页期间输入框归还给聊天，那时写的字不能抹掉
+    if (own || !leftMasked.current) writeComposerText(own)
+    const field = rootRef.current?.querySelector('.v3-qfield')
+    const target = field?.querySelector<HTMLElement>('.v3-qoption.on') ?? field?.querySelector<HTMLElement>('.v3-qoption, input, textarea')
+    if (!target) {
+      focusComposerEditor()
+      return undefined
+    }
+    target.focus({ preventScroll: true })
+    if (document.activeElement === target) return undefined
+    // 滑块量好尺寸前是隐藏的，第一帧接不住焦点
+    const frame = requestAnimationFrame(() => target.focus({ preventScroll: true }))
+    return () => cancelAnimationFrame(frame)
+  }, [page, masked])
 
   useEffect(() => {
-    if (!draftId || !edited.current) return
+    if (!edited.current) return
     // 密文不进草稿：切回来要重新输入
     const kept = Object.fromEntries(Object.entries(values).filter(([name]) => !fields.some((f) => f.name === name && f.kind === 'secret' && !plain.includes(name))))
-    useAskDrafts.getState().saveForm(draftId, { values: kept, other, plain })
-  }, [draftId, fields, values, other, plain])
+    useAskDrafts.getState().saveForm(requestId, { values: kept, other, plain, page })
+  }, [requestId, fields, values, other, plain, page])
 
   const set = (name: string, value: Value): void => {
     edited.current = true
@@ -47,47 +96,40 @@ export function QuestionForm({ draftId, fields, question, busy, submitLabel, onS
     setMissing((prev) => prev.filter((n) => n !== name))
   }
 
-  const collect = (typed: string): Record<string, unknown> => Object.fromEntries(fields.map((f) => {
-    const own = f.name === composer?.field ? typed : other[f.name]?.trim()
-    const v = values[f.name]
-    if (f.kind === 'text' && f.name === composer?.field) return [f.name, typed]
-    if (f.kind === 'multi') return [f.name, own ? [...(v as string[]), own] : v]
-    if (f.kind === 'choice') return [f.name, own || v]
-    if (f.kind === 'number' || f.kind === 'range') return [f.name, v === '' ? null : Number(v)]
-    return [f.name, v]
-  }))
-
-  const submitWith = (typed: string): boolean => {
-    const data = collect(typed.trim())
-    const empty = fields.filter((f) => {
-      if (f.optional) return false
-      const v = data[f.name]
-      return v === null || v === '' || (Array.isArray(v) && v.length === 0)
-    }).map((f) => f.name)
-    if (empty.length) { setMissing(empty); return false }
-    onSubmit(JSON.stringify(plain.length ? { ...data, [QUESTION_PLAIN_KEY]: plain } : data))
+  // 答完当前页：还有下一页就翻过去，最后一页才提交。返回 true 时主输入框清空
+  const step = (typed?: string): boolean => {
+    if (busy) return false
+    const result = stepForm(fields, page, { values, other, plain }, typed)
+    if (result.kind === 'missing') { setMissing([current.name]); return false }
+    if (result.kind === 'turn') {
+      setMissing(result.missing)
+      turnTo(result.page, typed)
+    } else onSubmit(JSON.stringify(plain.length ? { ...result.data, [QUESTION_PLAIN_KEY]: plain } : result.data))
     return true
   }
-  const submit = (): void => {
-    const typed = composer ? readComposerText() : ''
-    if (submitWith(typed) && typed.trim()) clearComposerText()
+  const advance = (): void => {
+    const typed = masked ? undefined : readComposerText()
+    if (step(typed) && typed?.trim()) clearComposerText()
   }
-  const latest = useRef(submitWith)
-  latest.current = submitWith
-  const composerId = composer?.requestId
-  useEffect(() => composerId ? setComposerFormAnswer(composerId, (text) => latest.current(text)) : undefined, [composerId])
+  const latest = useRef(step)
+  latest.current = step
+  useEffect(() => setComposerFormAnswer(requestId, (text) => latest.current(text)), [requestId])
 
   // 在输入框里写了字，就收起这一项的「请先填写」
-  const composerField = composer?.field
+  const composerField = masked ? undefined : current.name
   useEffect(() => composerField ? onComposerText((hasText) => {
     if (hasText) setMissing((prev) => (prev.includes(composerField) ? prev.filter((n) => n !== composerField) : prev))
   }) : undefined, [composerField])
 
-  // 走主输入框时卡片不放按钮：勾选数报给输入框的「提交回答」，数字键勾选，回车提交，直接打字转到输入框
-  const pickField = composer ? fields.find((f) => f.name === composer.field && (f.kind === 'choice' || f.kind === 'multi')) : undefined
+  // 卡片里不放按钮：当前页的情况报给主输入框，数字键勾选，回车往下走，直接打字转到输入框
+  const pickField = current.kind === 'choice' || current.kind === 'multi' ? current : undefined
   const picked = pickField ? values[pickField.name] : undefined
   const pickCount = Array.isArray(picked) ? picked.length : picked ? 1 : 0
-  useEffect(() => composerId ? setComposerFormPicks(composerId, pickCount) : undefined, [composerId, pickCount])
+  const kind = current.kind === 'secret' ? 'text' : current.kind
+  const ready = !!current.optional || !isBlankAnswer(values[current.name])
+  const last = page === fields.length - 1
+  const pageState = useMemo(() => ({ kind, picks: pickCount, ready, last }), [kind, pickCount, ready, last])
+  useEffect(() => setComposerFormPage(requestId, pageState), [requestId, pageState])
   // 按上一次状态翻转：连点、数字键连按都不会丢勾选
   const flip = (f: QuestionField, label: string): void => {
     edited.current = true
@@ -123,10 +165,12 @@ export function QuestionForm({ draftId, fields, question, busy, submitLabel, onS
     }
   }, [pickOptions, busy])
   const optionKey = (event: React.KeyboardEvent<HTMLButtonElement>): void => {
-    if (!composer || event.nativeEvent.isComposing) return
+    if (event.nativeEvent.isComposing) return
     if (event.key === 'Enter' && !event.shiftKey && !event.altKey) {
+      // 逐页答时，还没选就让回车选中这一项，选过了再按才翻页
+      if (paged && !event.repeat && !pickCount && !readComposerText().trim()) return
       event.preventDefault()
-      if (!event.repeat && !busy) submit()
+      if (!event.repeat) advance()
       return
     }
     if (event.key.length !== 1 || event.key === ' ' || /^[1-9]$/.test(event.key) || !isTypingKey(event)) return
@@ -134,13 +178,43 @@ export function QuestionForm({ draftId, fields, question, busy, submitLabel, onS
   }
 
   return (
-    <div className="v3-qform" data-testid="v3-question-form">
-      <div className="v3-qform-fields">
-        {fields.map((f) => {
+    <div
+      ref={rootRef}
+      className="v3-qform"
+      data-testid="v3-question-form"
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter' || event.repeat || event.nativeEvent.isComposing || !(event.target instanceof HTMLInputElement)) return
+        event.preventDefault()
+        advance()
+      }}
+    >
+      {paged && stepsSlot ? createPortal(
+        <span className="v3-qsteps" data-testid="v3-question-steps">
+          <IconButton size="sm" aria-label={t('qf.back')} isDisabled={busy || page === 0} onPress={() => turnTo(page - 1)} data-testid="v3-question-form-back"><Icon name="chevron-left" size={14} /></IconButton>
+          {fields.map((f, i) => (
+            <button
+              key={f.name}
+              type="button"
+              className="v3-qstep"
+              data-done={i < page || undefined}
+              aria-current={i === page ? 'step' : undefined}
+              aria-label={t('qf.step', { i: i + 1, n: fields.length, label: f.label })}
+              disabled={busy}
+              onClick={() => { if (i !== page) turnTo(i) }}
+            />
+          ))}
+          <IconButton size="sm" aria-label={t('qf.forward')} isDisabled={busy || last} onPress={() => turnTo(page + 1)} data-testid="v3-question-form-forward"><Icon name="chevron-right" size={14} /></IconButton>
+        </span>,
+        stepsSlot
+      ) : null}
+      <div className="v3-qform-fields" key={page} data-paged={paged || undefined}>
+        {[current].map((f) => {
           const v = values[f.name]
           const bad = missing.includes(f.name)
           const errId = `v3qf-${f.name}-err`
           const describedBy = bad ? errId : undefined
+          const compares = f.kind === 'choice' && f.options!.some((o) => o.preview)
+          const previewId = `v3qf-${f.name}-preview`
           return (
             <div key={f.name} className={`v3-qfield${bad ? ' missing' : ''}`}>
               {f.kind === 'range' ? (
@@ -154,12 +228,11 @@ export function QuestionForm({ draftId, fields, question, busy, submitLabel, onS
               )}
 
               {f.kind === 'choice' || f.kind === 'multi' ? (
-                <>
-                  <div className="v3-qoptions" role="group" aria-label={f.label} aria-describedby={bad ? errId : undefined}>
+                <div className={compares ? 'v3-qcompare' : undefined}>
+                  <div className="v3-qoptions" role="group" aria-label={f.label} aria-describedby={bad ? errId : undefined} onPointerLeave={compares ? () => setPeek(null) : undefined}>
                     {f.options!.map((raw, i) => {
-                      const o = typeof raw === 'string' ? { label: raw, description: undefined } : raw
+                      const o: QuestionFieldOption = typeof raw === 'string' ? { label: raw } : raw
                       const on = f.kind === 'multi' ? (v as string[]).includes(o.label) : v === o.label
-                      const viaComposer = f === pickField
                       return (
                         <button
                           key={o.label}
@@ -169,37 +242,22 @@ export function QuestionForm({ draftId, fields, question, busy, submitLabel, onS
                           aria-pressed={on}
                           disabled={busy}
                           // 鼠标点选不抢走输入框的焦点，点完接着打字或回车
-                          onPointerDown={viaComposer ? (event) => { if (event.pointerType === 'mouse' && document.activeElement?.closest('[data-testid="composer-input"]')) event.preventDefault() } : undefined}
-                          onKeyDown={viaComposer ? optionKey : undefined}
+                          onPointerDown={(event) => { if (event.pointerType === 'mouse' && document.activeElement?.closest('[data-testid="composer-input"]')) event.preventDefault() }}
+                          onKeyDown={optionKey}
+                          onPointerEnter={compares ? () => setPeek(o.label) : undefined}
+                          onFocus={compares ? () => setPeek(o.label) : undefined}
+                          aria-describedby={o.preview ? `${previewId}-${i}` : undefined}
                           onClick={() => flip(f, o.label)}
                         >
                           <span className="v3-qcheck" aria-hidden>{on && f.kind === 'multi' ? <CheckIcon size={10} /> : null}</span>
-                          <span className="v3-qoption-copy">
-                            <span className="v3-qoption-label">{o.label}</span>
-                            {o.description ? <span className="v3-qoption-desc">{o.description}</span> : null}
-                          </span>
-                          {viaComposer && i < 9 ? <Kbd className="v3-qoption-n" aria-hidden>{i + 1}</Kbd> : null}
+                          <OptionCopy option={o} />
+                          {i < 9 ? <Kbd className="v3-qoption-n" aria-hidden>{i + 1}</Kbd> : null}
                         </button>
                       )
                     })}
                   </div>
-                  {f.name === composer?.field ? null : <TextField
-                    className="v3-qother"
-                    id={`v3qf-${f.name}`}
-                    aria-label={`${f.label} (${t('q.customReply')})`}
-                    placeholder={t('q.customReply')}
-                    isInvalid={bad}
-                    aria-describedby={describedBy}
-                    value={other[f.name] ?? ''}
-                    isDisabled={busy}
-                    onChange={(text) => {
-                      edited.current = true
-                      setOther((prev) => ({ ...prev, [f.name]: text }))
-                      if (f.kind === 'choice' && text.trim()) set(f.name, '')
-                      else setMissing((prev) => prev.filter((n) => n !== f.name))
-                    }}
-                  />}
-                </>
+                  {compares ? <OptionPreviews idPrefix={previewId} options={f.options!} active={peek ?? ((v as string) || f.options![0].label)} /> : null}
+                </div>
               ) : f.kind === 'range' ? (
                 <Slider
                   aria-label={f.label}
@@ -214,7 +272,7 @@ export function QuestionForm({ draftId, fields, question, busy, submitLabel, onS
                   aria-describedby={describedBy}
                   onChange={(next) => set(f.name, String(Array.isArray(next) ? next[0] : next))}
                 />
-              ) : f.kind === 'secret' && !plain.includes(f.name) ? (
+              ) : masked ? (
                 <div className="v3-qsecret">
                   <TextField
                     id={`v3qf-${f.name}`}
@@ -234,13 +292,13 @@ export function QuestionForm({ draftId, fields, question, busy, submitLabel, onS
                     <span>{t('qf.secretHint')}</span>
                     {f.detected ? <Button size="xs" variant="ghost" isDisabled={busy} onPress={() => {
                       edited.current = true
+                      turned.current = true
+                      leftMasked.current = true
                       setPlain((prev) => [...prev, f.name])
                     }} data-testid="v3-question-secret-plain">{t('qf.secretPlain')}</Button> : null}
                   </div>
                 </div>
-              ) : f.kind === 'text' && f.name === composer?.field ? null : f.kind === 'text' || f.kind === 'secret' ? (
-                <TextArea id={`v3qf-${f.name}`} aria-label={f.label} rows={2} placeholder={f.placeholder} value={v as string} isDisabled={busy} isInvalid={bad} aria-describedby={describedBy} onChange={(text) => set(f.name, text)} />
-              ) : (
+              ) : kind === 'text' ? null : (
                 <TextField
                   id={`v3qf-${f.name}`}
                   aria-label={f.label}
@@ -259,11 +317,11 @@ export function QuestionForm({ draftId, fields, question, busy, submitLabel, onS
           )
         })}
       </div>
-      {composer ? null : (
-        <CardActions className="v3-qfoot" lead={<Button isDisabled={busy} onPress={onSkip} data-testid="v3-question-form-skip">{t('q.skip')}</Button>}>
-          <Button variant="primary" isDisabled={busy} onPress={submit} data-testid="v3-question-form-submit">{submitLabel}</Button>
+      {masked ? (
+        <CardActions className="v3-qfoot">
+          <Button variant="primary" isDisabled={busy} onPress={advance} data-testid={last ? 'v3-question-form-submit' : 'v3-question-form-next'}>{last ? submitLabel : t('q.next')}</Button>
         </CardActions>
-      )}
+      ) : null}
     </div>
   )
 }

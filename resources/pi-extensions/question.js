@@ -2,12 +2,13 @@ import { callHostTool, hostToolsAvailable, toolText } from './host-tool-call.js'
 import { addPromptRules, reserveInkstoneSections } from './prompt-sections.js'
 
 const WHEN_TO_ASK = 'Ask only about material ambiguity unresolved by context or files. Honor requests to ask more or less. Keep approvals and high-risk confirmations.'
-// 卡片上一项选项最多两行：问题两句内，选项一句话，细节写进问题而不是选项
-const KEEP_SHORT = 'Keep the question within two sentences and each option one short phrase (60 chars max).'
+// 难题留给自己：技术取舍由模型定，用户只回答自己才知道的事
+const OWN_THE_HARD_PART = 'Settle technical trade-offs yourself and mention the choice in your reply; ask the user only for goals, taste, scope, or facts they alone know, phrased as the result they will see rather than how it is built.'
+const KEEP_SHORT = 'Write the question as one short plain sentence without background or jargon, and each option as a few words (60 chars max).'
 
-export const TOOL_GUIDANCE = `${WHEN_TO_ASK} Use the \`question\` tool for one decision at a time; group related fields in one form. ${KEEP_SHORT}`
+export const TOOL_GUIDANCE = `${WHEN_TO_ASK} ${OWN_THE_HARD_PART} Use the \`question\` tool for one decision at a time; group related fields in one form, which shows one per page, and leave out any you can default. ${KEEP_SHORT} Say what an option leads to in its description (one line) and mark the one you would pick as recommended. Add previews only when layouts or snippets must be compared side by side.`
 
-export const CLI_GUIDANCE = `${WHEN_TO_ASK} Ask with \`yan question ask\` (at most 3 concrete options), one focused question at a time, and wait for the answer. ${KEEP_SHORT}`
+export const CLI_GUIDANCE = `${WHEN_TO_ASK} ${OWN_THE_HARD_PART} Ask with \`yan question ask\` (at most 3 concrete options), one focused question at a time, and wait for the answer. ${KEEP_SHORT}`
 
 const FIELD_KINDS = ['choice', 'multi', 'text', 'date', 'number', 'range', 'secret']
 
@@ -65,6 +66,32 @@ function secretNotice(names) {
   return `The user provided this privately and you cannot see the value. It is set for your later shell commands as ${list} (PowerShell: ${names.map((name) => `$env:${name}`).join(', ')}) until this session ends. Refer to the variable; do not print it.`
 }
 
+const OPTION = {
+  type: 'object',
+  properties: {
+    label: { type: 'string', maxLength: 60 },
+    description: { type: 'string', maxLength: 120, description: 'One line: what choosing it leads to.' },
+    recommended: { type: 'boolean', description: 'At most one per question.' },
+    preview: { type: 'string', maxLength: 2000, description: 'Single choice only. Plain-text sketch or snippet, about 60 columns by 16 lines, shown in monospace.' }
+  },
+  required: ['label']
+}
+
+function optionObjects(options) {
+  return Array.isArray(options) ? options.map((option) => typeof option === 'string' ? { label: option } : option) : options
+}
+
+// 旧会话里的模型仍会把选项写成纯文字，先转成对象再过参数校验
+export function prepareQuestionArguments(args) {
+  if (!args || typeof args !== 'object') return args
+  const out = { ...args }
+  if (Array.isArray(args.options)) out.options = optionObjects(args.options)
+  if (Array.isArray(args.fields)) {
+    out.fields = args.fields.map((field) => Array.isArray(field?.options) ? { ...field, options: optionObjects(field.options) } : field)
+  }
+  return out
+}
+
 const QUESTION_TOOL = {
   name: 'question',
   label: 'Question',
@@ -72,8 +99,8 @@ const QUESTION_TOOL = {
   parameters: {
     type: 'object',
     properties: {
-      question: { type: 'string', maxLength: 4000 },
-      options: { type: 'array', items: { type: 'string', maxLength: 60 }, maxItems: 3 },
+      question: { type: 'string', maxLength: 4000, description: 'One short sentence.' },
+      options: { type: 'array', items: OPTION, maxItems: 3 },
       fields: {
         type: 'array',
         description: 'kind "secret" hides value and sets shell env $YAN_SECRET_<NAME>.',
@@ -84,7 +111,7 @@ const QUESTION_TOOL = {
             name: { type: 'string', maxLength: 40, description: 'Id: [A-Za-z][A-Za-z0-9_-]*' },
             label: { type: 'string', maxLength: 200 },
             kind: { type: 'string', enum: FIELD_KINDS },
-            options: { type: 'array', items: { type: 'string', maxLength: 80 }, description: 'Required for choice(2-3)/multi(2-6), ignored for other kinds.' },
+            options: { type: 'array', items: OPTION, description: 'Required for choice(2-3)/multi(2-6), ignored for other kinds.' },
             min: { type: 'number', description: 'Required for range, optional for number (min/max).' },
             max: { type: 'number' },
             step: { type: 'number' },
@@ -147,6 +174,7 @@ export function createSecretStore(env = process.env) {
 export function createQuestionTool(call = callHostTool, store = createSecretStore()) {
   return {
     ...QUESTION_TOOL,
+    prepareArguments: prepareQuestionArguments,
     async execute(toolCallId, params, signal, _onUpdate, ctx) {
       const outcome = await call({ command: 'question.ask', params: protectSecretRequest(params), toolCallId, cwd: ctx?.cwd, signal })
       store.hold(outcome.secrets)

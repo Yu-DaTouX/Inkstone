@@ -11,6 +11,11 @@ import { Btn } from './DesktopUi'
 export interface ComposerAnswerTarget {
   id: string
   placeholder: string
+  /** 不写字也能提交：卡片里已选、已填或选填 */
+  ready?: boolean
+  /** 这一页之前写过的字，翻回来时放回输入框 */
+  seed?: string
+  label?: string
   onSubmit: (text: string) => Promise<boolean>
 }
 
@@ -169,6 +174,12 @@ export function Composer({
     })
     return () => { active = false }
   }, [recoverSend, sessionId, answer, key, drafts])
+  const seed = answer?.seed
+  useEffect(() => {
+    if (seed) setDrafts(previous => previous.has(key) ? previous : changeDraft(previous, key, d => ({ ...d, text: seed })))
+    // 只在换到这一页时放回一次，之后由用户改
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
   const [sendMode, setSendMode] = useState<'steer' | 'followUp'>('steer')
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
@@ -223,7 +234,7 @@ export function Composer({
   }
 
   const hasContent = text.trim().length > 0 || images.length > 0
-  const canSend = !disabled && !changing && !sending && !converting && !missingImages && hasContent
+  const canSend = !disabled && !changing && !sending && !converting && !missingImages && (hasContent || !!answer?.ready)
 
   const submit = async (): Promise<void> => {
     if (!canSend) return
@@ -430,7 +441,7 @@ export function Composer({
                                 className="t3-send"
                                 aria-busy={!!(sending || converting || changing)}
                                 disabled={!canSend}
-                                aria-label={answer ? '发送回答' : running ? (sendMode === 'steer' ? '插话' : '排队') : '发送消息'}
+                                aria-label={answer ? answer.label ?? '发送回答' : running ? (sendMode === 'steer' ? '插话' : '排队') : '发送消息'}
                                 onClick={() => void submit()}
                                 data-testid="remote-composer-send"
                               >

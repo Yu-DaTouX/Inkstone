@@ -52,6 +52,7 @@ export class UiRequests {
     title?: string
     message: string
     options?: string[]
+    optionDetails?: import('../shared/question-form').QuestionFieldOption[]
     form?: import('../shared/question-form').QuestionField[]
     placeholder?: string
     purpose?: 'approval'
@@ -85,6 +86,7 @@ export class UiRequests {
         timeout: request.timeout,
         deadline: 0,
         ...(request.options ? { options: request.options } : {}),
+        ...(request.optionDetails ? { optionDetails: request.optionDetails } : {}),
         ...(request.form ? { form: request.form } : {}),
         ...(request.placeholder ? { placeholder: request.placeholder } : {}),
         ...(request.purpose ? { purpose: request.purpose } : {}),

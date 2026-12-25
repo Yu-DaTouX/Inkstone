@@ -64,7 +64,7 @@ export function useComposerSubmitAdapter(ports: ComposerSubmitPorts): ComposerSu
   const portsRef = useRef(ports)
   portsRef.current = ports
   useEffect(() => {
-    return setComposerTextPort({ read: () => portsRef.current.value, clear: () => portsRef.current.clearText() })
+    return setComposerTextPort({ read: () => portsRef.current.value, clear: () => portsRef.current.clearText(), write: (text) => portsRef.current.restoreText(text) })
   }, [])
   const submittingRef = useRef(false)
   const [busy, setBusy] = useState(false)

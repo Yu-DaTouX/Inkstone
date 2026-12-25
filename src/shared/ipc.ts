@@ -1103,6 +1103,8 @@ export interface ExtensionUiRequest {
   title?: string
   message?: string
   options?: string[]
+  /** 与 options 一一对应的说明和推荐标记，只用于显示 */
+  optionDetails?: import('./question-form').QuestionFieldOption[]
   form?: import('./question-form').QuestionField[]
   placeholder?: string
   prefill?: string

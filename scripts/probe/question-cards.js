@@ -63,6 +63,88 @@
       options()[1].click()
       check(await until(() => !chosen() && !ready(), 1500), '再点取消，空回答不可提交')
     }
+    const badge = () => document.querySelectorAll('.v3-qrec').length
+    store.setState({ uiRequests: [{
+      id: 'fixture-recommend', method: 'select', title: '周报多久发一次？', options: ['每周五', '每两周'],
+      optionDetails: [{ label: '每周五', description: '进展及时，内容较短', recommended: true }, { label: '每两周', description: '内容更完整，反馈会慢一些' }]
+    }] })
+    check(await until(() => q('v3-question-option-0')?.querySelector('.v3-qrec') && badge() === 1 && q('v3-question-option-1').querySelector('.v3-qoption-desc'), 2000), '直接作答的选项带说明，只有一项标推荐')
+    await wait(900)
+    const layout = '周报用哪种版式？'
+    store.setState({ uiRequests: [{
+      id: 'fixture-preview', method: 'input', title: layout, message: layout,
+      form: [{ name: 'answer', kind: 'choice', label: layout, options: [
+        { label: '左右分栏', description: '进展和问题并排', recommended: true, preview: '+----------+----------+\n| 本周进展 | 待解决   |\n| - 接口   | - 部署   |\n| - 登录页 | - 权限   |\n+----------+----------+' },
+        { label: '从上到下', description: '手机上更好读', preview: '+---------------------+\n| 本周进展            |\n| - 接口              |\n+---------------------+\n| 待解决              |\n| - 部署              |\n+---------------------+' }
+      ] }]
+    }] })
+    const shown = () => document.querySelector('.v3-qpreview[data-on]')
+    if (check(await until(() => options().length === 2 && shown()?.textContent.includes('待解决   |'), 2500), '没选时先展示第一项的示意图')) {
+      const pane = q('v3-question-preview')
+      const height = pane.offsetHeight
+      options()[1].click()
+      check(await until(() => shown()?.textContent.startsWith('+---------------------+'), 1500), '选中后示意图跟着换')
+      check(pane.offsetHeight === height && document.querySelectorAll('.v3-qpreview[data-on]').length === 1, '切换示意图时高度不变')
+      await wait(900)
+    }
+    store.setState({ uiRequests: [{
+      id: 'fixture-pages', method: 'input', title: '发布前确认三件事', form: [
+        { name: 'when', kind: 'choice', label: '什么时候发？', options: [{ label: '今天', description: '赶上本周的更新', recommended: true }, { label: '下周一', description: '多留两天试用' }] },
+        { name: 'who', kind: 'multi', label: '通知哪些人？', options: [{ label: '项目组' }, { label: '客户' }] },
+        { name: 'note', kind: 'text', label: '还要补充什么？', optional: true }
+      ]
+    }] })
+    const label = () => document.querySelector('.v3-qfield-label')?.textContent ?? ''
+    const step = () => [...document.querySelectorAll('.v3-qstep')].findIndex(el => el.getAttribute('aria-current') === 'step')
+    const send = () => q('composer-answer-submit')
+    const typed = () => q('composer-input').textContent.trim()
+    const type = text => { q('composer-input').focus(); document.execCommand('insertText', false, text) }
+    if (check(await until(() => label() === '什么时候发？' && step() === 0 && document.querySelectorAll('.v3-qfield').length === 1 && send(), 2500), '几项的表单一页只问一件事')) {
+      check(!q('v3-question-body').querySelector('input, textarea, .v3-qfoot'), '自行回复只在主输入框，卡片里没有输入框和按钮')
+      check(send().textContent.includes('下一步') && send().disabled && q('v3-question-form-back').disabled, '没答时下一步不可点')
+      const head = document.querySelector('.v3-qhead').getBoundingClientRect(), bars = q('v3-question-steps').getBoundingClientRect()
+      const status = q('v3-question-badge').getBoundingClientRect()
+      check(Math.abs(bars.left + bars.width / 2 - head.left - head.width / 2) < 6 && Math.abs(bars.top + bars.height / 2 - status.top - status.height / 2) < 4, '进度条在第一行正中')
+      document.activeElement?.blur?.()
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: '1', bubbles: true }))
+      check(await until(() => chosen() === 1 && !send().disabled, 1500), '数字键选中当前页的选项')
+      await wait(700)
+      send().click()
+      check(await until(() => label() === '通知哪些人？' && step() === 1 && document.activeElement === options()[0], 1500), '翻到第二页，焦点落在第一个选项')
+      type('财务')
+      check(await until(() => typed() === '财务' && !send().disabled, 1500), '第二页在主输入框自己写')
+      q('v3-question-form-back').click()
+      check(await until(() => step() === 0 && chosen() === 1 && typed() === '', 1500), '翻回去选项还在，输入框不串页')
+      q('v3-question-form-forward').click()
+      check(await until(() => step() === 1 && typed() === '财务', 1500), '再翻过来，写的字回到输入框')
+      await wait(700)
+      q('composer-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true, cancelable: true }))
+      check(await until(() => step() === 2 && typed() === '' && send().textContent.includes('提交回答') && !send().disabled, 1500), '写完按回车翻页，最后一页变成提交，选填可以直接交')
+      const deliver = store.getState().answerUi
+      let answer = null
+      store.setState({ answerUi: async res => { answer = res; return true } })
+      await wait(100)
+      send().click()
+      check(await until(() => answer, 1500) && JSON.stringify(JSON.parse(answer.value)) === JSON.stringify({ when: '今天', who: ['财务'], note: '' }), `提交带上每一页的答案：${answer?.value}`)
+      store.setState({ uiRequests: [{ id: 'fixture-secret', method: 'input', sensitive: true, title: '连接测试库', form: [
+        { name: 'env', kind: 'choice', label: '连哪个库？', options: [{ label: '测试库' }, { label: '预发布库' }] },
+        { name: 'pw', kind: 'secret', label: '数据库密码' }
+      ] }] })
+      check(await until(() => label() === '连哪个库？' && send() && !q('v3-question-body').querySelector('input, textarea, .v3-qfoot'), 2000), '含密钥的表单，普通页同样用主输入框')
+      options()[0].click()
+      await until(() => !send().disabled, 1000)
+      send().click()
+      check(await until(() => q('v3-question-secret') && !send() && document.activeElement === q('v3-question-secret'), 1500), '密钥页只在卡片的密码框里填，主输入框还给聊天')
+      await wait(500)
+      answer = null
+      const input = q('v3-question-secret')
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'fixture-pw')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      await wait(100)
+      q('v3-question-form-submit').click()
+      check(await until(() => answer, 1500) && JSON.stringify(JSON.parse(answer.value)) === JSON.stringify({ env: '测试库', pw: 'fixture-pw' }) && !typed(), '密钥随答案提交，没有进主输入框')
+      store.setState({ answerUi: deliver })
+    }
   } finally {
     store.setState({ messages, uiRequests, uiCollapsed })
   }

@@ -23,7 +23,7 @@ import { ComputerGrantBar } from './ComputerGrantBar'
 import { Badge, Kbd, KbdGroup } from '../../ui'
 import { AskDock } from '../session/AskDock'
 import { useQueueEditor } from './use-queue-editor'
-import { composerFormField, composerQuestion, noteComposerText, useComposerFormPicks, useComposerQuestionTitle } from '../session/question-composer'
+import { composerQuestion, noteComposerText, useComposerFormPage, useComposerQuestionTitle } from '../session/question-composer'
 import { usePastedTextAttach } from './use-pasted-text'
 import { SuggestedReplies } from './SuggestedReplies'
 import { PROMPT_SUGGESTION_STATUS_KEY, replyPair, suggestionKeyAction, takesOutsideTab, visibleSuggestion } from './prompt-suggestion'
@@ -433,7 +433,7 @@ export function ComposerV3(): JSX.Element {
   const mode = composerMode(value)
   const questionTitle = useComposerQuestionTitle()
   const answering = editing ? null : questionTitle
-  const answerPicks = useComposerFormPicks()
+  const answerPage = useComposerFormPage()
   const answerHasText = answering !== null && hasComposerText(value)
   useEffect(() => {
     if (answering !== null) noteComposerText(answerHasText)
@@ -481,10 +481,10 @@ export function ComposerV3(): JSX.Element {
   }, [])
   const answerHint = (): string => {
     const req = composerQuestion()
-    const field = req && composerFormField(req)
-    const kind = req?.form?.find((f) => f.name === field)?.kind
-    if (kind === 'multi') return answerPicks ? t('q.bridgeMultiPicked', { n: answerPicks }) : t('q.bridgeMulti')
+    const { kind, picks } = answerPage
+    if (kind === 'multi') return picks ? t('q.bridgeMultiPicked', { n: picks }) : t('q.bridgeMulti')
     if (kind === 'choice' || req?.options?.length) return t('q.bridgeSelect')
+    if (kind === 'number' || kind === 'range' || kind === 'date') return t('q.bridgeValue')
     return t('composer.phAnswerPlain')
   }
   const placeholder = editing ? t('queue.editTip') : answering !== null ? answerHint()
@@ -828,10 +828,10 @@ export function ComposerV3(): JSX.Element {
                 className="t3-answer"
                 data-testid="composer-answer-submit"
                 onPointerDown={(event) => event.preventDefault()}
-                disabled={submitAdapter.isSendBusy || !(submitAdapter.hasSendableContent || answerPicks > 0)}
+                disabled={submitAdapter.isSendBusy || !(submitAdapter.hasSendableContent || answerPage.ready)}
                 onClick={() => void submitMessage('steer')}
               >
-                {t('q.submit')}
+                {t(answerPage.last ? 'q.submit' : 'q.next')}
               </button>
             ) : null}
             {(editing || answering !== null) && !submitAdapter.canInterrupt ? null : (
