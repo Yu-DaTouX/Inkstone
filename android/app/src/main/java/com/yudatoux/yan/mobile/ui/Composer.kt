@@ -44,7 +44,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 
-private const val MAX_IMAGES = 6
+private const val MAX_IMAGES = 4
 
 /** 缩到长边 1600 再转 JPEG；手机原图直接走加密隧道太慢 */
 private fun shrink(context: Context, uri: Uri): ImageInput? = runCatching {
@@ -91,6 +91,10 @@ fun Composer(model: AppModel) {
     val shape = R.box
 
     Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
+        if (draft.unconfirmed != null && !draft.sending) Row(verticalAlignment = Alignment.CenterVertically) {
+            Note(if (draft.needsImage && draft.images.isEmpty()) "上次发送未确认，请核对会话并重新添加图片" else "上次发送未确认，请先核对会话", Modifier.weight(1f))
+            Btn("清空草稿") { model.clearRecovered() }
+        }
         val queue = model.queue?.items
         queue?.steering?.forEach { QueueRow(model, it, false) }
         queue?.followUp?.forEach { QueueRow(model, it, true) }
@@ -124,8 +128,9 @@ fun Composer(model: AppModel) {
                         }
                     }
                 } else Spacer(Modifier.weight(1f))
-                val empty = draft.text.isBlank() && draft.images.isEmpty()
-                val stop = running && empty && answer == null
+                val blank = draft.text.isBlank() && draft.images.isEmpty()
+                val empty = blank || model.cached || model.unauthorized || (draft.needsImage && draft.images.isEmpty())
+                val stop = running && blank && answer == null && !model.cached && !model.unauthorized
                 Box(
                     Modifier.size(48.dp).clip(CircleShape).clickable(enabled = stop || (!empty && !draft.sending && !converting)) { if (stop) model.abort() else model.send(if (running) mode else null) }, Alignment.Center
                 ) {

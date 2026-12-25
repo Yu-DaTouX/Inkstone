@@ -27,6 +27,8 @@
         android:theme="@style/Theme.Inkstone"
         android:usesCleartextTraffic="true">
 
+        <activity android:name=".NoticeActivity" android:exported="false" android:theme="@android:style/Theme.NoDisplay" />
+
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode|density"

@@ -186,6 +186,7 @@ private fun Banner(model: AppModel) {
     when {
         model.unauthorized -> Line("配对已失效，请在电脑上重新生成二维码", "重新配对", true) { model.pairing = true }
         model.stalled -> Line("一直连不上电脑。请确认电脑开机、砚在运行", "重试", true) { model.retry() }
+        model.cached -> Line("正在显示本机缓存，等待电脑同步", "刷新", false) { model.retry() }
         model.link == Link.Reconnecting -> Line("正在重连…", null, false) {}
         model.error.isNotEmpty() -> Line(model.error, "知道了", true) { model.error = "" }
     }

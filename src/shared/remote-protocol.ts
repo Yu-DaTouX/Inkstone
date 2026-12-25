@@ -425,6 +425,7 @@ export interface RemoteActionArgs {
   'session.new': { projectId?: string; worktree?: boolean }
   'session.select': SessionArgs
   'session.receipt': { key: string }
+  'session.seen': SessionArgs & { runIds: string[] }
   'session.send': SessionArgs & { taskId?: string; text: string; images?: RemoteImageInput[]; mode?: 'steer' | 'followUp' }
   'session.model': SessionArgs & { provider: string; modelId: string }
   'session.speed': SessionArgs & { provider: string; modelId: string; speed: RemoteSpeed['value'] }

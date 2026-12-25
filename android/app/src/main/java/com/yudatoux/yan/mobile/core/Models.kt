@@ -81,7 +81,7 @@ data class Pairing(val config: RelayConfig, val relayCode: String, val code: Str
 @Serializable data class Queue(val items: QueueItems? = null)
 @Serializable data class HistoryPage(
     val messages: List<Message> = emptyList(), val messageSeq: Long? = null, val state: SessionState? = null, val queue: Queue? = null,
-    val hasMore: Boolean = false, val nextBefore: String? = null
+    val hasMore: Boolean = false, val nextBefore: String? = null, val unreadRunIds: List<String> = emptyList()
 )
 
 @Serializable data class Field(

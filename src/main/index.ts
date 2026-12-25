@@ -1384,6 +1384,10 @@ async function startRemoteServer(): Promise<void> {
         stopDesktop: id => desktop.stop(id),
         snapshot: remoteSnapshot,
         history: remoteHistory,
+        unreadRuns: sessionId => (runsHost?.snapshot().runs ?? [])
+          .filter(run => run.sessionId === sessionId && (run.phase.kind === 'done' || run.phase.kind === 'failed') && !run.phase.seen)
+          .map(run => run.runId),
+        markRunSeen: id => { runsHost?.markSeen(id) },
         models: remoteModels,
         subagents: async (sessionId) => remoteSubagents(sessionId, (await subagentService.get()).list()),
         insight: remoteInsight,

@@ -47,6 +47,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterIsInstance
+import com.yudatoux.yan.mobile.data.ReadingPoint
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -90,7 +91,11 @@ private fun arrange(messages: List<Message>, running: Boolean, models: List<Mode
 }
 
 /** 阅读位置。放在页面外层：横竖屏切换会换一套布局，从成果页返回会重建聊天页，都不该丢位置 */
-class ChatScroll { val list = LazyListState(); var follow by mutableStateOf(true) }
+class ChatScroll {
+    val list = LazyListState()
+    var follow by mutableStateOf(false)
+    var restored by mutableStateOf(false)
+}
 
 @Composable
 fun MessageList(model: AppModel, scroll: ChatScroll, modifier: Modifier, onArtifact: (Artifact) -> Unit) {
@@ -99,19 +104,46 @@ fun MessageList(model: AppModel, scroll: ChatScroll, modifier: Modifier, onArtif
     val rows = remember(messages, model.running, model.models.models) { arrange(messages, model.running, model.models.models) }
     val list = scroll.list
     val scope = rememberCoroutineScope()
-    var viewing by remember { mutableStateOf<ImageBitmap?>(null) }
+    var viewing by remember(list) { mutableStateOf<ImageBitmap?>(null) }
+    val owner = model.connection?.id
+    LaunchedEffect(list, model.pointReady, rows.isNotEmpty()) {
+        if (!model.pointReady || rows.isEmpty() || scroll.restored) return@LaunchedEffect
+        val point = model.point
+        val row = rows.indexOfFirst { it.key == point?.key }
+        if (point != null && row >= 0) list.scrollToItem(row + (if (model.history.hasMore) 1 else 0), point.offset)
+        else scroll.follow = true
+        scroll.restored = true
+    }
+    LaunchedEffect(list, scroll.restored, scroll.follow, model.foreground, model.unreadRuns, model.cached, model.loadingHistory) {
+        if (model.foreground && scroll.restored && scroll.follow && !model.cached && !model.loadingHistory && owner != null && sid != null) {
+            delay(250)
+            if (!list.canScrollForward && !list.isScrollInProgress) model.readVisible(owner, sid)
+        }
+    }
+    LaunchedEffect(list, scroll.restored) {
+        if (!scroll.restored || owner == null || sid == null) return@LaunchedEffect
+        snapshotFlow {
+            val first = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == list.firstVisibleItemIndex }
+            val key = first?.key as? String
+            val point = if (list.canScrollForward && key != null && key != "more") ReadingPoint(key, list.firstVisibleItemScrollOffset) else null
+            (!list.isScrollInProgress && first != null && !scroll.follow) to point
+        }.collect { (idle, point) ->
+            if (idle) model.savePoint(owner, sid, point)
+            else if (scroll.follow && !list.canScrollForward) model.savePoint(owner, sid, null)
+        }
+    }
 
     // 手指一拖就停止跟随，停在底部附近再恢复；键盘弹出、审批卡出现、新内容到达都会改变布局，一律重新贴底
     LaunchedEffect(list) { list.interactionSource.interactions.filterIsInstance<DragInteraction.Start>().collect { scroll.follow = false } }
-    LaunchedEffect(list) { snapshotFlow { !list.isScrollInProgress && !list.canScrollForward }.collect { if (it) scroll.follow = true } }
+    LaunchedEffect(list) { snapshotFlow { scroll.restored && !list.isScrollInProgress && !list.canScrollForward }.collect { if (it) scroll.follow = true } }
     LaunchedEffect(list) {
         snapshotFlow { Triple(scroll.follow, list.layoutInfo.viewportSize, list.layoutInfo.visibleItemsInfo.lastOrNull()?.let { it.index to it.size } to list.layoutInfo.totalItemsCount) }
             .collect { (on, _, end) -> if (on && list.canScrollForward) list.scrollToItem((end.second - 1).coerceAtLeast(0), Int.MAX_VALUE / 2) }
     }
     // 往前翻出来的消息插在最上面：如果当时正停在顶上，把位置挪回原来那条
     val firstKey = rows.firstOrNull()?.key
-    var knownFirst by remember(sid) { mutableStateOf(firstKey) }
-    LaunchedEffect(firstKey) {
+    var knownFirst by remember(list) { mutableStateOf(firstKey) }
+    LaunchedEffect(list, firstKey) {
         val at = rows.indexOfFirst { it.key == knownFirst }
         if (at > 0 && !scroll.follow && list.firstVisibleItemIndex == 0) list.scrollToItem(at)
         knownFirst = firstKey

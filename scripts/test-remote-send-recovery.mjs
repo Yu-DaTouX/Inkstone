@@ -50,6 +50,25 @@ await runSuite(import.meta.url, async ok => {
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage })
   try {
     const connect = (hostKey = 'host1') => new RemoteClient({ deviceId: 'phone', relay: { hostKey, clientKey: 'client' } })
+    const testCache = connect().reading
+    testCache.open('private-session')
+    testCache.saveIndex([{ id: 'private-session', title: '保密标题' }])
+    testCache.save('private-session', [{ id: 'm1', text: '保密内容' }])
+    testCache.remember('private-session', { id: 'm1', offset: -15 })
+    await new Promise(resolve => setTimeout(resolve, 160))
+    assert.doesNotMatch(JSON.stringify(storage), /private-session|保密/)
+    const reopened = connect().reading
+    assert.equal(reopened.last(), 'private-session')
+    assert.equal(reopened.index()[0].title, '保密标题')
+    assert.equal(reopened.open('private-session')[0].text, '保密内容')
+    assert.equal(reopened.point('private-session').offset, -15)
+    const other = connect('host2').reading
+    assert.deepEqual(other.open('private-session'), [])
+    assert.equal(other.point('private-session'), undefined)
+    other.clear()
+    reopened.clear()
+    assert.equal(Object.keys(storage).length, 0)
+    ok(true, '阅读缓存、位置和标题加密保存，跨电脑隔离，解除配对清理')
     const offline = connect()
     const sent = []
     offline.call = async (_, args, opts) => { sent.push(opts.key); throw new RemoteHttpError(0, 'offline') }

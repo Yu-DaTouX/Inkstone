@@ -46,6 +46,12 @@ try {
     sessionChains: { load: async () => undefined, chains: () => [], representativeOf: () => null }
   })
 
+  assert.deepEqual(host.remotePushPayload('runs', { upsert: [
+    { sessionId: 's1', phase: { kind: 'failed', seen: true, message: '不外发的错误详情' } },
+    { sessionId: 's1', phase: { kind: 'done', seen: true }, sessionPath: '/private' },
+    { sessionId: 's2', phase: { kind: 'done', seen: false } },
+    { sessionId: 's3', phase: { kind: 'running', seen: true } }
+  ] }), ['s1'], '已读投影只包含去重后的终态会话标识，不能转发任务详情、路径或运行中状态')
   const projectedRunner = host.remotePushPayload('runners', [{ ...runner, taskId: 'task-A' }])
   assert.equal(projectedRunner[0].taskId, 'task-A')
   assert.equal(host.remotePushPayload('state', { ...state, taskId: 'task-A' }).taskId, 'task-A')

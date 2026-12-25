@@ -1,4 +1,6 @@
 import './lib/test-isolate.mjs'
+import { readFile } from 'node:fs/promises'
+import { runInNewContext } from 'node:vm'
 import { createDecipheriv, createECDH, createPublicKey, createVerify, hkdfSync, randomBytes } from 'node:crypto'
 import { importTestBundle } from './lib/test-bundle.mjs'
 import { withTestDir } from './lib/test-env.mjs'
@@ -8,6 +10,36 @@ await runSuite(import.meta.url, async (ok) => {
   const mod = await importTestBundle({
     stdin: { contents: `export * from './src/main/remote-web-push'`, resolveDir: process.cwd(), loader: 'ts' }
   })
+
+  const events = {}
+  const shown = []
+  let clients = []
+  let target
+  const worker = {
+    addEventListener(kind, handler) { events[kind] = handler },
+    registration: { scope: 'https://example.org/r/', showNotification: (_, opts) => shown.push(opts) },
+    clients: { matchAll: async () => clients, openWindow(url) { target = url } }
+  }
+  runInNewContext(await readFile('src/web-remote/public/sw.js', 'utf8'), { self: worker, URL })
+  const invoke = (kind, payload) => {
+    let done
+    events[kind]({ ...payload, waitUntil(p) { done = p } })
+    return done
+  }
+  const send = deviceId => invoke('push', { data: { json: () => ({ tag: 'done:s', deviceId, sessionId: 's #1' }) } })
+  await send('phone-a')
+  await send('phone-b')
+  ok(shown.length === 2 && shown[0].tag !== shown[1].tag, '不同电脑的同名会话不会互相覆盖通知')
+  const notification = { ...shown[1], close() {} }
+  await invoke('notificationclick', { notification })
+  const params = new URL(target).searchParams
+  ok(params.get('device') === 'phone-b' && params.get('session') === 's #1', '冷启动通知保存配对身份和会话')
+  clients = [{ id: 'tab', visibilityState: 'visible', url: worker.registration.scope, postMessage(message) { target = message }, focus() {} }]
+  await invoke('message', { source: clients[0], data: { type: 'inkstone:active-device', deviceId: 'phone-a' } })
+  await send('phone-a')
+  await send('phone-b')
+  await invoke('notificationclick', { notification })
+  ok(shown.length === 3 && shown[2].data.deviceId === 'phone-b' && target.deviceId === 'phone-b' && target.sessionId === 's #1', '可见页面只静默当前电脑的通知，热启动仍定位到另一台设备')
 
   // 1. Endpoint SSRF validation
   ok(mod.validatePushEndpoint('https://web.push.apple.com/Q12345') !== null, '放行 Apple Web Push 公网 HTTPS 端点')

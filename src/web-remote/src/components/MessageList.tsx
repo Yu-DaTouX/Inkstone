@@ -581,6 +581,7 @@ function EmptyState({ title, text }: { title: string; text: string }): ReactElem
 
 interface MessageListProps {
   client: RemoteClient
+  unreadRunIds?: string[]
   sessionId: string | null
   messages: readonly HistoryMessage[]
   models: readonly RemoteModel[]
@@ -604,6 +605,7 @@ function captureAnchor(el: HTMLElement | null): { id: string; offset: number } |
 
 export function MessageList({
   client,
+  unreadRunIds,
   sessionId,
   messages,
   models,
@@ -616,6 +618,8 @@ export function MessageList({
 }: MessageListProps): ReactElement {
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const pinnedRef = useRef(true)
+  const restoredRef = useRef(false)
+  const rememberTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const [showJump, setShowJump] = useState(false)
   const [windowState, setWindowState] = useState<{ sessionId: string | null; window: MessageWindow | null }>({ sessionId, window: null })
   const messageWindow = windowState.sessionId === sessionId ? windowState.window : null
@@ -633,6 +637,41 @@ export function MessageList({
     anchorRef.current = null
     setShowJump(false)
   }, [sessionId])
+
+  useLayoutEffect(() => {
+    if (!sessionId || !messages.length || restoredRef.current) return
+    const el = scrollRef.current
+    if (!el) return
+    restoredRef.current = true
+    const point = client.reading.point(sessionId)
+    if (!point) return
+    const node = el.querySelector(`article[data-msg-id="${CSS.escape(point.id)}"], article[data-turn-id="${CSS.escape(point.id)}"]`)
+    if (!node) return
+    el.scrollTop += node.getBoundingClientRect().top - el.getBoundingClientRect().top - point.offset
+    pinnedRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+    setShowJump(!pinnedRef.current)
+  }, [client, sessionId, messages])
+
+  useEffect(() => {
+    if (!sessionId || !unreadRunIds?.length || showJump || trimmedEnd) return
+    const timer = setTimeout(() => {
+      if (document.visibilityState === 'visible' && pinnedRef.current && scrollRef.current?.clientHeight) {
+        void client.markSeen(sessionId, unreadRunIds).catch(() => undefined)
+      }
+    }, 250)
+    return () => clearTimeout(timer)
+  }, [client, sessionId, unreadRunIds, showJump, trimmedEnd])
+
+  useLayoutEffect(() => {
+    const el = scrollRef.current
+    return () => {
+      clearTimeout(rememberTimer.current)
+      if (el && sessionId && restoredRef.current && !pinnedRef.current) {
+        const point = captureAnchor(el)
+        if (point) client.reading.remember(sessionId, point)
+      }
+    }
+  }, [client, sessionId])
 
   const moveWindow = (next: MessageWindow | null): void => {
     anchorRef.current = captureAnchor(scrollRef.current)
@@ -681,6 +720,10 @@ export function MessageList({
     const dist = el.scrollHeight - el.scrollTop - el.clientHeight
     const nearBottom = dist < 80
     pinnedRef.current = nearBottom && !trimmedEnd
+    clearTimeout(rememberTimer.current)
+    if (sessionId && restoredRef.current) rememberTimer.current = setTimeout(() => {
+      client.reading.remember(sessionId, pinnedRef.current ? null : captureAnchor(el))
+    }, 200)
     setShowJump(trimmedEnd || (!nearBottom && dist > 160))
     if (trimmedEnd && dist < 240 && !anchorRef.current) moveWindow(windowOf(ids, laterRange({ start, end }, ids.length)))
   }

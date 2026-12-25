@@ -52,6 +52,13 @@ self.addEventListener('fetch', (event) => {
   }
 })
 
+const activeDevices = new Map()
+self.addEventListener('message', event => {
+  if (!event.source?.id || event.data?.type !== 'inkstone:active-device') return
+  if (event.data.deviceId) activeDevices.set(event.source.id, event.data.deviceId)
+  else activeDevices.delete(event.source.id)
+})
+
 self.addEventListener('push', (event) => {
   let payload = { title: 'Inkstone · 砚', body: '有新动态等待查看', tag: 'inkstone-remote', sessionId: '', kind: 'done' }
   try {
@@ -68,16 +75,18 @@ self.addEventListener('push', (event) => {
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
-      const visible = clients.some((c) => c.visibilityState === 'visible')
+      for (const id of activeDevices.keys()) if (!clients.some(c => c.id === id)) activeDevices.delete(id)
+      const visible = clients.some(c => c.visibilityState === 'visible' &&
+        (!payload.deviceId || activeDevices.get(c.id) === payload.deviceId))
       if (visible) return
       return self.registration.showNotification(payload.title || 'Inkstone · 砚', {
         body: payload.body || '',
-        tag: payload.tag || 'inkstone-remote',
+        tag: [payload.deviceId, payload.tag || 'inkstone-remote'].filter(Boolean).join(':'),
         icon: './icon.svg',
         badge: './icon.svg',
-        renotify: payload.kind === 'approval' || payload.kind === 'question',
+        renotify: false,
         requireInteraction: payload.kind === 'approval' || payload.kind === 'question',
-        data: { sessionId: payload.sessionId || '', kind: payload.kind || '' }
+        data: { deviceId: payload.deviceId || '', sessionId: payload.sessionId || '', kind: payload.kind || '' }
       })
     })
   )
@@ -86,13 +95,17 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
   const sessionId = (event.notification.data && event.notification.data.sessionId) || ''
-  const targetUrl = new URL(sessionId ? `./?session=${encodeURIComponent(sessionId)}` : './', self.registration.scope).href
+  const deviceId = event.notification.data?.deviceId || ''
+  const target = new URL('./', self.registration.scope)
+  if (sessionId) target.searchParams.set('session', sessionId)
+  if (deviceId) target.searchParams.set('device', deviceId)
+  const targetUrl = target.href
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
       for (const client of clients) {
         if (client.url.startsWith(self.registration.scope)) {
-          if (sessionId) client.postMessage({ type: 'inkstone:open-session', sessionId })
+          if (sessionId || deviceId) client.postMessage({ type: 'inkstone:open-session', sessionId, deviceId })
           if ('focus' in client) return client.focus()
         }
       }

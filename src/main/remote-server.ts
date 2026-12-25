@@ -59,6 +59,8 @@ export interface RemoteServerHandlers {
   stopDesktop?(deviceId?: string): void
   snapshot(): Promise<unknown>
   history(sessionId: string, limit: number, before?: string, sequence?: () => number): Promise<RemoteOperationResult>
+  unreadRuns?(sessionId: string): string[]
+  markRunSeen?(id: string): void
   models?(sessionId: string): Promise<RemoteOperationResult>
   subagents?(sessionId: string): Promise<RemoteOperationResult>
   insight?(sessionId: string): Promise<RemoteOperationResult>
@@ -496,6 +498,14 @@ export class RemoteServer {
 
   publish(message: MainPush): void {
     if (!REMOTE_CHANNELS.has(message.ch)) return
+    this.publishEvent(message)
+  }
+
+  publishSeen(sessionId: string): void {
+    this.publishEvent({ ch: 'session-seen', payload: { sessionId } })
+  }
+
+  private publishEvent(message: MainPush | { ch: 'session-seen'; payload: { sessionId: string }; runtime?: never }): void {
     const envelope: RemoteEventEnvelope = {
       seq: ++this.seq,
       at: Date.now(),

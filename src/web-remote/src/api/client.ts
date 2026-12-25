@@ -32,6 +32,7 @@ import { pick } from '@shared/ui-lang'
 import { newClientKey, RelayError, RelayTunnel, type RelayConfig, type RelayPairing } from './tunnel'
 import { desktopBridge } from './desktop'
 import { attachmentDigest, SendOutbox, type SendIntent } from './send-outbox'
+import { ReadingCache } from './reading-cache'
 import type { RemoteComputerConnection } from '@shared/remote-control'
 
 /** 本地分支；busy 表示已在别的工作树检出，不能切过去 */
@@ -140,6 +141,7 @@ export interface SnapshotData {
 }
 
 export interface HistoryPage {
+  unreadRunIds?: string[]
   messageSeq?: number
   session?: { id: string; title?: string; cwdName?: string }
   messages: HistoryMessage[]
@@ -271,9 +273,11 @@ export async function pairViaPayload(pairing: RelayPairing, deviceName = default
 export class RemoteClient {
   private pendingNew?: { projectId?: string; worktree: boolean; key: string; at: number }
   readonly outbox: SendOutbox
+  readonly reading: ReadingCache
 
   constructor(readonly connection: Connection) {
     this.outbox = new SendOutbox(connection, !desktopBridge())
+    this.reading = new ReadingCache(connection, !desktopBridge())
   }
 
   private async receipt(intent: SendIntent): Promise<string> {
@@ -340,6 +344,10 @@ export class RemoteClient {
 
   history(sessionId: string, limit = 150, before?: string): Promise<HistoryPage> {
     return this.call('session.history', { sessionId, limit, ...(before ? { before } : {}) })
+  }
+
+  markSeen(sessionId: string, runIds: string[]): Promise<unknown> {
+    return this.call('session.seen', { sessionId, runIds })
   }
 
   selectSession(sessionId: string): Promise<unknown> {

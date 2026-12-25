@@ -21,7 +21,7 @@ private const val IDEMPOTENCY_TTL_MS = 10 * 60_000L
 /** status 0 表示没收到电脑的答复，操作可能已经生效，也可能没有 */
 class RemoteException(val status: Int, message: String, val code: String? = null) : Exception(message)
 
-private fun newKey() = "a-${System.currentTimeMillis().toString(36)}-${Crypto.randomBytes(12).b64u()}"
+internal fun newKey() = "a-${System.currentTimeMillis().toString(36)}-${Crypto.randomBytes(12).b64u()}"
 
 private suspend fun post(tunnel: Tunnel, path: String, token: String?, body: JsonObject, key: String? = null, timeoutMs: Long = 20_000): JsonObject = withContext(Dispatchers.Default) {
     val headers = buildMap {
@@ -105,6 +105,13 @@ class RemoteClient(val connection: Connection) {
     suspend fun snapshot(): Snapshot = read("status")
     suspend fun history(sid: String, limit: Int, before: String? = null): HistoryPage =
         read("session.history") { put("sessionId", sid); put("limit", limit); if (before != null) put("before", before) }
+    suspend fun markSeen(sid: String, runs: List<String>) {
+        call("session.seen", buildJsonObject {
+            put("sessionId", sid)
+            put("runIds", kotlinx.serialization.json.JsonArray(runs.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+        })
+    }
+
     suspend fun questions(): Questions = read("questions")
     suspend fun models(sid: String): ModelsInfo = read("session.models") { put("sessionId", sid) }
     suspend fun insight(sid: String): Insight = read("session.insight") { put("sessionId", sid) }
@@ -122,13 +129,20 @@ class RemoteClient(val connection: Connection) {
     suspend fun select(sid: String) { call("session.select", buildJsonObject { put("sessionId", sid) }) }
     suspend fun newSession(projectId: String?): String? =
         (once("session.new", buildJsonObject { if (projectId != null) put("projectId", projectId) }) as? JsonObject)?.str("sessionId")
-    suspend fun send(sid: String, text: String, images: List<ImageInput>, mode: String?, taskId: String?) {
-        once("session.send", buildJsonObject {
+    internal suspend fun receipt(intent: SendIntent): String = try {
+        (call("session.receipt", buildJsonObject { put("key", intent.key) }) as? JsonObject)?.str("state")
+            ?: throw RemoteException(409, "未取得发送回执，请先核对会话")
+    } catch (e: RemoteException) {
+        if (e.status == 404 && System.currentTimeMillis() - intent.at in 0 until IDEMPOTENCY_TTL_MS) "legacy" else throw e
+    }
+
+    suspend fun send(sid: String, text: String, images: List<ImageInput>, mode: String?, taskId: String?, key: String) {
+        call("session.send", buildJsonObject {
             put("sessionId", sid); put("text", text)
             if (images.isNotEmpty()) putJsonArray("images") { images.forEach { addJsonObject { put("mimeType", it.mimeType); put("data", it.data) } } }
             if (mode != null) put("mode", mode)
             if (taskId != null) put("taskId", taskId)
-        }, if (images.isEmpty()) 20_000 else 60_000)
+        }, key, if (images.isEmpty()) 25_000 else 60_000)
     }
     suspend fun abort(runId: String, taskId: String?) = act("run.abort") { put("runId", runId); if (taskId != null) put("taskId", taskId) }
     suspend fun rename(sid: String, name: String) = act("session.rename") { put("sessionId", sid); put("name", name) }

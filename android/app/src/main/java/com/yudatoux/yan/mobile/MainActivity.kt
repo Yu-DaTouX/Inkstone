@@ -1,6 +1,5 @@
 package com.yudatoux.yan.mobile
 
-import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -18,7 +17,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen().setKeepOnScreenCondition { model.booting }
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) openFrom(intent)
         setContent {
             val dark = when (model.theme) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
             SideEffect {
@@ -29,12 +27,4 @@ class MainActivity : ComponentActivity() {
             InkstoneTheme(dark) { if (!model.booting) Root(model) }
         }
     }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        openFrom(intent)
-    }
-
-    // 从通知点进来：直接打开对应会话
-    private fun openFrom(intent: Intent) { intent.getStringExtra("session")?.let(model::openFromNotice) }
 }

@@ -339,6 +339,16 @@ export async function remoteSendSubagent(
 }
 
 export function remotePushPayload(channel: string, payload: unknown): unknown {
+  if (channel === 'runs') {
+    const { upsert } = asRecord(payload)
+    const sessions = new Set<string>()
+    for (const entry of Array.isArray(upsert) ? upsert : []) {
+      const { sessionId, phase } = asRecord(entry)
+      const { kind, seen } = asRecord(phase)
+      if (typeof sessionId === 'string' && sessionId && (kind === 'done' || kind === 'failed') && seen === true) sessions.add(sessionId)
+    }
+    return [...sessions]
+  }
   if (channel === 'stats') {
     void refreshAutoCompactLimit()
     return remoteSessionStats(payload as SessionStats | null) ?? {}

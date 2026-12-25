@@ -448,7 +448,16 @@ export class RemoteAccess {
 
   publish(message: MainPush): void {
     if (!this.server && !this.relayServer) return
-    const projected = { ...message, payload: remotePushPayload(message.ch, message.payload) } as MainPush
+    const payload = remotePushPayload(message.ch, message.payload)
+    if (message.ch === 'runs') {
+      if (Array.isArray(payload)) for (const sid of payload) {
+        if (typeof sid !== 'string' || this.serverHandlers.unreadRuns?.(sid).length !== 0) continue
+        this.server?.publishSeen(sid)
+        this.relayServer?.publishSeen(sid)
+      }
+      return
+    }
+    const projected = { ...message, payload } as MainPush
     this.outgoing.push(projected)
     const notice = buildPushNoticeFromEvent(projected.ch, projected.payload)
     if (notice) void this.webPush.notify(notice).catch(() => undefined)

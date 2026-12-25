@@ -3,6 +3,24 @@ import { isNativeApp } from './native'
 import { isDesktopController } from './desktop'
 import type { RemoteClient } from './client'
 
+export async function dismissRemoteNotices(deviceId: string, state: { sessionId: string } | { questions: Set<string> }): Promise<void> {
+  if (typeof navigator === 'undefined' || !navigator.serviceWorker || isDesktopController()) return
+  try {
+    const registration = await navigator.serviceWorker.getRegistration()
+    if (!registration?.getNotifications) return
+    for (const notice of await registration.getNotifications()) {
+      const data = notice.data
+      if (data?.deviceId !== deviceId) continue
+      if ('sessionId' in state) {
+        if (data.sessionId === state.sessionId && (data.kind === 'done' || data.kind === 'error')) notice.close()
+      } else if (data.kind === 'approval' || data.kind === 'question') {
+        const prefix = deviceId + ':' + data.kind + ':'
+        if (notice.tag.startsWith(prefix) && !state.questions.has(notice.tag.slice(prefix.length))) notice.close()
+      }
+    }
+  } catch { /* 通知权限可能已关闭。 */ }
+}
+
 export type PushSupportState =
   | 'unsupported'
   | 'native-app'

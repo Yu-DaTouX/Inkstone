@@ -21,7 +21,7 @@ class InkstoneApp : Application() {
             override fun onStart(owner: LifecycleOwner) = model.onForeground(true)
             override fun onStop(owner: LifecycleOwner) = model.onForeground(false)
         })
-        // Wi-Fi 和移动网络切换时旧连接不会马上报错，主动重建；首次回调只是告知当前网络
+        // Wi-Fi 和移动网络切换时旧连接不会马上报错，主动探活；首次回调只是告知当前网络
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             private var last: Network? = null
             override fun onAvailable(network: Network) {

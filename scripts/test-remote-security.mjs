@@ -27,6 +27,7 @@ try {
   assert.equal(scrubRemoteError('模型 gpt-5:/x 不可用'), '模型 gpt-5:/x 不可用', '单字母之外的 xx:/ 不是盘符')
 
   const calls = []
+  const seen = []
   const logs = []
   const store = new RemoteDeviceStore(dir)
   await store.list()
@@ -49,6 +50,8 @@ try {
     onLog: (text) => logs.push(text),
     handlers: {
       async snapshot() { return { sessions: [] } },
+      unreadRuns: sid => sid === 's' ? ['ended'] : ['other'],
+      markRunSeen(id) { seen.push(id) },
       async history(sessionId) { calls.push(['history', sessionId]); return { ok: true, data: {} } },
       async insight(id) { calls.push(['insight', id]); return { ok: true, data: {} } },
       async stopSubagent(id, run) { calls.push(['stop', id, run]); return { ok: true, data: {} } },
@@ -196,6 +199,13 @@ try {
   assert.equal(msgB.status, 409, '同一幂等键换了消息正文被拒绝')
   const msgAgain = await act('session.send', phone, { sessionId: 's', text: 'A' }, { 'idempotency-key': 'key-msg-00001' })
   assert.equal(msgAgain.body.replayed, true)
+  const latest = await act('session.history', phone, { sessionId: 's' })
+  assert.deepEqual(latest.body.data.unreadRunIds, ['ended'])
+  assert.equal((await act('session.history', phone, { sessionId: 's', before: 'm' })).body.data.unreadRunIds, undefined)
+  assert.deepEqual(seen, [], '读历史或后台预取不应标记已读')
+  assert.equal((await act('session.seen', phone, { sessionId: 's', runIds: ['ended', 'ended', 'other', 'newer'] })).status, 200)
+  assert.deepEqual(seen, ['ended'], '只确认同会话仍未读的任务，不串会话或重复确认')
+  assert.equal((await act('session.seen', phone, { sessionId: 's', runIds: Array(65).fill('ended') })).status, 400)
   const receipt = device => act('session.receipt', device, { key: 'key-msg-00001' })
   assert.equal((await receipt(phone)).body.data.state, 'accepted', '本设备能查询发送结果')
   assert.equal((await receipt(phone2)).body.data.state, 'missing', '另一台设备不能查询发送结果')

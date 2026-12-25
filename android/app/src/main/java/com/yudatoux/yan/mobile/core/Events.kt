@@ -1,6 +1,6 @@
 package com.yudatoux.yan.mobile.core
 
-import android.os.SystemClock
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -15,58 +15,94 @@ import kotlinx.serialization.json.longOrNull
 
 enum class Link { Connecting, Open, Reconnecting }
 
+private fun elapsed() = TimeUnit.NANOSECONDS.toMillis(System.nanoTime())
+
+internal class EventCursor {
+    var last = 0L; private set
+    private var stream: String? = null
+    private var replayThrough = 0L
+    var replaying = false; private set
+
+    fun ready(id: String?, latest: Long): Boolean {
+        replayThrough = latest
+        val changed = stream != null && id != null && stream != id
+        stream = id
+        // 旧游标超出服务器范围时，由紧跟的 resync 帧统一补读。
+        if (changed && last <= latest) { last = latest; return true }
+        return false
+    }
+
+    fun reset(seq: Long) { last = seq }
+    fun accept(seq: Long, resync: () -> Unit): Boolean {
+        if (seq <= last) return false
+        val gap = last > 0 && seq > last + 1
+        last = seq
+        replaying = seq <= replayThrough
+        if (gap) { resync(); return false }
+        return true
+    }
+}
+
 /** 事件流：断了按 1、2、4…30 秒退避重连，65 秒没动静当断线处理。handler 都在 scope 的线程里按序调用 */
 class EventStream(
     private val client: RemoteClient, private val scope: CoroutineScope,
-    private val onEvent: (Envelope) -> Unit, private val onResync: () -> Unit, private val onLink: (Link) -> Unit, private val onUnauthorized: () -> Unit
+    private val onEvent: (Envelope) -> Unit, private val onResync: () -> Unit, private val onLink: (Link) -> Unit, private val onUnauthorized: (upgrade: Boolean) -> Unit
 ) {
     private sealed interface Signal {
         class Started(val status: Int) : Signal
+        class Ready(val id: String?, val latest: Long) : Signal
         class Item(val event: Envelope) : Signal
         class Resync(val seq: Long) : Signal
         class Ended(val error: Exception?) : Signal
     }
 
     private val wakeUp = Channel<Unit>(Channel.CONFLATED)
-    private var lastSeq = 0L
-    @Volatile private var lastActivity = SystemClock.elapsedRealtime()
+    private val cursor = EventCursor()
+    val replaying get() = cursor.replaying
+    @Volatile private var lastActivity = elapsed()
     private var job: Job? = null
 
     fun start() { job = scope.launch { run() } }
     fun stop() { job?.cancel() }
 
     /** 回到前台或网络变化：正在等退避就立刻重试，太久没动静就重建隧道 */
-    fun wake(force: Boolean = false) {
+    fun wake(force: Boolean = false, networkChanged: Boolean = false) {
+        if (job?.isActive != true) return
         wakeUp.trySend(Unit)
-        if (force || SystemClock.elapsedRealtime() - lastActivity > 55_000) client.tunnel.reset()
+        if (force || elapsed() - lastActivity > 55_000) {
+            lastActivity = elapsed()
+            client.tunnel.reset()
+        } else client.tunnel.probe(networkChanged)
     }
 
     private suspend fun run() = coroutineScope {
         launch {
             while (true) {
                 delay(10_000)
-                if (SystemClock.elapsedRealtime() - lastActivity > 65_000) { lastActivity = SystemClock.elapsedRealtime(); client.tunnel.reset() }
+                if (elapsed() - lastActivity > 65_000) { lastActivity = elapsed(); client.tunnel.reset() }
             }
         }
         var wait = 1_000L
         var rotated = false
         while (true) {
-            if (!rotated) onLink(if (lastSeq > 0) Link.Reconnecting else Link.Connecting)
+            if (!rotated) onLink(if (cursor.last > 0) Link.Reconnecting else Link.Connecting)
             rotated = false
-            lastActivity = SystemClock.elapsedRealtime()
+            lastActivity = elapsed()
             val signals = Channel<Signal>(Channel.UNLIMITED)
             val reader = launch { signals.send(Signal.Ended(read(signals))) }
             var opened = false
             for (signal in signals) {
                 when (signal) {
                     is Signal.Started -> {
-                        if (signal.status == 401) { reader.cancel(); onUnauthorized(); return@coroutineScope cancelSelf() }
+                        if (signal.status == 401) { reader.cancel(); onUnauthorized(false); return@coroutineScope cancelSelf() }
                         if (signal.status == 200) { opened = true; onLink(Link.Open) }
                     }
-                    is Signal.Item -> if (signal.event.seq > lastSeq) { lastSeq = signal.event.seq; onEvent(signal.event) }
-                    is Signal.Resync -> { lastSeq = signal.seq; onResync() }
+                    is Signal.Ready -> if (cursor.ready(signal.id, signal.latest)) onResync()
+                    is Signal.Item -> if (cursor.accept(signal.event.seq, onResync)) onEvent(signal.event)
+                    is Signal.Resync -> { cursor.reset(signal.seq); onResync() }
                     is Signal.Ended -> {
-                        if ((signal.error as? RelayException)?.denied == true) { onUnauthorized(); return@coroutineScope cancelSelf() }
+                        val failure = signal.error as? RelayException
+                        if (failure?.denied == true) { onUnauthorized(failure.upgrade); return@coroutineScope cancelSelf() }
                         rotated = signal.error == null && opened
                         break
                     }
@@ -90,10 +126,10 @@ class EventStream(
         return try {
             coroutineScope {
                 val stream = launch {
-                    client.tunnel.stream("/remote/v1/events?since=$lastSeq", client.authHeaders + ("accept" to "text/event-stream"),
-                        onStart = { lastActivity = SystemClock.elapsedRealtime(); out.trySend(Signal.Started(it)) },
+                    client.tunnel.stream("/remote/v1/events?since=${cursor.last}", client.authHeaders + ("accept" to "text/event-stream"),
+                        onStart = { lastActivity = elapsed(); out.trySend(Signal.Started(it)) },
                         onText = { text ->
-                            lastActivity = SystemClock.elapsedRealtime()
+                            lastActivity = elapsed()
                             received += text.length
                             buffer.append(text)
                             var end = buffer.indexOf("\n\n")
@@ -123,9 +159,13 @@ class EventStream(
             if (line.startsWith("event:")) name = line.substring(6).trim()
             else if (line.startsWith("data:")) data.append(line.substring(5).trim())
         }
-        if (data.isEmpty() || name == "ready") return null
+        if (data.isEmpty()) return null
         return runCatching {
-            if (name == "resync") Signal.Resync((AppJson.parseToJsonElement(data.toString()).jsonObject["latestSeq"] as JsonPrimitive).longOrNull ?: 0)
+            if (name == "ready" || name == "resync") {
+                val meta = AppJson.parseToJsonElement(data.toString()).jsonObject
+                val seq = (meta["latestSeq"] as? JsonPrimitive)?.longOrNull ?: return null
+                if (name == "ready") Signal.Ready(meta.str("streamId"), seq) else Signal.Resync(seq)
+            }
             else Signal.Item(AppJson.decodeFromString<Envelope>(data.toString()))
         }.getOrNull()
     }

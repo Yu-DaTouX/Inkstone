@@ -23,7 +23,7 @@ import {
   type StreamState
 } from './api/client'
 import { mergeHistoryTail, readForSync, RemoteRefresh, settleQuestion, type LoadedHistory } from './api/refresh'
-import { disableWebPush, registerServiceWorker } from './api/push'
+import { disableWebPush, dismissRemoteNotices, registerServiceWorker } from './api/push'
 import {
   applyThemePref,
   loadActiveConnectionId,
@@ -97,9 +97,11 @@ function consumeInitialPairing(): RelayPairing | null {
   return parsed
 }
 
-function initialSessionFromQuery(): string | null {
+function initialSessionFromQuery(connection: Connection | null): string | null {
   if (typeof window === 'undefined') return null
-  return new URLSearchParams(window.location.search).get('session')
+  const params = new URLSearchParams(window.location.search)
+  const device = params.get('device')
+  return !device || connection?.deviceId === device ? params.get('session') : null
 }
 
 function eventSessionId(event: RemoteEventEnvelope): string | undefined {
@@ -147,6 +149,9 @@ export function App(): ReactElement {
   const [activeId, setActiveId] = useState<string | null>(() => {
     if (desktopComputers) return desktopComputers.activeId
     const list = loadConnections()
+    const device = new URLSearchParams(window.location.search).get('device')
+    const target = device && list.find(c => c.deviceId === device)
+    if (target) return target.id
     const saved = loadActiveConnectionId()
     return (saved && list.some((c) => c.id === saved) ? saved : list[0]?.id) ?? null
   })
@@ -226,8 +231,8 @@ export function App(): ReactElement {
     const body = fresh.length > 1 ? `${first.title.slice(0, 80)} 等 ${fresh.length} 项` : first.title.slice(0, 120)
     bridge.notify(title, body)
   }, [questions])
-  const [activeSessionId, setActiveSessionId] = useState<string | null>(() => initialSessionFromQuery())
-  const [{ messages, hasMore = false, nextBefore }, setHistory] = useState<LoadedHistory>({ messages: [] })
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(() => initialSessionFromQuery(connection) ?? client?.reading.last() ?? null)
+  const [{ messages, hasMore = false, nextBefore, cached, unreadRunIds, owner }, setHistory] = useState<LoadedHistory & { cached?: boolean; unreadRunIds?: string[]; owner?: string }>({ messages: [] })
   const setMessages = useCallback((update: (old: HistoryMessage[]) => HistoryMessage[]) => {
     setHistory(previous => ({ ...previous, messages: update(previous.messages) }))
   }, [])
@@ -301,14 +306,30 @@ export function App(): ReactElement {
   }, [theme])
 
   useEffect(() => {
+    const sw = navigator.serviceWorker
+    const report = (): void => sw?.controller?.postMessage({ type: 'inkstone:active-device', deviceId: connection?.deviceId })
     void registerServiceWorker()
+    report()
+    sw?.addEventListener?.('controllerchange', report)
+    document.addEventListener('visibilitychange', report)
     const onSwMessage = (ev: MessageEvent): void => {
-      const data = ev.data as { type?: string; sessionId?: string } | null
-      if (data?.type === 'inkstone:open-session' && data.sessionId) setActiveSessionId(data.sessionId)
+      const data = ev.data as { type?: string; sessionId?: string; deviceId?: string } | null
+      if (data?.type !== 'inkstone:open-session' || desktopComputers) return
+      const target = data.deviceId ? connections.find(c => c.deviceId === data.deviceId) : connections.length === 1 ? connections[0] : null
+      if (!target) return
+      setActiveId(target.id)
+      saveActiveConnectionId(target.id)
+      setPanelTab(null)
+      setAddingPair(false)
+      setActiveSessionId(data.sessionId || null)
     }
     navigator.serviceWorker?.addEventListener?.('message', onSwMessage)
-    return () => navigator.serviceWorker?.removeEventListener?.('message', onSwMessage)
-  }, [])
+    return () => {
+      sw?.removeEventListener?.('message', onSwMessage)
+      sw?.removeEventListener?.('controllerchange', report)
+      document.removeEventListener('visibilitychange', report)
+    }
+  }, [connections, connection, desktopComputers])
 
   const refresh = useMemo(() => new RemoteRefresh(), [client])
   const activeClient = useRef(client)
@@ -317,7 +338,10 @@ export function App(): ReactElement {
   const refreshQuestions = useCallback((c: RemoteClient) => {
     const version = ++questionVersion.current
     void c.questions().then((q) => {
-      if (activeClient.current === c && questionVersion.current === version) setQuestions(q.questions ?? [])
+      if (activeClient.current === c && questionVersion.current === version) {
+        setQuestions(q.questions ?? [])
+        void dismissRemoteNotices(c.connection.deviceId, { questions: new Set(q.questions.map(item => item.id)) })
+      }
     }, () => undefined)
   }, [])
 
@@ -441,7 +465,11 @@ export function App(): ReactElement {
       const events = finish(page.messageSeq)
       if (!events || activeClient.current !== c || activeSessionRef.current !== sid) return
       refresh.recordRead(true)
-      setHistory(previous => mergeHistoryTail(previous, page))
+      setHistory(previous => ({
+        ...mergeHistoryTail(previous.cached && !signalOnly ? { messages: [] } : previous, page),
+        unreadRunIds: page.unreadRunIds, owner: JSON.stringify([c.connection.id, sid])
+      }))
+      if (!signalOnly) c.reading.save(sid, page.messages)
       setSessionState(page.state ?? null)
       setQueue(page.queue ?? null)
       events.forEach(applyDataEvent)
@@ -466,21 +494,24 @@ export function App(): ReactElement {
       const events = finish()
       if (!events || activeClient.current !== c) return
       setSessions(snap.sessions ?? [])
+      c.reading.saveIndex(snap.sessions ?? [])
       setProjects(snap.projects ?? [])
       setRunners(snap.runners ?? [])
       events.forEach(applyDataEvent)
       if (version === questionVersion.current) {
-        if (snap.questions) setQuestions(snap.questions)
-        else refreshQuestions(c)
+        if (snap.questions) {
+          setQuestions(snap.questions)
+          void dismissRemoteNotices(c.connection.deviceId, { questions: new Set(snap.questions.map(item => item.id)) })
+        } else refreshQuestions(c)
       }
       if (selected !== activeSessionRef.current) return
 
       const target = preferredSession
-        ?? activeSessionRef.current
+        ?? (snap.sessions.some(s => s.id === activeSessionRef.current) ? activeSessionRef.current : null)
         ?? snap.activeSessionId
         ?? snap.sessions?.[0]?.id
         ?? null
-      if (target && target !== activeSessionRef.current) setActiveSessionId(target)
+      if (target !== activeSessionRef.current) setActiveSessionId(target)
       else if (target) void loadHistory(c, target)
       setErrorBanner('')
     } catch (err) {
@@ -491,13 +522,14 @@ export function App(): ReactElement {
   useLayoutEffect(() => {
     setQuestions([])
     setRunners([])
-    setSessions([])
+    setSessions(client?.reading.index() ?? [])
     setProjects([])
   }, [client])
 
   const pendingRead = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useLayoutEffect(() => {
-    setHistory({ messages: [] })
+    const saved = client && activeSessionId ? client.reading.open(activeSessionId) : []
+    setHistory({ messages: saved, cached: saved.length > 0, owner: JSON.stringify([client?.connection.id, activeSessionId]) })
     setSessionState(null)
     setQueue(null)
     setChanging(false)
@@ -538,6 +570,11 @@ export function App(): ReactElement {
       case 'ui-resolved':
         if (client) refreshQuestions(client)
         break
+      case 'session-seen': {
+        const seen = eventSessionId(event)
+        if (client && seen) void dismissRemoteNotices(client.connection.deviceId, { sessionId: seen })
+        break
+      }
       case 'turn-settled':
       case 'agent-error':
         if (client && sid && sid === activeSessionRef.current) void loadHistory(client, sid)
@@ -552,6 +589,7 @@ export function App(): ReactElement {
     setUnauthorized(false)
     setErrorBanner('')
     void loadSnapshot(client)
+    let reconnecting = false
     const stream = new RemoteEventStream(connection, {
       onEvent: applyEvent,
       onResync: () => {
@@ -560,9 +598,22 @@ export function App(): ReactElement {
       },
       onState: (state) => {
         setStreamState(state)
-        if (state === 'open') setUnauthorized(false)
+        if (state === 'reconnecting') reconnecting = true
+        if (state === 'open') {
+          setUnauthorized(false)
+          if (reconnecting) void loadSnapshot(client)
+          reconnecting = false
+        }
       },
-      onUnauthorized: () => setUnauthorized(true)
+      onUnauthorized: () => {
+        if (activeClient.current !== client) return
+        refresh.reset()
+        client.reading.clear()
+        setHistory({ messages: [] })
+        setSessions([])
+        setQuestions([])
+        setUnauthorized(true)
+      }
     })
     stream.start()
     const onVisible = (): void => {
@@ -715,6 +766,12 @@ export function App(): ReactElement {
 
   const handlePaired = (conn: Connection): void => {
     const next = [conn, ...connections.filter((c) => c.id !== conn.id && c.relay.hostKey !== conn.relay.hostKey)]
+    for (const old of connections) {
+      if (next.includes(old)) continue
+      const replaced = new RemoteClient(old)
+      replaced.reading.clear()
+      replaced.outbox.clear()
+    }
     setConnections(next)
     saveConnections(next)
     setActiveId(conn.id)
@@ -728,7 +785,8 @@ export function App(): ReactElement {
   const handleSwitchConnection = (id: string): void => {
     setActiveId(id)
     saveActiveConnectionId(id)
-    setActiveSessionId(null)
+    const target = connections.find(c => c.id === id)
+    setActiveSessionId(target ? new RemoteClient(target).reading.last() ?? null : null)
     setHistory({ messages: [] })
     setSessions([])
     setQuestions([])
@@ -745,6 +803,7 @@ export function App(): ReactElement {
       await client.revokeSelf().catch(() => undefined)
     }
     client.outbox.clear()
+    client.reading.clear()
     RelayTunnel.for(connection.relay).close()
     const next = connections.filter((c) => c.id !== connection.id)
     setConnections(next)
@@ -820,7 +879,7 @@ export function App(): ReactElement {
       const page = await client.history(activeSessionId, 150, nextBefore)
       if (activeClient.current !== client || activeSessionRef.current !== activeSessionId) return
       setHistory(previous => previous.nextBefore !== nextBefore ? previous : {
-        messages: [...page.messages, ...previous.messages], hasMore: page.hasMore, nextBefore: page.nextBefore
+        ...previous, messages: [...page.messages, ...previous.messages], hasMore: page.hasMore, nextBefore: page.nextBefore
       })
     } finally {
       setLoadingMore(false)
@@ -838,7 +897,7 @@ export function App(): ReactElement {
   }
 
   const onSend = async (text: string, images: RemoteImageInput[], mode: 'steer' | 'followUp' | undefined, onCreated: (id: string) => void): Promise<boolean> => {
-    if (!client) return false
+    if (!client || cached || unauthorized) return false
     try {
       let targetId = activeSessionId
       if (!targetId) {
@@ -1011,6 +1070,9 @@ export function App(): ReactElement {
         onPinSession={(id, pinned) => client && void client.setSessionFlags(id, { pinned }).then(() => loadSnapshot(client))}
         onArchiveSession={(id, archived) => client && void client.setSessionFlags(id, { archived }).then(() => loadSnapshot(client))}
         onDeleteSession={(id) => client && void client.deleteSession(id).then(() => {
+          client.reading.evict(id)
+          client.reading.saveIndex(sessions.filter(s => s.id !== id))
+          if (activeClient.current !== client) return
           if (activeSessionId === id) setActiveSessionId(null)
           return loadSnapshot(client)
         })}
@@ -1111,13 +1173,16 @@ export function App(): ReactElement {
           </div>
         ) : null}
 
+        {cached && <div className="v3w-banner warn" role="status">正在显示本机缓存，等待电脑同步</div>}
         {pushPrompt && client && !unauthorized ? <PushPrompt client={client} onDone={closePushPrompt} /> : null}
 
         {client ? (
           <MessageList
+            key={JSON.stringify([client.connection.id, activeSessionId])}
+            unreadRunIds={unreadRunIds}
             client={client}
             sessionId={activeSessionId}
-            messages={messages}
+            messages={owner === JSON.stringify([client.connection.id, activeSessionId]) ? messages : []}
             models={models}
             hasMore={hasMore}
             loadingMore={loadingMore}
@@ -1135,7 +1200,7 @@ export function App(): ReactElement {
           sessionId={activeSessionId}
           dock={<ApprovalAndQuestion questions={visibleQuestions} onApprove={onApprove} onAnswer={onAnswer} onProtected={onProtected} />}
           answer={answerTarget}
-          disabled={unauthorized || !client}
+          disabled={unauthorized || !client || !!cached}
           running={isRunning}
           models={models}
           favorites={favorites}

@@ -13,7 +13,9 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
@@ -37,7 +39,7 @@ import java.util.concurrent.TimeUnit
 @Serializable
 data class RelayConfig(val join: String? = null, val direct: List<String>? = null, val hostKey: String, val clientKey: String)
 
-class RelayException(message: String, val denied: Boolean = false) : Exception(message)
+class RelayException(message: String, val denied: Boolean = false, val upgrade: Boolean = false) : Exception(message)
 
 class TunnelResponse(val status: Int, val headers: Map<String, String>, private val textBody: String?, private val rawBody: ByteArray?) {
     val text: String get() = textBody ?: rawBody?.decodeToString().orEmpty()
@@ -99,48 +101,82 @@ class Tunnel(val config: RelayConfig, private val deviceName: String) {
     @Volatile var via: String? = null
         private set
 
-    /** 同时试所有内网地址，先连上的赢；2.5 秒没有就改走中继 */
-    private suspend fun openDirect(): Socket? {
-        val urls = config.direct.orEmpty()
-        if (urls.isEmpty()) return null
-        val winner = CompletableDeferred<Socket?>()
-        var left = urls.size
-        val sockets = urls.mapNotNull { runCatching { Socket(it) }.getOrNull() }
-        left -= urls.size - sockets.size
-        if (left == 0) return null
-        val jobs = sockets.map { s ->
-            scope.launch {
-                if (s.events.receive() is Event.Open) winner.complete(s)
-                else if (--left == 0) winner.complete(null)
+    private var probe: Job? = null
+    private var handshakeResult: CompletableDeferred<Unit>? = null
+    private var preferRelayUntil = 0L
+
+    fun probe(networkChanged: Boolean = false) {
+        scope.launch {
+            if (networkChanged) preferRelayUntil = 0
+            val current = socket ?: return@launch
+            val crypto = channel ?: return@launch
+            if (probe != null) return@launch
+            probe = launch {
+                delay(3_000)
+                if (socket === current) teardown(RelayException(DISCONNECTED))
+            }
+            if (!current.ws.send(crypto.seal("""{"t":"ping"}"""))) teardown(RelayException(DISCONNECTED))
+        }
+    }
+
+    // 同一条连接的 socket、密钥和计数器一起胜出，不能让先打开但握手悬挂的地址占住隧道。
+    private suspend fun race(pairCode: String?, mine: Int) = coroutineScope {
+        val direct = config.direct.orEmpty().distinct()
+        val routes = direct.map { it to true } + listOfNotNull(config.join?.let { it to false })
+        if (routes.isEmpty()) throw RelayException("没有可用的电脑地址")
+        val result = CompletableDeferred<Unit>()
+        handshakeResult = result
+        var left = routes.size
+        var denied: RelayException? = null
+        val jobs = routes.map { (url, local) ->
+            launch {
+                if (!local && direct.isNotEmpty() && System.nanoTime() >= preferRelayUntil) delay(250)
+                if (result.isCompleted || mine != generation) return@launch
+                var candidate: Socket? = null
+                try {
+                    val s = Socket(url)
+                    candidate = s
+                    expectOpen(s)
+                    val crypto = handshake(s, pairCode)
+                    if (!result.isCompleted && mine == generation) {
+                        socket = s
+                        channel = crypto
+                        via = if (local) "direct" else "relay"
+                        preferRelayUntil = if (local) 0 else System.nanoTime() + TimeUnit.MINUTES.toNanos(1)
+                        result.complete(Unit)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (e is RelayException && e.denied) denied = e
+                    if (--left == 0) result.completeExceptionally(denied ?: e)
+                } finally {
+                    if (socket !== candidate) candidate?.ws?.cancel()
+                }
             }
         }
-        val won = withTimeoutOrNull(2_500) { winner.await() }
-        jobs.forEach { it.cancel() }
-        sockets.forEach { if (it !== won) it.ws.cancel() }
-        return won
+        try { result.await() } finally {
+            if (handshakeResult === result) handshakeResult = null
+            jobs.forEach { it.cancel() }
+        }
     }
 
     suspend fun connect(pairCode: String? = null) {
         val attempt = withContext(ctx) {
-            ready ?: scope.async { open(pairCode) }.also { ready = it }
+            ready ?: run {
+                val mine = ++generation
+                scope.async { open(pairCode, mine) }.also { ready = it }
+            }
         }
         attempt.await()
     }
 
-    private suspend fun open(pairCode: String?) {
-        val mine = ++generation
+    private suspend fun open(pairCode: String?, mine: Int) {
         try {
-            withTimeout(18_000) {
-                val direct = openDirect()
-                if (generation != mine) { direct?.ws?.cancel(); throw RelayException(DISCONNECTED) }
-                val s = direct ?: config.join?.let(::Socket)
-                    ?: throw RelayException("连不上电脑：请确认手机与电脑在同一个 Tailscale / Radmin / 局域网，且电脑上的砚在运行")
-                socket = s
-                via = if (direct != null) "direct" else "relay"
-                if (direct == null) expectOpen(s)
-                handshake(s, pairCode)
-                scope.launch { read(s) }
-            }
+            if (generation != mine) throw RelayException(DISCONNECTED)
+            withTimeout(18_000) { race(pairCode, mine) }
+            val active = socket?.takeIf { generation == mine } ?: throw RelayException(DISCONNECTED)
+            scope.launch { read(active) }
         } catch (error: Throwable) {
             val shown = when (error) {
                 is RelayException -> error
@@ -168,13 +204,13 @@ class Tunnel(val config: RelayConfig, private val deviceName: String) {
     }
 
     private fun closed(code: Int, handshake: Boolean): RelayException = when {
-        handshake && (code == 4426 || code == 4400) -> RelayException(UPGRADE, denied = true)
+        handshake && (code == 4426 || code == 4400) -> RelayException(UPGRADE, denied = true, upgrade = true)
         code == 4004 -> RelayException("电脑不在线：请确认电脑开机、砚在运行并开启了中继接入")
         handshake && code == 1006 -> RelayException("连不上中继服务器：请检查网络或中继地址")
         else -> RelayException(DISCONNECTED)
     }
 
-    private suspend fun handshake(s: Socket, pairCode: String?) {
+    private suspend fun handshake(s: Socket, pairCode: String?): SealedChannel {
         val clientSecret = config.clientKey.fromB64u()
         val ephSecret = Crypto.randomBytes(KEY_BYTES)
         s.ws.send(buildJsonObject {
@@ -182,7 +218,7 @@ class Tunnel(val config: RelayConfig, private val deviceName: String) {
             put("c", Crypto.publicKey(clientSecret).b64u()); put("e", Crypto.publicKey(ephSecret).b64u())
         }.toString())
         val hi = AppJson.parseToJsonElement(nextText(s)).jsonObject
-        if (hi.str("t") == "upgrade") throw RelayException(UPGRADE, denied = true)
+        if (hi.str("t") == "upgrade") throw RelayException(UPGRADE, denied = true, upgrade = true)
         val hostEph = hi.str("e").takeIf { hi.str("t") == "hi" } ?: throw RelayException("电脑的握手消息不对")
         val sealed = SealedChannel(Crypto.clientKeys(clientSecret, ephSecret, config.hostKey.fromB64u(), hostEph.fromB64u()))
         s.ws.send(sealed.seal(buildJsonObject {
@@ -190,7 +226,7 @@ class Tunnel(val config: RelayConfig, private val deviceName: String) {
         }.toString()))
         val answer = AppJson.parseToJsonElement(sealed.open(nextText(s))).jsonObject
         when (answer.str("t")) {
-            "welcome" -> channel = sealed
+            "welcome" -> return sealed
             "denied" -> throw RelayException(answer.str("reason") ?: "电脑拒绝了连接", denied = true)
             else -> throw RelayException("电脑的回应不对")
         }
@@ -213,6 +249,8 @@ class Tunnel(val config: RelayConfig, private val deviceName: String) {
     }
 
     private fun frame(msg: JsonObject) {
+        probe?.cancel()
+        probe = null
         val id = msg.str("id") ?: return
         val p = pending[id] ?: return
         when (msg.str("t")) {
@@ -244,6 +282,11 @@ class Tunnel(val config: RelayConfig, private val deviceName: String) {
 
     private fun teardown(error: RelayException) {
         generation++
+        handshakeResult?.completeExceptionally(error)
+        handshakeResult = null
+        probe?.cancel()
+        probe = null
+        via = null
         val old = socket
         socket = null
         channel = null
@@ -260,7 +303,7 @@ class Tunnel(val config: RelayConfig, private val deviceName: String) {
         withContext(ctx) {
             val s = socket
             val c = channel
-            if (s == null || c == null || !s.ws.send(c.seal(frame.toString()))) throw RelayException(DISCONNECTED)
+            if (s == null || c == null || frame.str("id") !in pending || !s.ws.send(c.seal(frame.toString()))) throw RelayException(DISCONNECTED)
         }
     }
 
@@ -307,7 +350,6 @@ class Tunnel(val config: RelayConfig, private val deviceName: String) {
     fun reset() { scope.launch { teardown(RelayException(DISCONNECTED)) } }
 
     companion object {
-        // 心跳由电脑端每 25 秒发一次；手机侧按「多久没动静」判断断线，不另设 ping
         private val http = OkHttpClient.Builder().connectTimeout(12, TimeUnit.SECONDS).readTimeout(0, TimeUnit.SECONDS).build()
         private val shared = HashMap<RelayConfig, Tunnel>()
 

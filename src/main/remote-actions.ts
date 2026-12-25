@@ -164,7 +164,24 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
       const limit = Number(body.limit ?? 200)
       return { sessionId: body.sessionId, limit: Number.isFinite(limit) ? Math.min(500, Math.max(1, Math.floor(limit))) : 200, ...(typeof body.before === 'string' ? { before: body.before } : {}) }
     },
-    run: (ctx, args) => ctx.handlers.history(args.sessionId, args.limit ?? 200, args.before, ctx.sequence)
+    run: async (ctx, args) => {
+      // 在读历史前固定范围，读期间刚结束的新任务不能被旧页面标为已读。
+      const unread = ctx.device && !args.before ? ctx.handlers.unreadRuns?.(args.sessionId).slice(-64) : undefined
+      const result = await ctx.handlers.history(args.sessionId, args.limit ?? 200, args.before, ctx.sequence)
+      if (unread?.length && result.ok && isRecord(result.data)) return { ok: true, data: { ...result.data, unreadRunIds: unread } }
+      return result
+    }
+  },
+  'session.seen': {
+    paired: true,
+    parse: body => withSession(body, Array.isArray(body.runIds) && body.runIds.length <= 64 && body.runIds.every(id => validText(id, 200))
+      ? { runIds: body.runIds as string[] } : 'Invalid run ids'),
+    run: ({ handlers }, { sessionId, runIds }) => {
+      if (!handlers.unreadRuns || !handlers.markRunSeen) return unsupported()
+      const current = new Set(handlers.unreadRuns(sessionId))
+      for (const id of new Set(runIds)) if (current.has(id)) handlers.markRunSeen(id)
+      return { ok: true, data: {} }
+    }
   },
   'session.subagents': sessionRead((h) => h.subagents),
   'session.jobs': sessionRead((h) => h.jobs),

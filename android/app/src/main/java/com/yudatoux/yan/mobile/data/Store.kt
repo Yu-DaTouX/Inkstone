@@ -7,6 +7,10 @@ import com.yudatoux.yan.mobile.core.AppJson
 import com.yudatoux.yan.mobile.core.Connection
 import java.io.File
 import java.security.KeyStore
+import java.security.MessageDigest
+import com.yudatoux.yan.mobile.core.b64u
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -15,9 +19,12 @@ import javax.crypto.spec.GCMParameterSpec
 /** 配对记录里有设备令牌和私钥：用系统 Keystore 里导不出来的密钥加密后落盘。其余偏好明文存 */
 class Store(context: Context) {
     private val file = File(context.filesDir, "connections.bin")
+    private val root = File(context.noBackupFilesDir, "remote-v1")
+    private val io = Dispatchers.IO.limitedParallelism(1)
+    private val retired = mutableSetOf<String>()
     private val prefs = context.getSharedPreferences("inkstone", Context.MODE_PRIVATE)
 
-    private fun key(): SecretKey {
+    @Synchronized private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
@@ -43,6 +50,48 @@ class Store(context: Context) {
         val next = File(file.parentFile, "connections.tmp")
         next.writeBytes(cipher.iv + cipher.doFinal(AppJson.encodeToString(list).toByteArray()))
         check(next.renameTo(file)) { "配对记录没存上，请检查手机存储空间" }
+    }
+
+    private fun digest(name: String) = MessageDigest.getInstance("SHA-256").digest(name.toByteArray()).b64u()
+
+    // 同一设备的读、改、写串行；撤销后到达的旧请求不得重新创建缓存。
+    suspend fun <T> local(owner: String, operation: Local.() -> T): T = withContext(io) {
+        check(owner !in retired) { "配对已移除" }
+        Local(File(root, digest(owner))).operation()
+    }
+
+    suspend fun forget(owner: String) = withContext(io) {
+        retired.add(owner)
+        File(root, digest(owner)).deleteRecursively()
+    }
+
+    inner class Local(private val dir: File) {
+        private fun path(kind: String, sid: String) = File(dir, kind + "-" + digest(sid))
+        private fun aad(f: File) = (dir.name + "/" + f.name).toByteArray()
+        fun remove(kind: String, sid: String) { path(kind, sid).delete() }
+
+        fun read(kind: String, sid: String): String? {
+            val f = path(kind, sid)
+            if (!f.exists()) return null
+            val raw = f.readBytes()
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, raw, 0, IV))
+            cipher.updateAAD(aad(f))
+            return cipher.doFinal(raw, IV, raw.size - IV).decodeToString()
+        }
+
+        fun write(kind: String, sid: String, text: String, limit: Int) {
+            dir.mkdirs()
+            val f = path(kind, sid)
+            val tmp = File(dir, "pending.tmp")
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, key())
+            cipher.updateAAD(aad(f))
+            tmp.writeBytes(cipher.iv + cipher.doFinal(text.toByteArray()))
+            check(tmp.renameTo(f)) { "本地保存失败，请检查手机存储空间" }
+            dir.listFiles()?.filter { it.name.startsWith("$kind-") && it != f }
+                ?.sortedByDescending { it.lastModified() }?.drop(limit - 1)?.forEach { it.delete() }
+        }
     }
 
     var activeId: String?

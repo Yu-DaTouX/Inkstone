@@ -332,7 +332,6 @@ export class RemoteWebPush {
     if (!entries.length) return
 
     const fetchFn: WebPushFetch = this.opts.fetchImpl ?? ((input, init) => fetch(input, init))
-    const payloadBytes = Buffer.from(JSON.stringify(notice), 'utf8')
     let changed = false
 
     await Promise.all(entries.map(async ([deviceId, subscription]) => {
@@ -340,6 +339,7 @@ export class RemoteWebPush {
       const timer = setTimeout(() => controller.abort(), PUSH_TIMEOUT_MS)
       timer.unref?.()
       try {
+        const payloadBytes = Buffer.from(JSON.stringify({ ...notice, deviceId }), 'utf8')
         const body = encryptWebPushPayload(subscription, payloadBytes)
         const authorization = createVapidAuthorization(subscription.endpoint, data.vapid)
         const res = await fetchFn(subscription.endpoint, {
