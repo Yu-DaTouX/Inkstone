@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactElement } from 'react'
 import type { PiRuntimePrefs, QueueMode } from '../../../../../shared/ipc'
+import { suggestionInks } from '../../../../../shared/suggestion-ink'
+import '../../suggestion-ink.css'
 import { effectiveAutoArchiveDays } from '../../../../../shared/session-archive'
 import { useI18n } from '../../../i18n'
 import { useStore } from '../../../state/store'
@@ -190,20 +192,36 @@ export function SessionSettings(): ReactElement {
             }
             subOpen={promptSuggestions}
             sub={
-              <SettingsSubLine
-                settingId="session-prompt-suggestions-local"
-                label={text.sessionPromptSuggestionsLocal}
-                description={text.sessionPromptSuggestionsLocalDesc}
-                control={
-                  <SettingsSwitch
-                    label={text.sessionPromptSuggestionsLocal}
-                    checked={promptSuggestionsLocal}
-                    disabled={!promptSuggestions}
-                    onChange={(on) => void patchSettings({ promptSuggestionsLocal: on })}
-                    testId="v3-session-prompt-suggestions-local"
-                  />
-                }
-              />
+              <>
+                <SettingsSubLine
+                  settingId="session-suggestion-ink"
+                  label={text.sessionSuggestionInk}
+                  control={
+                    <div className="suggestion-ink-picker" role="radiogroup" aria-label={text.sessionSuggestionInk}>
+                      {suggestionInks.map(color => {
+                        const name = text[`ink_${color}`]
+                        return <input key={color} type="radio" name="suggestion-ink" data-suggestion-ink={color} aria-label={name} title={name}
+                          checked={(settings?.suggestionInk ?? 'green') === color} disabled={!promptSuggestions}
+                          onChange={() => void patchSettings({ suggestionInk: color })} />
+                      })}
+                    </div>
+                  }
+                />
+                <SettingsSubLine
+                  settingId="session-prompt-suggestions-local"
+                  label={text.sessionPromptSuggestionsLocal}
+                  description={text.sessionPromptSuggestionsLocalDesc}
+                  control={
+                    <SettingsSwitch
+                      label={text.sessionPromptSuggestionsLocal}
+                      checked={promptSuggestionsLocal}
+                      disabled={!promptSuggestions}
+                      onChange={(on) => void patchSettings({ promptSuggestionsLocal: on })}
+                      testId="v3-session-prompt-suggestions-local"
+                    />
+                  }
+                />
+              </>
             }
           />
           <SettingsLine

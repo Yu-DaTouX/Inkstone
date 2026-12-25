@@ -37,6 +37,7 @@ const CASES = {
   'question-cards': { probe: 'scripts/probe/question-cards.js', delay: 9000, cost: 0 },
   'settings-motion': { probe: 'scripts/probe/settings-motion.js', delay: 9000, cost: 0 },
   subscription: { probe: 'scripts/probe/subscription.js', delay: 9000, cost: 0 },
+  'prompt-suggestion': { probe: 'scripts/probe/prompt-suggestion.js', delay: 9000, cost: 0 },
   sound: { probe: 'scripts/probe/sound.js', delay: 9000, cost: 0 },
   hotkeys: { probe: 'scripts/probe/hotkeys.js', delay: 9000, cost: 0, keys: 'ctrl+shift+p,ctrl+p,shift+tab' },
   browserframes: { probe: 'scripts/probe/browser-frames.js', delay: 9000, cost: 0, usesBoundaryServer: true, budget: 90000 },

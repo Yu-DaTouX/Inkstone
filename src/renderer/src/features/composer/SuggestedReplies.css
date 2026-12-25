@@ -1,0 +1,66 @@
+@layer features {
+  .composer-v3:has(> .suggested-replies[data-pointed]) {
+    padding-block-start: var(--s-32);
+  }
+  .suggested-replies {
+    display: flex;
+    position: relative;
+    gap: var(--s-8);
+    margin: 0 var(--composer-bleed) var(--s-12);
+    min-width: 0;
+  }
+  .suggested-replies button {
+    display: flex;
+    gap: var(--s-8);
+    align-items: center;
+    padding: var(--s-8) var(--s-12);
+    border: 1px solid var(--line2);
+    border-radius: 999px;
+    color: var(--fg);
+    background: var(--bg);
+    min-width: 0;
+    font: inherit;
+    font-weight: 550;
+    cursor: pointer;
+  }
+  .suggested-replies button:is(:hover, :focus-visible) {
+    border-color: var(--suggestion-ink);
+    background: color-mix(in srgb, var(--suggestion-ink) 7%, var(--bg));
+  }
+  .suggested-replies button svg {
+    aspect-ratio: 1;
+    flex: none;
+    width: 1.3em;
+    background: var(--fg);
+    border-radius: 50%;
+    fill: none;
+    stroke: var(--bg);
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .suggested-replies span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  svg.reply-ink {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+    fill: color-mix(in srgb, var(--suggestion-ink) 26%, transparent);
+  }
+  .reply-pointer {
+    stroke: var(--suggestion-ink);
+    fill: none;
+    stroke-width: 3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    opacity: 0;
+  }
+  .reply-ink[data-hover] .reply-pointer { opacity: 1; }
+  @media (prefers-reduced-motion: no-preference) {
+    .reply-ink path:not(.reply-pointer) { animation: reply-sweep 400ms ease-out; }
+    .reply-pointer { transition: opacity var(--dur-2); }
+  }
+  @keyframes reply-sweep { from { clip-path: inset(0 100% 0 0) fill-box; } to { clip-path: inset(0) fill-box; } }
+}

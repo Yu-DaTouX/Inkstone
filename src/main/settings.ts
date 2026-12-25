@@ -25,6 +25,7 @@ import { setThinkingDisplayMode } from '../shared/thinking-display'
 import { isTranslateTarget } from '../shared/translate'
 import { normalizeAutoCompactTokens } from '../shared/context-limits'
 import { normalizeAutoArchiveDays } from '../shared/session-archive'
+import { normalizeSuggestionInk } from '../shared/suggestion-ink'
 import { normalizeUsageCurrency } from '../shared/currency'
 import { migratePopups } from '../shared/attention-policy'
 import { FONT_UI_DEFAULT, FONT_UI_MAX, FONT_UI_MIN, sanitizeFontCodePreset, sanitizeFontList, sanitizeFontName, sanitizeFontSize, sanitizeFontUiPreset, sanitizeComposerHeight, sanitizeStreamWidth, sanitizeGlassOpacity, sanitizeSessionBarOpacity, sanitizeWindowGlass, sanitizeWindowGlassOpacity, sanitizeWindowGradient, sanitizeContrast, sanitizePanelMotion, sanitizeDarkStyle } from '../shared/appearance'
@@ -303,6 +304,7 @@ function sanitizeSettings(parsed: Partial<AppSettings>): AppSettings {
   const legacyWrapUpOff = (settings as { wrapUpCard?: unknown }).wrapUpCard === false
   settings.promptSuggestions = settings.promptSuggestions === false || (settings.promptSuggestions === undefined && legacyWrapUpOff) ? false : undefined
   settings.promptSuggestionsLocal = settings.promptSuggestionsLocal === true ? true : undefined
+  settings.suggestionInk = normalizeSuggestionInk(settings.suggestionInk)
   delete (settings as { wrapUpCard?: unknown }).wrapUpCard
   settings.asciiBackground = settings.asciiBackground === false ? false : undefined
   settings.autoCompactTokens = normalizeAutoCompactTokens(settings.autoCompactTokens)
@@ -470,7 +472,7 @@ function cleanAllowRoots(value: unknown): string[] {
   return [...new Set(roots)].slice(0, 30)
 }
 
-const RENDERER_SETTINGS_KEYS = new Set<string>(['apiKeyFailover','accountFailover','lastMainModel','modelFavorites','modelHidden','modelProviderOrder','cwd','theme','themeFollowSystem','darkStyle','timeFormat','renderMath','diffIgnoreWhitespace','titleInstructions','lang','recentCwds','projectNames','projects','providerBudgets','rightPanelOpen','alwaysOnTop','closeAction','uiScale','profile','codemode','asciiBackground','guardOutsideWrites','permissionMode','checkpointsEnabled','userAddressEnabled','sendKey','queuePlacement','responseDetail','density','sound','subagentNotify','streamLoopAutoContinue','quotaAutoResume','subscriptionSchedule','subagentHistoryPrune','promptSuggestions','promptSuggestionsLocal','workspaceTiles','streamPlanCard','smoothText','frictionRecorder','telemetry','usageCurrency','remoteAccess','keepAwakeWhileWorking','keepAwakeOnBattery','visualAnswers','autoCompactTokens','fontUi','fontUiCustom','fontCode','fontCodeCustom','fontSizeUi','streamWidth','composerHeight','reduceMotion','glassOpacity','sessionBarOpacity','windowGlass','windowGlassOpacity','windowGradient','contrast','codeWrap','panelMotionMs','sidebarLayout','cloneDir','autoArchiveDays','voiceInput','shortcutOverrides','browserSearchEngine','browserZoom','linkOpenTarget','nativeWebSearch','sessionSpeeds','compressArchivedSessions','thinkingDisplay','translateService','translateTarget','translateModel'])
+const RENDERER_SETTINGS_KEYS = new Set<string>(['apiKeyFailover','accountFailover','lastMainModel','modelFavorites','modelHidden','modelProviderOrder','cwd','theme','themeFollowSystem','darkStyle','timeFormat','renderMath','diffIgnoreWhitespace','titleInstructions','lang','recentCwds','projectNames','projects','providerBudgets','rightPanelOpen','alwaysOnTop','closeAction','uiScale','profile','codemode','asciiBackground','guardOutsideWrites','permissionMode','checkpointsEnabled','userAddressEnabled','sendKey','queuePlacement','responseDetail','density','sound','subagentNotify','streamLoopAutoContinue','quotaAutoResume','subscriptionSchedule','subagentHistoryPrune','promptSuggestions','promptSuggestionsLocal','suggestionInk','workspaceTiles','streamPlanCard','smoothText','frictionRecorder','telemetry','usageCurrency','remoteAccess','keepAwakeWhileWorking','keepAwakeOnBattery','visualAnswers','autoCompactTokens','fontUi','fontUiCustom','fontCode','fontCodeCustom','fontSizeUi','streamWidth','composerHeight','reduceMotion','glassOpacity','sessionBarOpacity','windowGlass','windowGlassOpacity','windowGradient','contrast','codeWrap','panelMotionMs','sidebarLayout','cloneDir','autoArchiveDays','voiceInput','shortcutOverrides','browserSearchEngine','browserZoom','linkOpenTarget','nativeWebSearch','sessionSpeeds','compressArchivedSessions','thinkingDisplay','translateService','translateTarget','translateModel'])
 export function validateRendererSettingsPatch(value: unknown): Partial<AppSettings> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(pick('设置补丁必须是对象', 'The settings patch must be an object'))
   for (const key of Object.keys(value)) if (!RENDERER_SETTINGS_KEYS.has(key) || ['__proto__','constructor','prototype'].includes(key)) throw new Error(pick(`不允许修改设置项：${key}`, `Changing this setting is not allowed: ${key}`))
@@ -550,6 +552,7 @@ async function applyPatch(patch: Partial<AppSettings>): Promise<AppSettings> {
   if ('closeAction' in patch) next.closeAction = sanitizeCloseAction(next.closeAction)
   if ('visualAnswers' in patch) next.visualAnswers = next.visualAnswers === false ? false : undefined
   if ('promptSuggestions' in patch) next.promptSuggestions = next.promptSuggestions === false ? false : undefined
+  if ('suggestionInk' in patch) next.suggestionInk = normalizeSuggestionInk(next.suggestionInk)
   if ('promptSuggestionsLocal' in patch) next.promptSuggestionsLocal = next.promptSuggestionsLocal === true ? true : undefined
   if ('autoCompactTokens' in patch) next.autoCompactTokens = normalizeAutoCompactTokens(next.autoCompactTokens)
   if ('fontUi' in patch) next.fontUi = sanitizeFontUiPreset(next.fontUi)

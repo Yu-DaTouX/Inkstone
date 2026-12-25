@@ -19,6 +19,7 @@ import { liveToolGlowId } from './tool-run-model'
 import { showsThinkingAside, showsThinkingInline } from './transcript-view-model'
 import { ToolExpansionScope, TranscriptViewScope, useAsideFit, useToolExpansion } from './use-tool-run'
 import { toolExpansion } from './tool-expansion'
+import { PROMPT_SUGGESTION_STATUS_KEY, replyPair } from '../composer/prompt-suggestion'
 import { useTranscriptView } from '../../state/transcript-view'
 import { approvalCallIds } from './tool-run-model'
 import { MessageImage } from './Image'
@@ -330,6 +331,7 @@ function AssistantTurnView({ turn: rawTurn, streaming, readOnly, sessionId, rewi
   })
   const compactionToolId = useStore((s) => compactionSpot === null || compactionSpot === COMPACTION_AT_END ? null : (scopedMessages ?? s.messages).find((message) => message.id === compactionSpot)?.toolCalls?.at(-1)?.id ?? null)
   const approvals = useStore((s) => streaming ? s.approvals : undefined)
+  const choiceStatus = useStore(s => tail && !readOnly && !streaming && s.settings?.promptSuggestions !== false && !s.peekedSessionId && !s.approvals.length && !s.approvalReviews.length && !s.uiRequests.length ? s.statuses[PROMPT_SUGGESTION_STATUS_KEY] : undefined)
   const approvalIds = approvals ? approvalCallIds(approvals, turn.tools, sessionId) : undefined
   const promoted = turn.response?.hasTools ? (turn.responseParts?.length ? turn.responseParts : [turn.response]) : []
   const commentary = promoted.length ? [...turn.commentary, ...promoted] : turn.commentary
@@ -350,7 +352,8 @@ function AssistantTurnView({ turn: rawTurn, streaming, readOnly, sessionId, rewi
   // 被后台通知切开的前几段没有自己的最终回复，等整段 run 结束后也各自收起。
   const folded = (runEnded ? !!split?.reply : runSettled) && !keepUnfolded && !inline && !split?.tail.length && !failuresAlert && hasFoldableWork(processSegs)
   const turnElapsedMs = sourceTurn.elapsedMs ?? spanMs
-  const decision = !streaming && answer !== undefined && split?.reply && !split.tail.length &&
+  const withChoices = !!replyPair(choiceStatus, split?.reply?.response?.text ?? turn.response?.text)
+  const decision = !withChoices && !streaming && answer !== undefined && split?.reply && !split.tail.length &&
     !sourceTurn.model?.startsWith('antigravity/') ? splitDecision(split.reply.response?.text ?? '') : null
   const tailSegments = split ? split.tail.map(strip) : []
   const inlineArtifactIds = processSegs.length && !folded ? inlineProcessArtifactIds(processSegs, { foldThinking: view !== 'thinking', hasTail: tailSegments.length > 0 }) : null
@@ -364,7 +367,7 @@ function AssistantTurnView({ turn: rawTurn, streaming, readOnly, sessionId, rewi
 
   return (
     <TranscriptViewScope.Provider value={view}>
-      <article className={`v3-msg assistant ${streaming ? 'streaming' : ''}`} data-turn-id={turn.id} data-tail={tail ? '' : undefined} data-tools={turn.tools.length} data-transcript-view={view} data-aside={asideThinking ? '' : undefined} data-aside-fit={asideThinking && asideFits ? '' : undefined}>
+      <article className={`v3-msg assistant ${streaming ? 'streaming' : ''}`} data-turn-id={turn.id} data-tail={tail ? '' : undefined} data-choice-source={withChoices ? '' : undefined} data-tools={turn.tools.length} data-transcript-view={view} data-aside={asideThinking ? '' : undefined} data-aside-fit={asideThinking && asideFits ? '' : undefined}>
         {asideThinking ? <ThinkingAside text={asideThinking} ms={sourceTurn.thinkingMs} live={sourceTurn.thinkingLive} stacked={!asideFits} /> : null}
         <WebSearchTurnProvider tools={turn.tools}>
         <div className="v3-assistant-body">

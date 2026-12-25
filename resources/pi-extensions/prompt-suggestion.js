@@ -46,9 +46,11 @@ const PREDICT_RULES = [
   'Start with the latest user goal and what actually changed. Prefer the next unfinished step they asked for, then an answer supported by their stated preferences, then a concrete follow-up on the result. A repeated pattern in this conversation can break a tie.',
   'Look for a specific opening even after a correction, failure, or complete answer. If a reported bug was diagnosed but not fixed, they may ask to fix it. If they wanted to inspect a design and only got a description, they may ask to see it. If a statistic changed, they may ask what caused the change. Use these patterns only when grounded in this exchange.',
   'When several wordings or actions serve the same goal, pick the shortest useful next step they share. When distinct intents compete, choose the best supported one and lower the score. A plausible follow-up need not be certain or more likely than all alternatives combined.',
+  'Return only NONE when the user explicitly asks for just the answer or no follow-up and the request is fulfilled. A related trivia question is not an unfinished goal.',
   'Use NONE if there is no concrete lead, the user is only waiting for work already in progress, the answer depends on unknown private information, or the topic is sensitive or harmful. Never invent a decision or consent. Do not infer a commit, merge, push or release just because work is done. A prediction is never authorization.',
-  'Match the user’s language and tone. One short sentence, preferably under 20 words or CJK characters. Do not echo the last request or the assistant’s question, redo completed work, introduce a new goal, give alternatives, narrate, thank, praise, or start with ! or /.',
-  'Output one plain line: message | integer from 0 to 100 estimating the chance of that intent. Use a moderate score for a grounded but uncertain guess, not NONE. Example format: 先看看预览 | 45. If abstaining, output only NONE.'
+  'Match the user’s language and tone. One short sentence, preferably under 20 words or CJK characters. Do not echo the last request or the assistant’s question, redo completed work, introduce a new goal, narrate, thank, praise, or start with ! or /.',
+  'First line: message | integer from 0 to 100 estimating the chance of that intent. Use a moderate score for a grounded but uncertain guess, not NONE. Example format: 先看看预览 | 45. If abstaining, output only NONE.',
+  'Only when the reply presents a concrete decision with two distinct safe alternatives, add one JSON line: {"choices":["short user reply A","short user reply B"],"quote":"exact question from the assistant reply","target":null}. Use the exchange language. Keep the alternatives in their original order, one per side of the question. A label and its explanation are the same option, not two choices. Make each self-contained, under 30 words or CJK characters. Never offer authorizations, destructive actions or commands. Copy a unique, contiguous plain-text phrase (4–160 characters). Set target to 0 or 1 only if that choice is clearly recommended; otherwise null. No fences.'
 ].join('\n')
 
 const isGpt = (model) => /^gpt-/.test(model.id) && (RESPONSES_APIS.has(model.api) || COMPLETIONS_APIS.has(model.api))
@@ -137,6 +139,31 @@ export function cleanSuggestion(text, lastUser = '', reply = '') {
   if (ASSISTANT_VOICE.test(plain) || SEVERAL.test(plain) || (PRAISE_ONLY.test(plain) && !PLAIN_YES.test(plain))) return ''
   if (NARRATES.test(unwrapped) || wordCount(unwrapped) > SUGGESTION_MAX_WORDS) return ''
   return unwrapped
+}
+
+function choiceStatus(raw, lastUser, reply) {
+  const lines = raw.trim().split(/\r?\n/)
+  if (lines.length !== 2 || lines[1].length > 1200) return null
+  try {
+    const { choices, quote: phrase, target } = JSON.parse(lines[1])
+    if (!Array.isArray(choices) || choices.length !== 2 || typeof phrase !== 'string' || phrase.length < 4 || phrase.length > 160) return null
+    // 模型可能按可见文字引用整句而漏掉 Markdown 标记；只接受唯一精确匹配，不做模糊定位。
+    let quote = phrase
+    if (!reply.includes(phrase)) {
+      const matches = reply.slice(-REPLY_MAX_CHARS).split(/\r?\n/).map(line => line.trim()).filter(line => line.length <= 160 && line.replace(/(\*\*|__|~~|`)(.+?)\1/g, '$2') === phrase)
+      if (matches.length !== 1) return null
+      quote = matches[0]
+    }
+    if (reply.indexOf(quote) !== reply.lastIndexOf(quote) || isCredentialLike(quote)) return null
+    const pair = choices.map(value => typeof value === 'string' && value.length <= 120 && !/[\r\n\u202a-\u202e\u2066-\u2069]/.test(value) ? cleanSuggestion(value, lastUser, reply) : '')
+    if (!pair.every(Boolean) || compact(pair[0]) === compact(pair[1])) return null
+    // “保持现状，五项都展开，还是只展开异常项”中的前两段不是两个选项。
+    const sides = quote.split(/还是|或者|\s+or\s+/i).map(compact)
+    if (sides.length === 2 && sides.some((side, i) => pair.every(value => side.includes(compact(value)) && !sides[1 - i].includes(compact(value))))) return null
+    return 'pair:' + JSON.stringify({ choices: pair, quote, target: target === 0 || target === 1 ? target : null })
+  } catch {
+    return null
+  }
 }
 
 export function lowerReasoning(api, payload, model) {
@@ -364,12 +391,14 @@ export function createPromptSuggestion({ enabled = suggestionsEnabled, localEnab
     job.policy.failures = 0
     job.policy.failureSkips = 0
     if (Array.isArray(response.content) && response.content.some(block => block?.type === 'toolCall')) return finish(job, 'tool_call')
-    const guess = parseSuggestion(textOf(response.content))
+    const raw = textOf(response.content)
+    const guess = parseSuggestion(raw)
     if (/^none\.?$/i.test(guess.text)) return finish(job, 'none')
     if (guess.chance === null) return finish(job, 'invalid')
     if (guess.chance < SUGGESTION_MIN_CHANCE) return finish(job, 'low_confidence')
     job.text = cleanSuggestion(guess.text, lastUser, job.reply)
     if (!job.text) return finish(job, 'filtered')
+    job.text = choiceStatus(raw, lastUser, job.reply) ?? job.text
     if (job.confirmed) publish(job, ctx)
   }
 

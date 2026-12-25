@@ -763,6 +763,7 @@ export interface AppSettings {
   subagentHistoryPrune?: boolean
   promptSuggestions?: boolean
   promptSuggestionsLocal?: boolean
+  suggestionInk?: import('./suggestion-ink').SuggestionInk
   workspaceTiles?: boolean
   streamPlanCard?: boolean
   smoothText?: boolean

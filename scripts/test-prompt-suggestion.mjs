@@ -439,6 +439,39 @@ try {
   const out = join(dir, 'composer-suggestion.mjs')
   await build({ entryPoints: ['src/renderer/src/features/composer/prompt-suggestion.ts'], outfile: out, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' })
   const ui = await import(pathToFileURL(out).href)
+  const quote = '要不要把通过的项目折叠起来？'
+  const choices = ['全部展开', '只展开异常项']
+  const pair = { choices, quote, target: 1 }
+  for (const extra of [pair, { ...pair, target: 9 }, { ...pair, quote: '不存在的原句' }, { ...pair, choices: ['全部展开', '全部展开！'] }, { ...pair, choices: ['/new', '继续'] }, { ...pair, choices: ['验证码是123456', '继续'] }, { ...pair, choices: ['继续', 'a\nb'] }]) {
+    const raw = `只展开异常项 | 72\n${JSON.stringify(extra)}`
+    const h = harness({ completeImpl: () => ({ stopReason: 'stop', content: [{ type: 'text', text: raw }] }) })
+    h.request()
+    h.end(quote)
+    await settle()
+    const status = h.statuses.at(-1)?.[1]
+    const result = ui.replyPair(status, quote)
+    ok(h.calls.length === 1 && (extra.choices === choices && extra.quote === quote ? result?.choices[1] === choices[1] && result.target === (extra.target === 1 ? 1 : null) : status === '只展开异常项'), '预测只调用一次，非法选项回落到单句、非法指向不画箭头')
+    ok(!ui.replyPair(status, '另一轮回复'), '不把旧建议配给新回复')
+  }
+  ok(!ui.replyPair('pair:{', quote), '截断的结构化状态不展示')
+  {
+    const quote = '保持现状，五项都展开，还是只展开异常项？'
+    const raw = `保持现状 | 60\n${JSON.stringify({ quote, choices: ['五项都展开', '保持现状'], target: null })}`
+    const h = harness({ completeImpl: () => ({ stopReason: 'stop', content: [{ type: 'text', text: raw }] }) })
+    h.request()
+    h.end(quote)
+    await settle()
+    ok(h.statuses.at(-1)?.[1] === '保持现状', '同侧的标签和解释不能拆成两个不同选择')
+  }
+  for (const [source, expected] of [['保存为 `JPEG` 还是 `PNG`？', true], ['保存为 `JPEG` 还是 `PNG`？\n保存为 **JPEG** 还是 **PNG**？', false]]) {
+    const raw = `保存 PNG | 60\n${JSON.stringify({ choices: ['保存 JPEG', '保存 PNG'], quote: '保存为 JPEG 还是 PNG？', target: null })}`
+    const h = harness({ completeImpl: () => ({ stopReason: 'stop', content: [{ type: 'text', text: raw }] }) })
+    h.request()
+    h.end(source)
+    await settle()
+    const result = ui.replyPair(h.statuses.at(-1)?.[1], source)
+    ok(expected ? result?.quote === source : !result, '省略 Markdown 的整句引用只接受唯一匹配')
+  }
   ok(ui.PROMPT_SUGGESTION_STATUS_KEY === SUGGESTION_STATUS_KEY, '\u8f93\u5165\u6846\u548c\u6269\u5c55\u7528\u540c\u4e00\u4e2a\u72b6\u6001\u952e')
   const view = { suggestion: '\u63d0\u4ea4\u5427', dismissed: null, enabled: true, running: false, answering: false, value: '', attachmentCount: 0 }
   ok(ui.visibleSuggestion(view) === '\u63d0\u4ea4\u5427', '\u8f93\u5165\u6846\u7a7a\u7740\u65f6\u663e\u793a\u5efa\u8bae')

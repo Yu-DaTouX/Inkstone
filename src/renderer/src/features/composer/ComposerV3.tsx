@@ -25,7 +25,8 @@ import { AskDock } from '../session/AskDock'
 import { useQueueEditor } from './use-queue-editor'
 import { composerFormField, composerQuestion, noteComposerText, useComposerFormPicks, useComposerQuestionTitle } from '../session/question-composer'
 import { usePastedTextAttach } from './use-pasted-text'
-import { PROMPT_SUGGESTION_STATUS_KEY, suggestionKeyAction, takesOutsideTab, visibleSuggestion } from './prompt-suggestion'
+import { SuggestedReplies } from './SuggestedReplies'
+import { PROMPT_SUGGESTION_STATUS_KEY, replyPair, suggestionKeyAction, takesOutsideTab, visibleSuggestion } from './prompt-suggestion'
 import { ComposerVoiceButton } from '../../t3/components/chat/ComposerVoiceButton'
 import { setComposerEditorHandle } from '../../t3/components/chat/composerEventScope'
 import { useAttachmentAdapter } from '../../t3/adapters/composer-attachments'
@@ -444,7 +445,9 @@ export function ComposerV3(): JSX.Element {
     if (!suggestionStatus) setDismissedSuggestion(null)
   }, [suggestionStatus])
   const lastUser = useStore((s) => s.statuses[PROMPT_SUGGESTION_STATUS_KEY] ? s.messages.findLast((m) => m.role === 'user')?.text : undefined)
-  const suggestion = visibleSuggestion({
+  const pairBlocked = useStore((s) => !!(s.peekedSessionId || s.approvals.length || s.approvalReviews.length || s.uiRequests.length))
+  const latest = useStore((s) => s.statuses[PROMPT_SUGGESTION_STATUS_KEY]?.startsWith('pair:') ? s.messages.findLast(m => m.role === 'user' || m.role === 'assistant') : undefined)
+  const visible = visibleSuggestion({
     suggestion: suggestionStatus,
     lastUser,
     dismissed: dismissedSuggestion,
@@ -455,6 +458,8 @@ export function ComposerV3(): JSX.Element {
     attachmentCount: attachments.count,
     composing
   })
+  const pair = useMemo(() => !editing && !pairBlocked && latest?.role === 'assistant' ? replyPair(visible ?? undefined, latest.text) : null, [editing, pairBlocked, latest, visible])
+  const suggestion = visible?.startsWith('pair:') ? null : visible
   const suggestionRef = useRef(suggestion)
   suggestionRef.current = suggestion
   useEffect(() => {
@@ -758,6 +763,14 @@ export function ComposerV3(): JSX.Element {
 
   return (
     <div className="composer-v3" data-answering={answering !== null || undefined} data-queue-editing={!!editing || undefined} ref={rootRef} data-testid="composer-v3" data-session-quote-drop data-quote-label={t('composer.quoteDrop')}>
+      {pair && <SuggestedReplies pair={pair} onChoose={async (text, edit) => {
+        const state = useStore.getState()
+        if (state.session?.sessionId !== sessionId || state.statuses[PROMPT_SUGGESTION_STATUS_KEY] !== visible || state.peekedSessionId) return
+        if (edit) {
+          setValue(draft => appendBlock(draft, text))
+          requestAnimationFrame(() => editorRef.current?.focus({ preventScroll: true }))
+        } else if (await state.send(text)) setDismissedSuggestion(visible)
+      }} />}
       <PendingModelChange />
       <ComposerFrame
         editor={editor}

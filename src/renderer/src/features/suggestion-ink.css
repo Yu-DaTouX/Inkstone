@@ -1,0 +1,20 @@
+@layer features {
+  [data-suggestion-ink='green'] { --suggestion-ink: var(--ok); }
+  [data-suggestion-ink='amber'] { --suggestion-ink: oklch(77% 0.16 79); }
+  [data-suggestion-ink='blue'] { --suggestion-ink: oklch(68% 0.16 245); }
+  [data-suggestion-ink='purple'] { --suggestion-ink: oklch(68% 0.18 301); }
+  [data-suggestion-ink='pink'] { --suggestion-ink: oklch(70% 0.18 355); }
+  .suggestion-ink-picker { display: flex; gap: var(--s-8); flex-wrap: wrap; }
+  .suggestion-ink-picker input[type='radio'] {
+    appearance: none;
+    width: var(--s-24);
+    height: var(--s-24);
+    margin: 0;
+    background: var(--suggestion-ink);
+    border: 2px solid var(--bg);
+    border-radius: 50%;
+    cursor: pointer;
+  }
+  .suggestion-ink-picker input:checked { outline: 2px solid var(--suggestion-ink); }
+  .suggestion-ink-picker input:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+}
