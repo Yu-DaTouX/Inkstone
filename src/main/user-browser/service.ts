@@ -12,10 +12,18 @@ export interface UserBrowserStartOptions {
   register: boolean
 }
 
+export type UserBrowserDiagnosticCode =
+  | 'READY'
+  | 'EXTENSION_NOT_INSTALLED'
+  | 'EXTENSION_AWAY'
+  | 'EXTENSION_OUTDATED'
+
 export interface UserBrowserStatus {
   running: boolean
   extensionDir: string
   connections: BridgeConnectionInfo[]
+  diagnosticCode: UserBrowserDiagnosticCode
+  diagnosticHint: string
 }
 
 const BROWSERS = new Set<BridgeBrowser>(['chrome', 'edge', 'firefox'])
@@ -38,11 +46,13 @@ export class UserBrowserService {
   readonly server = new BrowserBridgeServer()
   private readonly sessions = new Map<string, UserBrowserSession>()
   private running = false
+  private everConnected = false
   private extensionTarget = ''
   private readonly reloadRequested = new Set<string>()
 
   constructor() {
     this.server.on('connection', (connection) => {
+      this.everConnected = true
       const info = connection.info
       if (info.revision >= 2 && info.revision < BRIDGE_REVISION && info.browser !== 'firefox') {
         const key = `${info.browser}\u0000${info.extensionId}\u0000${info.instanceId}`
@@ -80,7 +90,13 @@ export class UserBrowserService {
   }
 
   status(): UserBrowserStatus {
-    return { running: this.running, extensionDir: this.extensionTarget, connections: this.server.connections().map((connection) => connection.info) }
+    const connections = this.server.connections().map((connection) => connection.info)
+    const diag = diagnoseUserBrowserConnections(connections, {
+      everConnected: this.everConnected,
+      extensionDir: this.extensionTarget,
+      minRevision: MIN_BRIDGE_REVISION
+    })
+    return { running: this.running, extensionDir: this.extensionTarget, connections, ...diag }
   }
 
   extensionDir(): string {
@@ -107,10 +123,12 @@ export class UserBrowserService {
     const wanted = browser?.trim().toLowerCase()
     if (wanted && !BROWSERS.has(wanted as BridgeBrowser)) throw new UserBrowserError('invalid_browser', `--browser 只接受 chrome、edge 或 firefox，收到 ${browser}`)
     if (!connections.length) {
-      throw new UserBrowserError(
-        'user_browser_not_connected',
-        `没有连上的用户浏览器。请用户在自己的浏览器里装好「砚 · 浏览器连接」扩展并保持浏览器打开：Chrome / Edge 打开扩展管理页（chrome://extensions 或 edge://extensions），开启开发者模式，「加载已解压的扩展」选 ${this.extensionTarget}；已装过旧版的，在扩展管理页点一次重新加载。Firefox（140 及以上）把 ${join(this.extensionTarget, 'firefox.xpi')} 拖进火狐窗口安装。装好后再 connect-user。`
-      )
+      const diag = diagnoseUserBrowserConnections([], {
+        everConnected: this.everConnected,
+        extensionDir: this.extensionTarget,
+        minRevision: MIN_BRIDGE_REVISION
+      })
+      throw new UserBrowserError('user_browser_not_connected', `[${diag.diagnosticCode}] ${diag.diagnosticHint}`)
     }
     const candidates = wanted ? connections.filter((connection) => connection.info.browser === wanted) : connections
     if (!candidates.length) {
@@ -142,6 +160,33 @@ export class UserBrowserService {
 
   hostFor(sessionId: string): UserBrowserSession | undefined {
     return this.sessions.get(sessionId)
+  }
+}
+
+export function diagnoseUserBrowserConnections(
+  connections: readonly Pick<BridgeConnectionInfo, 'revision' | 'browser'>[],
+  options: { everConnected: boolean; extensionDir: string; minRevision?: number }
+): { diagnosticCode: UserBrowserDiagnosticCode; diagnosticHint: string } {
+  const minRev = options.minRevision ?? MIN_BRIDGE_REVISION
+  if (connections.length > 0) {
+    const ready = connections.some((c) => c.revision >= minRev)
+    if (ready) {
+      return { diagnosticCode: 'READY', diagnosticHint: '用户浏览器扩展已就绪。' }
+    }
+    return {
+      diagnosticCode: 'EXTENSION_OUTDATED',
+      diagnosticHint: `检测到旧版「砚 · 浏览器连接」扩展（需要修订 ${minRev}+）。请在扩展管理页点击一次重新加载，或从 ${options.extensionDir} 重新加载后再重试。`
+    }
+  }
+  if (options.everConnected) {
+    return {
+      diagnosticCode: 'EXTENSION_AWAY',
+      diagnosticHint: '此前已连上「砚 · 浏览器连接」扩展，但当前浏览器可能已关闭或休眠。请重新打开浏览器（或在扩展页点一次刷新）后再 connect-user。'
+    }
+  }
+  return {
+    diagnosticCode: 'EXTENSION_NOT_INSTALLED',
+    diagnosticHint: `没有连上的用户浏览器。请用户在自己的浏览器里装好「砚 · 浏览器连接」扩展并保持浏览器打开：Chrome / Edge 打开扩展管理页（chrome://extensions 或 edge://extensions），开启开发者模式，「加载已解压的扩展」选 ${options.extensionDir}；已装过旧版的，在扩展管理页点一次重新加载。Firefox（140 及以上）把 ${join(options.extensionDir, 'firefox.xpi')} 拖进火狐窗口安装。装好后再 connect-user。`
   }
 }
 

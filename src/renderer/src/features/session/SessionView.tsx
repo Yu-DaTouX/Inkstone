@@ -34,7 +34,7 @@ import {
   type BranchPagerModel,
   type BranchPagerRequest
 } from './branch-pager-model'
-import { countUserMessages, mergeApprovalLogCached, withoutImageNotices } from './effective-messages'
+import { countUserMessages, mergeApprovalLogCached, withoutImageNotices, withoutRedundantReplies } from './effective-messages'
 import { decisionOutcomes, turnAnswers } from './turn-outcome'
 import { messageEntrySignature } from './turn-lines'
 import type { BranchPagerBinding } from './BranchPager'
@@ -162,7 +162,7 @@ function useSessionContent(source: SessionViewSource, view: ReturnType<typeof se
     [messages, submittingMessages, ownsSubmission, questionLog, questionLogSession, approvalLog, approvalLogSession, view.key, session]
   )
   const userCount = useMemo(() => countUserMessages(effectiveMessages), [effectiveMessages])
-  const visibleMessages = useMemo(() => withoutImageNotices(effectiveMessages), [effectiveMessages])
+  const visibleMessages = useMemo(() => withoutRedundantReplies(withoutImageNotices(effectiveMessages)), [effectiveMessages])
   const projectedMessages = useMemo(() => withoutWrapUpMessages(visibleMessages), [visibleMessages])
   const turns = useMemo(() => projectTurns(projectedMessages, streamingId), [projectedMessages, streamingId, projectTurns])
   const answers = useMemo(() => turnAnswers(turns), [turns])
