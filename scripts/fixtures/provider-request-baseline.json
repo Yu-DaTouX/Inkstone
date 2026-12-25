@@ -1,11 +1,11 @@
 {
  "completions": [
   "request 5794 b92dc83a69911250940db80b :: POST /v1/chat/completions tools=read|bash|edit|write|web_search parallel=true user_saw=model,messages,stream,prompt_cache_key,prompt_cache_retention,stream_options,store,max_completion_tokens,tools,parallel_tool_calls",
-  "request 8294 dbff0872e331694c8d24e628 :: POST /v1/chat/completions tools=read|bash|edit|write|web_search parallel=true tool_choice=\"none\"",
+  "request 8667 1308bb144b9a67f4b5d0ef42 :: POST /v1/chat/completions tools=read|bash|edit|write|web_search parallel=true tool_choice=\"none\"",
   "status 60 dd5c3263611ae76d904e223b :: {\"key\":\"inkstone_prompt_suggestion\",\"text\":\"Fixture reply.\"}",
   "status 48 f34952322388417544fb0a30 :: {\"key\":\"inkstone_prompt_suggestion\",\"text\":null}",
   "request 5899 b398e5feb83f68942e498781 :: POST /v1/chat/completions tools=read|bash|edit|write|web_search parallel=true user_saw=model,messages,stream,prompt_cache_key,prompt_cache_retention,stream_options,store,max_completion_tokens,tools,parallel_tool_calls",
-  "request 8399 3607fb95dcd961d02f3d0d40 :: POST /v1/chat/completions tools=read|bash|edit|write|web_search parallel=true tool_choice=\"none\"",
+  "request 8772 d0d990a38ce481f05ca6d8af :: POST /v1/chat/completions tools=read|bash|edit|write|web_search parallel=true tool_choice=\"none\"",
   "status 60 dd5c3263611ae76d904e223b :: {\"key\":\"inkstone_prompt_suggestion\",\"text\":\"Fixture reply.\"}",
   "request 9641 dbd135532c00959ba524b7e6 :: POST /v1/chat/completions tools=read|bash|edit|write|web_search parallel=true user_saw=model,messages,stream,prompt_cache_key,prompt_cache_retention,stream_options,store,max_completion_tokens,tools,parallel_tool_calls",
   "compact 62 ef33b5a7723ef8a5c8a5970c :: {\"success\":true,\"path\":\"prefix\",\"fastError\":null,\"error\":null}"
@@ -17,32 +17,32 @@
   "request 5794 b92dc83a69911250940db80b :: POST /v1/chat/completions tools=read|bash|edit|write|web_search parallel=true user_saw=model,messages,stream,prompt_cache_key,prompt_cache_retention,stream_options,store,max_completion_tokens,tools,parallel_tool_calls",
   "diagnostic 152 1dc2127b7ef34d4d7fa55b31 :: [Inkstone/provider-error] {\"provider\":\"fixture\",\"api\":\"openai-completions\",\"model\":\"model\",\"event\":\"http_error\",\"status\":400,\"requestId\":\"req_rejected\"}",
   "request 5804 9ec49a2c6f8fabd9fc10ed28 :: POST /v1/chat/completions tools=read|bash|edit|write|web_search user_saw=model,messages,stream,prompt_cache_key,prompt_cache_retention,stream_options,store,max_completion_tokens,tools",
-  "request 8324 3b684b85d2e85c8325a55001 :: POST /v1/chat/completions tools=read|bash|edit|write|web_search tool_choice=\"none\"",
+  "request 8697 631aab75cc9d20dd1afebd3b :: POST /v1/chat/completions tools=read|bash|edit|write|web_search tool_choice=\"none\"",
   "status 60 dd5c3263611ae76d904e223b :: {\"key\":\"inkstone_prompt_suggestion\",\"text\":\"Fixture reply.\"}",
   "status 48 f34952322388417544fb0a30 :: {\"key\":\"inkstone_prompt_suggestion\",\"text\":null}",
   "request 5911 774f3b3469fa2ee0824da683 :: POST /v1/chat/completions tools=read|bash|edit|write|web_search user_saw=model,messages,stream,prompt_cache_key,prompt_cache_retention,stream_options,store,max_completion_tokens,tools",
-  "request 8431 ef2d3a81da19787da5d164d8 :: POST /v1/chat/completions tools=read|bash|edit|write|web_search tool_choice=\"none\"",
+  "request 8804 3183253b76ce88a0594ee34e :: POST /v1/chat/completions tools=read|bash|edit|write|web_search tool_choice=\"none\"",
   "status 60 dd5c3263611ae76d904e223b :: {\"key\":\"inkstone_prompt_suggestion\",\"text\":\"Fixture reply.\"}",
   "entry 174 01df5f5a83d24004663e431b :: {\"customType\":\"inkstone-provider-error\",\"data\":{\"provider\":\"fixture\",\"api\":\"openai-completions\",\"model\":\"model\",\"event\":\"http_error\",\"status\":400,\"requestId\":\"r"
  ],
  "responses-reasoning": [
   "request 5838 95a44071615e9c60bcd5f2dd :: POST /v1/responses tools=read|bash|edit|write|web_search parallel=true reasoning={\"effort\":\"medium\",\"summary\":\"auto\"} user_saw=model,input,stream,prompt_cache_key,prompt_cache_retention,prompt_cache_options,store,max_output_tokens,tools,reasoning,include,parallel_tool_calls",
-  "request 8349 3dc7c317591007fec6f41f50 :: POST /v1/responses tools=read|bash|edit|write|web_search parallel=true tool_choice=\"none\" reasoning={\"effort\":\"low\",\"summary\":\"auto\"}",
+  "request 8722 d6dde42b0cb5cf6347d6f229 :: POST /v1/responses tools=read|bash|edit|write|web_search parallel=true tool_choice=\"none\" reasoning={\"effort\":\"low\",\"summary\":\"auto\"}",
   "status 60 dd5c3263611ae76d904e223b :: {\"key\":\"inkstone_prompt_suggestion\",\"text\":\"Fixture reply.\"}",
   "status 48 f34952322388417544fb0a30 :: {\"key\":\"inkstone_prompt_suggestion\",\"text\":null}",
   "request 6055 160237667bfb4d002c5baa24 :: POST /v1/responses tools=read|bash|edit|write|web_search parallel=true reasoning={\"effort\":\"medium\",\"summary\":\"auto\"} user_saw=model,input,stream,prompt_cache_key,prompt_cache_retention,prompt_cache_options,store,max_output_tokens,tools,reasoning,include,parallel_tool_calls",
-  "request 8566 e0bd0f40473c789087128d7a :: POST /v1/responses tools=read|bash|edit|write|web_search parallel=true tool_choice=\"none\" reasoning={\"effort\":\"low\",\"summary\":\"auto\"}",
+  "request 8939 38a3692be6f04be343c87c02 :: POST /v1/responses tools=read|bash|edit|write|web_search parallel=true tool_choice=\"none\" reasoning={\"effort\":\"low\",\"summary\":\"auto\"}",
   "status 60 dd5c3263611ae76d904e223b :: {\"key\":\"inkstone_prompt_suggestion\",\"text\":\"Fixture reply.\"}",
   "request 9828 914af95f9cff2957ffe6d820 :: POST /v1/responses tools=read|bash|edit|write|web_search parallel=true reasoning={\"effort\":\"medium\",\"summary\":\"auto\"} user_saw=model,input,stream,prompt_cache_key,prompt_cache_retention,prompt_cache_options,store,max_output_tokens,tools,reasoning,include,parallel_tool_calls",
   "compact 62 ef33b5a7723ef8a5c8a5970c :: {\"success\":true,\"path\":\"prefix\",\"fastError\":null,\"error\":null}"
  ],
  "anthropic-updates": [
   "request 5842 34988bca3574be0adca0a79e :: POST /v1/messages?beta=true tools=read|bash|edit|write|web_search thinking={\"type\":\"enabled\",\"budget_tokens\":8192,\"display\":\"updates\"} user_saw=model,messages,max_tokens,stream,betas,system,tools,thinking",
-  "request 8388 d35f4474ecce99fbc4d4be47 :: POST /v1/messages?beta=true tools=read|bash|edit|write|web_search thinking={\"type\":\"enabled\",\"budget_tokens\":8192,\"display\":\"updates\"}",
+  "request 8761 1ef9ecc1518a31d3403b1367 :: POST /v1/messages?beta=true tools=read|bash|edit|write|web_search thinking={\"type\":\"enabled\",\"budget_tokens\":8192,\"display\":\"updates\"}",
   "status 60 dd5c3263611ae76d904e223b :: {\"key\":\"inkstone_prompt_suggestion\",\"text\":\"Fixture reply.\"}",
   "status 48 f34952322388417544fb0a30 :: {\"key\":\"inkstone_prompt_suggestion\",\"text\":null}",
   "request 5972 b0c1309855b47331c455c44b :: POST /v1/messages?beta=true tools=read|bash|edit|write|web_search thinking={\"type\":\"enabled\",\"budget_tokens\":8192,\"display\":\"updates\"} user_saw=model,messages,max_tokens,stream,betas,system,tools,thinking",
-  "request 8518 d039dec39419e3ca0e707238 :: POST /v1/messages?beta=true tools=read|bash|edit|write|web_search thinking={\"type\":\"enabled\",\"budget_tokens\":8192,\"display\":\"updates\"}",
+  "request 8891 3ee4ef232c4cd39fa92241fe :: POST /v1/messages?beta=true tools=read|bash|edit|write|web_search thinking={\"type\":\"enabled\",\"budget_tokens\":8192,\"display\":\"updates\"}",
   "status 60 dd5c3263611ae76d904e223b :: {\"key\":\"inkstone_prompt_suggestion\",\"text\":\"Fixture reply.\"}",
   "request 9711 1a08d3d3363f22a2b96c1e38 :: POST /v1/messages?beta=true tools=read|bash|edit|write|web_search thinking={\"type\":\"enabled\",\"budget_tokens\":8192,\"display\":\"updates\"} user_saw=model,messages,max_tokens,stream,betas,system,tools,thinking",
   "compact 62 ef33b5a7723ef8a5c8a5970c :: {\"success\":true,\"path\":\"prefix\",\"fastError\":null,\"error\":null}"
@@ -59,23 +59,23 @@
  ],
  "anthropic-oauth-search": [
   "request 5705 4fdfc84ec41114da14961fdd :: POST /v1/messages?beta=true tools=read|bash|edit|write|web_search:web_search_20250305 thinking={\"type\":\"enabled\",\"budget_tokens\":8192,\"display\":\"summarized\"} user_saw=model,messages,max_tokens,stream,betas,system,tools,thinking",
-  "request 8251 cfe5e3ed3dabf79faae4844d :: POST /v1/messages?beta=true tools=read|bash|edit|write|web_search:web_search_20250305 thinking={\"type\":\"enabled\",\"budget_tokens\":8192,\"display\":\"summarized\"}",
+  "request 8624 8cf0a43c2e54c8eb3f89b022 :: POST /v1/messages?beta=true tools=read|bash|edit|write|web_search:web_search_20250305 thinking={\"type\":\"enabled\",\"budget_tokens\":8192,\"display\":\"summarized\"}",
   "status 60 dd5c3263611ae76d904e223b :: {\"key\":\"inkstone_prompt_suggestion\",\"text\":\"Fixture reply.\"}",
   "request 9444 1a62ed586c92a966b2c65298 :: POST /v1/messages?beta=true tools=read|bash|edit|write|web_search:web_search_20250305 thinking={\"type\":\"enabled\",\"budget_tokens\":8192,\"display\":\"summarized\"} user_saw=model,messages,max_tokens,stream,betas,system,tools,thinking",
   "compact 62 ef33b5a7723ef8a5c8a5970c :: {\"success\":true,\"path\":\"prefix\",\"fastError\":null,\"error\":null}"
  ],
  "anthropic-oauth-search-off": [
   "request 5829 2e64f48067a3bcec564786d1 :: POST /v1/messages?beta=true tools=read|bash|edit|write|web_search thinking={\"type\":\"disabled\"} user_saw=model,messages,max_tokens,stream,system,tools,thinking",
-  "request 8381 d8278bd9058cf13fcc040830 :: POST /v1/messages?beta=true tools=read|bash|edit|write|web_search thinking={\"type\":\"disabled\"}",
+  "request 8754 79cd8e76c8611cee5ac2418f :: POST /v1/messages?beta=true tools=read|bash|edit|write|web_search thinking={\"type\":\"disabled\"}",
   "status 60 dd5c3263611ae76d904e223b :: {\"key\":\"inkstone_prompt_suggestion\",\"text\":\"Fixture reply.\"}"
  ],
  "codex-fast-search": [
   "request 6057 85bf18978880ca665676994a :: POST /codex/responses tools=read|bash|edit|write|web_search service_tier=priority parallel=true tool_choice=\"auto\" reasoning={\"effort\":\"medium\",\"summary\":\"auto\"} user_saw=model,store,stream,input,text,include,prompt_cache_key,tool_choice,parallel_tool_calls,max_output_tokens,tools,reasoning,service_tier",
-  "request 8562 b13ab069bf20ce492a7c83d7 :: POST /codex/responses tools=read|bash|edit|write|web_search service_tier=priority parallel=true tool_choice=\"none\" reasoning={\"effort\":\"low\",\"summary\":\"auto\"}",
+  "request 8935 b262a94b5b802a779928b790 :: POST /codex/responses tools=read|bash|edit|write|web_search service_tier=priority parallel=true tool_choice=\"none\" reasoning={\"effort\":\"low\",\"summary\":\"auto\"}",
   "status 60 dd5c3263611ae76d904e223b :: {\"key\":\"inkstone_prompt_suggestion\",\"text\":\"Fixture reply.\"}",
   "status 48 f34952322388417544fb0a30 :: {\"key\":\"inkstone_prompt_suggestion\",\"text\":null}",
   "request 6274 2e58f811504955ce579aebf2 :: POST /codex/responses tools=read|bash|edit|write|web_search service_tier=priority parallel=true tool_choice=\"auto\" reasoning={\"effort\":\"medium\",\"summary\":\"auto\"} user_saw=model,store,stream,input,text,include,prompt_cache_key,tool_choice,parallel_tool_calls,max_output_tokens,tools,reasoning,service_tier",
-  "request 8779 70b8496d51ab3bbb00da0265 :: POST /codex/responses tools=read|bash|edit|write|web_search service_tier=priority parallel=true tool_choice=\"none\" reasoning={\"effort\":\"low\",\"summary\":\"auto\"}",
+  "request 9152 b7a752b7bb2115288fdd57ca :: POST /codex/responses tools=read|bash|edit|write|web_search service_tier=priority parallel=true tool_choice=\"none\" reasoning={\"effort\":\"low\",\"summary\":\"auto\"}",
   "status 60 dd5c3263611ae76d904e223b :: {\"key\":\"inkstone_prompt_suggestion\",\"text\":\"Fixture reply.\"}",
   "request 0 e3b0c44298fc1c149afbf4c8 :: GET /codex/responses unparsed",
   "request 10047 cfc85c754debab2f26dcb272 :: POST /codex/responses tools=read|bash|edit|write|web_search service_tier=priority parallel=true tool_choice=\"auto\" reasoning={\"effort\":\"medium\",\"summary\":\"auto\"} user_saw=model,store,stream,input,text,include,prompt_cache_key,tool_choice,parallel_tool_calls,max_output_tokens,tools,reasoning,service_tier",
@@ -83,18 +83,18 @@
  ],
  "anthropic-oauth-search-updates": [
   "request 5703 271177d4ac68e8a5a589721c :: POST /v1/messages?beta=true tools=read|bash|edit|write|web_search:web_search_20250305 thinking={\"type\":\"enabled\",\"budget_tokens\":14976,\"display\":\"updates\"} user_saw=model,messages,max_tokens,stream,betas,system,tools,thinking",
-  "request 8250 7a90969db829e8ae85aca233 :: POST /v1/messages?beta=true tools=read|bash|edit|write|web_search:web_search_20250305 thinking={\"type\":\"enabled\",\"budget_tokens\":14976,\"display\":\"updates\"}",
+  "request 8623 082487ece4987ca11efdd38b :: POST /v1/messages?beta=true tools=read|bash|edit|write|web_search:web_search_20250305 thinking={\"type\":\"enabled\",\"budget_tokens\":14976,\"display\":\"updates\"}",
   "status 60 dd5c3263611ae76d904e223b :: {\"key\":\"inkstone_prompt_suggestion\",\"text\":\"Fixture reply.\"}",
   "status 48 f34952322388417544fb0a30 :: {\"key\":\"inkstone_prompt_suggestion\",\"text\":null}",
   "request 5833 97b5e164cf7a05273714f6bb :: POST /v1/messages?beta=true tools=read|bash|edit|write|web_search:web_search_20250305 thinking={\"type\":\"enabled\",\"budget_tokens\":14976,\"display\":\"updates\"} user_saw=model,messages,max_tokens,stream,betas,system,tools,thinking",
-  "request 8380 c3ef4b9fadf57e2ccb6de1b2 :: POST /v1/messages?beta=true tools=read|bash|edit|write|web_search:web_search_20250305 thinking={\"type\":\"enabled\",\"budget_tokens\":14976,\"display\":\"updates\"}",
+  "request 8753 d08512dc31bda1f5ac2a7f04 :: POST /v1/messages?beta=true tools=read|bash|edit|write|web_search:web_search_20250305 thinking={\"type\":\"enabled\",\"budget_tokens\":14976,\"display\":\"updates\"}",
   "status 60 dd5c3263611ae76d904e223b :: {\"key\":\"inkstone_prompt_suggestion\",\"text\":\"Fixture reply.\"}",
   "request 9572 86127785ced84b2879304010 :: POST /v1/messages?beta=true tools=read|bash|edit|write|web_search:web_search_20250305 thinking={\"type\":\"enabled\",\"budget_tokens\":14976,\"display\":\"updates\"} user_saw=model,messages,max_tokens,stream,betas,system,tools,thinking",
   "compact 62 ef33b5a7723ef8a5c8a5970c :: {\"success\":true,\"path\":\"prefix\",\"fastError\":null,\"error\":null}"
  ],
  "codex-plain": [
   "request 6186 35e29b7ea5236a56f433eb43 :: POST /codex/responses tools=read|bash|edit|write|web_search parallel=true tool_choice=\"auto\" reasoning={\"effort\":\"medium\",\"summary\":\"auto\"} user_saw=model,store,stream,input,text,include,prompt_cache_key,tool_choice,parallel_tool_calls,max_output_tokens,tools,reasoning",
-  "request 8704 3bc2136d03caa7d837896662 :: POST /codex/responses tools=read|bash|edit|write|web_search parallel=true tool_choice=\"none\" reasoning={\"effort\":\"low\",\"summary\":\"auto\"}",
+  "request 9077 6c0556195dc524f98da88287 :: POST /codex/responses tools=read|bash|edit|write|web_search parallel=true tool_choice=\"none\" reasoning={\"effort\":\"low\",\"summary\":\"auto\"}",
   "status 60 dd5c3263611ae76d904e223b :: {\"key\":\"inkstone_prompt_suggestion\",\"text\":\"Fixture reply.\"}"
  ],
  "subagent-load-set": [

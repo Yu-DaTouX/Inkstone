@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { selectedPiRuntime } from './lib/pi-runtime-location.mjs'
+import { SUGGESTION_MARKER } from '../resources/pi-extensions/prompt-suggestion.js'
 
 const REPO = resolve(import.meta.dirname, '..')
 const BASELINE = join(REPO, 'scripts', 'fixtures', 'provider-request-baseline.json')
@@ -125,7 +126,7 @@ async function startServer() {
         res.end(JSON.stringify(rejected.error))
         return
       }
-      answer((req.url ?? '').split('?')[0], res, raw.includes('for how likely their next message is'))
+      answer((req.url ?? '').split('?')[0], res, raw.includes(SUGGESTION_MARKER))
     })
   })
   await new Promise((done) => server.listen(0, '127.0.0.1', done))
