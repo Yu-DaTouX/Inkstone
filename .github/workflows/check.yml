@@ -44,9 +44,9 @@ jobs:
             bundled-skills-contract test-isolation \
             danger-block danger-critical danger-guard danger-guard-quoted danger-guard-r04 danger-guard-vault \
             approval-feedback approval-ledger approval-log-corrupt approval-receipts approval-targets approval-terminal-grant approval-timed \
-            guard-roots turns turn-model turn-outcome-title-text turn-timing session-items ipc-contract ipc-error \
-            host-message host-ownership host-tools tool-image-previews tool-push-slim tool-run-model tool-title \
-            subagent-brief subagent-memory app-update app-update-startup update-auto-backup purge-data-protection; do
+            guard-roots turns turn-suite turn-timing session-items ipc-contract ipc-error \
+            host-message host-ownership host-tools tool-suite tool-run-model tool-title \
+            subagent-brief subagent-memory app-update app-update-startup update-auto-backup purge-suite; do
             echo "::group::$name"
             node "scripts/test-$name.mjs"
             echo "::endgroup::"
