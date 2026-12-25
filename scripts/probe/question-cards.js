@@ -1,0 +1,70 @@
+;(async () => {
+  const { byTestId: q, checkLines, until } = window.__yanProbe
+  const out = []
+  const check = checkLines(out, true)
+  const store = window.__yanStore
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
+  if (!check(await until(() => store.getState().session && q('composer-v3'), 5000), '会话与输入框就绪')) return out.join('\n')
+  const { messages, uiRequests, uiCollapsed } = store.getState()
+  const time = Date.now()
+  const history = () => q('v3-question-receipt') || q('v3-question-history')
+  const request = {
+    id: 'fixture-layout', method: 'input', title: '哪些内容需要放进周报？', timeout: 300000,
+    form: [{ name: 'sections', kind: 'multi', label: '可选择多项，也可以在下方补充', options: [
+      { label: '本周进展', description: '整理已经完成的工作和关键结果' },
+      { label: '待解决的问题', description: '列出目前的阻碍，以及需要协调的资源' },
+      { label: '下周计划', description: '按优先级排列接下来的任务' }
+    ] }]
+  }
+  try {
+    store.setState({ uiCollapsed: false, messages: [
+      { id: 'qa-user', role: 'user', text: '帮我整理一份项目周报。', timestamp: time - 5000 },
+      { id: 'qa-response', role: 'assistant', timestamp: time - 4000, text: '', toolCalls: [{
+        id: 'qa-answered', name: 'question', status: 'done', startedAt: time - 4000, endedAt: time - 2000,
+        args: { question: '周报主要给谁看？', options: ['项目组成员', '管理层', '外部客户'] }, details: { answer: '项目组成员' }
+      }] }
+    ], uiRequests: [request] })
+    const options = () => document.querySelectorAll('.v3-qoption')
+    if (!check(await until(() => options().length === 3 && q('composer-answer-submit'), 4000), '多选题与主输入框联动')) return out.join('\n')
+    options()[0].click()
+    options()[2].click()
+    const chosen = () => document.querySelectorAll('.v3-qoption[aria-pressed=true]').length
+    check(await until(() => chosen() === 2 && !q('composer-answer-submit').disabled, 2000), '多选后提交可用')
+    check([...options()].every(el => el.scrollWidth <= el.clientWidth + 1), '说明和快捷键不溢出')
+    q('v3-question-toggle').click()
+    check(await until(() => q('v3-question-body').hidden, 1500), '收起问题')
+    q('v3-question-toggle').click()
+    check(await until(() => !q('v3-question-body').hidden && chosen() === 2, 1500), '重新展开保留已选项')
+    if (check(await until(history, 2500), '问答记录已渲染')) {
+      history().querySelector('button').click()
+      check(await until(() => history().querySelector('[data-chosen]')?.textContent.includes('项目组成员'), 2000), '展开记录标明原回答')
+    }
+    await wait(1200)
+    store.setState({ uiRequests: [{ id: 'fixture-format', method: 'select', title: '希望用哪种格式交付？', options: ['Markdown 文档', 'Word 文档', '直接在对话中展示'] }] })
+    check(await until(() => q('v3-question-option-2') && !options().length, 2000), '直接作答题与多选题切换')
+    await wait(600)
+    const title = '希望用哪种格式交付？'
+    store.setState({ uiRequests: [{
+      id: 'fixture-single', method: 'input', title, message: title,
+      form: [{ name: 'format', kind: 'choice', label: title, options: [
+        { label: 'Markdown 文档', description: '适合放进项目仓库，方便后续修改' },
+        { label: 'Word 文档', description: '保留排版，方便分享和批注' },
+        { label: '直接在对话中展示', description: '不生成文件，直接查看内容' }
+      ] }]
+    }] })
+    if (check(await until(() => options().length === 3 && options()[0].dataset.kind === 'choice', 2500), '显示单选表单')) {
+      check(!q('v3-question-body').querySelector('.v3-qmsg, .v3-qfield-label'), '单选标题与题干相同时只显示一次')
+      const ready = () => !q('composer-answer-submit').disabled
+      options()[0].click()
+      check(await until(() => chosen() === 1 && ready(), 1500), '单选后可以提交')
+      options()[1].click()
+      check(await until(() => chosen() === 1 && options()[1].getAttribute('aria-pressed') === 'true', 1500), '改选时只保留新选项')
+      await wait(1300)
+      options()[1].click()
+      check(await until(() => !chosen() && !ready(), 1500), '再点取消，空回答不可提交')
+    }
+  } finally {
+    store.setState({ messages, uiRequests, uiCollapsed })
+  }
+  return out.join('\n')
+})()

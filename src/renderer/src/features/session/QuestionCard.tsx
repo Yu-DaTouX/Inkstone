@@ -279,13 +279,13 @@ function PanelBody({ req, fallbackStart, collapsed, setCollapsed, page, onPrev, 
       {collapsed ? <div className="v3-qmini">{t('q.collapsed', { n: page.total })}</div> : null}
       {(
         <div className="v3-qbody" data-testid="v3-question-body" hidden={collapsed}>
-          {req.message && !promoted ? <div className="v3-qmsg">{req.message}</div> : null}
+          {req.message && req.message.trim() !== title.trim() ? <div className="v3-qmsg">{req.message}</div> : null}
 
           {req.form?.length ? (
             <QuestionForm
               draftId={reqId}
               fields={req.form as QuestionField[]}
-              question={req.message}
+              question={req.message || title}
               busy={busy}
               submitLabel={page.total > 1 ? t('q.next') : t('q.submit')}
               onSubmit={(json) => answer({ value: json })}

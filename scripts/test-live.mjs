@@ -34,6 +34,7 @@ const modelForCase = (fallback) =>
   USE_LOCAL_TEST_MODEL && fallback && !/nonexistent|route-probe/i.test(fallback) ? TEST_MODEL : (fallback ?? TEST_MODEL)
 
 const CASES = {
+  'question-cards': { probe: 'scripts/probe/question-cards.js', delay: 9000, cost: 0 },
   'settings-motion': { probe: 'scripts/probe/settings-motion.js', delay: 9000, cost: 0 },
   sound: { probe: 'scripts/probe/sound.js', delay: 9000, cost: 0 },
   hotkeys: { probe: 'scripts/probe/hotkeys.js', delay: 9000, cost: 0, keys: 'ctrl+shift+p,ctrl+p,shift+tab' },

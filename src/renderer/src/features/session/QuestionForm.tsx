@@ -174,8 +174,10 @@ export function QuestionForm({ draftId, fields, question, busy, submitLabel, onS
                           onClick={() => flip(f, o.label)}
                         >
                           <span className="v3-qcheck" aria-hidden>{on && f.kind === 'multi' ? <CheckIcon size={10} /> : null}</span>
-                          <span className="v3-qoption-label">{o.label}</span>
-                          {o.description ? <span className="v3-qoption-desc">{o.description}</span> : null}
+                          <span className="v3-qoption-copy">
+                            <span className="v3-qoption-label">{o.label}</span>
+                            {o.description ? <span className="v3-qoption-desc">{o.description}</span> : null}
+                          </span>
                           {viaComposer && i < 9 ? <Kbd className="v3-qoption-n" aria-hidden>{i + 1}</Kbd> : null}
                         </button>
                       )

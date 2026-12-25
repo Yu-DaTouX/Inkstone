@@ -39,7 +39,7 @@ function QuestionRow({ call, testId }: { call: UIToolCall; testId: string }): JS
       <CollapsibleHeader
         className="v3-step-head"
         size="compact"
-        chevron="none"
+        chevron="end"
         rowHover
         icon={<Icon name={model.state === 'failed' ? 'warn' : 'message'} size={13} />}
         accessory={at ? <CardTime at={at} className="v3-qrow-time" /> : undefined}
@@ -47,6 +47,7 @@ function QuestionRow({ call, testId }: { call: UIToolCall; testId: string }): JS
         <span className="v3-step-line v3-qrow-line" title={first}>
           <span className="v3-qrow-q">{open ? tt('questionLabel') : first.replace(/\s+/g, ' ')}</span>
           {more > 0 ? <span className="v3-qrow-more">{tt('questionMore', { n: more })}</span> : null}
+          {answered && preview && !open ? <span className="v3-qrow-separator" aria-hidden>→</span> : null}
           {preview ? <span className="v3-qrow-a" data-answered={answered || undefined}>{preview}</span> : null}
         </span>
       </CollapsibleHeader>

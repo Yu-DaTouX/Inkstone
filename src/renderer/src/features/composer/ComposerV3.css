@@ -38,9 +38,25 @@
     font-size: 0.625rem;
     font-variant-numeric: tabular-nums;
   }
-  .composer-v3[data-answering] [data-chat-composer-surface] {
-    outline: 1px solid color-mix(in oklab, var(--ask-t) 60%, transparent);
+  .composer-v3 [data-chat-composer-surface] {
+    outline: 1px solid transparent;
     outline-offset: -1px;
+    transition: outline-color var(--dur-2) var(--ease-glide), background-color var(--dur-1);
+  }
+  .composer-v3 [data-chat-composer-surface]:has(.composer-text:focus) {
+    outline-color: color-mix(in srgb, var(--accent) 38%, transparent);
+  }
+  .composer-v3[data-answering] [data-chat-composer-surface] {
+    outline-color: color-mix(in srgb, var(--ask-t) 60%, transparent);
+  }
+  .composer-v3[data-answering] [data-chat-composer-surface]:has(.composer-text:focus) {
+    outline-color: var(--ask-t);
+  }
+  .composer-v3[data-answering] .t3-answer:enabled {
+    animation: composer-answer-ready var(--dur-3) var(--ease-overshoot);
+  }
+  @keyframes composer-answer-ready {
+    from { scale: .94; }
   }
   .composer-v3[data-answering] .composer-text[data-placeholder-visible='true'][data-placeholder]::before {
     color: var(--ask-t);
