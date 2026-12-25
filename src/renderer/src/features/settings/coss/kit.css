@@ -1,4 +1,38 @@
 @layer features {
+  .settings-reveal {
+    display: grid;
+    grid-template-rows: minmax(0, 0fr);
+    transition: grid-template-rows var(--dur-2) var(--ease-snap);
+  }
+
+  :root[data-motion-hold] :is(.settings-reveal, .settings-reveal > div) {
+    transition: none;
+  }
+
+  .settings-reveal[data-open] {
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .settings-reveal > div {
+    overflow: hidden;
+    opacity: 0;
+    transition: opacity var(--dur-2);
+  }
+
+  .settings-reveal[data-open] > div {
+    opacity: 1;
+    overflow: visible;
+    transition: opacity var(--dur-2), overflow 0s var(--dur-2) allow-discrete;
+  }
+
+  [data-setting-row]:not([data-peek]) {
+    transition: background-color var(--dur-1);
+  }
+
+  [data-setting-row]:not([data-peek]):has(:focus-visible) {
+    background-color: color-mix(in srgb, var(--accent) 5%, transparent);
+  }
+
   /* 填充型控件（输入、下拉、分段、滑块）占 240px 控件列；只有开关、按钮、键帽这类紧凑控件时，
      控件列按内容宽，说明列拿到剩余宽度，避免说明被挤出孤字。 */
   .settings-line__grid {

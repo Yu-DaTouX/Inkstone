@@ -57,7 +57,7 @@ export function SettingsCard({
   )
 }
 
-/** 展开收起的容器：高度与内容透明度同步线性变化、进出对称；收起时 inert；展开完才放开裁剪，搜索高亮能伸出子选项一点。
+/** 展开收起的容器：高度与内容透明度同步变化；收起时 inert；展开完才放开裁剪，搜索高亮能伸出子选项一点。
  *  搜索定位到里面的设置项时临时展开（不改父开关），换一次搜索或父项开合后照常收起。 */
 export function SettingsReveal({ open, children }: { open: boolean; children: ReactNode }): ReactElement {
   const inner = useRef<HTMLDivElement>(null)
@@ -72,13 +72,13 @@ export function SettingsReveal({ open, children }: { open: boolean; children: Re
   const shown = open || (peekRevision > 0 && reveal?.revision === peekRevision)
   return (
     <div
-      className="grid grid-rows-[0fr] transition-[grid-template-rows] duration-(--dur-2) ease-linear data-open:grid-rows-[1fr] [&>*]:opacity-0 [&>*]:transition-opacity [&>*]:duration-(--dur-2) [&>*]:ease-linear [&[data-open]>*]:opacity-100 [&[data-open]>*]:overflow-visible [&[data-open]>*]:[transition:opacity_var(--dur-2)_linear,overflow_0s_var(--dur-2)_allow-discrete]"
+      className="settings-reveal"
       data-open={shown ? '' : undefined}
       data-setting-rows-continue=""
       inert={!shown}
       aria-hidden={!shown}
     >
-      <div className="min-h-0 overflow-hidden in-data-peek:overflow-visible" ref={inner}>
+      <div className="min-h-0 in-data-peek:overflow-visible" ref={inner}>
         {children}
       </div>
     </div>

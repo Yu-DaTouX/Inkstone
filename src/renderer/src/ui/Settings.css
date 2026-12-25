@@ -24,11 +24,11 @@
   }
 
   .ui-settings-modal[data-open] {
-    animation: ui-modal-in var(--dur-3) var(--ease-linear);
+    animation: ui-modal-in var(--dur-3) var(--ease-glide);
   }
 
   .ui-settings-modal[data-ending-style] {
-    animation: ui-modal-out var(--dur-3) var(--ease-linear) forwards;
+    animation: ui-modal-out var(--dur-2) var(--ease-exit) forwards;
   }
 
   .ui-settings-modal[data-nested-dialog-open] {
@@ -163,6 +163,7 @@
   }
 
   .ui-settings-nav__item {
+    position: relative;
     display: flex;
     align-items: center;
     gap: var(--s-8);
@@ -181,7 +182,37 @@
       color var(--dur-1) var(--ease-linear);
   }
 
+  .ui-settings-nav__item::before,
+  .ui-settings-tab::before {
+    content: '';
+    position: absolute;
+    border-radius: var(--r-full);
+    background: var(--accent);
+    pointer-events: none;
+    transition: scale var(--dur-3) var(--ease-overshoot);
+  }
+
+  .ui-settings-nav__item::before {
+    inset-inline-start: -5px;
+    width: 3px;
+    height: 16px;
+    scale: 1 0;
+  }
+
+  .ui-settings-tab::before {
+    inset-inline: 28%;
+    bottom: 0;
+    height: 2px;
+    scale: 0 1;
+  }
+
+  .ui-settings-nav__item[aria-current='page']::before,
+  .ui-settings-tab[aria-selected='true']::before {
+    scale: 1;
+  }
+
   .ui-settings-nav__icon {
+    transition: color var(--dur-2), scale var(--dur-3) var(--ease-overshoot);
     display: inline-flex;
     flex: none;
     color: var(--fg2);
@@ -203,8 +234,12 @@
     font-weight: var(--w-medium);
   }
 
+  .ui-settings-nav__item:active .ui-settings-nav__icon {
+    scale: .9;
+  }
+
   .ui-settings-nav__item[data-active='1'] .ui-settings-nav__icon {
-    color: var(--fg);
+    color: var(--accent);
   }
 
   .ui-settings-nav__item:focus-visible {
@@ -248,7 +283,13 @@
     pointer-events: none;
   }
 
+  .ui-settings-search:focus-within .ui-settings-search__icon {
+    color: var(--accent);
+    scale: 1.1;
+  }
+
   .ui-settings-search__icon {
+    transition: color var(--dur-1), scale var(--dur-3) var(--ease-overshoot);
     flex: none;
   }
 
@@ -275,6 +316,7 @@
   }
 
   .ui-settings-search__results {
+    animation: ui-command-in var(--dur-2) var(--ease-glide);
     position: absolute;
     top: calc(100% + var(--s-4));
     left: 0;
@@ -289,6 +331,7 @@
   }
 
   .ui-settings-search__result {
+    transition: background-color var(--dur-1);
     display: flex;
     align-items: center;
     width: 100%;
@@ -513,6 +556,7 @@
   }
 
   .ui-settings-tab {
+    position: relative;
     display: inline-flex;
     flex: none;
     align-items: center;

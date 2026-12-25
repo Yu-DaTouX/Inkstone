@@ -490,10 +490,10 @@
     transform-origin: 50% 0;
   }
   .ui-command[data-open] {
-    animation: ui-command-in var(--dur-3) var(--ease-linear);
+    animation: ui-command-in var(--dur-3) var(--ease-glide);
   }
   .ui-command[data-ending-style] {
-    animation: ui-command-out var(--dur-3) var(--ease-linear) forwards;
+    animation: ui-command-out var(--dur-2) var(--ease-exit) forwards;
   }
   .ui-command__dialog {
     display: flex;
@@ -535,8 +535,32 @@
   .ui-command__body .ui-listbox {
     max-height: none;
   }
+  .ui-command__body .ui-row[role='option'] {
+    position: relative;
+  }
   .ui-command__body .ui-row[role='option'][aria-selected='true'] {
     background: var(--press);
+  }
+  .ui-command__body .ui-row[role='option'][aria-selected='true']:not([aria-disabled='true'])::before {
+    content: '';
+    position: absolute;
+    inset-inline-start: 2px;
+    width: 3px;
+    height: min(50%, 18px);
+    border-radius: var(--r-full);
+    background: var(--accent);
+    pointer-events: none;
+    animation: command-mark-in var(--dur-2) var(--ease-glide);
+  }
+  @keyframes command-mark-in {
+    from { scale: 1 .35; opacity: .45; }
+  }
+  .ui-command__body .ui-row[role='option'] > .ui-row__lead {
+    transition: color var(--dur-1), scale var(--dur-2) var(--ease-overshoot);
+  }
+  .ui-command__body .ui-row[role='option'][aria-selected='true'] > .ui-row__lead {
+    color: var(--accent);
+    scale: 1.06;
   }
   .ui-command__foot {
     display: flex;

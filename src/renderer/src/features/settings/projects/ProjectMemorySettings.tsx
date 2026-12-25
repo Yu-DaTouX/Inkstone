@@ -3,7 +3,7 @@ import { shortProject } from '../../sidebar/sidebar-model'
 import type { MemoryItem, ProjectMemoryAction, ProjectMemoryView } from '../../../../../shared/project-memory'
 import { useI18n } from '../../../i18n'
 import { useStore } from '../../../state/store'
-import { BookOpen, ChevronDown, ChevronRight, Folder, Globe, Lock, Pin, RefreshCw, Search } from '../../../ui/icons'
+import { BookOpen, ChevronRight, Folder, Globe, Lock, Pin, RefreshCw, Search } from '../../../ui/icons'
 import { Badge, Button, Input, SettingsCard, SettingsLine, SettingsSelect, SettingsSwitch } from '../coss/kit'
 import { memoryText, type MemoryText } from './memory-text'
 import { MemoryDetails, MemoryEditor } from './MemoryDetails'
@@ -132,14 +132,13 @@ function MemoryLibrary({ view, text, disabled, change }: {
       {items.map(item => {
         const expanded = open === item.id
         const edit = editing?.id === item.id
-        const Chevron = expanded ? ChevronDown : ChevronRight
         const summary = item.kind === 'checkpoint' || item.kind === 'episode'
         return (
           <article key={item.id} data-testid="memory-item" data-kind={item.kind} className="min-w-0 px-4 py-3">
             <button type="button" data-testid="memory-expand" aria-expanded={expanded} disabled={searchDisabled}
               className="flex w-full min-w-0 cursor-pointer items-start gap-2 rounded-sm text-start disabled:cursor-default"
               onClick={() => { setOpen(expanded ? undefined : item.id); if (expanded) setEditing(undefined) }}>
-              <Chevron size={15} className="mt-0.5 shrink-0 text-muted-foreground" aria-hidden />
+              <ChevronRight size={15} className={`mt-0.5 shrink-0 text-muted-foreground transition-transform duration-(--dur-2) ease-(--ease-snap) ${expanded ? 'rotate-90' : ''}`} aria-hidden />
               <span className="flex min-w-0 flex-1 flex-col gap-1">
                 <span className={`w-full font-medium text-foreground text-sm ${expanded ? 'break-words' : 'truncate'}`} title={item.title}>{item.title}</span>
                 {!edit && <span className={`select-text whitespace-pre-wrap break-words text-muted-foreground text-sm ${expanded ? 'text-foreground' : 'line-clamp-2'}`}>

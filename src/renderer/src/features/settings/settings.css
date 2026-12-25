@@ -9,6 +9,15 @@
     max-width: var(--settings-col);
   }
 
+  /* 分区切换只变透明度，搜索定位和浮层锚点不随动画移动。 */
+  .settings-main__col[data-page] {
+    animation: settings-page-in var(--dur-2) var(--ease-glide);
+  }
+
+  @keyframes settings-page-in {
+    from { opacity: .45; }
+  }
+
   .settings-main__title {
     margin: 0;
   }
