@@ -66,7 +66,21 @@ const [ZH, EN] = defineLabels({
   cancel: ['取消', 'Cancel'],
   forget: ['遗忘', 'Forget'],
   confirm: ['确认遗忘', 'Confirm removal'],
-  forgetHint: ['只删除这条记忆，不删除原会话。', 'Removes only this memory. The chat itself is kept.']
+  forgetHint: ['只删除这条记忆，不删除原会话。', 'Removes only this memory. The chat itself is kept.'],
+  cluesTitle: ['时间线索与候选记忆', 'Time clues & memory candidates'],
+  cluesDesc: ['从最近 30 天本地会话索引中提炼；候选必须经你确认才会转正为正式记忆。', 'Derived locally from the last 30 days of indexed chats; candidates only become formal memories after you approve.'],
+  cluesEmpty: ['近 30 天暂无新的日期线索或高频候选。', 'No recent date clues or recurring candidates in the last 30 days.'],
+  cluesDates: ['时间线索', 'Time clues'],
+  cluesTodos: ['用户亲口待办', 'Deferred user todos'],
+  cluesTerms: ['高频称呼候选', 'Recurring term candidates'],
+  bucketToday: ['今天', 'Today'],
+  bucketWeek: ['本周', 'This week'],
+  bucketNextWeek: ['下周', 'Next week'],
+  bucketUpcoming: ['近期', 'Upcoming'],
+  bucketRecent: ['最近', 'Recent'],
+  promote: ['转正为记忆', 'Promote to memory'],
+  promoted: ['已转正', 'Promoted'],
+  openSource: ['跳回会话', 'Open chat']
 })
 
 export function memoryText(lang: Lang): MemoryText {

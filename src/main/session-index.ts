@@ -5,6 +5,7 @@ import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { SessionSearchHit, SessionSearchResult } from '../shared/ipc'
 import { queryTokens, snippetAround, visibleMessage, type VisibleMessage } from '../shared/session-search-text'
+import { buildSessionClues, type IndexedClueMessage, type SessionCluesResult } from '../shared/time-clues'
 import { buildYearRecap, type RecapMessage, type YearRecap } from '../shared/year-recap'
 import { listSessionFiles, versionOf, type SessionFile } from './session-files'
 import { indexTerms, matchExpression } from './session-index-terms'
@@ -41,7 +42,11 @@ interface Scanned {
   messages: VisibleMessage[]
 }
 
-export type SessionIndexJob = { kind: 'warm' } | { kind: 'search'; query: string; limit: number } | { kind: 'recap' | 'material'; year: number }
+export type SessionIndexJob =
+  | { kind: 'warm' }
+  | { kind: 'search'; query: string; limit: number }
+  | { kind: 'recap' | 'material'; year: number }
+  | { kind: 'clues'; days: number }
 
 export type YearIndexMaterial = IndexedMaterial & { paths: Record<number, string> }
 
@@ -50,6 +55,7 @@ export interface SessionIndex {
   search(query: string, limit: number): Promise<SessionSearchResult>
   recap(year: number): Promise<YearRecap | null>
   material(year: number): Promise<YearIndexMaterial | null>
+  clues(days: number): Promise<SessionCluesResult>
   close(): void
 }
 
@@ -168,6 +174,7 @@ async function grewByAppend(handle: FileHandle, row: FileRow, size: number): Pro
 export function runSessionIndexJob(index: SessionIndex, job: SessionIndexJob): Promise<unknown> {
   if (job.kind === 'search') return index.search(job.query, job.limit)
   if (job.kind === 'material') return index.material(job.year)
+  if (job.kind === 'clues') return index.clues(job.days)
   return job.kind === 'recap' ? index.recap(job.year) : index.refresh()
 }
 
@@ -357,6 +364,21 @@ export function createSessionIndex(options: { sessionsDir: string; indexFile: st
       if (!recap) return null
       const indexed = indexMaterial(messages, recap)
       return { ...indexed, paths: Object.fromEntries(indexed.sessions.flatMap(({ id }) => (files.has(id) ? [[id, files.get(id)!.path]] : []))) }
+    }),
+    clues: (days) => rebuildIfDamaged(async () => {
+      await refresh()
+      const safeDays = Math.max(1, Math.min(90, Math.round(days || 30)))
+      const since = Date.now() - safeDays * 86_400_000
+      const rows = database()
+        .prepare(`select role, at, text, id / ${MESSAGES_PER_FILE} as fileId from message where at >= ? order by at desc limit 1200`)
+        .all(since) as Array<{ role: string; at: number; text: string; fileId: number }>
+      const items: IndexedClueMessage[] = []
+      for (const row of rows) {
+        const file = files.get(row.fileId)
+        if (!file) continue
+        items.push({ path: file.path, role: row.role, at: row.at, text: row.text })
+      }
+      return buildSessionClues(items)
     }),
     close
   }

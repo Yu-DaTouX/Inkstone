@@ -1689,6 +1689,7 @@ export interface YanBridge {
     revertFile(path: string, version: string): Promise<SessionFileRevert>
   }
   searchSessions(query: string, limit?: number): Promise<SessionSearchResult>
+  sessionTimeClues(days?: number): Promise<import('./time-clues').SessionCluesResult>
   usageStats(range: UsageRange): Promise<UsageStatsResult>
   launchMagpie(): Promise<MagpieResult>
   yearRecap(year: number): Promise<YearRecap | null>

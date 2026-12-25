@@ -40,3 +40,14 @@ export type ProjectMemoryAction =
   | { action: 'forget'; id: string; version: number }
   | { action: 'inspect'; id: string; version: number }
   | { action: 'edit'; id: string; version: number; title?: string; text: string; anchors?: string[]; pinned: boolean; scope?: MemoryScope }
+  | {
+      action: 'promote'
+      title: string
+      text: string
+      kind?: 'note' | 'preference' | 'correction'
+      scope?: MemoryScope
+      anchors?: string[]
+      sourceSessionId?: string
+      sourceFile?: string
+      sourceCwd?: string
+    }
