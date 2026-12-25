@@ -31,7 +31,7 @@
   border-radius: 10px;
   overflow: hidden;
   box-shadow: inset 0 0 0 1px var(--line2);
-  transition: box-shadow var(--dur-1), translate var(--dur-2) var(--ease-glide), scale var(--dur-2) var(--ease-overshoot);
+  transition: box-shadow var(--dur-1), translate var(--dur-2) var(--ease-linear), scale var(--dur-2) var(--ease-linear);
 }
 
 @media (hover: hover) {

@@ -15,7 +15,7 @@
     align-items: center;
     padding: var(--s-8) var(--s-12);
     border: 1px solid var(--line2);
-    border-radius: 999px;
+    border-radius: var(--r-full);
     color: var(--fg);
     background: var(--bg);
     min-width: 0;
@@ -59,7 +59,7 @@
   }
   .reply-ink[data-hover] .reply-pointer { opacity: 1; }
   @media (prefers-reduced-motion: no-preference) {
-    .reply-ink path:not(.reply-pointer) { animation: reply-sweep 400ms ease-out; }
+    .reply-ink path:not(.reply-pointer) { animation: reply-sweep 400ms var(--ease-linear); }
     .reply-pointer { transition: opacity var(--dur-2); }
   }
   @keyframes reply-sweep { from { clip-path: inset(0 100% 0 0) fill-box; } to { clip-path: inset(0) fill-box; } }

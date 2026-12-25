@@ -490,10 +490,10 @@
     transform-origin: 50% 0;
   }
   .ui-command[data-open] {
-    animation: ui-command-in var(--dur-3) var(--ease-glide);
+    animation: ui-command-in var(--dur-3) var(--ease-linear);
   }
   .ui-command[data-ending-style] {
-    animation: ui-command-out var(--dur-2) var(--ease-exit) forwards;
+    animation: ui-command-out var(--dur-2) var(--ease-linear) forwards;
   }
   .ui-command__dialog {
     display: flex;
@@ -550,13 +550,13 @@
     border-radius: var(--r-full);
     background: var(--accent);
     pointer-events: none;
-    animation: command-mark-in var(--dur-2) var(--ease-glide);
+    animation: command-mark-in var(--dur-2) var(--ease-linear);
   }
   @keyframes command-mark-in {
     from { scale: 1 .35; opacity: .45; }
   }
   .ui-command__body .ui-row[role='option'] > .ui-row__lead {
-    transition: color var(--dur-1), scale var(--dur-2) var(--ease-overshoot);
+    transition: color var(--dur-1), scale var(--dur-2) var(--ease-linear);
   }
   .ui-command__body .ui-row[role='option'][aria-selected='true'] > .ui-row__lead {
     color: var(--accent);

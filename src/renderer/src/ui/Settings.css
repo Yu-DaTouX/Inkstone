@@ -24,11 +24,11 @@
   }
 
   .ui-settings-modal[data-open] {
-    animation: ui-modal-in var(--dur-3) var(--ease-glide);
+    animation: ui-modal-in var(--dur-3) var(--ease-linear);
   }
 
   .ui-settings-modal[data-ending-style] {
-    animation: ui-modal-out var(--dur-2) var(--ease-exit) forwards;
+    animation: ui-modal-out var(--dur-2) var(--ease-linear) forwards;
   }
 
   .ui-settings-modal[data-nested-dialog-open] {
@@ -189,7 +189,7 @@
     border-radius: var(--r-full);
     background: var(--accent);
     pointer-events: none;
-    transition: scale var(--dur-3) var(--ease-overshoot);
+    transition: scale var(--dur-3) var(--ease-linear);
   }
 
   .ui-settings-nav__item::before {
@@ -212,7 +212,7 @@
   }
 
   .ui-settings-nav__icon {
-    transition: color var(--dur-2), scale var(--dur-3) var(--ease-overshoot);
+    transition: color var(--dur-2), scale var(--dur-3) var(--ease-linear);
     display: inline-flex;
     flex: none;
     color: var(--fg2);
@@ -289,7 +289,7 @@
   }
 
   .ui-settings-search__icon {
-    transition: color var(--dur-1), scale var(--dur-3) var(--ease-overshoot);
+    transition: color var(--dur-1), scale var(--dur-3) var(--ease-linear);
     flex: none;
   }
 
@@ -316,7 +316,7 @@
   }
 
   .ui-settings-search__results {
-    animation: ui-command-in var(--dur-2) var(--ease-glide);
+    animation: ui-command-in var(--dur-2) var(--ease-linear);
     position: absolute;
     top: calc(100% + var(--s-4));
     left: 0;

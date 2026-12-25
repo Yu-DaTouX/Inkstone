@@ -15,7 +15,7 @@
 }
 
 .subscription-option .subscription-symbol {
-  transition: color var(--dur-2), rotate var(--dur-3) var(--ease-overshoot);
+  transition: color var(--dur-2), rotate var(--dur-3) var(--ease-linear);
 }
 
 .subscription-option[data-on='true'] .subscription-symbol {

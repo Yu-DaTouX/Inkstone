@@ -13,7 +13,7 @@
 
 @layer utilities {
   [data-slot='switch'] [data-slot='switch-thumb'] {
-    transition: translate var(--dur-3) var(--ease-overshoot), scale var(--dur-1) var(--ease-glide);
+    transition: translate var(--dur-3) var(--ease-linear), scale var(--dur-1) var(--ease-linear);
   }
 
   [data-slot='switch']:not([data-disabled]):active [data-slot='switch-thumb'] {
@@ -21,7 +21,7 @@
   }
 
   [data-slot='checkbox'][data-checked] [data-slot='checkbox-indicator'] svg {
-    animation: coss-check-in var(--dur-3) var(--ease-overshoot);
+    animation: coss-check-in var(--dur-3) var(--ease-linear);
   }
 
   @keyframes coss-check-in {
@@ -33,7 +33,7 @@
   }
 
   [data-slot='select-positioner'] [data-slot='select-popup'] {
-    transition: opacity var(--dur-2), scale var(--dur-2) var(--ease-glide);
+    transition: opacity var(--dur-2), scale var(--dur-2) var(--ease-linear);
   }
 
   [data-slot='select-popup']:is([data-starting-style], [data-ending-style]) {
@@ -41,7 +41,7 @@
   }
 
   [data-slot='select-trigger'] [data-slot='select-icon'] {
-    transition: color var(--dur-1), scale var(--dur-2) var(--ease-overshoot);
+    transition: color var(--dur-1), scale var(--dur-2) var(--ease-linear);
   }
 
   [data-slot='select-trigger'][aria-expanded='true'] [data-slot='select-icon'] {
@@ -50,7 +50,7 @@
   }
 
   :is([data-slot='menu-popup'], [data-slot='popover-popup']):not([data-ending-style]) {
-    transition-timing-function: var(--ease-glide);
+    transition-timing-function: var(--ease-linear);
   }
 
   :is([data-slot='menu-item'], [data-slot='select-item']):not([data-highlighted]) {

@@ -58,7 +58,7 @@
     "src/renderer/src/features/settings/context/CompactionLimitControl.tsx": 2,
     "src/renderer/src/features/settings/context/ContextSettings.tsx": 2,
     "src/renderer/src/features/settings/coss/demos.css": 2,
-    "src/renderer/src/features/settings/coss/kit.tsx": 1,
+    "src/renderer/src/features/settings/coss/kit.css": 1,
     "src/renderer/src/features/sidebar/session-drag.css": 3,
     "src/renderer/src/features/sidebar/Sidebar.css": 3,
     "src/renderer/src/features/split/split.css": 4,

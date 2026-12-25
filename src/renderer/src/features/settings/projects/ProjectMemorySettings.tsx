@@ -241,7 +241,7 @@ function MemoryLibrary({ view, text, disabled, change }: {
             <button type="button" data-testid="memory-expand" aria-expanded={expanded} disabled={searchDisabled}
               className="flex w-full min-w-0 cursor-pointer items-start gap-2 rounded-sm text-start disabled:cursor-default"
               onClick={() => { setOpen(expanded ? undefined : item.id); if (expanded) setEditing(undefined) }}>
-              <ChevronRight size={15} className={`mt-0.5 shrink-0 text-muted-foreground transition-transform duration-(--dur-2) ease-(--ease-snap) ${expanded ? 'rotate-90' : ''}`} aria-hidden />
+              <ChevronRight size={15} className={`mt-0.5 shrink-0 text-muted-foreground transition-transform duration-(--dur-2) ease-(--ease-linear) ${expanded ? 'rotate-90' : ''}`} aria-hidden />
               <span className="flex min-w-0 flex-1 flex-col gap-1">
                 <span className={`w-full font-medium text-foreground text-sm ${expanded ? 'break-words' : 'truncate'}`} title={item.title}>{item.title}</span>
                 {!edit && <span className={`select-text whitespace-pre-wrap break-words text-muted-foreground text-sm ${expanded ? 'text-foreground' : 'line-clamp-2'}`}>

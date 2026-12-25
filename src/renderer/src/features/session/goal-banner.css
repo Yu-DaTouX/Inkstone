@@ -25,7 +25,7 @@
 
 .goal-banner-badge {
   padding: 2px 7px;
-  border-radius: 999px;
+  border-radius: var(--r-full);
   background: var(--bg-2);
   color: var(--fg-2);
   font-size: 11px;

@@ -2,7 +2,7 @@
   .settings-reveal {
     display: grid;
     grid-template-rows: minmax(0, 0fr);
-    transition: grid-template-rows var(--dur-2) var(--ease-snap);
+    transition: grid-template-rows var(--dur-2) var(--ease-linear);
   }
 
   :root[data-motion-hold] :is(.settings-reveal, .settings-reveal > div) {
