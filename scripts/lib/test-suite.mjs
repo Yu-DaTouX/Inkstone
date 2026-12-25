@@ -138,6 +138,7 @@ export async function runSuite(url, run) {
   let checks = 0
   const dirs = []
   const cache = new Map()
+  let importSeq = 0
   const ok = (condition, label, detail = '') => {
     assert.ok(condition, detail ? `${label}: ${detail}` : label)
     checks++
@@ -173,14 +174,15 @@ export async function runSuite(url, run) {
     const key = cacheable
       ? `${entry}::${options?.packages ?? ''}::${options?.electron ?? ''}::${(options?.external ?? []).join(',')}`
       : null
-    if (key && cache.has(key)) return cache.get(key)
-    const dir = await mkdtemp(resolve('node_modules/.inkstone-test-build-'))
-    dirs.push(dir)
-    const outfile = join(dir, 'module.mjs')
-    await buildTest(entry, outfile, options)
-    const mod = await import(pathToFileURL(outfile).href)
-    if (key) cache.set(key, mod)
-    return mod
+    let outfile = key ? cache.get(key) : null
+    if (!outfile) {
+      const dir = await mkdtemp(resolve('node_modules/.inkstone-test-build-'))
+      dirs.push(dir)
+      outfile = join(dir, 'module.mjs')
+      await buildTest(entry, outfile, options)
+      if (key) cache.set(key, outfile)
+    }
+    return await import(`${pathToFileURL(outfile).href}?i=${++importSeq}`)
   }
   const compileInline = (contents, options = {}) =>
     compile(null, { ...options, stdin: { contents, resolveDir: process.cwd(), loader: 'ts', ...(options.stdin ?? {}) } })
