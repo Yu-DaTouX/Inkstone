@@ -1,9 +1,11 @@
 import { request as httpRequest, type ClientRequest } from 'node:http'
 import { connect as tcpConnect, type Socket } from 'node:net'
+import { deflateRawSync, inflateRawSync } from 'node:zlib'
 import { RELAY_TCP_CHUNK, RELAY_TCP_MAX_STREAMS, relayTcpFrame, type RelayTcpFrame } from '../../shared/relay-stream'
 import { StringDecoder } from 'node:string_decoder'
-import { fromB64u, generateKeyPair, RELAY_PROTOCOL_VERSION, serverSession, toB64u, type KeyPair, type SecureChannel } from './crypto'
+import { fromB64u, generateKeyPair, nodePairingReplacedProof, RELAY_PROTOCOL_VERSION, serverSession, toB64u, type KeyPair, type SecureChannel } from './crypto'
 import { RELAY_UPGRADE_CLOSE_CODE, RELAY_UPGRADE_MESSAGE } from '../../shared/relay-crypto'
+import { BINARY_FRAMES_FIELD, COMPRESS_FRAMES_FIELD, decodeInnerFrame, defaultInnerHooks, encodeInnerFrame, type InnerCodecHooks, type InnerFrameMessage } from '../../shared/relay-frames'
 import type { RelayClient, RelayClientKind } from './store'
 import { REMOTE_CALL_PREFIX, REMOTE_IDEMPOTENCY_HEADER, REMOTE_MESSAGE_MAX_BYTES, REMOTE_VERSION_HEADER } from '../../shared/remote-protocol'
 import { pick } from '../../shared/ui-lang'
@@ -73,11 +75,19 @@ function declaredKind(value: unknown): RelayClientKind | undefined {
   return value === 'phone' || value === 'viewer' ? value : undefined
 }
 
+const nodeInnerHooks: InnerCodecHooks = {
+  ...defaultInnerHooks,
+  deflateRaw: (bytes) => new Uint8Array(deflateRawSync(bytes)),
+  inflateRaw: (bytes) => new Uint8Array(inflateRawSync(bytes))
+}
+
 export class TunnelSession {
   private state: 'hello' | 'auth' | 'open' | 'closed' = 'hello'
   private channel: SecureChannel | undefined
   private clientKey = ''
   private version = BASE64_WIRE
+  private binaryFrames = false
+  private compressFrames = false
   private chain: Promise<void> = Promise.resolve()
   private readonly timer: ReturnType<typeof setTimeout>
   private readonly pending = new Map<string, Pending>()
@@ -132,11 +142,14 @@ export class TunnelSession {
     })
   }
 
-  private post(msg: Record<string, unknown>, size = 0): void {
+  private post(msg: InnerFrameMessage, size = 0): void {
     const channel = this.channel
     if (!channel || (this.state !== 'open' && msg.t !== 'welcome' && msg.t !== 'denied')) return
     this.sealing += size
-    void channel.seal(msg).then((frame) => {
+    const sealed = this.binaryFrames || this.compressFrames
+      ? channel.sealBytes(encodeInnerFrame(msg, { binary: this.binaryFrames, compress: this.compressFrames, hooks: nodeInnerHooks }))
+      : channel.seal(msg)
+    void sealed.then((frame) => {
       this.sealing -= size
       this.pipe.send(frame)
     }, () => {
@@ -226,7 +239,8 @@ export class TunnelSession {
     if (this.state === 'closed') return
     if (text.length > SEALED_FRAME_MAX) throw new Error('frame too large')
     if (this.state === 'hello') return this.hello(text)
-    const msg = (await this.channel!.open(text)) as Record<string, unknown>
+    const plain = await this.channel!.openBytes(text)
+    const msg = decodeInnerFrame(plain, nodeInnerHooks)
     if (!msg || typeof msg !== 'object' || Array.isArray(msg)) throw new Error('消息格式不对')
     if (this.state === 'auth') return this.auth(msg)
     await this.frame(msg)
@@ -234,15 +248,24 @@ export class TunnelSession {
 
   private async hello(text: string): Promise<void> {
     if (text.length > HANDSHAKE_FRAME_MAX) throw new Error('handshake frame too large')
-    const msg = JSON.parse(text) as { t?: unknown; v?: unknown; x?: unknown; c?: unknown; e?: unknown }
+    const msg = JSON.parse(text) as { t?: unknown; v?: unknown; x?: unknown; c?: unknown; e?: unknown; bin?: unknown; z?: unknown }
     if (msg.t === 'hi' && typeof msg.v === 'number' && msg.v !== RELAY_PROTOCOL_VERSION) return this.refuseVersion(msg.v)
     if (msg.t !== 'hi' || msg.v !== RELAY_PROTOCOL_VERSION || typeof msg.c !== 'string' || typeof msg.e !== 'string') throw new Error('握手消息不对')
     this.version = typeof msg.x === 'number' && msg.x >= TEXT_PROTOCOL ? TEXT_PROTOCOL : BASE64_WIRE
+    this.binaryFrames = msg[BINARY_FRAMES_FIELD] === 1
+    this.compressFrames = msg[COMPRESS_FRAMES_FIELD] === 1
     const serverEph = await generateKeyPair()
     this.channel = await serverSession({ serverStatic: this.hooks.hostKey, serverEph, clientStaticRaw: fromB64u(msg.c), clientEphRaw: fromB64u(msg.e) })
     this.clientKey = msg.c
     this.state = 'auth'
-    this.pipe.send(JSON.stringify({ t: 'hi', v: RELAY_PROTOCOL_VERSION, x: this.version, e: toB64u(serverEph.raw) }))
+    this.pipe.send(JSON.stringify({
+      t: 'hi',
+      v: RELAY_PROTOCOL_VERSION,
+      x: this.version,
+      ...(this.binaryFrames ? { [BINARY_FRAMES_FIELD]: 1 } : {}),
+      ...(this.compressFrames ? { [COMPRESS_FRAMES_FIELD]: 1 } : {}),
+      e: toB64u(serverEph.raw)
+    }))
   }
 
   // 对方协议版本不同：明文告诉它要更新并重新配对，再断开（新版对端据此给出明确提示）
@@ -257,7 +280,12 @@ export class TunnelSession {
     if (msg.t !== 'auth') throw new Error('应先认证')
     const result = await this.hooks.authenticate(this.clientKey, typeof msg.name === 'string' ? msg.name : '', typeof msg.pair === 'string' ? msg.pair : undefined, declaredKind(msg.kind))
     if (!result.ok) {
-      this.post({ t: 'denied', reason: result.reason })
+      let replacedProof: string | undefined
+      try {
+        replacedProof = nodePairingReplacedProof(this.hooks.hostKey, fromB64u(this.clientKey))
+      } catch {
+      }
+      this.post({ t: 'denied', reason: result.reason, ...(replacedProof ? { replacedProof } : {}) })
       this.hooks.log?.(`中继设备认证失败：${result.reason}`)
       setTimeout(() => this.close(), 200).unref?.()
       this.state = 'closed'

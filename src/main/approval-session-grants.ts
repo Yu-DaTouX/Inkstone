@@ -1,14 +1,28 @@
 import { createHash } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
 import { isBroadAllowRoot } from './guard-roots'
-import { approvalBindsCommand, approvalGrantsFolders, approvalSessionGrantable, OUTSIDE_WRITE_REASON, type ApprovalOwner, type ApprovalRequest } from '../shared/approval'
+import { approvalBindsCommand, approvalGrantsFolders, approvalPersistableForSession, approvalSessionGrantable, OUTSIDE_WRITE_REASON, type ApprovalOwner, type ApprovalRequest } from '../shared/approval'
 import { sameOwner } from './approval-ledger'
 
 interface SessionGrants {
   keys: Set<string>
   folders: Set<string>
 }
+
+interface PersistedSessionEntry {
+  keys: string[]
+  folders: string[]
+  updatedAt: number
+}
+
+interface PersistedGrantsFile {
+  version: 1
+  sessions: Record<string, PersistedSessionEntry>
+}
+
+const PERSIST_MAX_SESSIONS = 120
+const PERSIST_TTL_MS = 30 * 24 * 60 * 60 * 1000
 
 interface ScopeGrants {
   owner?: ApprovalOwner
@@ -59,6 +73,55 @@ function sessionSlot(request: Pick<GrantFields, 'sessionId'>): string {
 
 export class ApprovalSessionGrants {
   private readonly scopes = new Map<string, ScopeGrants>()
+  private readonly persisted = new Map<string, { keys: Set<string>; folders: Set<string>; updatedAt: number }>()
+  private readonly persistFile?: string
+  private readonly now: () => number
+
+  constructor(options: { persistFile?: string; now?: () => number } = {}) {
+    this.persistFile = options.persistFile
+    this.now = options.now ?? Date.now
+    if (this.persistFile) this.loadPersisted()
+  }
+
+  private loadPersisted(): void {
+    if (!this.persistFile || !existsSync(this.persistFile)) return
+    try {
+      const raw = JSON.parse(readFileSync(this.persistFile, 'utf8')) as Partial<PersistedGrantsFile>
+      if (raw?.version !== 1 || !raw.sessions || typeof raw.sessions !== 'object') return
+      const cutoff = this.now() - PERSIST_TTL_MS
+      for (const [sid, entry] of Object.entries(raw.sessions)) {
+        if (!sid.trim() || !entry || typeof entry.updatedAt !== 'number' || entry.updatedAt < cutoff) continue
+        const keys = Array.isArray(entry.keys) ? entry.keys.filter((v): v is string => typeof v === 'string' && v.length > 0) : []
+        const folders = Array.isArray(entry.folders) ? entry.folders.filter((v): v is string => typeof v === 'string' && v.length > 0) : []
+        if (!keys.length && !folders.length) continue
+        this.persisted.set(sid, { keys: new Set(keys), folders: new Set(folders), updatedAt: entry.updatedAt })
+      }
+    } catch {
+      // 损坏的持久化授权文件直接忽略，退回安全重问
+    }
+  }
+
+  private savePersisted(): void {
+    if (!this.persistFile) return
+    const cutoff = this.now() - PERSIST_TTL_MS
+    const rows = [...this.persisted.entries()]
+      .filter(([, value]) => value.updatedAt >= cutoff && (value.keys.size > 0 || value.folders.size > 0))
+      .sort((a, b) => b[1].updatedAt - a[1].updatedAt)
+      .slice(0, PERSIST_MAX_SESSIONS)
+    const sessions: Record<string, PersistedSessionEntry> = {}
+    for (const [sid, value] of rows) {
+      sessions[sid] = { keys: [...value.keys], folders: [...value.folders], updatedAt: value.updatedAt }
+    }
+    const payload: PersistedGrantsFile = { version: 1, sessions }
+    try {
+      mkdirSync(dirname(this.persistFile), { recursive: true })
+      const tmp = `${this.persistFile}.${process.pid}.tmp`
+      writeFileSync(tmp, JSON.stringify(payload), { encoding: 'utf8', mode: 0o600 })
+      renameSync(tmp, this.persistFile)
+    } catch {
+      // 写盘失败不影响当次内存授权
+    }
+  }
 
   grant(scope: string | undefined, request: ApprovalRequest): boolean {
     const key = sessionGrantKey(request)
@@ -69,20 +132,55 @@ export class ApprovalSessionGrants {
     const slot = sessionSlot(request)
     const grants = entry.sessions.get(slot) ?? { keys: new Set<string>(), folders: new Set<string>() }
     grants.keys.add(key)
-    if (approvalGrantsFolders(request)) for (const dir of request.rememberDirs ?? []) grants.folders.add(folderKey(grantedFolder(dir)))
+    const addedFolders: string[] = []
+    if (approvalGrantsFolders(request)) {
+      for (const dir of request.rememberDirs ?? []) {
+        const normalized = folderKey(grantedFolder(dir))
+        grants.folders.add(normalized)
+        addedFolders.push(normalized)
+      }
+    }
     entry.sessions.set(slot, grants)
     this.scopes.set(scope, entry)
+
+    if (this.persistFile && approvalPersistableForSession(request) && request.sessionId) {
+      const sid = request.sessionId.trim()
+      const saved = this.persisted.get(sid) ?? { keys: new Set<string>(), folders: new Set<string>(), updatedAt: this.now() }
+      saved.keys.add(key)
+      for (const folder of addedFolders) saved.folders.add(folder)
+      saved.updatedAt = this.now()
+      this.persisted.set(sid, saved)
+      this.savePersisted()
+    }
     return true
   }
 
-  allows(scope: string | undefined, request: GrantFields & Pick<ApprovalRequest, 'owner'>): boolean {
+  allows(scope: string | undefined, request: GrantFields & Pick<ApprovalRequest, 'owner' | 'subagentId'>): boolean {
     const key = sessionGrantKey(request)
+    if (!key) return false
     const entry = scope ? this.scopes.get(scope) : undefined
-    if (!entry || !key) return false
-    if (!sameOwner(entry.owner, request.owner)) return false
-    const grants = entry.sessions.get(sessionSlot(request))
-    if (!grants) return false
-    return grants.keys.has(key) || (approvalGrantsFolders(request) && (request.rememberDirs ?? []).every((dir) => covered(grants.folders, dir)))
+    if (entry && sameOwner(entry.owner, request.owner)) {
+      const grants = entry.sessions.get(sessionSlot(request))
+      if (grants && (grants.keys.has(key) || (approvalGrantsFolders(request) && (request.rememberDirs ?? []).every((dir) => covered(grants.folders, dir))))) {
+        return true
+      }
+    }
+    if (this.persistFile && approvalPersistableForSession(request) && request.sessionId) {
+      const saved = this.persisted.get(request.sessionId.trim())
+      if (saved && saved.updatedAt >= this.now() - PERSIST_TTL_MS) {
+        if (saved.keys.has(key) || (approvalGrantsFolders(request) && (request.rememberDirs ?? []).every((dir) => covered(saved.folders, dir)))) {
+          return true
+        }
+      }
+    }
+    return false
+  }
+
+  revokeSession(sessionId: string): boolean {
+    const sid = sessionId.trim()
+    if (!sid || !this.persisted.delete(sid)) return false
+    this.savePersisted()
+    return true
   }
 
   clear(scope: string, owner?: ApprovalOwner): void {

@@ -68,6 +68,7 @@ data class Pairing(val config: RelayConfig, val relayCode: String, val code: Str
 @Serializable data class Artifact(val id: String, val filename: String = "", val mediaType: String = "", val kind: String = "", val previewable: Boolean = true, val unavailable: Boolean = false)
 @Serializable data class Message(
     val id: String, val role: String = "", val text: String? = null, val thinking: String? = null, val model: String? = null, val provider: String? = null,
+    val clientId: String? = null,
     val timestamp: Double? = null, val elapsedMs: Double? = null, val isError: Boolean = false, val error: String? = null, val errorMessage: String? = null,
     val toolCalls: List<ToolCall>? = null, val images: List<ImageRef>? = null, val artifacts: List<Artifact>? = null, val qa: List<Qa>? = null, val bash: BashInfo? = null
 ) { val failure get() = error ?: if (isError) errorMessage else null }

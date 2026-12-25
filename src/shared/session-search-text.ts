@@ -1,5 +1,6 @@
 import { escapeRegExp } from './escape'
 import { isForkDirective, isHostTextNotice } from './host-notice-text'
+import { isNoOutputReply } from './reply-guards'
 import { isSubagentNotice, SUBAGENT_NOTICE_TAG } from './subagent-notice'
 import { visibleTextOfBlock } from './thinking-narration'
 
@@ -39,6 +40,7 @@ export function visibleMessage(line: string): VisibleMessage | null {
   const raw = parts.join('\n')
   const text = raw.replace(/\s+/g, ' ').trim()
   if (!text) return null
+  if (message.role === 'assistant' && isNoOutputReply(text)) return null
   const at = typeof entry.timestamp === 'string' ? Date.parse(entry.timestamp) : NaN
   return { role: message.role === 'user' && isInjected(raw) ? 'notice' : message.role, at: Number.isFinite(at) ? at : 0, text }
 }

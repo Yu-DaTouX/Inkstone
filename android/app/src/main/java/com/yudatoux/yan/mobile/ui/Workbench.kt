@@ -269,10 +269,23 @@ fun ArtifactScreen(model: AppModel, artifact: Artifact, onBack: () -> Unit) {
                         // 网页成果是模型写的：能跑脚本，但断网、没有本地文件和存储，也不能跳到别的页面
                         settings.javaScriptEnabled = true
                         settings.blockNetworkLoads = true
+                        settings.blockNetworkImage = true
                         settings.allowFileAccess = false
                         settings.allowContentAccess = false
                         settings.domStorageEnabled = false
-                        webViewClient = object : android.webkit.WebViewClient() { override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest) = true }
+                        settings.databaseEnabled = false
+                        settings.setSupportMultipleWindows(false)
+                        webViewClient = object : android.webkit.WebViewClient() {
+                            override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest) = true
+                            override fun shouldInterceptRequest(
+                                view: WebView,
+                                request: android.webkit.WebResourceRequest
+                            ): android.webkit.WebResourceResponse? {
+                                val url = request.url?.toString().orEmpty()
+                                if (isAllowedArtifactSubresourceUrl(url)) return null
+                                return android.webkit.WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
+                            }
+                        }
                         loadDataWithBaseURL(null, res.text, "text/html", "utf-8", null)
                     }
                 }, Modifier.fillMaxSize().windowInsetsPadding(bottomBar()), onRelease = { it.destroy() })

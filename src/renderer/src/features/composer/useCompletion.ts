@@ -8,6 +8,13 @@ import { replaceTextRange, type ComposerAtomSpec, type TextSelection } from './c
 import { imageRefLabel, imageRefMatches, imageRefPrefix } from './image-refs'
 import { completionRequestKey, createCompletionScopeSelector, sameFileCwd } from './completion-scope'
 import { COMPUTER_MENTION } from '../../../../shared/computer-mention'
+import {
+  filterMentionCandidates,
+  formatMentionToken,
+  matchingKindHints,
+  parseMentionQuery,
+  type MentionCandidate
+} from '../../../../shared/mention-refs'
 
 export interface ImageRefOption {
   n: number
@@ -34,6 +41,7 @@ export interface CompletionState {
   atComputer: boolean
   atSsh: SshTargetOption[]
   atImages: ImageRefOption[]
+  atKindRefs: MentionCandidate[]
   atMatches: string[]
   atLoading: boolean
   atError: boolean
@@ -112,6 +120,75 @@ export function useCompletion({
   if (!typedComposing) frozen.current = { slash: slashRange?.query ?? null, at: atRange?.query ?? null }
   const slashQuery = typedComposing ? frozen.current.slash : slashRange?.query ?? null
   const atQuery = typedComposing ? frozen.current.at : atRange?.query ?? null
+  const parsedMention = useMemo(() => (atQuery !== null && !atRange?.quoted ? parseMentionQuery(atQuery) : null), [atQuery, atRange?.quoted])
+  const [typedRefs, setTypedRefs] = useState<MentionCandidate[]>([])
+  const fileAtQuery = parsedMention?.kind === 'file' ? parsedMention.term : parsedMention?.kind ? null : atQuery
+
+  useEffect(() => {
+    if (!parsedMention?.kind || parsedMention.kind === 'file') {
+      setTypedRefs([])
+      return
+    }
+    let alive = true
+    const kind = parsedMention.kind
+    const term = parsedMention.term
+    if (kind === 'session') {
+      const sessions = useStore.getState().sessions
+      const list: MentionCandidate[] = sessions.map((item) => ({
+        id: `session:${item.id}`,
+        kind: 'session',
+        label: item.title || item.id,
+        description: item.path,
+        insertValue: formatMentionToken('session', item.title || item.id)
+      }))
+      setTypedRefs(filterMentionCandidates(list, term, 12))
+      return
+    }
+    if (kind === 'memory') {
+      void Promise.resolve(window.yan?.projectMemory?.())
+        .then((view) => {
+          if (!alive || !view) return
+          const list: MentionCandidate[] = view.items.map((item) => ({
+            id: `memory:${item.id}`,
+            kind: 'memory',
+            label: item.title,
+            description: item.text.slice(0, 72),
+            insertValue: formatMentionToken('memory', item.title)
+          }))
+          setTypedRefs(filterMentionCandidates(list, term, 12))
+        })
+        .catch(() => { if (alive) setTypedRefs([]) })
+      return () => { alive = false }
+    }
+    void Promise.resolve(window.yan?.listArtifactLibrary?.())
+      .then((res) => {
+        if (!alive || !res) return
+        const list: MentionCandidate[] = res.items.map((item) => ({
+          id: `artifact:${item.artifact.id}`,
+          kind: 'artifact',
+          label: item.artifact.filename || item.artifact.id,
+          description: item.sessionTitle || item.artifact.kind || item.artifact.mediaType,
+          insertValue: formatMentionToken('artifact', item.artifact.filename || item.artifact.id)
+        }))
+        setTypedRefs(filterMentionCandidates(list, term, 12))
+      })
+      .catch(() => { if (alive) setTypedRefs([]) })
+    return () => { alive = false }
+  }, [parsedMention?.kind, parsedMention?.term])
+
+  const atKindRefs = useMemo<MentionCandidate[]>(() => {
+    if (atQuery === null || atRange?.quoted) return []
+    if (parsedMention?.kind && parsedMention.kind !== 'file') return typedRefs
+    if (parsedMention?.kind === 'file') return []
+    const isEn = lang === 'en-US'
+    return matchingKindHints(atQuery).map((hint) => ({
+      id: `kind:${hint.kind}`,
+      kind: hint.kind,
+      label: isEn ? hint.labelEn : hint.labelZh,
+      description: isEn ? hint.hintEn : hint.hintZh,
+      insertValue: hint.prefix
+    }))
+  }, [atQuery, atRange?.quoted, lang, parsedMention?.kind, typedRefs])
 
   const atImages = useMemo<ImageRefOption[]>(() => {
     if (atQuery === null || atRange?.quoted) return []
@@ -184,13 +261,13 @@ export function useCompletion({
   }, [loadCommands])
 
   useEffect(() => {
-    if (atQuery === null) {
+    if (fileAtQuery === null) {
       setPaths([])
       setAtLoading(false)
       setAtError(false)
       setAtStatus('empty')
       setAtTruncated(false)
-      setAtDismissed(false)
+      if (atQuery === null) setAtDismissed(false)
       return
     }
     if (atDismissed) {
@@ -212,12 +289,12 @@ export function useCompletion({
       generation: activeGeneration,
       ...(activeProjectId ? { projectId: activeProjectId } : {})
     }
-    const requestKey = completionRequestKey(scope, atQuery)
+    const requestKey = completionRequestKey(scope, fileAtQuery)
     const id = setTimeout(() => {
       void window.yan
-        .completePath(atQuery, activeCwd, context)
+        .completePath(fileAtQuery, activeCwd, context)
         .then((result) => {
-          const currentKey = completionRequestKey(selectScope(useStore.getState()), atQuery)
+          const currentKey = completionRequestKey(selectScope(useStore.getState()), fileAtQuery)
           const response = result.request
           const responseMatches = !response || (
             sameFileCwd(response.cwd, context.cwd) &&
@@ -244,19 +321,19 @@ export function useCompletion({
       alive = false
       clearTimeout(id)
     }
-  }, [atDismissed, activeCwd, activeGeneration, activeProjectId, atQuery, scope, selectScope])
+  }, [atDismissed, activeCwd, activeGeneration, activeProjectId, atQuery, fileAtQuery, scope, selectScope])
 
   const slashReady = slashMatches.length > 0 || slashStatus === 'loading' || slashStatus === 'error'
   useEffect(() => {
     if (typedComposing) return
     if (slashQuery !== null && slashReady && !slashDismissed) {
       setMenu((m) => (m.open ? m : { open: true, index: 0 }))
-    } else if (atQuery !== null && slashMatches.length === 0 && !atDismissed && (atComputer || atSsh.length > 0 || atImages.length > 0 || paths.length > 0 || atLoading || atError || atStatus === 'empty')) {
+    } else if (atQuery !== null && slashMatches.length === 0 && !atDismissed && (atComputer || atSsh.length > 0 || atImages.length > 0 || atKindRefs.length > 0 || paths.length > 0 || atLoading || atError || atStatus === 'empty')) {
       setMenu((m) => (m.open ? m : { open: true, index: 0 }))
     } else {
       setMenu((m) => (m.open ? { open: false, index: 0 } : m))
     }
-  }, [atComputer, atSsh.length, atDismissed, atError, atImages.length, atLoading, atQuery, atStatus, paths.length, slashDismissed, slashMatches.length, slashQuery, slashReady, typedComposing])
+  }, [atComputer, atSsh.length, atDismissed, atError, atImages.length, atKindRefs.length, atLoading, atQuery, atStatus, paths.length, slashDismissed, slashMatches.length, slashQuery, slashReady, typedComposing])
 
   useEffect(() => {
     if (typedComposing) return
@@ -300,16 +377,24 @@ export function useCompletion({
     (path: string) => {
       const range = findAtQuery(value, cursor ?? value.length)
       if (!range) return
+      const keepOpen = path.endsWith('/') || path.endsWith(':')
       const next = replaceAtQuery(value, range, path)
+      if (path.endsWith(':')) {
+        setValue(next.value)
+        placeCursor(next.cursor)
+        setAtDismissed(false)
+        setMenu({ open: true, index: 0 })
+        return
+      }
       const raw = `@${next.value.slice(range.start, next.cursor)}`
       const nickname = atSsh.find(target => target.alias === path)?.nickname
       const spec: ComposerAtomSpec = { kind: 'mention', raw, path, ...(nickname ? { label: nickname } : {}) }
-      const trailing = path.endsWith('/') || /^\s/.test(value.slice(range.end)) ? '' : ' '
+      const trailing = keepOpen || /^\s/.test(value.slice(range.end)) ? '' : ' '
       if (!insertAtom?.({ start: range.start - 1, end: range.end }, spec, trailing)) {
         setValue(next.value)
         placeCursor(next.cursor)
       }
-      if (!path.endsWith('/')) {
+      if (!keepOpen) {
         setAtDismissed(true)
         setMenu({ open: false, index: 0 })
       } else {
@@ -346,7 +431,8 @@ export function useCompletion({
   const handleKey = (event: ComposerKeyEvent): boolean => {
     const computerRows = atComputer ? 1 : 0
     const extra = computerRows + atSsh.length
-    const count = slashMatches.length > 0 ? slashMatches.length : extra + atImages.length + paths.length
+    const kindOffset = extra + atImages.length
+    const count = slashMatches.length > 0 ? slashMatches.length : kindOffset + atKindRefs.length + paths.length
     if (!menu.open) return false
     if (event.key === 'Escape') {
       event.preventDefault()
@@ -382,9 +468,12 @@ export function useCompletion({
       if (slashMatches.length > 0) completeSlash(slashMatches[menu.index] ?? slashMatches[0])
       else if (menu.index < computerRows) completeAt(COMPUTER_MENTION)
       else if (menu.index < extra) completeAt(atSsh[menu.index - computerRows].alias)
-      else if (menu.index < extra + atImages.length) completeImage(atImages[menu.index - extra])
-      else {
-        const path = paths[menu.index - extra - atImages.length] ?? paths[0]
+      else if (menu.index < kindOffset) completeImage(atImages[menu.index - extra])
+      else if (menu.index < kindOffset + atKindRefs.length) {
+        const ref = atKindRefs[menu.index - kindOffset]
+        if (ref) completeAt(ref.insertValue)
+      } else {
+        const path = paths[menu.index - kindOffset - atKindRefs.length] ?? paths[0]
         if (path) completeAt(path)
       }
       return true
@@ -401,6 +490,7 @@ export function useCompletion({
     atComputer,
     atSsh,
     atImages,
+    atKindRefs,
     atMatches: paths,
     atLoading,
     atError,

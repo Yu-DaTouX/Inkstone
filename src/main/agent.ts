@@ -44,6 +44,10 @@ import { mergeToolDetails, type ToolResultPayload } from './session-items/tool-e
 import { StreamProjection, streamGenerationTiming, streamSpeed, type StreamingState } from './stream-projection'
 import { GENERATION_MISMATCH_ERROR, SessionOperationGate, generationMatches, type SessionOperation } from './session-operation-gate'
 import { apiKeyLooksUnusable, isOAuthRefreshFailure, isTransientModelError, modelErrorNotice, modelErrorText } from '../shared/model-errors'
+import { isVisionRejectionError, sessionVisionRejections } from '../shared/vision-rejection'
+import { formatCompactionArchiveHint } from '../shared/compaction-archive'
+import { listCompactionArchives, writeCompactionArchive } from './compaction-archive-store'
+import { recordQuickTrace } from './run-trace-store'
 import { accountLogId, logMainEvent, logModelEvent, modelErrorLogFields } from './main-log'
 import { isAuthBlip, providerUsesOAuth, waitAuthBlip } from './auth-blip'
 import { failoverApiKey } from './api-key-pool'
@@ -237,7 +241,7 @@ export interface RunObserverContext {
 export type RunObserver = (ctx: RunObserverContext, signal: RunSignal) => void
 
 type BrowserCommandResult = { ok: boolean; error?: string; code?: string }
-type AutoContinueScope = { rpc: PiRpc; sessionId: string; generation?: number; runId?: string; version: number; reason?: 'model-error' | 'key-failover' | 'account-switch' }
+type AutoContinueScope = { rpc: PiRpc; sessionId: string; generation?: number; runId?: string; version: number; reason?: 'model-error' | 'key-failover' | 'account-switch' | 'vision-fallback' }
 
 export type BrowserObservationResult = BrowserCommandResult & { observation?: BrowserObservation; receipt?: BrowserActionReceipt }
 
@@ -486,6 +490,7 @@ export class AgentController extends EventEmitter {
   private nativeConfigReader?: McpNativeConfigReader
   private imageLabelsExtension?: string
   private repeatGuardExtension?: string
+  private compactionFidelityExtension?: string
   private bundledSkills: string[] = []
   private userSkills?: () => Promise<string[]>
   private readHistory?: (sessionFile: string, liveRunId?: string, fullText?: boolean, leafId?: string | null) => Promise<ReadResult | null>
@@ -796,6 +801,7 @@ export class AgentController extends EventEmitter {
   private retrySeenThisRun = false
   private requestAccount?: { provider: string; key: Promise<string | undefined> }
   private pendingModelError?: { text: string; retried: boolean; failedAccount?: Promise<string | undefined> }
+  private lastImagePrompt?: { text: string; sessionId?: string; provider?: string; modelId?: string }
   private pendingTruncated = false
   private quotaExhausted = false
 
@@ -888,6 +894,7 @@ export class AgentController extends EventEmitter {
     antigravityMcpScript?: string
     hostToolTokenExtension?: string
     repeatGuardExtension?: string
+    compactionFidelityExtension?: string
     bundledSkills?: string[]
     userSkills?: () => Promise<string[]>
     readHistory?: (sessionFile: string, liveRunId?: string, fullText?: boolean, leafId?: string | null) => Promise<ReadResult | null>
@@ -950,6 +957,7 @@ export class AgentController extends EventEmitter {
     this.antigravityMcpScript = opts.antigravityMcpScript
     this.hostToolTokenExtension = opts.hostToolTokenExtension
     this.repeatGuardExtension = opts.repeatGuardExtension
+    this.compactionFidelityExtension = opts.compactionFidelityExtension
     this.bundledSkills = opts.bundledSkills ?? []
     this.userSkills = opts.userSkills
     this.readHistory = opts.readHistory
@@ -1169,6 +1177,7 @@ export class AgentController extends EventEmitter {
         : []),
       ...(this.imageLabelsExtension ? ['--extension', this.imageLabelsExtension] : []),
       ...(this.repeatGuardExtension ? ['--extension', this.repeatGuardExtension] : []),
+      ...(this.compactionFidelityExtension ? ['--extension', this.compactionFidelityExtension] : []),
       ...(this.phoneToolsExtension ? ['--extension', this.phoneToolsExtension] : []),
       ...(this.computerToolsExtension ? ['--extension', this.computerToolsExtension] : []),
       ...(this.dangerGuardExtension ? ['--extension', this.dangerGuardExtension] : []),
@@ -2517,7 +2526,26 @@ export class AgentController extends EventEmitter {
             runId: this.turn.runId, version: this.autoContinue.version, reason: 'model-error' as const }
           : null
         const failedProvider = this.state?.model?.provider
-        const authBlip = !continuation && !errorContinuation && modelError && failedProvider &&
+        const failedModelId = this.state?.model?.id
+        const visionFallback = !continuation && !errorContinuation && modelError && this.lastImagePrompt &&
+          isVisionRejectionError(modelError.text) && this.rpc && this.state?.sessionId &&
+          this.lastImagePrompt.sessionId === this.state.sessionId
+          ? {
+              text: this.lastImagePrompt.text,
+              provider: failedProvider ?? this.lastImagePrompt.provider,
+              modelId: failedModelId ?? this.lastImagePrompt.modelId,
+              scope: {
+                rpc: this.rpc,
+                sessionId: this.state.sessionId,
+                generation: this.capabilityOpts?.runnerGeneration,
+                runId: this.turn.runId,
+                version: this.autoContinue.version,
+                reason: 'vision-fallback' as const
+              }
+            }
+          : null
+        this.lastImagePrompt = undefined
+        const authBlip = !continuation && !errorContinuation && !visionFallback && modelError && failedProvider &&
           isAuthBlip(modelError.text, { retried: !!modelError.retried, continued: this.autoContinue.spent }) && this.rpc && this.state?.sessionId
           ? { rpc: this.rpc, sessionId: this.state.sessionId, generation: this.capabilityOpts?.runnerGeneration,
             runId: this.turn.runId, version: this.autoContinue.version, reason: 'model-error' as const }
@@ -2567,8 +2595,9 @@ export class AgentController extends EventEmitter {
           : undefined
         const task = continuation ? this.continueAfterLoopGuard(continuation)
           : errorContinuation ? this.continueAfterModelError(errorContinuation)
-            : authBlip && failedProvider ? this.continueAfterAuthBlip(authBlip, failedProvider, !!modelError && isOAuthRefreshFailure(modelError.text), modelError?.failedAccount).then((ok) => ok || !failover ? ok : failover())
-              : failover ? failover() : undefined
+            : visionFallback ? this.continueAfterVisionRejection(visionFallback.scope, visionFallback.text, visionFallback.provider, visionFallback.modelId)
+              : authBlip && failedProvider ? this.continueAfterAuthBlip(authBlip, failedProvider, !!modelError && isOAuthRefreshFailure(modelError.text), modelError?.failedAccount).then((ok) => ok || !failover ? ok : failover())
+                : failover ? failover() : undefined
         const publishOutcome = (): void => {
           if (this.turn.taskId !== taskId || this.state?.sessionId !== settledSessionId) return
           if (outcome === 'completed') this.memory?.finish(async () => (await this.sessionEntries(undefined, 'leaf')).leafId)
@@ -2629,11 +2658,16 @@ export class AgentController extends EventEmitter {
         break
       }
 
-      case 'compaction_start':
+      case 'compaction_start': {
+        if (this.state?.sessionId && this.messages.length > 0) {
+          writeCompactionArchive(this.state.sessionId, this.messages)
+        }
+        recordQuickTrace([['compact', '✓']], '✓')
         this.setCompaction(this.compactionState, evt)
         this.markStreaming(true)
         void this.refreshState()
         break
+      }
 
       case 'compaction_end':
         this.operations.settle('compact')
@@ -3176,6 +3210,36 @@ export class AgentController extends EventEmitter {
     return this.continueAfterModelError(scope)
   }
 
+  private async continueAfterVisionRejection(
+    scope: AutoContinueScope,
+    text: string,
+    provider: string | undefined,
+    modelId: string | undefined
+  ): Promise<boolean> {
+    sessionVisionRejections.remember(provider, modelId)
+    recordQuickTrace([['turn', '✓'], ['provider', '!'], ['vision-strip', '✓']], '✓')
+    if (!this.canAutoContinue(scope) || this.autoContinue.spent) return false
+    const label = [provider, modelId].filter(Boolean).join('/') || pick('当前模型', 'current model')
+    this.push({
+      ch: 'notify',
+      payload: {
+        id: `vision-fallback-${Date.now()}`,
+        method: 'notify',
+        notifyType: 'info',
+        message: pick(
+          `${label} 端点拒收图片输入，已记住并在本次会话改为纯文本重试。`,
+          `${label} rejected image input; remembered for this session and retrying as text only.`
+        )
+      }
+    })
+    try {
+      const result = await this.send(text, undefined, undefined, scope)
+      return result.ok
+    } catch {
+      return false
+    }
+  }
+
   private async continueAfterModelError(scope: AutoContinueScope): Promise<boolean> {
     try {
       if (!this.canAutoContinue(scope) || !(await this.readStreamLoopAutoContinue())) return false
@@ -3337,12 +3401,34 @@ export class AgentController extends EventEmitter {
     if (text.trimStart().startsWith('/__inkstone_native')) return { ok: false, error: pick('原生内部命令只能通过桌面操作面板调用', 'Native internal commands can only be run from the desktop action panel') }
     if (this.loopGuard.blocking) return { ok: false, error: pick('正在按流式防护终止本次生成，请稍候再发送', 'Stream guard is stopping generation. Try sending again shortly') }
     const payload: Record<string, unknown> = { message: text }
-    if (images?.length) {
-      payload.images = images.map((i) => ({ type: 'image', data: i.data, mimeType: resolveImageMime(i.mimeType, i.data) }))
+    const modelProvider = this.state?.model?.provider
+    const modelId = this.state?.model?.id
+    let effectiveImages = images
+    if (effectiveImages?.length && sessionVisionRejections.has(modelProvider, modelId)) {
+      effectiveImages = undefined
+      recordQuickTrace([['turn', '✓'], ['vision-strip', '✓']], '✓')
+      this.push({
+        ch: 'notify',
+        payload: {
+          id: `vision-skip-${Date.now()}`,
+          method: 'notify',
+          notifyType: 'info',
+          message: pick(
+            '当前模型端点在本会话已拒收图片，已自动仅发送文本。',
+            'This model endpoint rejected images earlier in this session; sending text only.'
+          )
+        }
+      })
+    }
+    if (effectiveImages?.length) {
+      payload.images = effectiveImages.map((i) => ({ type: 'image', data: i.data, mimeType: resolveImageMime(i.mimeType, i.data) }))
+      this.lastImagePrompt = { text, sessionId: this.state?.sessionId, provider: modelProvider, modelId }
+    } else if (!autoContinue) {
+      this.lastImagePrompt = undefined
     }
 
     return this.queue.run(async () => {
-      if (autoContinue && ((autoContinue.reason !== 'account-switch' && !(await this.readStreamLoopAutoContinue())) || !this.canAutoContinue(autoContinue) || this.autoContinue.spent)) {
+      if (autoContinue && ((autoContinue.reason !== 'account-switch' && autoContinue.reason !== 'vision-fallback' && !(await this.readStreamLoopAutoContinue())) || !this.canAutoContinue(autoContinue) || this.autoContinue.spent)) {
         return { ok: false, error: pick('自动继续已取消或运行归属改变', 'Auto-continue was cancelled or the run owner changed') }
       }
       if (workspaceMutationInProgress(this.cwd)) return { ok: false, error: pick('项目正在回退代码，请稍后发送', 'The project is reverting code. Try sending again shortly') }
@@ -3358,7 +3444,7 @@ export class AgentController extends EventEmitter {
         if (autoContinue.reason === 'model-error') {
           this.push({ ch: 'notify', payload: { id: `error-continue-${Date.now()}`, method: 'notify', notifyType: 'info',
             message: pick('模型请求因暂时性错误中断且未自动重试，正在同一会话自动继续（1/1）。', 'The model request was interrupted by a temporary error without auto-retry; continuing in the same session (1/1).') } })
-        } else if (autoContinue.reason !== 'key-failover' && autoContinue.reason !== 'account-switch') {
+        } else if (autoContinue.reason !== 'key-failover' && autoContinue.reason !== 'account-switch' && autoContinue.reason !== 'vision-fallback') {
           this.logStreamLoopGuard('auto-continue-requested', { sessionId: autoContinue.sessionId, runId: autoContinue.runId, count: 1, limit: 1, outcome: 'sending' })
           this.push({ ch: 'notify', payload: { id: `loop-continue-${Date.now()}`, method: 'notify', notifyType: 'info',
             message: pick('已安全中止循环，正在同一会话自动继续（1/1）；不会执行收回的排队草稿。', 'Loop aborted safely; continuing in the same session (1/1). Withdrawn queued drafts will not run.') } })
@@ -3368,10 +3454,10 @@ export class AgentController extends EventEmitter {
       if (expectedTaskId && this.state?.taskId !== expectedTaskId) return { ok: false, error: GENERATION_MISMATCH_ERROR }
       if (isSubagentNotice(text) && this.agentRunning && !expectedTaskId) return { ok: false, error: GENERATION_MISMATCH_ERROR }
       if (!this.executionActive()) this.runFromUser = !autoContinue && !isSubagentNotice(text) && !isHostTextNotice(text)
-      const res = await this.queue.submit('prompt', text, images, mode === 'steer' ? 'steering' : 'followUp', payload)
+      const res = await this.queue.submit('prompt', text, effectiveImages, mode === 'steer' ? 'steering' : 'followUp', payload)
       if (!res.success) return { ok: false, error: res.error }
       if (this.rpc !== rpc || this.state?.sessionId !== sessionId || this.capabilityOpts?.runnerGeneration !== generation) return { ok: false, error: pick('会话已切换，发送结果未应用到当前会话', 'Session changed; the send result was not applied to the current session') }
-      if (titleOnSend) void this.maybeGenerateTitle({ prompt: { text, images } })
+      if (titleOnSend) void this.maybeGenerateTitle({ prompt: { text, images: effectiveImages } })
       await this.refreshState()
       return { ok: true }
     })
@@ -4066,7 +4152,14 @@ export class AgentController extends EventEmitter {
     if (this.acp.connection) return this.acp.compact('manual', customInstructions)
     if (!this.rpc) return { ok: false, error: pick('pi 尚未就绪', 'pi is not ready') }
     const trimmed = typeof customInstructions === 'string' ? customInstructions.trim() : ''
-    const payload: Record<string, unknown> = trimmed ? { customInstructions: trimmed } : {}
+    let mergedInstructions = trimmed
+    if (this.state?.sessionId && this.messages.length > 0) {
+      const archived = writeCompactionArchive(this.state.sessionId, this.messages)
+      const allArchives = listCompactionArchives(this.state.sessionId)
+      const hint = formatCompactionArchiveHint(allArchives, archived?.identifiers ?? [])
+      if (hint) mergedInstructions = trimmed ? `${trimmed}\n\n${hint}` : hint
+    }
+    const payload: Record<string, unknown> = mergedInstructions ? { customInstructions: mergedInstructions } : {}
     const admission = this.operations.acquire('compact', this.capabilityOpts?.runnerGeneration)
     if (!admission.ok) return { ok: false, error: admission.error }
     const execution = this.claimExecutionAdmission()

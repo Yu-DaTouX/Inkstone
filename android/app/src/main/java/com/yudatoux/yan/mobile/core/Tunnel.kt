@@ -214,7 +214,7 @@ class Tunnel(val config: RelayConfig, private val deviceName: String) {
         val clientSecret = config.clientKey.fromB64u()
         val ephSecret = Crypto.randomBytes(KEY_BYTES)
         s.ws.send(buildJsonObject {
-            put("t", "hi"); put("v", RELAY_VERSION); put("x", 2)
+            put("t", "hi"); put("v", RELAY_VERSION); put("x", 2); put("bin", 1); put("z", 1)
             put("c", Crypto.publicKey(clientSecret).b64u()); put("e", Crypto.publicKey(ephSecret).b64u())
         }.toString())
         val hi = AppJson.parseToJsonElement(nextText(s)).jsonObject
@@ -224,10 +224,14 @@ class Tunnel(val config: RelayConfig, private val deviceName: String) {
         s.ws.send(sealed.seal(buildJsonObject {
             put("t", "auth"); put("name", deviceName); if (pairCode != null) put("pair", pairCode)
         }.toString()))
-        val answer = AppJson.parseToJsonElement(sealed.open(nextText(s))).jsonObject
+        val answer = RelayFrames.decode(sealed.openBytes(nextText(s))).header
         when (answer.str("t")) {
             "welcome" -> return sealed
-            "denied" -> throw RelayException(answer.str("reason") ?: "电脑拒绝了连接", denied = true)
+            "denied" -> {
+                val replaced = Crypto.verifyPairingReplacedProof(answer.str("replacedProof"), clientSecret, config.hostKey.fromB64u())
+                val fallback = if (replaced) "这台设备的配对已被电脑撤销或替换，请重新扫码配对" else "电脑拒绝了连接"
+                throw RelayException(answer.str("reason") ?: fallback, denied = true)
+            }
             else -> throw RelayException("电脑的回应不对")
         }
     }
@@ -237,7 +241,10 @@ class Tunnel(val config: RelayConfig, private val deviceName: String) {
             for (event in s.events) {
                 if (socket !== s) return
                 when (event) {
-                    is Event.Text -> frame(AppJson.parseToJsonElement(channel!!.open(event.text)).jsonObject)
+                    is Event.Text -> {
+                        val decoded = RelayFrames.decode(channel!!.openBytes(event.text))
+                        frame(decoded.header, decoded.bytes)
+                    }
                     is Event.Closed -> throw closed(event.code, handshake = false)
                     is Event.Open -> Unit
                 }
@@ -248,7 +255,7 @@ class Tunnel(val config: RelayConfig, private val deviceName: String) {
         }
     }
 
-    private fun frame(msg: JsonObject) {
+    private fun frame(msg: JsonObject, binaryBody: ByteArray? = null) {
         probe?.cancel()
         probe = null
         val id = msg.str("id") ?: return
@@ -260,7 +267,7 @@ class Tunnel(val config: RelayConfig, private val deviceName: String) {
                 p.onStart?.invoke(p.status)
                 if (pending[id] !== p || (msg["stream"] as? JsonPrimitive)?.contentOrNull == "true") return
                 pending.remove(id)
-                p.done.complete(TunnelResponse(p.status, p.headers, msg.str("text"), msg.str("body")?.fromB64()))
+                p.done.complete(TunnelResponse(p.status, p.headers, msg.str("text"), binaryBody ?: msg.str("body")?.fromB64()))
             }
             "chunk" -> {
                 val text = msg.str("text")

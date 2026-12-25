@@ -172,6 +172,21 @@ export class ProjectMemory {
           book.snapshots = {}
           return
         }
+        if (action.action === 'promote') {
+          const kind = action.kind && WRITABLE.includes(action.kind) ? action.kind : 'note'
+          const scope: MemoryScope = action.scope === 'project' ? 'project' : 'global'
+          const fields = noteFields({ title: action.title, text: action.text, anchors: action.anchors ?? [] }, textLimit(kind))
+          const cwd = action.sourceCwd?.trim() || ''
+          const projectId = cwd ? await this.options.resolveProject(cwd) : undefined
+          const key = scope === 'global' ? undefined : projectKey({ projectId, cwd })
+          checkTitle(book, fields.title, undefined, key)
+          const file = action.sourceFile ? relative(this.options.sessions, action.sourceFile) : ''
+          const source: MemorySource = { file, sessionId: action.sourceSessionId?.trim() || 'manual-promote', cwd, projectId }
+          addItem(book, source, null, kind, fields, this.now(), { scope, ...(scope === 'project' && key ? { home: key } : {}) })
+          if (book.items.filter(i => !derived(i)).length > MAX_SAVED) throw new Error('Memory limit reached')
+          book.snapshots = {}
+          return
+        }
         const item = book.items.find(i => i.id === action.id)
         checkVersion(item, action.version)
         if (action.action === 'forget') {

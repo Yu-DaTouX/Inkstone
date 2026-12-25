@@ -19,6 +19,17 @@ class CoreTest {
         assertEquals(frames("clientFrames"), listOf("""{"t":"auth","name":"手机"}""", """{"t":"abort","id":"w1"}""").map(c::seal))
         assertEquals(listOf("""{"t":"welcome"}""", """{"t":"chunk","text":"你好"}"""), frames("serverFrames").map(c::open))
         assertEquals(v.str("fingerprint"), Crypto.fingerprint(v.str("host")!!))
+        val clientSecret = v.str("clientSecret")!!.fromB64u()
+        val hostRaw = v.str("host")!!.fromB64u()
+        assertTrue(Crypto.verifyPairingReplacedProof(v.str("replacedProof"), clientSecret, hostRaw))
+        assertFalse(Crypto.verifyPairingReplacedProof("forged-proof", clientSecret, hostRaw))
+        val bin = RelayFrames.decode(v.str("binaryInnerB64u")!!.fromB64u())
+        assertEquals("r9", bin.header.str("id"))
+        assertArrayEquals(v.str("binaryPayloadB64u")!!.fromB64u(), bin.bytes)
+        val comp = RelayFrames.decode(v.str("compressedInnerB64u")!!.fromB64u())
+        assertEquals("r10", comp.header.str("id"))
+        assertEquals(1024, comp.bytes!!.size)
+        assertTrue(comp.bytes!!.all { it == 0x41.toByte() })
     }
 
     @Test fun `重放乱序和改过的帧都拒收`() {
@@ -68,5 +79,44 @@ class CoreTest {
         val files = splitPatch("diff --git a/a.sql b/a.sql\r\n--- a/a.sql\r\n+++ b/a.sql\r\n@@ -1 +1 @@\r\n--- 旧注释\r\n+++ 新内容\r\n\\ No newline at end of file\r\ndiff --git a/图 片.png b/图 片.png\r\nBinary files a/x and b/x differ\r\n")
         assertEquals(listOf("a.sql", "图 片.png"), files.map { it.path })
         assertEquals(1 to 1, files[0].added to files[0].removed)
+    }
+
+    // 向量由 scripts/test-thread-ledger-vector.mjs 用电脑端 ThreadLedger 生成
+    @Test fun `消息对账账本与电脑端逐项一致`() {
+        val doc = AppJson.parseToJsonElement(javaClass.getResource("/ledger-vector.json")!!.readText()).jsonObject
+        val cases = doc["cases"] as JsonArray
+        for (raw in cases) {
+            val c = raw.jsonObject
+            val ledger = ThreadLedger()
+            (c["liveWrites"] as? JsonArray)?.forEach {
+                val obj = it.jsonObject
+                ledger.markLiveWrite(obj.str("id")!!, (obj["at"] as JsonPrimitive).content.toLong())
+            }
+            (c["tombstones"] as? JsonArray)?.forEach { ledger.markTombstone((it as JsonPrimitive).content) }
+            val previous = (c["previous"] as JsonArray).map { AppJson.decodeFromJsonElement(Message.serializer(), it) }
+            val snapshot = (c["snapshot"] as JsonArray).map { AppJson.decodeFromJsonElement(Message.serializer(), it) }
+            val requestedAt = (c["requestedAt"] as JsonPrimitive).content.toLong()
+            val expectedIds = (c["expectedIds"] as JsonArray).map { (it as JsonPrimitive).content }
+            val expectedSendKeys = (c["expectedSendKeys"] as JsonArray).map { (it as JsonPrimitive).content }
+            val expectedBlocked = (c["expectedBlockedRemovals"] as JsonPrimitive).content.toInt()
+            val result = ledger.reconcileSnapshot(previous, snapshot, requestedAt)
+            assertEquals(c.str("name"), expectedIds, result.messages.map { it.id })
+            assertEquals(c.str("name"), expectedSendKeys, result.messages.map { sendKeyOf(it) })
+            assertEquals(c.str("name"), expectedBlocked, result.blockedRemovals)
+        }
+        assertFalse(isTurnCompletionEvent("reset"))
+        assertFalse(isTurnCompletionEvent("sync"))
+        assertTrue(isTurnCompletionEvent(null))
+        assertTrue(isTurnCompletionEvent("completed"))
+    }
+
+    @Test fun `成果子资源安全边界与电脑端一致`() {
+        assertTrue(isAllowedArtifactSubresourceUrl("about:blank"))
+        assertTrue(isAllowedArtifactSubresourceUrl("data:image/png;base64,AAAA"))
+        assertFalse(isAllowedArtifactSubresourceUrl("data:text/html,<script>alert(1)</script>"))
+        assertFalse(isAllowedArtifactSubresourceUrl("file:///etc/passwd"))
+        assertFalse(isAllowedArtifactSubresourceUrl("content://com.android.providers/1"))
+        assertFalse(isAllowedArtifactSubresourceUrl("https://evil.example/exfil"))
+        assertFalse(isAllowedArtifactSubresourceUrl("http://127.0.0.1:23001/api"))
     }
 }

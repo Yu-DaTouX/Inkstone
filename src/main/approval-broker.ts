@@ -27,6 +27,8 @@ export interface ApprovalBrokerDeps {
   canAsk(): boolean
   /** 全部放开档：所有审批直接当作允许，不出卡片 */
   unrestricted?(): Promise<boolean>
+  /** 可选：同会话非高危授权的持久化文件（排除删除与凭据） */
+  grantsFile?: string
   open(request: ApprovalRequest): void
   close(id: string, sessionId?: string): void
   update?(request: ApprovalRequest): void
@@ -46,10 +48,12 @@ function scopeOf(request: Pick<ApprovalRequest, 'runId' | 'subagentId'>): string
 export class ApprovalBroker {
   private readonly ledger = new ApprovalLedger()
   private readonly waiters = new Map<string, Waiter>()
-  private readonly grants = new ApprovalSessionGrants()
+  private readonly grants: ApprovalSessionGrants
   private readonly reviews = new Map<string, { request: ApprovalRequest; timer: ReturnType<typeof setTimeout> }>()
 
-  constructor(private readonly deps: ApprovalBrokerDeps) {}
+  constructor(private readonly deps: ApprovalBrokerDeps) {
+    this.grants = new ApprovalSessionGrants({ persistFile: deps.grantsFile })
+  }
 
   async ask(input: ApprovalAskInput, signal?: AbortSignal): Promise<ApprovalAnswer | null> {
     const outcome = await this.open(input, signal)

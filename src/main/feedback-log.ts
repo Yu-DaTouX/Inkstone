@@ -1,8 +1,10 @@
 import { closeSync, openSync, readSync, statSync } from 'node:fs'
 import { homedir, userInfo } from 'node:os'
 import { redactSecretText } from '../shared/redact-diagnostic'
+import { formatTraceSection } from '../shared/run-trace'
 import { FEEDBACK_LOG_MAX_LINES, scrubUserText, type FeedbackLogPreview } from '../shared/telemetry'
 import { appLogFile } from './app-log'
+import { recentRunTraces } from './run-trace-store'
 
 const TAIL_BYTES = 96 * 1024
 
@@ -45,6 +47,8 @@ export function feedbackLogPreview(now = new Date(), home = homedir(), user = cu
     lines = [...earlier, ...lines]
   }
   lines = lines.slice(-FEEDBACK_LOG_MAX_LINES)
-  const text = scrubUserText(redactSecretText(lines.join('\n')), home, user)
+  const baseText = scrubUserText(redactSecretText(lines.join('\n')), home, user)
+  const traceBlock = formatTraceSection(recentRunTraces(10))
+  const text = traceBlock ? (baseText ? `${baseText}\n\n${traceBlock}` : traceBlock) : baseText
   return { text, lines: lines.length }
 }

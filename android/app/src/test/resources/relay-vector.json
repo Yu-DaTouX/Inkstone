@@ -4,6 +4,10 @@
   "host": "O2pPxMltAJ1sWOIocAlsB7dWu7o5zFPTZRievjCI9Vg",
   "hostEph": "eJDGcSb6RuUsiJADJQ08T5iODEopIm0ggwYUH78rKDI",
   "fingerprint": "A513-FC74-B8BB-371C",
+  "replacedProof": "ufCXVSDXSwNkIxDpsC4wFYFlG203tknww34FsQTdkiQ",
+  "binaryPayloadB64u": "iVBORw0KGgrerb7v",
+  "binaryInnerB64u": "AAAAACp7InQiOiJyZXMiLCJpZCI6InI5Iiwic3RhdHVzIjoyMDAsIiQiOiJiIn2JUE5HDQoaCt6tvu8",
+  "compressedInnerB64u": "AWNgYGDQrlYqUbJSKkotVtJRykwBMQ0NlHSUiksSS0qLlayMDAx0lFSUrJSSlGodR8EoGAUjFgAA",
   "clientFrames": [
     "x.AAAAAAAAAAB3YQYv2_cMG5nig583IcnMACRmrWE7RqXaxxEfC8qUp_uhWzrrNAz_Fxtv5A",
     "x.AAAAAAAAAAFWpz7FhMg6CnJz9j2q8YCL20bpRMS8FVeLOWWic6hpRQwtv_8DuUQ"

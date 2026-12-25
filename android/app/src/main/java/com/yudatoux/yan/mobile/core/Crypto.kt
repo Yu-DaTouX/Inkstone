@@ -15,6 +15,7 @@ const val KEY_BYTES = 32
 const val RELAY_VERSION = 2
 private const val LABEL = "reef-v2"
 private const val INFO = "reef-v2 keys"
+private const val REPLACED_LABEL = "reef-v2:replaced\u0000"
 
 fun ByteArray.b64u(): String = Base64.getUrlEncoder().withoutPadding().encodeToString(this)
 fun String.fromB64u(): ByteArray = Base64.getUrlDecoder().decode(trimEnd('='))
@@ -64,6 +65,18 @@ object Crypto {
         val okm = hkdf(dh, salt, INFO.toByteArray(), 64)
         return Keys(okm.copyOfRange(0, 32), okm.copyOfRange(32, 64))
     }
+
+    fun pairingReplacedProof(clientSecret: ByteArray, hostRaw: ByteArray): String {
+        val shared = ecdh(clientSecret, hostRaw)
+        val clientPub = publicKey(clientSecret)
+        return sha256(REPLACED_LABEL.toByteArray(), shared, hostRaw, clientPub).b64u()
+    }
+
+    fun verifyPairingReplacedProof(proof: String?, clientSecret: ByteArray, hostRaw: ByteArray): Boolean {
+        if (proof.isNullOrEmpty()) return false
+        val expected = runCatching { pairingReplacedProof(clientSecret, hostRaw) }.getOrNull() ?: return false
+        return MessageDigest.isEqual(expected.toByteArray(), proof.toByteArray())
+    }
 }
 
 /** 加密帧：x.<b64u(8 字节计数 + 密文)>；收发各自从 0 计数，对不上就是重放或乱序。只能在单线程里用 */
@@ -77,18 +90,22 @@ class SealedChannel(private val keys: Crypto.Keys) {
             doFinal(data, offset, data.size - offset)
         }
 
-    fun seal(text: String): String {
+    fun sealBytes(plain: ByteArray): String {
         val ctr = ByteBuffer.allocate(8).putLong(sent++).array()
-        return "x." + (ctr + crypt(Cipher.ENCRYPT_MODE, keys.send, ctr, text.toByteArray(), 0)).b64u()
+        return "x." + (ctr + crypt(Cipher.ENCRYPT_MODE, keys.send, ctr, plain, 0)).b64u()
     }
 
-    fun open(frame: String): String {
+    fun seal(text: String): String = sealBytes(text.toByteArray())
+
+    fun openBytes(frame: String): ByteArray {
         require(frame.startsWith("x.")) { "不是加密帧" }
         val bytes = frame.substring(2).fromB64u()
         require(bytes.size >= 24) { "加密帧太短" }
         require(ByteBuffer.wrap(bytes, 0, 8).long == received) { "加密帧计数不对（重放或乱序）" }
         val plain = crypt(Cipher.DECRYPT_MODE, keys.recv, bytes.copyOf(8), bytes, 8)
         received++
-        return plain.decodeToString()
+        return plain
     }
+
+    fun open(frame: String): String = openBytes(frame).decodeToString()
 }

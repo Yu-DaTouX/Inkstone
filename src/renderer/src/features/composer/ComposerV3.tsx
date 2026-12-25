@@ -525,6 +525,13 @@ export function ComposerV3(): JSX.Element {
               ? option.attachment.preview
               : `data:${option.attachment.mimeType};base64,${option.attachment.preview}`
           })),
+          ...completion.atKindRefs.map((ref) => ({
+            id: ref.id,
+            type: 'path' as const,
+            path: ref.insertValue,
+            label: ref.label,
+            description: ref.description
+          })),
           ...completion.atMatches.map((path) => ({
             id: `path:${path}`,
             type: 'path' as const,

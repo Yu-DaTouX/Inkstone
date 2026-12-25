@@ -54,12 +54,12 @@ import kotlinx.coroutines.withContext
 private sealed interface Step { class Think(val text: String) : Step; class Tool(val messageId: String, val call: ToolCall) : Step }
 private sealed interface Item {
     val key: String
-    class User(val m: Message) : Item { override val key get() = "u:${m.id}" }
-    class Body(val m: Message) : Item { override val key get() = "b:${m.id}" }
+    class User(val m: Message) : Item { override val key get() = "u:${sendKeyOf(m)}" }
+    class Body(val m: Message) : Item { override val key get() = "b:${sendKeyOf(m)}" }
     class Work(val id: String, val steps: List<Step>, val live: Boolean) : Item { override val key get() = "w:$id" }
-    class End(val m: Message, val text: String, val model: String) : Item { override val key get() = "e:${m.id}" }
-    class Shell(val m: Message) : Item { override val key get() = "s:${m.id}" }
-    class Info(val m: Message) : Item { override val key get() = "i:${m.id}" }
+    class End(val m: Message, val text: String, val model: String) : Item { override val key get() = "e:${sendKeyOf(m)}" }
+    class Shell(val m: Message) : Item { override val key get() = "s:${sendKeyOf(m)}" }
+    class Info(val m: Message) : Item { override val key get() = "i:${sendKeyOf(m)}" }
 }
 
 /** 一轮回复里的思考和工具收成一条，正文按出现顺序留在外面 */

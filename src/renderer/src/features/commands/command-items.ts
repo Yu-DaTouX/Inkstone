@@ -1,10 +1,10 @@
 import { shellInputOf } from '../composer/composer-layout'
 
-export type CommandGroupId = 'common' | 'recent' | 'action' | 'session' | 'message' | 'file' | 'content' | 'shell' | 'help'
+export type CommandGroupId = 'common' | 'recent' | 'action' | 'session' | 'message' | 'globalMessage' | 'file' | 'content' | 'shell' | 'help'
 
 export const COMMAND_GROUP_ORDER: readonly CommandGroupId[] = ['action', 'session']
 
-export const PALETTE_GROUP_ORDER: readonly CommandGroupId[] = ['common', 'recent', 'action', 'session', 'message', 'file', 'content', 'shell', 'help']
+export const PALETTE_GROUP_ORDER: readonly CommandGroupId[] = ['common', 'recent', 'action', 'session', 'message', 'globalMessage', 'file', 'content', 'shell', 'help']
 
 export const COMMAND_ACTION_IDS = {
   newSession: 'newSession',
@@ -27,7 +27,9 @@ export const COMMAND_ACTION_IDS = {
   workspacePreview: 'workspacePreview',
   settingsUsage: 'settingsUsage',
   shareSession: 'shareSession',
-  joinWatch: 'joinWatch'
+  joinWatch: 'joinWatch',
+  capturePrivacyWindow: 'capturePrivacyWindow',
+  setSessionGoal: 'setSessionGoal'
 } as const
 
 // 和输入框同义：@ 文件、/ 命令、! Shell；输入框没有的 % # ? 才是面板独有
@@ -97,6 +99,8 @@ export interface CommandItem {
   id: string
   group: CommandGroupId
   label: string
+  description?: string
+  matchQuery?: string
   keywords: string
   shortcut?: readonly string[]
   disabled?: boolean

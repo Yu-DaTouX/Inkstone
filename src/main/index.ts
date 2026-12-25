@@ -765,6 +765,7 @@ const unrestrictedMode = async (): Promise<boolean> => (await getSettings()).per
 const approvals = new ApprovalBroker({
   canAsk: () => !!win && !win.isDestroyed(),
   unrestricted: unrestrictedMode,
+  grantsFile: join(YAN_DIR, 'session-approval-grants.json'),
   open: (request) => {
     runsHost?.observeApproval(request)
     push({ ch: 'approval', payload: request })

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { cacheHitRate, type TokenParts, type UsageDayDetail, type UsageModelShare, type UsageRange } from '../../../../shared/usage-stats'
+import { computeTokenSavings } from '../../../../shared/token-savings'
 import { renderUsageToggle } from '../../patterns/UsagePattern'
 import { providerFavicon } from '../../patterns/provider-favicon'
 import { CloseButton } from '../../ui'
@@ -201,6 +202,7 @@ export function CleanOverview({ range, days, parts, tokens, cost, sessions, prov
   const compare = grain === 'day' ? own.vsDay : grain === 'week' ? (partial ? own.vsWeekSoFar : own.vsWeek) : partial ? own.vsMonthSoFar : own.vsMonth
   const totalShare = providers.reduce((sum, item) => sum + valueOf(item), 0) || 1
   const hit = parts ? cacheHitRate(parts) : null
+  const savings = computeTokenSavings(parts, cost)
   const currentHit = current ? cacheHitRate(current.parts) : null
 
   return (
@@ -270,6 +272,18 @@ export function CleanOverview({ range, days, parts, tokens, cost, sessions, prov
             <CleanTypeBar title={own.cleanCostByType} parts={parts} pick="cost" own={own} money={money} />
             <CleanTypeBar title={own.cleanTokensByType} parts={parts} pick="tokens" own={own} money={money} aside={hit === null ? undefined : `${own.mixHitRate} ${shareText(hit)}`} />
           </div>
+          {savings.hasSavings ? (
+            <div className="clean-block" data-testid="profile-token-savings">
+              <h2>{own.savingsTitle}</h2>
+              <dl className="clean-totals">
+                <div><dt>{own.savingsReused}</dt><dd className="ui-num">{compactNumber(savings.cacheReadTokens)}</dd></div>
+                <div><dt>{own.mixHitRate}</dt><dd className="ui-num">{savings.hitRate === null ? '—' : shareText(savings.hitRate)}</dd></div>
+                <div><dt>{own.mixSaved}</dt><dd className="ui-num">{savings.savedUsd > 0 ? money(savings.savedUsd) : '—'}</dd></div>
+                <div><dt>{own.savingsListCost}</dt><dd className="ui-num">{savings.listCostUsd > 0 ? money(savings.listCostUsd) : '—'}</dd></div>
+                <div><dt>{own.savingsRatio}</dt><dd className="ui-num">{savings.costSavingsRatio === null ? '—' : shareText(savings.costSavingsRatio)}</dd></div>
+              </dl>
+            </div>
+          ) : null}
         </>
       ) : null}
     </section>

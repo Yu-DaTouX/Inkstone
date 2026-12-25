@@ -178,9 +178,10 @@ class Refresh {
     private var snapshot: MutableList<Envelope>? = null
     private var history: Pair<String, MutableList<Envelope>>? = null
     private var cursor: Pair<String, Long>? = null
+    val ledger = ThreadLedger()
 
     fun reading(sid: String) = history?.first == sid
-    fun reset() { snapshot = null; history = null; cursor = null }
+    fun reset() { snapshot = null; history = null; cursor = null; ledger.reset() }
 
     fun beginSnapshot(): () -> List<Envelope>? {
         val events = mutableListOf<Envelope>()
@@ -217,13 +218,20 @@ class Refresh {
         if (e.channel == "session-title" || e.channel == "runners") snapshot?.add(e)
         val message = e.channel in MESSAGE_CHANNELS
         cursor?.let { (id, seq) -> if (message && id == sid && e.seq <= seq) return false }
+        if (message) {
+            val id = e.body?.str("id") ?: e.body?.str("msgId")
+            if (!id.isNullOrBlank()) ledger.markLiveWrite(id)
+        }
         history?.let { (id, events) -> if (id == sid && (message || e.channel == "state" || e.channel == "queue")) events += e }
         return true
     }
 }
 
-fun mergeTail(previous: HistoryPage, page: HistoryPage): HistoryPage {
+fun mergeTail(previous: HistoryPage, page: HistoryPage, ledger: ThreadLedger? = null, requestedAt: Long? = null): HistoryPage {
     val first = page.messages.firstOrNull()
     val overlap = if (page.hasMore && first != null) previous.messages.indexOfFirst { it.id == first.id } else -1
-    return if (overlap >= 0) previous.copy(messages = previous.messages.subList(0, overlap) + page.messages) else page
+    val combined = if (overlap >= 0) previous.copy(messages = previous.messages.subList(0, overlap) + page.messages) else page
+    if (ledger == null || requestedAt == null) return combined
+    val reconciled = ledger.reconcileSnapshot(previous.messages, combined.messages, requestedAt)
+    return combined.copy(messages = reconciled.messages)
 }

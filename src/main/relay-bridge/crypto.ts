@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, createPrivateKey, createPublicKey, diffieHellman, hkdfSync, randomBytes, type JsonWebKey, type KeyObject } from 'node:crypto'
 import { decodeBase64Url as fromB64u, encodeBase64Url as toB64u } from '../../shared/base64url'
-import { RELAY_KEY_BYTES, RELAY_PROTOCOL_VERSION, RelayChannel, checkRelayPublicKey, relayClientKeys, relayFrameCodec, relayServerKeys, type RelayPrimitives } from '../../shared/relay-crypto'
+import { RELAY_KEY_BYTES, RELAY_PROTOCOL_VERSION, RelayChannel, checkRelayPublicKey, pairingReplacedProof, relayClientKeys, relayFrameCodec, relayServerKeys, type RelayPrimitives } from '../../shared/relay-crypto'
 
 export { RELAY_PROTOCOL_VERSION, fromB64u, toB64u }
 
@@ -92,6 +92,14 @@ export class SecureChannel {
     }
   }
 
+  sealBytes(plain: Uint8Array): Promise<string> {
+    try {
+      return Promise.resolve(this.channel.sealBytes(plain))
+    } catch (error) {
+      return Promise.reject(error)
+    }
+  }
+
   open(frame: string): Promise<unknown> {
     try {
       return Promise.resolve(this.channel.open(frame))
@@ -99,6 +107,23 @@ export class SecureChannel {
       return Promise.reject(error)
     }
   }
+
+  openBytes(frame: string): Promise<Uint8Array> {
+    try {
+      return Promise.resolve(this.channel.openBytes(frame))
+    } catch (error) {
+      return Promise.reject(error)
+    }
+  }
+}
+
+export function nodePairingReplacedProof(hostKey: KeyPair, clientStaticRaw: Uint8Array): string {
+  return pairingReplacedProof(nodeRelayPrimitives, {
+    staticSecret: hostKey.secret,
+    peerPublicRaw: clientStaticRaw,
+    hostPublicRaw: hostKey.raw,
+    clientPublicRaw: clientStaticRaw
+  })
 }
 
 export async function clientSession(input: { clientStatic: KeyPair; clientEph: KeyPair; serverStaticRaw: Uint8Array; serverEphRaw: Uint8Array }): Promise<SecureChannel> {

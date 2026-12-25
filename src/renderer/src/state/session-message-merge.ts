@@ -1,7 +1,10 @@
 import type { PeekResult, SessionSyncDelta, UIMessage } from '../../../shared/ipc'
 import { messageSyncSignature } from '../../../shared/session-sync'
+import { sendKeyOf, ThreadLedger } from '../../../shared/thread-ledger'
 import { keepLocalImages } from './keep-images'
 import { latestTimestamp } from './split-snapshots'
+
+export { sendKeyOf }
 
 export function restorePreviewText(preview: PeekResult): PeekResult {
   if (!preview.sharedText) return preview
@@ -130,8 +133,15 @@ export function mergeCoveredDelta(current: UIMessage[], delta: SessionSyncDelta)
   return out
 }
 
-export function adoptResyncSnapshot(snapshot: UIMessage[], live: UIMessage[]): UIMessage[] {
-  return keepLocalImages(live, snapshot)
+export function adoptResyncSnapshot(
+  snapshot: UIMessage[],
+  live: UIMessage[],
+  ledger?: ThreadLedger,
+  requestedAt?: number
+): UIMessage[] {
+  const withImages = keepLocalImages(live, snapshot)
+  if (!ledger || requestedAt === undefined) return withImages
+  return ledger.reconcileSnapshot(live, withImages, requestedAt).messages
 }
 
 export function mergeSyncHistory(
