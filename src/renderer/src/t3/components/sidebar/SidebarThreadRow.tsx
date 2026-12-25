@@ -292,6 +292,7 @@ function RenameInput({
       onBlur={() => {
         if (!settledRef.current) onCommit();
       }}
+      data-private-text
       className="ui-inline-rename t3-thread-row__rename"
     />
   );
@@ -397,6 +398,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   ) : (
     <span
       aria-hidden
+      data-private-text
       className={cx(
         "t3-thread-row__title",
         (isActive ||
@@ -543,7 +545,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         <>
           <ThreadWorktreeIndicator worktreePath={view.worktreePath} branch={view.branch} />
           <span className="t3-thread-row__branch">
-            <span className="t3-thread-row__branch-name">{view.branch}</span>
+            <span data-private-text className="t3-thread-row__branch-name">{view.branch}</span>
           </span>
         </>
       ) : (
@@ -666,7 +668,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               <div className="t3-thread-row__head">
                 <ProjectFavicon project={view.project} className="t3-icon--md" />
                 {view.projectDisplayName !== null ? (
-                  <span className="t3-thread-row__project">
+                  <span data-private-text className="t3-thread-row__project">
                     {view.projectDisplayName}
                   </span>
                 ) : (

@@ -194,14 +194,14 @@ export function SidebarSearchContentMatches({
             >
               <span className="t3-sidebar-match__body">
                 <span className="t3-sidebar-match__head">
-                  <span className="t3-sidebar-match__title">
+                  <span data-private-text className="t3-sidebar-match__title">
                     {match.title}
                   </span>
                   {match.archived ? (
                     <Badge>{t("sidebar.t3.archive")}</Badge>
                   ) : null}
                 </span>
-                <span className="t3-sidebar-match__snippet">
+                <span data-private-text className="t3-sidebar-match__snippet">
                   {splitSnippet(focusSnippet(match.snippet, query), query).map((part, index) =>
                     part.hit ? (
                       <mark key={index} className="t3-sidebar-match__mark">

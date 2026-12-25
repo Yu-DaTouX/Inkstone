@@ -72,7 +72,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
           <div className="t3-draft-row__head">
             <SquarePenIcon aria-hidden className="t3-icon--xs t3-thread-row__draft-mark" />
             {draft.projectIcon}
-            <span className="t3-draft-row__project">
+            <span data-private-text className="t3-draft-row__project">
               {draft.projectDisplayName ?? props.unsentLabel}
             </span>
             <span className="t3-draft-row__discard-slot">
@@ -81,7 +81,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
               </button>
             </span>
           </div>
-          <div aria-hidden className="t3-draft-row__preview">
+          <div aria-hidden data-private-text className="t3-draft-row__preview">
             {draft.preview}
           </div>
         </div>

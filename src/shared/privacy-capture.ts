@@ -48,34 +48,33 @@ export function normalizeRectToViewport(
   return { x: x1, y: y1, width, height }
 }
 
-/**
- * 自动收集侧边栏内需要一键隐私打码的标题区域（会话标题、项目名），
- * 裁剪在侧边栏可见范围内并过滤过小或重复的矩形。
- */
+export interface ViewportRect {
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
+/** clips 是会裁剪该元素的各层祖先：滚出列表的标题仍有坐标，不裁掉会在别处多画遮罩。 */
 export function detectSidebarRedactions(
-  sidebarRect: { left: number; top: number; width: number; height: number } | null,
-  itemRects: readonly { left: number; top: number; width: number; height: number }[],
+  items: readonly { rect: ViewportRect; clips: readonly ViewportRect[] }[],
   viewport: { width: number; height: number }
 ): RedactionBox[] {
-  if (!sidebarRect || !(sidebarRect.width > 8) || !(sidebarRect.height > 8)) return []
-  const minX = sidebarRect.left
-  const minY = sidebarRect.top
-  const maxX = sidebarRect.left + sidebarRect.width
-  const maxY = sidebarRect.top + sidebarRect.height
   const boxes: RedactionBox[] = []
-  for (let i = 0; i < itemRects.length; i += 1) {
-    const raw = itemRects[i]
-    const left = Math.max(minX, raw.left)
-    const top = Math.max(minY, raw.top)
-    const right = Math.min(maxX, raw.left + raw.width)
-    const bottom = Math.min(maxY, raw.top + raw.height)
-    const norm = normalizeRectToViewport(
-      { left, top, width: right - left, height: bottom - top },
-      viewport
-    )
-    if (!norm) continue
-    boxes.push({ id: `sb-${i}`, source: 'sidebar', ...norm })
-  }
+  items.forEach(({ rect, clips }, i) => {
+    let left = rect.left
+    let top = rect.top
+    let right = rect.left + rect.width
+    let bottom = rect.top + rect.height
+    for (const clip of clips) {
+      left = Math.max(left, clip.left)
+      top = Math.max(top, clip.top)
+      right = Math.min(right, clip.left + clip.width)
+      bottom = Math.min(bottom, clip.top + clip.height)
+    }
+    const norm = normalizeRectToViewport({ left, top, width: right - left, height: bottom - top }, viewport)
+    if (norm) boxes.push({ id: `sb-${i}`, source: 'sidebar', ...norm })
+  })
   return boxes
 }
 

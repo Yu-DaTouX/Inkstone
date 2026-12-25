@@ -32,22 +32,19 @@ const [zh, en] = defineLabels({
   failed: ['截图失败', 'Capture failed']
 })
 
+// data-private-text 由侧边栏组件标在标题、项目名等文字上，漏标由 test-privacy-capture 拦住
 function collectSidebarRedactions(): RedactionBox[] {
-  const sidebar = document.querySelector<HTMLElement>('.sidebar, [data-testid="sidebar"]')
-  if (!sidebar) return []
-  const sidebarRect = sidebar.getBoundingClientRect()
-  const nodes = sidebar.querySelectorAll<HTMLElement>(
-    '[data-testid^="session-"] .session-title, .sidebar-session-title, .project-header-name, .sidebar-item-title, [data-session-title="true"]'
-  )
-  const fallback = nodes.length > 0 ? nodes : sidebar.querySelectorAll<HTMLElement>('button, a')
-  const rects = Array.from(fallback)
-    .map((el) => el.getBoundingClientRect())
-    .filter((r) => r.width > 24 && r.height > 10 && r.height < 56)
-  return detectSidebarRedactions(
-    { left: sidebarRect.left, top: sidebarRect.top, width: sidebarRect.width, height: sidebarRect.height },
-    rects,
-    { width: window.innerWidth, height: window.innerHeight }
-  )
+  const items = Array.from(document.querySelectorAll<HTMLElement>('[data-private-text]'))
+    .filter((el) => el.checkVisibility({ visibilityProperty: true }))
+    .map((el) => {
+      const clips: DOMRect[] = []
+      for (let up = el.parentElement; up; up = up.parentElement) {
+        const { overflowX, overflowY } = getComputedStyle(up)
+        if (overflowX !== 'visible' || overflowY !== 'visible') clips.push(up.getBoundingClientRect())
+      }
+      return { rect: el.getBoundingClientRect(), clips }
+    })
+  return detectSidebarRedactions(items, { width: window.innerWidth, height: window.innerHeight })
 }
 
 async function renderRedactedPng(
@@ -96,12 +93,14 @@ async function renderRedactedPng(
   ctx.drawImage(img, layout.imageX, layout.imageY)
 
   for (const box of boxes) {
-    const bx = layout.imageX + box.x * img.naturalWidth
-    const by = layout.imageY + box.y * img.naturalHeight
-    const bw = Math.max(4, box.width * img.naturalWidth)
-    const bh = Math.max(4, box.height * img.naturalHeight)
+    // 向外取整再多盖 1 像素：边缘落在半个像素上会露出一线文字
+    const bx = layout.imageX + Math.floor(box.x * img.naturalWidth) - 1
+    const by = layout.imageY + Math.floor(box.y * img.naturalHeight) - 1
+    const bw = layout.imageX + Math.ceil((box.x + box.width) * img.naturalWidth) + 1 - bx
+    const bh = layout.imageY + Math.ceil((box.y + box.height) * img.naturalHeight) + 1 - by
     ctx.save()
-    ctx.fillStyle = backdrop === 'ink' ? 'rgba(32, 32, 36, 0.94)' : 'rgba(130, 126, 120, 0.92)'
+    // 必须完全不透明：留一点透明度，拉高对比度就能认出底下的字
+    ctx.fillStyle = backdrop === 'ink' ? 'rgb(32, 32, 36)' : 'rgb(130, 126, 120)'
     ctx.fillRect(bx, by, bw, bh)
     ctx.restore()
   }
@@ -219,9 +218,9 @@ export function PrivacyCaptureDialog(): ReactElement | null {
     setBusy(true)
     try {
       const out = await renderRedactedPng(shot.dataUrl, visibleBoxes, backdrop)
-      const blob = await (await fetch(out)).blob()
-      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
-      showToast(text.copied, { tone: 'success' })
+      const res = await window.yan.copyImage(out)
+      if (res.ok) showToast(text.copied, { tone: 'success' })
+      else showToast(text.failed, { tone: 'danger', description: res.error })
     } catch {
       showToast(text.failed, { tone: 'danger' })
     } finally {

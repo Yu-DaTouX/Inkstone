@@ -61,7 +61,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
         className={cx('t3-folder__header', !empty && 't3-folder__header--expandable')}
       >
         {manageable ? <ProjectFavicon project={{ projectId: projectKey, displayName: props.displayName }} /> : null}
-        <span className={cx('t3-folder__name', empty && 't3-folder__name--empty')}>
+        <span data-private-text className={cx('t3-folder__name', empty && 't3-folder__name--empty')}>
           {displayName}
         </span>
         {dot ? (
