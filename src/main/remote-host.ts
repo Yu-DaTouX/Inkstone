@@ -9,6 +9,7 @@ import { pick } from '../shared/ui-lang'
 import { remoteHistoryPage, remoteToolCall } from '../shared/remote-history-page'
 import { approvalDigest, applyHumanApproval, remoteApprovalQuestion } from './remote-approval'
 import { deliverProtectedAnswer, remoteUiQuestion } from './remote-protected-question'
+import type { PiRemoteTarget } from './pi-remote'
 import type { ApprovalBroker } from './approval-broker'
 import { localizeImage } from './image-store'
 import { cachedTitles, manualTitles, setManualTitle } from './title'
@@ -563,6 +564,38 @@ function sessionAgent(sessionId: string): AgentController | null {
   return (status ? host.runners()?.agentOf(status.runId) : null) ?? null
 }
 
+export function piRemoteTarget(sessionId: string): PiRemoteTarget | undefined {
+  const registry = host?.runners()
+  const status = registry?.statuses().find(item => item.sessionId === sessionId)
+  const agent = status && registry?.agentOf(status.runId)
+  const state = agent?.getState()
+  if (!registry || !status || !agent || !state || state.sessionId !== sessionId) return
+  const runId = status.runId
+  const current = () => host.runners() === registry && registry.agentOf(runId) === agent && agent.getState()?.sessionId === sessionId
+  const approval = host.approvals?.list().find(item => item.sessionId === sessionId)
+  const request = approval
+    ? { id: `approval:${approval.id}`, method: 'confirm' as const, sensitive: true, deadline: approval.expiresAt }
+    : agent.pendingUiRequests().find(item => ['select', 'confirm', 'input', 'editor'].includes(item.method))
+  return {
+    owner: agent, busy: state.isStreaming,
+    question: request ? { runId, request } : undefined,
+    messages: () => agent.getMessages(),
+    async answer(id, answer) {
+      if (!current() || !id.startsWith('yan-question-') || request?.id !== id) return false
+      return (await agent.answerUiRemotely(id, answer)).ok
+    },
+    async prompt(text, connected) {
+      const result = await withRemoteSession(sessionId, async (selected, _run, summary, generation, valid) => {
+        const live = piRemoteTarget(sessionId)
+        if (selected !== agent || summary.id !== sessionId || !current() || !valid() || !connected() || !live || live.busy || live.question) return { ok: false }
+        userMessageSent(sessionId)
+        return sendProjectMessage(agent, text, () => agent.send(text, undefined, undefined, undefined, generation, state.taskId))
+      }, false, true)
+      return result.ok
+    }
+  }
+}
+
 function sessionQueue(sessionId: string): RemoteQueue | undefined {
   const agent = sessionAgent(sessionId)
   try {
@@ -717,10 +750,11 @@ export async function remoteNewSession(requestedProjectId?: string, worktree = f
   return result.ok ? { ok: true, data: result } : { ok: false, status: 409, error: result.error }
 }
 
-export async function withRemoteSession(sessionId: string, operation: (agent: AgentController, runId: string, summary: SessionSummary, generation: number, current: () => boolean) => Promise<RemoteOperationResult>, reserve = false): Promise<RemoteOperationResult> {
+export async function withRemoteSession(sessionId: string, operation: (agent: AgentController, runId: string, summary: SessionSummary, generation: number, current: () => boolean) => Promise<RemoteOperationResult>, reserve = false, exactSession = false): Promise<RemoteOperationResult> {
   const resolved = await resolveChainSession(sessionId, { allowUnsaved: true })
   if (!resolved.ok) return resolved
   const summary = resolved.summary
+  if (exactSession && summary.id !== sessionId) return { ok: false, status: 409, code: 'session_changed' }
   const settings = await getSettings()
 
   if (!host.runners()) {

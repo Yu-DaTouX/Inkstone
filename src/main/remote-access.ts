@@ -16,7 +16,8 @@ import { RelayBridge } from './relay-bridge'
 import { DirectTunnelEndpoint } from './relay-bridge/direct'
 import { REMOTE_TUNNEL_PATH, RemoteServer, type RemoteServerHandlers } from './remote-server'
 import { RemotePushCoalescer } from './remote-push-coalesce'
-import { remotePushPayload } from './remote-host'
+import { piRemoteTarget, remotePushPayload } from './remote-host'
+import { startPiRemote } from './pi-remote'
 import { hostname } from 'node:os'
 import { encodeWatchInvite, type SessionShareStartResult, type SessionShareView } from '../shared/session-watch'
 import { watchProjection } from './session-watch-host'
@@ -144,6 +145,7 @@ export class RemoteAccess {
   private relayPairing: { link: string; expiresAt: number } | null = null
   private readonly outgoing: RemotePushCoalescer
   private readonly direct: DirectTunnelEndpoint
+  private readonly stopPiRemote?: () => void
   private readonly shares = new Map<string, { title: string; invite: string; startedAt: number }>()
   onSharesChanged: (sessionId: string) => void = () => undefined
   // 新旁观者第一次加入时问人；没接上提问界面就一律拒绝
@@ -180,6 +182,7 @@ export class RemoteAccess {
       log: this.log
     })
     this.direct = new DirectTunnelEndpoint((pipe) => this.relay.acceptPipe(pipe))
+    this.stopPiRemote = startPiRemote(piRemoteTarget, this.log)
   }
 
   private envOverride(): { host: string; port: number; token?: string } | null {
@@ -435,6 +438,7 @@ export class RemoteAccess {
 
   async stop(): Promise<void> {
     this.stopped = true
+    this.stopPiRemote?.()
     await this.applying.catch(() => undefined)
     this.serverHandlers.stopDesktop?.()
     this.outgoing.dispose()
