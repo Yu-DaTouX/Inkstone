@@ -18,6 +18,7 @@ export const YAN_THIN_EXTENSION_FILES = {
   computerToolsExtension: 'computer-tools.js',
   imageLabelsExtension: 'image-labels.js',
   hostToolTokenExtension: 'host-tool-token.js',
+  compactionFidelityExtension: 'compaction-fidelity.js',
   repeatGuardExtension: 'repeat-guard.js',
   dangerGuardExtension: 'danger-guard.js'
 } as const
