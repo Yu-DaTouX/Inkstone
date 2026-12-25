@@ -1,4 +1,5 @@
 import './lib/test-isolate.mjs'
+import { electronStub } from './lib/test-suite.mjs'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
@@ -85,16 +86,9 @@ try {
   }))
 
   outDir = await mkdtemp(resolve('node_modules/.inkstone-move-live-'))
-  const electronStub = {
-    name: 'stub-electron',
-    setup(buildApi) {
-      buildApi.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'stub' }))
-      buildApi.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export const app={getLocale:()=>"zh-CN",getPath:()=>"",getVersion:()=>"0"};export class BrowserWindow{};export const shell={};export const ipcMain={};export const nativeImage={createFromBuffer:()=>({isEmpty:()=>false})};export const session={};', loader: 'js' }))
-    }
-  }
-  const bundle = async (entry, name) => {
+    const bundle = async (entry, name) => {
     const outfile = join(outDir, name)
-    await build({ entryPoints: [entry], outfile, bundle: true, packages: 'external', platform: 'node', format: 'esm', logLevel: 'silent', plugins: [electronStub] })
+    await build({ entryPoints: [entry], outfile, bundle: true, packages: 'external', platform: 'node', format: 'esm', logLevel: 'silent', plugins: [electronStub()] })
     return import(pathToFileURL(outfile).href)
   }
   const { AgentController } = await bundle('src/main/agent.ts', 'agent.mjs')

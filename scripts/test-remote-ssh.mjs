@@ -5,31 +5,11 @@ import { existsSync } from 'node:fs'
 import { readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { withTestDir } from './lib/test-env.mjs'
-import { testModulePlugin } from './lib/test-module-stubs.mjs'
-import { runSuite } from './lib/test-suite.mjs'
+import { runSuite, electronStub } from './lib/test-suite.mjs'
 
 // SSH 完全控制：配对设备的附加开关。测试只用临时目录和模拟提权，不改系统服务或防火墙；
 // 控制端自己生成钥匙，经已配对的隧道把公钥交给被控端，被控端打开开关后 info 才带出 SSH 目标
 
-const electronStub = testModulePlugin('electron-stub', {
-  namespace: 'electron-stub',
-  imports: [[/^electron$/, 'electron']],
-  load: () => ({
-    contents: [
-      'export const nativeImage = {}',
-      'export const safeStorage = { isEncryptionAvailable: () => false }',
-      "export const app = { getPath: () => process.env.TEMP || '.', getAppPath: () => '.', isPackaged: false, on() {} }",
-      'export const BrowserWindow = class {}',
-      'export const MessageChannelMain = class {}',
-      'export const Notification = class { static isSupported() { return false } }',
-      'export const ipcMain = { on() {}, handle() {} }',
-      'export const session = { fromPartition() { return {} } }',
-      'export const shell = { openExternal() {} }',
-      'export default {}'
-    ].join('\n'),
-    loader: 'js'
-  })
-})
 
 function sampleKey() {
   const { publicKey } = generateKeyPairSync('ed25519')
@@ -55,7 +35,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
       resolveDir: process.cwd(),
       loader: 'ts'
     },
-    plugins: [electronStub]
+    plugins: [electronStub()]
   })
 
   // 1. 公钥和主机公钥只认格式正确的

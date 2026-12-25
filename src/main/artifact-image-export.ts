@@ -1,9 +1,9 @@
 import { pick } from '../shared/ui-lang'
-import { BrowserWindow } from 'electron'
 import { existsSync } from 'node:fs'
 import { mkdir, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
 import type { HtmlArtifactPreviewStore } from './html-artifact-preview-store'
+import { createOffscreenWindow, FONTS_READY_SCRIPT } from './html-capture-host'
 import { delay } from '../shared/delay'
 
 export const IMAGE_EXPORT_DEFAULT_WIDTH = 1280
@@ -148,25 +148,12 @@ async function runImageExport(input: ImageExportInput): Promise<ImageExportOutpu
   const width = clampSide(input.width, IMAGE_EXPORT_DEFAULT_WIDTH)
   const height = clampSide(input.height, 800)
   const scale = clampScale(input.scale)
-  const consoleErrors: string[] = []
-  const win = new BrowserWindow({
-    show: false,
-    width,
-    height,
-    useContentSize: true,
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, offscreen: true }
-  })
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-  win.webContents.on('will-navigate', (event) => event.preventDefault())
-  win.webContents.on('console-message', (details) => {
-    const level = (details as unknown as { level?: string | number }).level
-    if ((level === 'error' || level === 3) && consoleErrors.length < 20) consoleErrors.push(String((details as unknown as { message?: string }).message ?? '').slice(0, 300))
-  })
+  const { win, consoleErrors } = createOffscreenWindow({ width, height, consoleMaxChars: 300 })
   const dbg = win.webContents.debugger
   try {
     await within(win.loadURL(prepared.url), 'load-failed', pick('加载页面', 'Loading the page'), LOAD_TIMEOUT_MS)
     await within(
-      win.webContents.executeJavaScript('(document.fonts ? document.fonts.ready.then(() => true) : Promise.resolve(true))', true),
+      win.webContents.executeJavaScript(FONTS_READY_SCRIPT, true),
       'load-failed',
       pick('等待字体', 'Waiting for fonts')
     ).catch(() => true)

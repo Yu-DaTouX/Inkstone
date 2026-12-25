@@ -1,5 +1,5 @@
-import { useSyncExternalStore } from 'react'
 import { resolveWindowGradient, type WindowGradient } from '../../../../shared/appearance'
+import { createAtom } from '../../lib/atom-store'
 import { useStore } from '../../state/store'
 
 export interface GradientPreset {
@@ -21,26 +21,12 @@ export function matchPreset(value: WindowGradient): string | null {
   return GRADIENT_PRESETS.find((p) => p.value.from === value.from && p.value.to === value.to && p.value.spread === value.spread && p.value.brightness === value.brightness)?.id ?? null
 }
 
-let preview: Partial<WindowGradient> | null = null
-const listeners = new Set<() => void>()
-
-export function setGradientPreview(next: Partial<WindowGradient> | null): void {
-  preview = next
-  for (const listener of listeners) listener()
-}
-
-function subscribePreview(listener: () => void): () => void {
-  listeners.add(listener)
-  return () => listeners.delete(listener)
-}
-
-function previewSnapshot(): Partial<WindowGradient> | null {
-  return preview
-}
+const preview = createAtom<Partial<WindowGradient> | null>(null)
+export const setGradientPreview = (next: Partial<WindowGradient> | null): void => preview.set(next)
 
 export function useWindowGradient(): WindowGradient {
   const saved = useStore((s) => s.settings?.windowGradient)
-  const draft = useSyncExternalStore(subscribePreview, previewSnapshot, previewSnapshot)
+  const draft = preview.use()
   const base = resolveWindowGradient(saved)
   return draft ? { ...base, ...draft } : base
 }

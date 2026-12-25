@@ -1,8 +1,9 @@
-import { BrowserWindow, nativeImage, type NativeImage } from 'electron'
+import { nativeImage, type BrowserWindow, type NativeImage } from 'electron'
 import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { HtmlArtifactPreviewStore } from './html-artifact-preview-store'
+import { applyEmulatedViewport, createOffscreenWindow, FONTS_READY_SCRIPT } from './html-capture-host'
 import {
   PREVIEW_VIDEO_OVERFLOW_SLACK_PX,
   PREVIEW_VIDEO_TIMELINE_TIMEOUT_MS,
@@ -272,16 +273,7 @@ async function captureVideoShots(input: {
 }): Promise<PreviewVideoShots> {
   const { win, composition, dir } = input
   const size = videoPreviewPixelSize(composition.width, composition.height)
-  win.setContentSize(size.width, size.height)
-  win.webContents.enableDeviceEmulation({
-    screenPosition: 'desktop',
-    screenSize: { width: size.width, height: size.height },
-    viewPosition: { x: 0, y: 0 },
-    viewSize: { width: size.width, height: size.height },
-    deviceScaleFactor: 1,
-    scale: 1
-  })
-  win.webContents.setZoomFactor(size.zoom)
+  applyEmulatedViewport(win, size)
   await delay(SETTLE_MS)
   const planned = previewSampleTimes({ duration: composition.duration, clips: composition.clips, at: input.at })
   const times = planned.length ? planned : [0]
@@ -331,20 +323,11 @@ export async function captureHtmlPreviewShots(input: {
 }): Promise<PreviewShotsResult> {
   const prepared = await input.previews.prepare(input.htmlPath, input.root)
   if (!prepared.ok) throw new Error(`preview_${prepared.error}`)
-  const consoleErrors: string[] = []
-  const win = new BrowserWindow({
-    show: false,
+  const { win, consoleErrors } = createOffscreenWindow({
     width: VIEWPORTS[0].width,
     height: VIEWPORTS[0].height,
-    useContentSize: true,
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, offscreen: true }
-  })
-  win.webContents.setFrameRate(10)
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-  win.webContents.on('will-navigate', (event) => event.preventDefault())
-  win.webContents.on('console-message', (details) => {
-    const level = (details as unknown as { level?: string | number }).level
-    if ((level === 'error' || level === 3) && consoleErrors.length < 20) consoleErrors.push(String((details as unknown as { message?: string }).message ?? '').slice(0, 400))
+    frameRate: 10,
+    consoleMaxChars: 400
   })
   await pruneOldPreviewDirs(input.outDir).catch(() => undefined)
   const dir = join(input.outDir, randomUUID())
@@ -358,10 +341,7 @@ export async function captureHtmlPreviewShots(input: {
     }
     const detected = await readComposition(win).catch(() => null)
     if (detected) {
-      await within(
-        win.webContents.executeJavaScript('(document.fonts ? document.fonts.ready.then(() => true) : Promise.resolve(true))', true),
-        'fonts'
-      ).catch(() => true)
+      await within(win.webContents.executeJavaScript(FONTS_READY_SCRIPT, true), 'fonts').catch(() => true)
       const composition = await settleComposition(win, detected)
       return { shots, consoleErrors, video: await captureVideoShots({ win, composition, dir, at: input.at }) }
     }

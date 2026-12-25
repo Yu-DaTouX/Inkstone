@@ -1,4 +1,5 @@
 import './lib/test-isolate.mjs'
+import { installStoreDom } from './lib/store-test-fixture.mjs'
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
 import { join, resolve } from 'node:path'
@@ -6,12 +7,7 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
 
-const local = new Map()
-globalThis.localStorage = { getItem: (k) => local.get(k) ?? null, setItem: (k, v) => local.set(k, v), removeItem: (k) => local.delete(k) }
-globalThis.document = { documentElement: { lang: 'zh-CN' }, addEventListener() {}, querySelector: () => null, hasFocus: () => true }
-globalThis.requestAnimationFrame = () => 1
-globalThis.cancelAnimationFrame = () => {}
-globalThis.window = { addEventListener() {}, removeEventListener() {}, location: { href: 'http://localhost/' }, yan: {} }
+installStoreDom({}, { docOverrides: { documentElement: { lang: 'zh-CN' } } })
 const outfile = join(await mkdtemp(join(tmpdir(), 'yan-flow-')), 'fixture.mjs')
 await build({ stdin: { resolveDir: process.cwd(), contents: `
   export { useStore, pendingSendsForView } from './src/renderer/src/state/store'

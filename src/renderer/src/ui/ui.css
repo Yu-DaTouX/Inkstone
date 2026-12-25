@@ -301,7 +301,6 @@
   }
 
   .ui-checkbox,
-  .ui-radio,
   .ui-switch {
     position: relative;
     display: inline-flex;
@@ -313,11 +312,10 @@
     user-select: none;
   }
   .ui-checkbox:has([data-disabled]),
-  .ui-radio:has([data-disabled]),
   .ui-switch:has([data-disabled]) {
     cursor: not-allowed;
   }
-  :is(.ui-checkbox, .ui-radio, .ui-switch):has([data-disabled]) > [class$='__label'] {
+  :is(.ui-checkbox, .ui-switch):has([data-disabled]) > [class$='__label'] {
     opacity: 0.64;
   }
   .ui-seg-field {
@@ -354,11 +352,6 @@
     .ui-float {
       background: var(--surface-3);
     }
-  }
-  .ui-float--solid {
-    background: var(--surface-3);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
   }
   .ui-float:not(.ui-popover) {
     border-color: var(--line2);
@@ -400,11 +393,6 @@
   }
   .ui-popover[data-exiting] {
     animation: ui-popover-out var(--dur-2) var(--ease-linear) forwards;
-  }
-  .ui-popover--panel {
-    max-width: none;
-    padding: var(--s-12);
-    color: var(--fg);
   }
   .ui-menu,
   .ui-listbox {
@@ -510,31 +498,6 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  .ui-menu__value {
-    flex: none;
-    align-self: center;
-    margin-inline-start: auto;
-    padding-inline-start: var(--s-12);
-    color: var(--fg3);
-    font: var(--t-footnote) / var(--t-footnote-lh) var(--font-ui);
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-  }
-  .ui-menu__value + .ui-menu__shortcut {
-    padding-inline-start: var(--s-8);
-  }
-  .ui-menu__shortcut {
-    display: inline-flex;
-    align-items: center;
-    flex: none;
-    align-self: center;
-    margin-inline-start: auto;
-    padding-inline-start: var(--s-12);
-    color: var(--fg3);
-    font: var(--t-footnote) / var(--t-footnote-lh) var(--font-ui);
-    letter-spacing: 0.04em;
-  }
-  .ui-menu__separator,
   .ui-menu > .ui-separator,
   .ui-menu__section > .ui-separator {
     flex: none;
@@ -697,12 +660,6 @@
   }
   .ui-dialog__body--flush > .ui-dialog__footer--bar {
     margin: 0;
-  }
-  .ui-confirm__desc {
-    margin: 0;
-    color: var(--fg2);
-    font: var(--t-body) / var(--t-body-lh) var(--font-ui);
-    overflow-wrap: anywhere;
   }
 
   .ui-tab__label {

@@ -85,7 +85,7 @@ export function buildSidebarSections(input: BuildSidebarSectionsInput): SidebarS
       session.projectId !== undefined
         ? archivedProjectIds.has(session.projectId)
         : !!session.cwd && archivedProjectCwds.has(normalize(session.cwd))
-    views.push(inArchivedProject && view.archivedAt === null ? { ...view, archivedAt: view.updatedAt, settledAt: view.updatedAt } : view)
+    views.push(inArchivedProject && view.archivedAt === null ? { ...view, archivedAt: view.updatedAt } : view)
   }
 
   const completed: SidebarThreadView[] = []

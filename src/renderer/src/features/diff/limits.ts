@@ -1,3 +1,5 @@
+import { formatBytes as formatBytesBase } from '../../lib/format'
+
 export const DIFF_LIMITS = {
   maxBytes: 1_500_000,
   hardMaxBytes: 12_000_000
@@ -13,8 +15,4 @@ export function isBinaryPatch(patch: string): boolean {
   return BINARY_RE.test(patch)
 }
 
-export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
+export const formatBytes = (bytes: number): string => formatBytesBase(bytes, { fixedKb: true })

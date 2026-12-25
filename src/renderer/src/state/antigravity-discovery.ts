@@ -1,6 +1,8 @@
 import { useCallback, useSyncExternalStore } from 'react'
 import type { AntigravityModel, AntigravityModels, AntigravityTier } from '../../../shared/antigravity'
+import { stripIpcErrorPrefix } from '../../../shared/ipc-error'
 import { pick } from '../../../shared/ui-lang'
+import { createListenerHub } from '../lib/atom-store'
 
 type Discovery = { loading?: boolean; models?: AntigravityModel[]; tier?: AntigravityTier; error?: string }
 type Entry = { snapshot: Discovery; expiresAt?: number; request?: Promise<void> }
@@ -9,14 +11,10 @@ const CACHE_MS = 60_000
 
 export function createAntigravityDiscovery(fetchModels: (cwd: string) => Promise<AntigravityModels>, now = Date.now) {
   const entries = new Map<string, Entry>()
-  const listeners = new Set<() => void>()
-  const notify = () => { for (const listener of listeners) listener() }
+  const hub = createListenerHub()
   return {
     snapshot: (cwd: string | undefined) => cwd ? entries.get(cwd)?.snapshot : undefined,
-    subscribe(listener: () => void): () => void {
-      listeners.add(listener)
-      return () => { listeners.delete(listener) }
-    },
+    subscribe: hub.subscribe,
     discover(cwd: string, refresh = false): Promise<void> | undefined {
       const previous = entries.get(cwd)
       entries.delete(cwd)
@@ -35,16 +33,16 @@ export function createAntigravityDiscovery(fetchModels: (cwd: string) => Promise
         entry.snapshot = snapshot
         entry.request = undefined
         if (!snapshot.error) entry.expiresAt = now() + CACHE_MS
-        notify()
+        hub.emit()
       }
       entry.request = Promise.resolve().then(() => fetchModels(cwd)).then(({ available, tier }) => {
         finish({ models: available, ...(tier ? { tier } : {}) })
       }, (error: unknown) => {
         const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : ''
-        const message = raw.replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/, '').trim()
+        const message = stripIpcErrorPrefix(raw).trim()
         finish({ error: message || pick('无法检测 Antigravity 模型，请重试。', 'Could not discover Antigravity models. Try again.') })
       })
-      notify()
+      hub.emit()
       return entry.request
     }
   }

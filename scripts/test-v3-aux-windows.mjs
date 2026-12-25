@@ -1,4 +1,5 @@
 import './lib/test-isolate.mjs'
+import { electronStub } from './lib/test-suite.mjs'
 import { importTestBundle, importTestFile as compile } from './lib/test-bundle.mjs'
 import { testModulePlugin } from './lib/test-module-stubs.mjs'
 import { withTestDir } from './lib/test-env.mjs'
@@ -161,26 +162,19 @@ await withTestDir('v3-aux-windows-', async (dir) => {
   check('快速提问：主机响应前失焦或关闭后再打开不能重复发送，失败或成功后解锁', async () => {
     const { createAuxWindows } = await importTestBundle({
       entryPoints: ['src/main/windows/aux-controller.ts'],
-      plugins: [testModulePlugin('aux-electron-stub', {
-        namespace: 'aux-electron',
-        imports: [[/^electron$/, 'electron']],
-        load: () => ({ contents: `
-          export const globalShortcut = {}
-          export class BrowserWindow {
-            events = {}
-            sent = []
-            webContents = {
-              setZoomFactor() {}, isDestroyed: () => false,
-              send: (_, message) => this.sent.push(message.payload)
-            }
-            on(name, handler) { this.events[name] = handler }
-            setAlwaysOnTop() {} setBounds() {} focus() {} destroy() {}
-            isVisible() { return this.visible }
-            show() { this.visible = true }
-            hide() { this.visible = false }
-          }
-        ` })
-      })]
+      plugins: [electronStub(`
+        export const globalShortcut = {}
+        export class BrowserWindow {
+          events = {}
+          sent = []
+          webContents = { setZoomFactor() {}, isDestroyed: () => false, send: (_, message) => this.sent.push(message.payload) }
+          on(name, handler) { this.events[name] = handler }
+          setAlwaysOnTop() {} setBounds() {} focus() {} destroy() {}
+          isVisible() { return this.visible }
+          show() { this.visible = true }
+          hide() { this.visible = false }
+        }
+      `, 'aux-electron')]
     })
     const payload = { prompt: 'hi', target: 'new' }
     const requests = []

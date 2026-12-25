@@ -1,4 +1,5 @@
 import './lib/test-isolate.mjs'
+import { electronStub } from './lib/test-suite.mjs'
 import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -10,10 +11,7 @@ await withTestDir('yan-kill-tree-', async (work) => {
   const outfile = join(work, 'git-service.mjs')
   await build({
     entryPoints: ['src/main/git-service.ts'], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent',
-    external: ['electron'], plugins: [{ name: 'electron-stub', setup(b) {
-      b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'stub' }))
-      b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ loader: 'js', contents: 'export const app = { getPath: () => process.cwd() }' }))
-    } }]
+    external: ['electron'], plugins: [electronStub()]
   })
   const { killPidTree } = await import(pathToFileURL(outfile).href)
   const alive = (pid) => {

@@ -1,4 +1,5 @@
 import './lib/test-isolate.mjs'
+import { electronStub } from './lib/test-suite.mjs'
 import { createCountingAssertions } from './lib/test-report.mjs'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
@@ -33,19 +34,7 @@ const outfile = join(root, 'fixture.mjs')
 await build({
   entryPoints: [entry], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent',
   external: ['@modelcontextprotocol/*'],
-  plugins: [{ name: 'electron-fixture', setup(builder) {
-    builder.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'fixture' }))
-    builder.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ loader: 'js', contents: [
-      'export const app = { getPath: () => process.env.YAN_DATA_DIR, getLocale: () => "zh-CN", isPackaged: false, getVersion: () => "0.0.0" }',
-      'export const shell = { openPath: async () => "" }',
-      'export const dialog = { showMessageBox: async () => ({ response: 1 }) }',
-      'export const ipcMain = { handle: () => {} }',
-      'export const BrowserWindow = class {}',
-      'export const safeStorage = { isEncryptionAvailable: () => false, encryptString: value => Buffer.from(String(value)), decryptString: value => Buffer.from(value).toString() }',
-      'export const nativeImage = { createFromBuffer: () => ({ isEmpty: () => true, resize: () => ({}) }) }',
-      'export const session = { defaultSession: {}, fromPartition: () => ({ setPermissionRequestHandler: () => {}, setPermissionCheckHandler: () => {} }) }'
-    ].join('\n') }))
-  } }]
+  plugins: [electronStub()]
 })
 const mod = await import(pathToFileURL(outfile).href)
 const { ok, count: passed } = createCountingAssertions("✓ ")

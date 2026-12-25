@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { createAtom } from '../../lib/atom-store'
 
 export interface MessageMenuItem {
   id: string
@@ -13,33 +13,14 @@ interface MessageMenuRequest {
   items: MessageMenuItem[]
 }
 
-type Listener = () => void
-
 let hosts = 0
-let current: MessageMenuRequest | null = null
-const listeners = new Set<Listener>()
-
-function emit(): void {
-  for (const listener of listeners) listener()
-}
-
-function subscribe(listener: Listener): () => void {
-  listeners.add(listener)
-  return () => listeners.delete(listener)
-}
-
-function snapshot(): MessageMenuRequest | null {
-  return current
-}
+const current = createAtom<MessageMenuRequest | null>(null)
 
 export function registerMessageMenuHost(): () => void {
   hosts += 1
   return () => {
     hosts = Math.max(0, hosts - 1)
-    if (!hosts && current) {
-      current = null
-      emit()
-    }
+    if (!hosts) current.set(null)
   }
 }
 
@@ -52,17 +33,10 @@ export function openMessageMenu(event: { clientX: number; clientY: number; preve
   if (!hosts || !items.length || hasSelectedText()) return false
   event.preventDefault()
   event.stopPropagation()
-  current = { x: event.clientX, y: event.clientY, label, items }
-  emit()
+  current.set({ x: event.clientX, y: event.clientY, label, items })
   return true
 }
 
-export function closeMessageMenu(): void {
-  if (!current) return
-  current = null
-  emit()
-}
+export const closeMessageMenu = (): void => current.set(null)
 
-export function useMessageMenu(): MessageMenuRequest | null {
-  return useSyncExternalStore(subscribe, snapshot, snapshot)
-}
+export const useMessageMenu = (): MessageMenuRequest | null => current.use()

@@ -75,7 +75,13 @@ function scan() {
   const preloadText = read('src/preload/index.ts')
   const preloadSent = new Map()
   const flattened = withoutGenerics(preloadText)
-  const preloadTyped = collect(flattened, new RegExp(`(?<![\\w.])invoke\\(${ARG}`, 'g'), constants, unresolved, 'src/preload/index.ts')
+  const preloadTyped = collect(flattened, new RegExp(`(?<![\\w.])(?:invoke|call)\\(${ARG}`, 'g'), constants, unresolved, 'src/preload/index.ts')
+  for (const match of flattened.matchAll(/(?<!\w)bind\(\s*'([^']+)'\s*,\s*\[([\s\S]*?)\]\s*\)/g)) {
+    for (const item of match[2].matchAll(/'([^']+)'/g)) {
+      const channel = `${match[1]}:${item[1]}`
+      if (!preloadTyped.has(channel)) preloadTyped.set(channel, 'src/preload/index.ts')
+    }
+  }
   const preloadUnmapped = collect(flattened, new RegExp(`(?<![\\w.])invokeUnmapped\\(${ARG}`, 'g'), constants, unresolved, 'src/preload/index.ts')
   for (const [channel, file] of [...preloadTyped, ...preloadUnmapped]) preloadSent.set(channel, file)
   for (const [channel, file] of collect(flattened, new RegExp(`ipcRenderer\\.(?:invoke|send)\\(${ARG}`, 'g'), constants, unresolved, 'src/preload/index.ts')) preloadSent.set(channel, file)

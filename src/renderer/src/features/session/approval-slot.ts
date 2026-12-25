@@ -1,29 +1,17 @@
-import { useLayoutEffect, useSyncExternalStore } from 'react'
-
-type Listener = () => void
+import { useLayoutEffect } from 'react'
+import { createAtom } from '../../lib/atom-store'
 
 const claims = new Map<string, number>()
-const listeners = new Set<Listener>()
-let version = 0
-
-function emit(): void {
-  version += 1
-  for (const listener of listeners) listener()
-}
-
-function subscribe(listener: Listener): () => void {
-  listeners.add(listener)
-  return () => listeners.delete(listener)
-}
+const version = createAtom(0)
 
 function claimApprovalSlot(id: string): () => void {
   claims.set(id, (claims.get(id) ?? 0) + 1)
-  emit()
+  version.set(version.get() + 1)
   return () => {
     const left = (claims.get(id) ?? 1) - 1
     if (left > 0) claims.set(id, left)
     else claims.delete(id)
-    emit()
+    version.set(version.get() + 1)
   }
 }
 
@@ -31,12 +19,10 @@ export function approvalSlotClaimed(id: string | null | undefined): boolean {
   return !!id && (claims.get(id) ?? 0) > 0
 }
 
-export function useApprovalSlotVersion(): number {
-  return useSyncExternalStore(subscribe, () => version, () => version)
-}
+export const useApprovalSlotVersion = (): number => version.use()
 
 export function useApprovalSlotClaimed(id: string | null | undefined): boolean {
-  useSyncExternalStore(subscribe, () => version, () => version)
+  version.use()
   return approvalSlotClaimed(id)
 }
 

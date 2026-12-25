@@ -31,7 +31,6 @@ import {
   DialogFooter,
   DiffStat,
   FindBar,
-  InlineRename,
   InputGroup,
   InputGroupAddon,
   InputGroupInput,
@@ -1313,35 +1312,9 @@ export const CollapsibleStates: Story = {
   )
 }
 
-function RenameDemo({ initial }: { initial: string }) {
-  const [value, setValue] = useState(initial)
-  const [editing, setEditing] = useState(true)
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--s-8)', height: 'var(--d-row)', minWidth: 0 }}>
-      {editing ? (
-        <InlineRename
-          aria-label="重命名"
-          defaultValue={value}
-          select="stem"
-          autoFocus={false}
-          onCommit={(next) => {
-            setValue(next)
-            setEditing(false)
-          }}
-          onCancel={() => setEditing(false)}
-        />
-      ) : (
-        <Button variant="ghost" size="sm" onPress={() => setEditing(true)}>
-          {value}
-        </Button>
-      )}
-    </div>
-  )
-}
-
 export const TextUtilityStates: Story = {
-  name: 'MiddleTruncate / DiffStat / InlineRename / QrCode',
-  parameters: matrixParameters(['MiddleTruncate', 'DiffStat', 'InlineRename', 'QrCode'], ['default', 'empty', 'focus'], ['focus']),
+  name: 'MiddleTruncate / DiffStat / QrCode',
+  parameters: matrixParameters(['MiddleTruncate', 'DiffStat', 'QrCode'], ['default', 'empty', 'focus'], ['focus']),
   render: () => (
     <ThemePair>
       {() => (
@@ -1356,7 +1329,6 @@ export const TextUtilityStates: Story = {
             <DiffStat added={3} removed={0} hideZero />
             <DiffStat added={0} removed={9} size="md" />
           </Row>
-          <RenameDemo initial="设计稿-最终版.fig" />
           <QrCode value="https://github.com/Yu-DaTouX/Inkstone" size={112} title="邀请链接二维码" />
         </>
       )}

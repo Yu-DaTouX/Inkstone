@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { hostname } from 'node:os'
 import { pick } from '../shared/ui-lang'
 import {
@@ -14,8 +14,11 @@ import {
   type WatchStatus,
   type WatchView
 } from '../shared/session-watch'
+import { REMOTE_PROTOCOL_VERSION, REMOTE_VERSION_HEADER } from '../shared/remote-protocol'
+import { newClientKeyWith, RelayError, RelayTunnel } from '../shared/remote-tunnel-client'
 import type { UIMessage } from '../shared/ui-message'
-import { WatchTunnel, WatchTunnelError } from './watch-tunnel'
+import { nodeRelayPrimitives } from './relay-bridge/crypto'
+import { openNodeTunnelSocket } from './remote-control-socket'
 
 const RETRY_MAX_MS = 30_000
 const VIEWER_APPROVAL_WAIT_MS = WATCH_APPROVAL_TIMEOUT_MS + 30_000
@@ -32,7 +35,7 @@ interface WatchEntry {
   pending: Set<string>
   pendingSeq: number
   token: string | null
-  tunnel: WatchTunnel | null
+  tunnel: RelayTunnel | null
   stopStream: (() => void) | null
   lastSeq: number
   retry: number
@@ -58,6 +61,26 @@ function parseJson(text: string): Record<string, unknown> {
   } catch {
     return {}
   }
+}
+
+export function createWatchTunnel(opts: {
+  direct: string[]
+  hostKey: string
+  deviceName: string
+  log?: (text: string) => void
+  onClose?: () => void
+}): RelayTunnel {
+  return new RelayTunnel(
+    { direct: opts.direct, hostKey: opts.hostKey, clientKey: newClientKeyWith(randomBytes) },
+    opts.deviceName,
+    {
+      primitives: nodeRelayPrimitives,
+      randomBytes,
+      openSocket: (url) => openNodeTunnelSocket(url, { log: opts.log }),
+      secureOnly: () => false
+    },
+    { authKind: 'viewer', onClose: opts.onClose }
+  )
 }
 
 export class WatchClient {
@@ -131,25 +154,29 @@ export class WatchClient {
     // A fresh transport starts from a new snapshot, even if the host restarted.
     entry.pendingSeq = 0
     entry.lastSeq = 0
-    const tunnel = new WatchTunnel({
-      url: entry.invite.direct[0],
+    const tunnel = createWatchTunnel({
+      direct: entry.invite.direct,
       hostKey: entry.invite.hostKey,
       deviceName: (this.opts.deviceName ?? hostname)().slice(0, 60),
-      pairingCode: entry.invite.code,
+      log: this.opts.log,
       onClose: () => {
         if (entry.generation === generation) this.dropped(entry)
       }
     })
     entry.tunnel = tunnel
     try {
-      await tunnel.connect()
+      await tunnel.connect(entry.invite.code)
     } catch (error) {
-      if (error instanceof WatchTunnelError && error.code === 'tunnel-denied') throw new WatchEnded(error.message)
+      if (error instanceof RelayError && error.denied) throw new WatchEnded(error.message)
       throw error
     }
     if (!entry.token) {
       // 主机要先在电脑上点同意，留够时间
-      const reply = await tunnel.request('POST', '/remote/v1/pair', { body: { code: entry.invite.code, deviceName: (this.opts.deviceName ?? hostname)().slice(0, 60), kind: 'viewer' }, timeoutMs: VIEWER_APPROVAL_WAIT_MS })
+      const reply = await tunnel.request('POST', '/remote/v1/pair', {
+        headers: { [REMOTE_VERSION_HEADER]: String(REMOTE_PROTOCOL_VERSION), 'content-type': 'application/json' },
+        body: JSON.stringify({ code: entry.invite.code, deviceName: (this.opts.deviceName ?? hostname)().slice(0, 60), kind: 'viewer' }),
+        timeoutMs: VIEWER_APPROVAL_WAIT_MS
+      })
       const body = parseJson(reply.text)
       if (reply.status !== 200 || typeof body.token !== 'string') throw new WatchEnded(typeof body.error === 'string' ? body.error : pick('\u5bf9\u65b9\u6ca1\u6709\u63a5\u53d7\u8fd9\u6b21\u65c1\u89c2', 'The host did not accept this viewer'))
       entry.token = body.token
@@ -166,7 +193,9 @@ export class WatchClient {
   private async reload(entry: WatchEntry, generation = entry.generation): Promise<void> {
     const tunnel = entry.tunnel
     if (!tunnel || !entry.token) return
-    const reply = await tunnel.request('GET', `/remote/v1/watch?limit=${WATCH_HISTORY_LIMIT}`, { token: entry.token })
+    const reply = await tunnel.request('GET', `/remote/v1/watch?limit=${WATCH_HISTORY_LIMIT}`, {
+      headers: { [REMOTE_VERSION_HEADER]: String(REMOTE_PROTOCOL_VERSION), authorization: `Bearer ${entry.token}` }
+    })
     const body = parseJson(reply.text)
     if (reply.status === 401 || reply.status === 403) throw new WatchEnded(pick('\u5171\u4eab\u5df2\u7ed3\u675f\uff0c\u6216\u4f60\u5df2\u88ab\u79fb\u51fa\u65c1\u89c2', 'Sharing has ended or you were removed'))
     if (reply.status !== 200 || body.ok !== true) throw new Error(typeof body.error === 'string' ? body.error : pick('\u8bfb\u4e0d\u5230\u4f1a\u8bdd\u5185\u5bb9', 'Could not read the session'))
@@ -189,13 +218,35 @@ export class WatchClient {
   private async openEvents(entry: WatchEntry, generation: number): Promise<void> {
     const tunnel = entry.tunnel
     if (!tunnel || !entry.token) return
-    const opened = await tunnel.openStream(`/remote/v1/watch/events?since=${entry.lastSeq}`, entry.token, {
-      chunk: (text) => {
-        if (entry.generation === generation) this.feed(entry, text)
-      },
-      end: () => {
-        if (entry.generation === generation) this.dropped(entry)
-      }
+    const opened = await new Promise<{ ok: true; stop: () => void } | { ok: false; status: number; error: string }>((settle) => {
+      let ok = false
+      let status = 0
+      const errorText: string[] = []
+      const stop = tunnel.stream(
+        `/remote/v1/watch/events?since=${entry.lastSeq}`,
+        { [REMOTE_VERSION_HEADER]: String(REMOTE_PROTOCOL_VERSION), authorization: `Bearer ${entry.token}`, accept: 'text/event-stream' },
+        {
+          onStart: (code) => {
+            status = code
+            if (code >= 200 && code < 300) {
+              ok = true
+              settle({ ok: true, stop })
+            }
+          },
+          onChunk: (text) => {
+            if (ok) {
+              if (entry.generation === generation) this.feed(entry, text)
+            } else errorText.push(text)
+          },
+          onEnd: (error) => {
+            if (!ok) {
+              settle({ ok: false, status, error: errorText.join('') || error?.message || '' })
+              return
+            }
+            if (entry.generation === generation) this.dropped(entry)
+          }
+        }
+      )
     })
     if (!opened.ok) {
       if (opened.status === 401 || opened.status === 403) throw new WatchEnded(pick('\u5171\u4eab\u5df2\u7ed3\u675f\uff0c\u6216\u4f60\u5df2\u88ab\u79fb\u51fa\u65c1\u89c2', 'Sharing has ended or you were removed'))
@@ -361,7 +412,11 @@ export class WatchClient {
     entry.closed = true
     entry.generation += 1
     if (tunnel?.connected && token && entry.status !== 'ended') {
-      await tunnel.request('POST', '/remote/v1/devices/self/revoke', { token, body: {}, timeoutMs: 3000 }).catch(() => undefined)
+      await tunnel.request('POST', '/remote/v1/devices/self/revoke', {
+        headers: { [REMOTE_VERSION_HEADER]: String(REMOTE_PROTOCOL_VERSION), authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: '{}',
+        timeoutMs: 3000
+      }).catch(() => undefined)
     }
     this.discard(entry)
     this.opts.push({ watchId: entry.id, kind: 'removed' })

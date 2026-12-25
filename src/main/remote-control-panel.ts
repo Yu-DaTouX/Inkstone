@@ -2,11 +2,12 @@ import { BrowserWindow, Notification, WebContentsView, ipcMain, session, shell, 
 import { createHash } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
 import { hostname } from 'node:os'
-import { extname, join, resolve, sep } from 'node:path'
+import { extname, join, resolve } from 'node:path'
 import { openableExternalUrl } from './external-url'
 import { defaultRemoteWebDir } from './remote-access'
 import type { RemoteComputers } from './remote-computers'
 import { createRemoteControlSockets, type BridgePort } from './remote-control-socket'
+import { STATIC_MIME as MIME, safeStaticPath } from './remote-server'
 import {
   REMOTE_CONTROL_COMPUTERS_CHANNEL,
   REMOTE_CONTROL_FORGET_CHANNEL,
@@ -28,24 +29,6 @@ import { openWindowsOptionalFeatures } from './windows-optional-features'
 // 主窗口右栏里的「查看这台电脑」面板：随包的网页版跑在主窗口内嵌的一块原生视图里，
 // 用自家协议加载、内容安全策略只许同源、独立的会话分区；隧道由主进程代开，配对记录从主进程取，网页自己不存
 
-const MIME: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.webmanifest': 'application/manifest+json; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.webp': 'image/webp',
-  '.ico': 'image/x-icon',
-  '.woff2': 'font/woff2',
-  '.woff': 'font/woff',
-  '.ttf': 'font/ttf'
-}
-
 /** 网页版只在本机文件里取；路径越界、反斜杠、空字节都不给 */
 export function remoteControlAssetPath(rootDir: string, requestUrl: string): string | null {
   let url: URL
@@ -56,18 +39,7 @@ export function remoteControlAssetPath(rootDir: string, requestUrl: string): str
   }
   // 标准协议在 Electron 里有 origin，在 Node 里是 'null'，按协议加主机名比对两边都成立
   if (`${url.protocol}//${url.host}` !== REMOTE_CONTROL_ORIGIN) return null
-  let decoded: string
-  try {
-    decoded = decodeURIComponent(url.pathname)
-  } catch {
-    return null
-  }
-  if (decoded.includes('\0') || decoded.includes('\\')) return null
-  const rel = decoded.replace(/^\/+/, '') || 'index.html'
-  const root = resolve(rootDir)
-  const target = resolve(root, rel)
-  if (target !== root && !target.startsWith(`${root}${sep}`)) return null
-  return target
+  return safeStaticPath(rootDir, url.pathname)
 }
 
 /** 页面里的那段主题脚本是内联的，按内容算哈希放行，其余脚本只许同源 */

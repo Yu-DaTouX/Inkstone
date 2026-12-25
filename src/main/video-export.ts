@@ -1,10 +1,11 @@
-import { BrowserWindow } from 'electron'
+import type { BrowserWindow } from 'electron'
 import { spawn } from 'node:child_process'
 import { rename, stat, unlink } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { constants as osConstants, cpus, setPriority } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { htmlArtifactPreviews } from './html-artifact-preview'
+import { applyEmulatedViewport, createOffscreenWindow, FONTS_READY_SCRIPT } from './html-capture-host'
 import { delay } from '../shared/delay'
 import { VIDEO_COMPOSITION_PROBE, normalizeVideoComposition, videoSeekScript, type VideoCompositionInfo } from './video-composition'
 
@@ -363,27 +364,11 @@ async function executeVideoExport(
   }
   const tempPath = join(dirname(target), `.yan-export-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.mp4`)
 
-  const win = new BrowserWindow({
-    show: false,
+  const { win, consoleErrors } = createOffscreenWindow({
     width: 640,
     height: 360,
-    useContentSize: true,
-    webPreferences: {
-      sandbox: true,
-      contextIsolation: true,
-      nodeIntegration: false,
-      backgroundThrottling: false,
-      offscreen: true
-    }
-  })
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-  win.webContents.on('will-navigate', (event) => event.preventDefault())
-  const consoleErrors: string[] = []
-  win.webContents.on('console-message', (details) => {
-    const level = (details as unknown as { level?: string | number }).level
-    if ((level === 'error' || level === 3) && consoleErrors.length < CONSOLE_ERROR_LIMIT) {
-      consoleErrors.push(String((details as unknown as { message?: string })?.message ?? '').slice(0, 200))
-    }
+    consoleLimit: CONSOLE_ERROR_LIMIT,
+    consoleMaxChars: 200
   })
 
   let child: ReturnType<typeof spawn> | null = null
@@ -413,12 +398,7 @@ async function executeVideoExport(
   try {
     await bounded(win.loadURL(url), 'load-failed', 'load', LOAD_TIMEOUT_MS)
     throwIfCancelled()
-    await bounded(
-      win.webContents.executeJavaScript('(document.fonts ? document.fonts.ready.then(() => true) : Promise.resolve(true))', true),
-      'capture-failed',
-      'fonts',
-      STEP_TIMEOUT_MS
-    ).catch(() => true)
+    await bounded(win.webContents.executeJavaScript(FONTS_READY_SCRIPT, true), 'capture-failed', 'fonts', STEP_TIMEOUT_MS).catch(() => true)
     const composition = await unlessCancelled(waitForComposition(win))
     throwIfCancelled()
     const frames = exportFrameCount(composition.duration, fps)
@@ -429,16 +409,7 @@ async function executeVideoExport(
       )
     }
     const size = exportPixelSize(composition.width, composition.height, input.scale ?? 1)
-    win.setContentSize(size.width, size.height)
-    win.webContents.enableDeviceEmulation({
-      screenPosition: 'desktop',
-      screenSize: { width: size.width, height: size.height },
-      viewPosition: { x: 0, y: 0 },
-      viewSize: { width: size.width, height: size.height },
-      deviceScaleFactor: 1,
-      scale: 1
-    })
-    win.webContents.setZoomFactor(size.zoom)
+    applyEmulatedViewport(win, size)
     await unlessCancelled(delay(SETTLE_MS))
     throwIfCancelled()
 

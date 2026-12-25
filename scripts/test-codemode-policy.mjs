@@ -1,4 +1,5 @@
 import './lib/test-isolate.mjs'
+import { electronStub } from './lib/test-suite.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -212,10 +213,7 @@ deferred = []
 
 await save({ theme: 'light', codemodeEnabled: false })
 const outfile = resolve('out/test/codemode-settings.mjs')
-await build({ entryPoints: ['src/main/settings.ts'], outfile, bundle: true, packages: 'external', platform: 'node', format: 'esm', logLevel: 'silent', plugins: [{ name: 'electron-locale', setup(build) {
-  build.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'fixture' }))
-  build.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: 'export const app = { getLocale: () => "zh-CN" };', loader: 'js' }))
-} }] })
+await build({ entryPoints: ['src/main/settings.ts'], outfile, bundle: true, packages: 'external', platform: 'node', format: 'esm', logLevel: 'silent', plugins: [electronStub()] })
 const settings = await import(pathToFileURL(outfile))
 const migratedOff = await settings.getSettings()
 assert.equal(migratedOff.codemode, 'auto', 'a saved legacy opt-out is overridden by the new default')

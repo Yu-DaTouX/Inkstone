@@ -162,8 +162,6 @@
   @media (prefers-reduced-motion: reduce) { :is(.v3-msg, [data-tool-call-id]).msg-located { animation: none; } }
   :root[data-reduce-motion='true'] :is(.v3-msg, [data-tool-call-id]).msg-located { animation: none; }
 
-  .v3-fallback-note { margin: var(--s-6) 0; }
-
   .v3-bubble { display: inline-flex; gap: var(--s-6); max-width: 100%; padding: var(--s-8) var(--s-12); border-radius: var(--r-lg); background: var(--alpha-1); box-shadow: inset 0 0 0 var(--hair, 1px) var(--line); color: var(--fg); font-size: var(--t-prose); line-height: var(--t-prose-lh); white-space: pre-wrap; overflow-wrap: anywhere; }
   .v3-msg-meta { display: flex; align-items: center; gap: var(--s-8); color: var(--fg3); font-size: var(--t-footnote); }
   .v3-time { color: var(--fg3); font-variant-numeric: tabular-nums; }
@@ -233,7 +231,7 @@
 
   .v3-think { border-radius: var(--r-sm); }
   .v3-think-head { width: fit-content; max-width: 100%; }
-  .v3-think-label, .v3-step-verb, .v3-step-time, .v3-steps-badge, .v3-steps-label, .v3-steps-stats { flex-shrink: 0; white-space: nowrap; }
+  .v3-think-label, .v3-step-time, .v3-steps-badge, .v3-steps-label, .v3-steps-stats { flex-shrink: 0; white-space: nowrap; }
   .v3-step-target { flex: 1 1 auto; }
   .v3-think-peek { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg3); text-align: left; }
   .v3-think-body {
@@ -323,7 +321,6 @@
   .v3-web-group .v3-step-nest { margin: 0 0 var(--s-4) var(--s-8); }
   .v3-step-line { display: flex; align-items: center; gap: var(--s-6); min-width: 0; }
   .v3-step-line > svg { flex-shrink: 0; }
-  .v3-step-verb { color: var(--fg2); font-family: var(--font-mono); font-size: var(--t-footnote); flex: none; }
   .v3-step-target { min-width: 0; color: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .v3-step-time { color: var(--fg3); font-size: var(--t-footnote); flex: none; }
   .v3-step-nest { margin-left: var(--s-16); padding-left: var(--s-10); border-left: var(--hair, 1px) solid var(--line); }
@@ -369,7 +366,6 @@
 
 
   .v3-empty { display: flex; flex-direction: column; gap: var(--s-8); padding: var(--s-48) var(--s-20); }
-  .v3-empty-greet { color: var(--fg); font-size: var(--t-title); line-height: var(--t-title-lh); }
   .v3-empty-hint { margin: 0; color: var(--fg3); font-size: var(--t-body); }
 
   .v3-steps-tally { font-variant-numeric: tabular-nums; }

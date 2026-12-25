@@ -14,8 +14,9 @@ import {
   isProviderInstancePickerVisible,
 } from "../../adapters/providers";
 import { providerModelKey, sortProviderModelItems } from "../../adapters/composer-model";
-import { MODEL_JUMP_LIMIT } from "../../adapters/shortcuts";
 import type { ProviderInstanceEntry, ProviderInstanceId } from "../../adapters/contracts";
+
+const MODEL_JUMP_LIMIT = 9;
 import { useT } from "../../../i18n";
 import { useNarrowModelMenu } from "./ComposerModelMenuPanels";
 import "./ModelPickerContent.css";

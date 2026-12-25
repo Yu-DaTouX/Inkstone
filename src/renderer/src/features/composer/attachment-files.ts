@@ -1,5 +1,6 @@
 import type { Attachment } from '../../../../shared/ipc'
 import { resolveImageMime } from '../../../../shared/image-mime'
+import { formatBytes } from '../../lib/format'
 
 export const INLINE_IMAGE_MAX_BYTES = 12 * 1024 * 1024
 
@@ -41,8 +42,4 @@ function readFileAsBase64(file: File): Promise<string | null> {
   })
 }
 
-export function fmtSize(n: number): string {
-  if (n < 1024) return `${n} B`
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`
-  return `${(n / 1024 / 1024).toFixed(1)} MB`
-}
+export const fmtSize = (n: number): string => formatBytes(n)

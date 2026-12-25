@@ -1,4 +1,5 @@
 import './lib/test-isolate.mjs'
+import { electronStub } from './lib/test-suite.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -7,7 +8,6 @@ import { join, resolve } from 'node:path'
 import { build } from 'esbuild'
 import ts from 'typescript'
 import { fillMissingExports } from './lib/stub-exports.mjs'
-import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 const require = createRequire(import.meta.url)
 const dir = await mkdtemp(join(tmpdir(), 'inkstone-browser-stop-'))
@@ -74,15 +74,7 @@ try {
   })
 
   const ipcFile = join(dir, 'browser-ipc.cjs')
-  const electronStub = testModulePlugin('electron-stub', {
-    namespace: "stub",
-    imports: [[/^electron$/, 'electron']],
-    load: () => ({
-        contents: 'export const app = { isPackaged: false, getPath: () => "" }; export const shell = { openPath: async () => "" };',
-        loader: 'js'
-      })
-  })
-  await build({ entryPoints: ['src/main/ipc/browser-ipc.ts'], bundle: true, platform: 'node', format: 'cjs', plugins: [electronStub], outfile: ipcFile, logLevel: 'silent' })
+    await build({ entryPoints: ['src/main/ipc/browser-ipc.ts'], bundle: true, platform: 'node', format: 'cjs', plugins: [electronStub()], outfile: ipcFile, logLevel: 'silent' })
   const { registerBrowserIpc } = require(ipcFile)
   const handlers = new Map()
   const scopedCalls = []
@@ -107,7 +99,7 @@ try {
 
   await check('preload 透传 stop 的会话 ID', async () => {
     const preload = await readFile('src/preload/index.ts', 'utf8')
-    assert.match(preload, /stop: \(sessionId\) => invoke\('yan:browser:stop', sessionId\)/)
+    assert.match(preload, /bind\('yan:browser',[\s\S]*?'stop'/)
   })
 
   const ui = `

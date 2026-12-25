@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { electronStub } from './lib/test-suite.mjs'
 import { createCountingAssertions } from './lib/test-report.mjs'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -17,24 +18,7 @@ await mkdir(workDir, { recursive: true })
 
 const { ok, count: checks } = createCountingAssertions()
 
-const electronStub = join(workDir, 'electron-stub.mjs')
-writeFileSync(
-  electronStub,
-  [
-    'export class BrowserWindow {}',
-    'export const protocol = { registerSchemesAsPrivileged() {}, handle() {} }',
-    'export const session = { defaultSession: { webRequest: { onBeforeRequest() {} } } }',
-    'export const nativeImage = { createFromBitmap: () => ({}) }',
-    ''
-  ].join('\n')
-)
-
-const stubElectron = {
-  name: 'stub-electron',
-  setup(builder) {
-    builder.onResolve({ filter: /^electron$/ }, () => ({ path: electronStub }))
-  }
-}
+const stubElectron = electronStub()
 
 const outfile = join(workDir, 'video-export.mjs')
 const mod = await importTestOutput({
