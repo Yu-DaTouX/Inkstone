@@ -19,6 +19,17 @@ class CoreTest {
         assertEquals(frames("clientFrames"), listOf("""{"t":"auth","name":"手机"}""", """{"t":"abort","id":"w1"}""").map(c::seal))
         assertEquals(listOf("""{"t":"welcome"}""", """{"t":"chunk","text":"你好"}"""), frames("serverFrames").map(c::open))
         assertEquals(v.str("fingerprint"), Crypto.fingerprint(v.str("host")!!))
+        val clientSecret = v.str("clientSecret")!!.fromB64u()
+        val hostRaw = v.str("host")!!.fromB64u()
+        assertTrue(Crypto.verifyPairingReplacedProof(v.str("replacedProof"), clientSecret, hostRaw))
+        assertFalse(Crypto.verifyPairingReplacedProof("forged-proof", clientSecret, hostRaw))
+        val bin = RelayFrames.decode(v.str("binaryInnerB64u")!!.fromB64u())
+        assertEquals("r9", bin.header.str("id"))
+        assertArrayEquals(v.str("binaryPayloadB64u")!!.fromB64u(), bin.bytes)
+        val comp = RelayFrames.decode(v.str("compressedInnerB64u")!!.fromB64u())
+        assertEquals("r10", comp.header.str("id"))
+        assertEquals(1024, comp.bytes!!.size)
+        assertTrue(comp.bytes!!.all { it == 0x41.toByte() })
     }
 
     @Test fun `重放乱序和改过的帧都拒收`() {

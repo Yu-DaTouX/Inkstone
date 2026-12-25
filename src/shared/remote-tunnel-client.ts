@@ -8,8 +8,10 @@ import {
   relayClientKeys,
   relayFrameCodec,
   relayUpgradeText,
+  verifyPairingReplacedProof,
   type RelayPrimitives
 } from './relay-crypto'
+import { BINARY_FRAMES_FIELD, decodeInnerFrame } from './relay-frames'
 import { formatHostFingerprint } from './host-identity'
 import { pick } from './ui-lang'
 import { RELAY_TCP_CHUNK, relayTcpFrame } from './relay-stream'
@@ -401,7 +403,7 @@ export class RelayTunnel {
           if (!sockets.has(ws) || generation !== this.generation) return
           try {
             ws.send(JSON.stringify({
-              t: 'hi', v: PROTOCOL_VERSION, x: TEXT_PROTOCOL,
+              t: 'hi', v: PROTOCOL_VERSION, x: TEXT_PROTOCOL, [BINARY_FRAMES_FIELD]: 1,
               c: toB64u(this.env.primitives.publicKey(clientSecret)),
               e: toB64u(this.env.primitives.publicKey(ephSecret))
             }))
@@ -434,9 +436,18 @@ export class RelayTunnel {
               ws.send(channel.seal({ t: 'auth', name: this.deviceName, ...(this.options.authKind ? { kind: this.options.authKind } : {}), ...(pairCode ? { pair: pairCode } : {}) }))
               return
             }
-            const msg = channel!.open(text)
+            const msg = decodeInnerFrame(channel!.openBytes(text))
             if (state === 'auth') {
-              if (msg.t === 'denied') throw new RelayError(String(msg.reason ?? pick('电脑拒绝了连接', 'Desktop refused the connection')), true)
+              if (msg.t === 'denied') {
+                const replaced = verifyPairingReplacedProof(this.env.primitives, msg.replacedProof, {
+                  clientSecret,
+                  hostPublicRaw: fromB64u(this.config.hostKey)
+                })
+                const fallbackReason = replaced
+                  ? pick('这台设备的配对已被电脑撤销或替换，请重新扫码配对', 'This device pairing was replaced or revoked on the computer; scan a new QR code to pair again')
+                  : pick('电脑拒绝了连接', 'Desktop refused the connection')
+                throw new RelayError(String(msg.reason ?? fallbackReason), true)
+              }
               if (msg.t !== 'welcome') throw new RelayError(pick('电脑的回应不对', 'Invalid response from desktop'))
               state = 'open'
               settled = true

@@ -31,10 +31,13 @@ export interface RelayKeys {
 export interface RelayFrameCodec {
   seal(key: Uint8Array, counter: number, text: string): string
   open(key: Uint8Array, frame: string, expected: number): string
+  sealBytes?(key: Uint8Array, counter: number, plain: Uint8Array): string
+  openBytes?(key: Uint8Array, frame: string, expected: number): Uint8Array
 }
 
 const LABEL = 'reef-v2'
 const INFO = 'reef-v2 keys'
+const REPLACED_LABEL = 'reef-v2:replaced\0'
 
 export function concatRelayBytes(...parts: Uint8Array[]): Uint8Array {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))
@@ -94,20 +97,56 @@ function counterBytes(n: number): Uint8Array {
   return out
 }
 
+export function pairingReplacedProof(
+  p: RelayPrimitives,
+  input: { staticSecret: Uint8Array; peerPublicRaw: Uint8Array; hostPublicRaw: Uint8Array; clientPublicRaw: Uint8Array }
+): string {
+  const shared = checkShared(p.ecdh(input.staticSecret, checkRelayPublicKey(input.peerPublicRaw)))
+  const host = checkRelayPublicKey(input.hostPublicRaw)
+  const client = checkRelayPublicKey(input.clientPublicRaw)
+  return p.toB64u(p.sha256(concatRelayBytes(p.utf8(REPLACED_LABEL), shared, host, client)))
+}
+
+export function verifyPairingReplacedProof(
+  p: RelayPrimitives,
+  proof: unknown,
+  input: { clientSecret: Uint8Array; hostPublicRaw: Uint8Array }
+): boolean {
+  if (typeof proof !== 'string' || !proof) return false
+  try {
+    const expected = pairingReplacedProof(p, {
+      staticSecret: input.clientSecret,
+      peerPublicRaw: input.hostPublicRaw,
+      hostPublicRaw: input.hostPublicRaw,
+      clientPublicRaw: p.publicKey(input.clientSecret)
+    })
+    if (expected.length !== proof.length) return false
+    let diff = 0
+    for (let i = 0; i < expected.length; i += 1) diff |= expected.charCodeAt(i) ^ proof.charCodeAt(i)
+    return diff === 0
+  } catch {
+    return false
+  }
+}
+
 export function relayFrameCodec(p: RelayPrimitives): RelayFrameCodec {
+  const sealBytes = (key: Uint8Array, counter: number, plain: Uint8Array): string => {
+    const ctr = counterBytes(counter)
+    return `x.${p.toB64u(concatRelayBytes(ctr, p.encrypt(key, concatRelayBytes(new Uint8Array(4), ctr), plain)))}`
+  }
+  const openBytes = (key: Uint8Array, frame: string, expected: number): Uint8Array => {
+    if (typeof frame !== 'string' || !frame.startsWith('x.')) throw new Error(pick('不是加密帧', 'Not an encrypted frame'))
+    const bytes = p.fromB64u(frame.slice(2))
+    if (bytes.length < 8 + 16) throw new Error(pick('加密帧太短', 'Encrypted frame too short'))
+    const ctr = bytes.slice(0, 8)
+    if (Number(new DataView(ctr.buffer).getBigUint64(0)) !== expected) throw new Error(pick('加密帧计数不对（重放或乱序）', 'Encrypted frame count mismatch (replayed or out of order)'))
+    return p.decrypt(key, concatRelayBytes(new Uint8Array(4), ctr), bytes.slice(8))
+  }
   return {
-    seal(key, counter, text) {
-      const ctr = counterBytes(counter)
-      return `x.${p.toB64u(concatRelayBytes(ctr, p.encrypt(key, concatRelayBytes(new Uint8Array(4), ctr), p.utf8(text))))}`
-    },
-    open(key, frame, expected) {
-      if (typeof frame !== 'string' || !frame.startsWith('x.')) throw new Error(pick('不是加密帧', 'Not an encrypted frame'))
-      const bytes = p.fromB64u(frame.slice(2))
-      if (bytes.length < 8 + 16) throw new Error(pick('加密帧太短', 'Encrypted frame too short'))
-      const ctr = bytes.slice(0, 8)
-      if (Number(new DataView(ctr.buffer).getBigUint64(0)) !== expected) throw new Error(pick('加密帧计数不对（重放或乱序）', 'Encrypted frame count mismatch (replayed or out of order)'))
-      return p.text(p.decrypt(key, concatRelayBytes(new Uint8Array(4), ctr), bytes.slice(8)))
-    }
+    seal: (key, counter, text) => sealBytes(key, counter, p.utf8(text)),
+    open: (key, frame, expected) => p.text(openBytes(key, frame, expected)),
+    sealBytes,
+    openBytes
   }
 }
 
@@ -121,9 +160,21 @@ export class RelayChannel {
     return this.codec.seal(this.keys.send, this.sendCount++, JSON.stringify(obj))
   }
 
+  sealBytes(plain: Uint8Array): string {
+    if (!this.codec.sealBytes) throw new Error('Binary seal not supported by codec')
+    return this.codec.sealBytes(this.keys.send, this.sendCount++, plain)
+  }
+
   open(frame: string): Record<string, unknown> {
     const text = this.codec.open(this.keys.recv, frame, this.recvCount)
     this.recvCount++
     return JSON.parse(text) as Record<string, unknown>
+  }
+
+  openBytes(frame: string): Uint8Array {
+    if (!this.codec.openBytes) throw new Error('Binary open not supported by codec')
+    const bytes = this.codec.openBytes(this.keys.recv, frame, this.recvCount)
+    this.recvCount++
+    return bytes
   }
 }
