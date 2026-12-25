@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 import {
   CircleHelp,
   Bot,
+  Camera,
   ChevronsDownUp,
   Columns2,
   Eye,
@@ -28,6 +29,8 @@ import {
   type LucideIcon
 } from '../../ui/icons'
 import { useSessionWatch } from '../../state/session-watch'
+import { usePrivacyCapture } from '../window/privacy-capture-store'
+import { useGoalBanner } from '../session/goal-banner-store'
 import { watchText } from '../watch/watch-text'
 import { useI18n } from '../../i18n'
 import type { SessionSummary, UIMessage } from '../../../../shared/ipc'
@@ -136,6 +139,8 @@ const ACTION_ICONS: Record<string, LucideIcon> = {
   [COMMAND_ACTION_IDS.stopSession]: Square,
   [COMMAND_ACTION_IDS.shareSession]: Users,
   [COMMAND_ACTION_IDS.joinWatch]: Users,
+  [COMMAND_ACTION_IDS.capturePrivacyWindow]: Camera,
+  [COMMAND_ACTION_IDS.setSessionGoal]: Bot,
   [COMMAND_ACTION_IDS.switchModel]: Bot,
   [COMMAND_ACTION_IDS.compactSession]: ChevronsDownUp
 }
@@ -353,6 +358,18 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate, onAfterClose }: 
         group: 'action',
         label: watchText(lang).paletteJoin,
         keywords: 'join watch viewer invite 加入 旁观 共享 邀请 多人'
+      },
+      {
+        id: COMMAND_ACTION_IDS.capturePrivacyWindow,
+        group: 'action',
+        label: lang === 'en-US' ? 'Capture Window (Privacy Redact)' : '隐私打码截图窗口',
+        keywords: 'capture screenshot privacy redact blur sidebar 截图 隐私 打码 侧边栏 分享'
+      },
+      {
+        id: COMMAND_ACTION_IDS.setSessionGoal,
+        group: 'action',
+        label: lang === 'en-US' ? 'Set Session Goal & Budget' : '设置会话目标与预算',
+        keywords: 'goal loop budget checks limit 目标 循环 预算 上限 预埋'
       }
     ]
     if (hasSession && !running) {
@@ -589,6 +606,11 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate, onAfterClose }: 
       case COMMAND_ACTION_IDS.joinWatch:
         useSessionWatch.getState().openJoin()
         return { ok: true }
+      case COMMAND_ACTION_IDS.capturePrivacyWindow:
+        return { ok: true, afterClose: () => usePrivacyCapture.getState().show() }
+      case COMMAND_ACTION_IDS.setSessionGoal:
+        onNavigate?.('chat')
+        return { ok: true, afterClose: () => useGoalBanner.getState().openComposer() }
       case COMMAND_ACTION_IDS.stopSession:
         await store.abort()
         return { ok: true }

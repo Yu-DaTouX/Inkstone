@@ -1,0 +1,154 @@
+.privacy-capture-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: color-mix(in srgb, var(--ink-0) 48%, transparent);
+}
+
+.privacy-capture-dialog {
+  width: min(960px, 92vw);
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--r-xl, 16px);
+  background: var(--bg-1);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-lg, 0 20px 48px rgba(0, 0, 0, 0.24));
+  overflow: hidden;
+}
+
+.privacy-capture-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.privacy-capture-head h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fg-1);
+}
+
+.privacy-capture-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.privacy-capture-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--fg-2);
+  cursor: pointer;
+}
+
+.privacy-capture-backdrops {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.privacy-capture-chip {
+  padding: 4px 10px;
+  border-radius: var(--r-md, 8px);
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--fg-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.privacy-capture-chip[data-active='true'] {
+  background: var(--accent-soft, var(--bg-2));
+  border-color: var(--accent);
+  color: var(--fg-1);
+}
+
+.privacy-capture-body {
+  flex: 1;
+  min-height: 280px;
+  overflow: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: var(--bg-2);
+}
+
+.privacy-capture-body[data-backdrop='paper'] {
+  background: #f3efe7;
+}
+
+.privacy-capture-body[data-backdrop='ink'] {
+  background: #141414;
+}
+
+.privacy-capture-stage {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  user-select: none;
+  cursor: crosshair;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.privacy-capture-stage img {
+  display: block;
+  max-width: 100%;
+  max-height: 60vh;
+  width: auto;
+  height: auto;
+}
+
+.privacy-capture-mask {
+  position: absolute;
+  border: 1px dashed var(--accent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--fg-3) 82%, transparent);
+  backdrop-filter: blur(8px);
+  padding: 0;
+  cursor: pointer;
+}
+
+.privacy-capture-draft {
+  position: absolute;
+  border: 1.5px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  pointer-events: none;
+}
+
+.privacy-capture-empty {
+  color: var(--fg-3);
+  font-size: 13px;
+}
+
+.privacy-capture-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
+}
+
+.privacy-capture-hint {
+  font-size: 12px;
+  color: var(--fg-3);
+}
+
+.privacy-capture-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}

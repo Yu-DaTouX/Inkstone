@@ -20,6 +20,7 @@ import { startRunSync } from '../state/runs-v3'
 import { useCurrentRunsSeen } from '../state/use-current-runs-seen'
 import type { RunSnapshot } from '../../../shared/runs'
 import { useFeedback } from '../features/feedback/feedback-store'
+import { usePrivacyCapture } from '../features/window/privacy-capture-store'
 import { CloseAskDialog } from '../features/window/CloseAskDialog'
 import { FeedbackCoachmark } from '../features/feedback/FeedbackCoachmark'
 import { Sidebar } from '../features/sidebar/Sidebar'
@@ -85,6 +86,7 @@ const ShortcutSheet = lazy(() => import('../features/commands/ShortcutSheet').th
 const OnboardingWizard = lazy(() => import('../features/onboarding').then((m) => ({ default: m.OnboardingWizard })))
 const OverviewPane = lazy(() => import('../features/workbench/OverviewPane').then((m) => ({ default: m.OverviewPane })))
 const FeedbackDialog = lazy(() => import('../features/feedback/FeedbackDialog').then((m) => ({ default: m.FeedbackDialog })))
+const PrivacyCaptureDialog = lazy(() => import('../features/window/PrivacyCaptureDialog').then((m) => ({ default: m.PrivacyCaptureDialog })))
 const NativeSessionSurfaces = lazy(() => import('../features/session/native').then((m) => ({ default: m.NativeSessionSurfaces })))
 const AfterUpdate = lazy(() => import('../features/update/AfterUpdate').then((m) => ({ default: m.AfterUpdate })))
 
@@ -192,6 +194,7 @@ export default function ShellV3(): ReactElement {
   const startConnWatch = useStore((s) => s.startConnWatch)
   const nativeSessionPanel = useStore((s) => s.nativeSessionPanel)
   const feedbackOpen = useFeedback((s) => s.open)
+  const privacyCaptureOpen = usePrivacyCapture((s) => s.open)
 
   const route = useUiV3((s) => s.route)
   const sidebarOpen = useUiV3((s) => s.sidebarOpen)
@@ -802,6 +805,11 @@ export default function ShellV3(): ReactElement {
       {feedbackOpen ? (
         <Suspense fallback={null}>
           <FeedbackDialog />
+        </Suspense>
+      ) : null}
+      {privacyCaptureOpen ? (
+        <Suspense fallback={null}>
+          <PrivacyCaptureDialog />
         </Suspense>
       ) : null}
       <CloseAskDialog />

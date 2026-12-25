@@ -27,7 +27,9 @@ export const COMMAND_ACTION_IDS = {
   workspacePreview: 'workspacePreview',
   settingsUsage: 'settingsUsage',
   shareSession: 'shareSession',
-  joinWatch: 'joinWatch'
+  joinWatch: 'joinWatch',
+  capturePrivacyWindow: 'capturePrivacyWindow',
+  setSessionGoal: 'setSessionGoal'
 } as const
 
 // 和输入框同义：@ 文件、/ 命令、! Shell；输入框没有的 % # ? 才是面板独有
