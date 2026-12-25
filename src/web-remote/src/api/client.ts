@@ -31,6 +31,7 @@ import {
 import { pick } from '@shared/ui-lang'
 import { newClientKey, RelayError, RelayTunnel, type RelayConfig, type RelayPairing } from './tunnel'
 import { desktopBridge } from './desktop'
+import { isNativeApp } from './native'
 import { attachmentDigest, SendOutbox, type SendIntent } from './send-outbox'
 import { ReadingCache } from './reading-cache'
 import type { RemoteComputerConnection } from '@shared/remote-control'
@@ -152,8 +153,12 @@ export interface HistoryPage {
   nextBefore?: string
 }
 
+/** 聊天正文的搜索命中；标题和项目从会话列表里取 */
+export interface SearchHit { sessionId: string; snippet: string; matches?: number }
+
 export interface SubagentItem {
   runId: string
+  title?: string
   role?: string
   task?: string
   model?: string
@@ -182,6 +187,7 @@ export function defaultBrowserDeviceName(): string {
   if (desktop?.deviceName) return desktop.deviceName.slice(0, 60)
   if (typeof navigator === 'undefined') return 'Web Browser'
   const ua = navigator.userAgent
+  if (isNativeApp()) return /iPad/i.test(ua) ? 'iPad App' : /iPhone/i.test(ua) ? 'iPhone App' : 'Android App'
   if (/iPhone/i.test(ua)) return 'iPhone Safari'
   if (/iPad/i.test(ua)) return 'iPad Safari'
   if (/Android/i.test(ua)) return 'Android Chrome'
@@ -494,12 +500,14 @@ export class RemoteClient {
     return this.call('session.branch', { sessionId, branch }, { key: idempotencyKey() })
   }
 
-  search(q: string): Promise<{ results?: Array<{ sessionId: string; title: string; snippet: string }> }> {
+  search(q: string): Promise<{ hits?: SearchHit[] }> {
     return this.call('search', { q })
   }
 
-  subagents(sessionId: string): Promise<{ runs?: SubagentItem[] }> {
-    return this.call('session.subagents', { sessionId })
+  /** 电脑端回的标识字段叫 id，停止、合并等操作的入参叫 runId */
+  async subagents(sessionId: string): Promise<{ runs: SubagentItem[] }> {
+    const res = await this.call<{ runs?: Array<Omit<SubagentItem, 'runId'> & { id: string }> }>('session.subagents', { sessionId })
+    return { runs: (res.runs ?? []).map(({ id, ...run }) => ({ ...run, runId: id })) }
   }
 
   subagentPatch(sessionId: string, runId: string): Promise<RemoteSubagentPatch> {

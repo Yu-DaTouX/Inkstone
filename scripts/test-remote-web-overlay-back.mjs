@@ -86,4 +86,33 @@ await runSuite(import.meta.url, async (ok) => {
     ok(closed === 1 && win.depth() === 0, '新层照常被返回键关掉')
     second()
   }
+
+  {
+    // 抽屉里长按弹出会话菜单：两处各压一条，返回键和手动关都只动最上面那处
+    const win = fakeWindow()
+    let drawer = 0
+    let menu = 0
+    const releaseDrawer = holdOverlayBack(win.host, () => { drawer++; return false })
+    const releaseMenu = holdOverlayBack(win.host, () => { menu++; return false })
+    win.press()
+    ok(menu === 1 && drawer === 0, '菜单盖在抽屉上：返回键只关菜单')
+    releaseMenu()
+    win.press()
+    ok(drawer === 1 && win.depth() === 0, '再按一次才关抽屉')
+    releaseDrawer()
+    win.flush()
+  }
+
+  {
+    const win = fakeWindow()
+    let drawer = 0
+    const releaseDrawer = holdOverlayBack(win.host, () => { drawer++; return false })
+    const releaseMenu = holdOverlayBack(win.host, () => false)
+    releaseMenu()
+    win.flush()
+    ok(drawer === 0 && win.depth() === 1, '点按钮关菜单：退回历史的那一下不会把抽屉一起关掉')
+    win.press()
+    ok(drawer === 1 && win.depth() === 0, '抽屉照常响应下一次返回键')
+    releaseDrawer()
+  }
 })

@@ -714,6 +714,20 @@ export function MessageList({
     if (pinnedRef.current) scrollToBottom(false)
   }, [messages, running, sessionId, start, end])
 
+  // 键盘、审批卡、右栏弹出会压缩视口，图片和字体加载会撑高内容：本来在底部就继续贴着底部
+  const innerRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    const el = scrollRef.current
+    const inner = innerRef.current
+    if (!el || !inner) return undefined
+    const observer = new ResizeObserver(() => {
+      if (pinnedRef.current) el.scrollTop = el.scrollHeight
+    })
+    observer.observe(el)
+    observer.observe(inner)
+    return () => observer.disconnect()
+  }, [sessionId])
+
   const onScroll = (): void => {
     const el = scrollRef.current
     if (!el) return
@@ -763,7 +777,7 @@ export function MessageList({
   return (
     <div className="rw-stream-host">
       <div className="rw-stream-scroll v3-stream" ref={scrollRef} onScroll={onScroll} data-testid="remote-message-list">
-        <div className="rw-stream">
+        <div className="rw-stream" ref={innerRef}>
           {hasMore || start > 0 ? (
             <Btn variant="ghost" size="sm" className="rw-load-more" disabled={loadingMore} onClick={onEarlier}>
               {loadingMore ? '正在加载…' : '加载更早消息'}

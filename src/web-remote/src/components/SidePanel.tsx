@@ -3,6 +3,7 @@ import type { RemoteArtifact, RemoteInsight, RemoteJob, RemoteQuota, RemoteUsage
 import type { Connection, RemoteClient, SubagentItem, RemoteBranch } from '../api/client'
 import { PrivateText } from '@coss/private-mask'
 import { HostPreferences } from './HostPreferences'
+import { PatchSheet } from './PatchSheet'
 import { SshSection } from './SshSection'
 import { channelLabel } from '../api/channel-label'
 import { disableWebPush, enableWebPush, getPushSupportState, type PushSupportState } from '../api/push'
@@ -35,6 +36,12 @@ function formatCleanNum(value: number): string {
   if (Number.isInteger(value)) return String(value)
   return value.toFixed(1).replace(/\.0$/, '')
 }
+
+const RUN_STATUS: Record<string, string> = {
+  starting: '正在启动', running: '运行中', stopping: '正在停止', done: '已完成', error: '出错', failed: '失败',
+  cancelled: '已取消', stopped: '已停止', paused: '已暂停', interrupted: '已中断'
+}
+const statusLabel = (status: string): string => RUN_STATUS[status] ?? status
 
 export type SidePanelTab = 'overview' | 'artifact' | 'activity' | 'branches' | 'usage' | 'settings'
 export type PanelSizeMode = 'normal' | 'half' | 'max'
@@ -143,6 +150,7 @@ export function SidePanel({
   }
 
   const [activityErr, setActivityErr] = useState('')
+  const [patchOf, setPatchOf] = useState<{ runId: string; title: string } | null>(null)
   const runActivity = (action: Promise<unknown>): void => {
     const sid = sessionId
     setActivityErr('')
@@ -153,6 +161,7 @@ export function SidePanel({
 
   useEffect(() => {
     setActivityErr('')
+    setPatchOf(null)
   }, [client, sessionId])
 
   useEffect(() => {
@@ -191,7 +200,9 @@ export function SidePanel({
       const pct = Math.round(((vh - ev.clientY) / vh) * 100)
       onMobileHeightChange(Math.max(28, Math.min(92, pct)))
     }
-    const onUp = (): void => {
+    const onUp = (ev: globalThis.PointerEvent): void => {
+      // 拖到屏幕下沿就是要收起
+      if (ev.clientY > (window.innerHeight || 800) * 0.86) onClose()
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
     }
@@ -262,7 +273,7 @@ export function SidePanel({
           <button type="button" className={`v3w-tab${tab === 'settings' ? ' active' : ''}`} onClick={() => onTabChange('settings')}>设置</button>
         </div>
         <div className="v3w-panel-controls">
-          {slide ? null : (
+          {narrow ? null : (
             <button
               type="button"
               className={`v3w-icon-btn${sizeMode === 'half' ? ' active' : ''}`}
@@ -398,13 +409,16 @@ export function SidePanel({
               {subagents.length === 0 ? <div className="v3w-muted">当前会话没有子 Agent</div> : subagents.map((sa) => (
                 <div key={sa.runId} style={{ display: 'flex', flexDirection: 'column', gap: 5, paddingTop: 6, borderTop: '1px solid var(--line)' }}>
                   <div className="v3w-kv-row">
-                    <strong>{sa.role || sa.runId}</strong>
-                    <span className="v3w-muted">{sa.status}</span>
+                    <strong>{sa.title || sa.role || '子 Agent'}</strong>
+                    <span className="v3w-muted" style={{ flexShrink: 0 }}>{statusLabel(sa.status)}</span>
                   </div>
-                  {sa.task ? <div className="v3w-muted">{sa.task}</div> : null}
+                  {sa.task && sa.task !== sa.title ? <div className="v3w-muted">{sa.task}</div> : null}
                   {sa.diff ? <div className="v3w-muted">{sa.diff.files} 文件 · +{sa.diff.additions} / -{sa.diff.deletions}</div> : null}
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    {sa.status === 'running' && sessionId ? (
+                    {sa.diff && sa.diff.files > 0 ? (
+                      <button type="button" className="v3w-btn sm" onClick={() => setPatchOf({ runId: sa.runId, title: sa.title || '子 Agent 的改动' })} data-testid="remote-view-patch">查看改动</button>
+                    ) : null}
+                    {(sa.status === 'running' || sa.status === 'starting') && sessionId ? (
                       <button type="button" className="v3w-btn danger sm" onClick={() => runActivity(client.stopSubagent(sessionId, sa.runId))}>停止</button>
                     ) : null}
                     {sa.review === 'pending' && sessionId ? (
@@ -424,7 +438,7 @@ export function SidePanel({
                 <div key={job.id} className="v3w-kv-row" style={{ paddingTop: 6, borderTop: '1px solid var(--line)' }}>
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: 12.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{job.command}</div>
-                    <div className="v3w-muted">{job.state}</div>
+                    <div className="v3w-muted">{statusLabel(job.state)}</div>
                   </div>
                   {job.live && sessionId ? (
                     <button type="button" className="v3w-btn danger sm" onClick={() => void client.stopJob(sessionId, job.id).then(loadActivity)}>停止</button>
@@ -440,7 +454,7 @@ export function SidePanel({
                   <div key={wf.id} style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 6, borderTop: '1px solid var(--line)' }}>
                     <div className="v3w-kv-row">
                       <strong>{wf.name}</strong>
-                      <span className="v3w-muted">{wf.status} · {wf.progress.done}/{wf.progress.total}</span>
+                      <span className="v3w-muted">{statusLabel(wf.status)} · {wf.progress.done}/{wf.progress.total}</span>
                     </div>
                     <div style={{ display: 'flex', gap: 6 }}>
                       {wf.canPause && sessionId ? <button type="button" className="v3w-btn sm" onClick={() => void client.workflowControl(sessionId, wf.id, 'pause').then(loadActivity)}>暂停</button> : null}
@@ -525,7 +539,7 @@ export function SidePanel({
             <HostPreferences key={connection.deviceId} client={client} />
             <div className="v3w-section">
               <div className="v3w-section-head">外观与侧栏</div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 6 }}>
+              <div className="rw-pref-group" role="group" aria-label="外观">
                 {(['system', 'light', 'dark', 'oled'] as const).map((mode) => (
                   <button
                     key={mode}
@@ -537,39 +551,39 @@ export function SidePanel({
                   </button>
                 ))}
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6 }}>
+              <div className="rw-pref-group" role="group" aria-label="侧栏排列">
                 <button
                   type="button"
                   className={`v3w-btn sm${sidebarLayout === 'grouped' ? ' primary' : ''}`}
                   onClick={() => onSidebarLayoutChange('grouped')}
                 >
-                  侧栏：按项目分组
+                  按项目分组
                 </button>
                 <button
                   type="button"
                   className={`v3w-btn sm${sidebarLayout === 'flat' ? ' primary' : ''}`}
                   onClick={() => onSidebarLayoutChange('flat')}
                 >
-                  侧栏：平铺模式
+                  平铺
                 </button>
               </div>
             </div>
 
             <div className="v3w-section" data-testid="remote-push-card">
               <div className="v3w-section-head">
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><BellIcon size={14} /> Web Push 后台提醒</span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><BellIcon size={14} /> 后台提醒</span>
               </div>
               <div className="v3w-muted">{pushHint[pushState]}</div>
               {pushMsg ? <div className="v3w-muted" style={{ color: 'var(--accent-t)' }}>{pushMsg}</div> : null}
-              <button
+              {pushState === 'ready' || pushState === 'subscribed' ? <button
                 type="button"
                 className={`v3w-btn sm${pushState === 'subscribed' ? '' : ' primary'}`}
-                disabled={busy || (pushState !== 'ready' && pushState !== 'subscribed')}
+                disabled={busy}
                 onClick={() => void togglePush()}
                 data-testid="remote-push-toggle"
               >
                 {pushState === 'subscribed' ? '关闭后台提醒' : '开启后台提醒'}
-              </button>
+              </button> : null}
             </div>
 
             <SshSection client={client} />
@@ -613,6 +627,7 @@ export function SidePanel({
           </>
         ) : null}
       </div>
+      {patchOf && sessionId ? <PatchSheet client={client} sessionId={sessionId} runId={patchOf.runId} title={patchOf.title} onClose={() => setPatchOf(null)} /> : null}
     </aside>
   )
 }

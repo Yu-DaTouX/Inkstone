@@ -42,10 +42,12 @@ import {
   type ThemePref
 } from './api/storage'
 import { parsePairingPayload, RelayTunnel, type RelayPairing } from './api/tunnel'
+import { ActionSheet, RenameSheet, type SheetAction } from './components/ActionSheet'
 import { ApprovalAndQuestion, freeAnswerQuestion } from './components/ApprovalAndQuestion'
 import { sortByProviderThenNewest } from '@shared/model-selection'
 import { Composer } from './components/Composer'
-import { BranchIcon, HalfFoldIcon, MonitorIcon, PanelLeftIcon, PanelRightIcon, PinIcon, RefreshIcon, ShieldIcon, WifiIcon } from './components/Icons'
+import { BranchIcon, HalfFoldIcon, MonitorIcon, PanelLeftIcon, PanelRightIcon, RefreshIcon, ShieldIcon, WifiIcon } from './components/Icons'
+import { Archive, EllipsisVertical, Minimize2, PencilLine, Pin, PinOff, SquarePenIcon, Trash2, Undo2 } from '@icons'
 import { MessageList } from './components/MessageList'
 import { PairView } from './components/PairView'
 import { PushPrompt } from './components/PushPrompt'
@@ -54,6 +56,7 @@ import { Sidebar } from './components/Sidebar'
 import { SidePanel, type PanelSizeMode, type SidePanelTab } from './components/SidePanel'
 import { useOverlayBack } from './useOverlayBack'
 import { desktopBridge } from './api/desktop'
+import { isNativeApp } from './api/native'
 
 // 手机布局（侧栏是抽屉）：宽不到 600，或者横屏且高不到 500（手机横过来）。
 // 600 以上（折叠屏内屏、iPad mini 竖屏、平板）侧栏常驻。和 styles.css 里的媒体查询保持一致。
@@ -82,6 +85,8 @@ const creaseX = (): number => {
   return segs && segs.length > 1 ? Math.round(segs[0].width) : Math.round(window.innerWidth / 2)
 }
 const MIN_CHAT_W = 424
+// 只有两栏时放宽到一台窄手机的宽度，否则折叠屏内屏竖持（约 707px）几乎没有可拖的余量
+const MIN_CHAT_TWO_W = 320
 const STALL_MS = 20_000
 
 function consumeInitialPairing(): RelayPairing | null {
@@ -250,6 +255,10 @@ export function App(): ReactElement {
   const [thinkingLevels, setThinkingLevels] = useState<string[]>([])
   const [previewArtifact, setPreviewArtifact] = useState<RemoteArtifact | null>(null)
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null)
+  // 会话菜单：顶栏「更多」和侧栏长按共用；full 时带上概览、分支等只对当前会话有意义的项
+  const [menu, setMenu] = useState<{ id: string; full: boolean } | null>(null)
+  const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null)
+  const [compacting, setCompacting] = useState<string | null>(null)
 
   const activeSessionRef = useRef<string | null>(activeSessionId)
   activeSessionRef.current = activeSessionId
@@ -642,7 +651,7 @@ export function App(): ReactElement {
     const onMove = (ev: globalThis.PointerEvent): void => {
       const total = window.innerWidth
       if (side === 'left') {
-        const max = Math.min(Math.floor(total * 0.65), total - MIN_CHAT_W - (panelBeside ? effectivePanelW : 0))
+        const max = Math.min(Math.floor(total * 0.65), total - minChatW - (panelBeside ? effectivePanelW : 0))
         const next = Math.max(SIDE_MIN_W, Math.min(max, Math.round(ev.clientX)))
         setSideWidth(next)
         if (bookPosture) {
@@ -652,7 +661,7 @@ export function App(): ReactElement {
           setSideHalf(Math.abs(next - total / 2) < 24)
         }
       } else {
-        const max = Math.min(Math.floor(total * 0.75), total - MIN_CHAT_W - (sideBeside ? effectiveSideW : 0))
+        const max = Math.min(Math.floor(total * 0.75), total - minChatW - (sideBeside ? effectiveSideW : 0))
         const next = Math.max(PANEL_MIN_W, Math.min(max, Math.round(total - ev.clientX)))
         setPanelWidth(next)
         setPanelSize(Math.abs(next - total / 2) < 24 ? 'half' : 'normal')
@@ -661,8 +670,8 @@ export function App(): ReactElement {
     const onUp = (ev: globalThis.PointerEvent): void => {
       setDragging(null)
       const total = window.innerWidth
-      if (side === 'left') savePaneWidths({ side: Math.max(SIDE_MIN_W, Math.min(Math.floor(total * 0.65), total - MIN_CHAT_W - (panelBeside ? effectivePanelW : 0), Math.round(ev.clientX))) })
-      else savePaneWidths({ panel: Math.max(PANEL_MIN_W, Math.min(Math.floor(total * 0.75), total - MIN_CHAT_W - (sideBeside ? effectiveSideW : 0), Math.round(total - ev.clientX))) })
+      if (side === 'left') savePaneWidths({ side: Math.max(SIDE_MIN_W, Math.min(Math.floor(total * 0.65), total - minChatW - (panelBeside ? effectivePanelW : 0), Math.round(ev.clientX))) })
+      else savePaneWidths({ panel: Math.max(PANEL_MIN_W, Math.min(Math.floor(total * 0.75), total - minChatW - (sideBeside ? effectiveSideW : 0), Math.round(total - ev.clientX))) })
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
     }
@@ -779,7 +788,8 @@ export function App(): ReactElement {
     setInitialPairing(null)
     setAddingPair(false)
     setActiveSessionId(null)
-    if (!desktopBridge()) setPushPrompt(true)
+    // App 壳里开不了网页推送，配对后不拿一张只能点「知道了」的卡片打断
+    if (!desktopBridge() && !isNativeApp()) setPushPrompt(true)
   }
 
   const handleSwitchConnection = (id: string): void => {
@@ -827,6 +837,7 @@ export function App(): ReactElement {
 
   const panelBeside = Boolean(panelTab) && panelSize !== 'max' && !narrow
   const sideBeside = sidebarOpen && !narrow
+  const minChatW = sideBeside && panelBeside ? MIN_CHAT_W : MIN_CHAT_TWO_W
 
   // 窗口变窄（转竖屏、分屏）后三列连最小宽度都放不下：收起侧栏，会话和右栏留着
   useEffect(() => {
@@ -865,12 +876,12 @@ export function App(): ReactElement {
   const isRunning = Boolean(activeRunner || sessionState?.isStreaming || sessionState?.isAgentRunning)
   const visibleQuestions = questions.filter((q) => !q.sessionId || q.sessionId === activeSessionId)
   const otherSessionQuestions = questions.filter((q) => q.sessionId && q.sessionId !== activeSessionId)
-  // 宽度都按"会话至少留 MIN_CHAT_W"夹住：右栏开着时侧栏让出右栏最小宽度，右栏再扣掉侧栏实际宽度。
+  // 宽度都按"会话至少留 minChatW"夹住：右栏开着时侧栏让出右栏最小宽度，右栏再扣掉侧栏实际宽度。
   // 窗口变小或旋转后存下来的宽度不变，这里每次渲染重新算，所以换方向后会自动收回
   const sideWanted = sideHalf ? Math.max(260, Math.round(vw * 0.5)) : sideWidth
-  const effectiveSideW = narrow ? sideWanted : Math.max(SIDE_MIN_W, Math.min(sideWanted, vw - MIN_CHAT_W - (panelBeside ? PANEL_MIN_W : 0)))
+  const effectiveSideW = narrow ? sideWanted : Math.max(SIDE_MIN_W, Math.min(sideWanted, vw - minChatW - (panelBeside ? PANEL_MIN_W : 0)))
   const panelWanted = panelSize === 'half' ? Math.max(300, Math.round(vw * 0.5)) : panelWidth
-  const effectivePanelW = Math.max(PANEL_MIN_W, Math.min(panelWanted, vw - MIN_CHAT_W - (sideBeside ? effectiveSideW : 0)))
+  const effectivePanelW = Math.max(PANEL_MIN_W, Math.min(panelWanted, vw - minChatW - (sideBeside ? effectiveSideW : 0)))
 
   const onLoadMore = async (): Promise<void> => {
     if (!client || !activeSessionId || !nextBefore || loadingMore) return
@@ -916,6 +927,61 @@ export function App(): ReactElement {
       if (activeClient.current === client) setErrorBanner(err instanceof Error ? err.message : String(err))
       return false
     }
+  }
+
+  const showError = (err: unknown): void => {
+    if (activeClient.current === client) setErrorBanner(err instanceof Error ? err.message : String(err))
+  }
+
+  const setFlags = (id: string, flags: { pinned?: boolean; archived?: boolean }): void => {
+    if (client) void client.setSessionFlags(id, flags).then(() => loadSnapshot(client)).catch(showError)
+  }
+
+  const removeSession = (id: string): void => {
+    if (client) void client.deleteSession(id).then(() => {
+      client.reading.evict(id)
+      client.reading.saveIndex(sessions.filter(s => s.id !== id))
+      if (activeClient.current !== client) return
+      if (activeSessionRef.current === id) setActiveSessionId(null)
+      return loadSnapshot(client)
+    }).catch(showError)
+  }
+
+  const onCompact = async (id: string): Promise<void> => {
+    if (!client || compacting) return
+    setErrorBanner('')
+    setCompacting(id)
+    try {
+      await client.compact(id)
+      if (activeClient.current === client && activeSessionRef.current === id) void loadHistory(client, id)
+    } catch (err) {
+      showError(err)
+    } finally {
+      setCompacting(null)
+    }
+  }
+
+  const menuActions = (id: string, full: boolean): SheetAction[] => {
+    const session = sessions.find((s) => s.id === id)
+    const running = runners.some((r) => r.sessionId === id && r.running)
+    const title = session?.title || ''
+    const list: SheetAction[] = []
+    if (full) list.push(
+      { key: 'overview', label: '工作台', detail: '概览、活动、配额与设置', icon: <PanelRightIcon size={18} />, onPress: () => openPanel('overview') },
+      { key: 'branches', label: 'Git 分支', icon: <BranchIcon size={18} />, onPress: () => openPanel('branches') }
+    )
+    if (session && !session.archivedAt) list.push(
+      { key: 'rename', label: '重命名', icon: <PencilLine size={18} />, onPress: () => setRenaming({ id, title }) },
+      { key: 'pin', label: session.pinned ? '取消置顶' : '置顶', icon: session.pinned ? <PinOff size={18} /> : <Pin size={18} />, onPress: () => setFlags(id, { pinned: !session.pinned }) },
+      { key: 'compact', label: '压缩上下文', detail: running ? '任务完成后可用' : '把较早的对话整理成摘要，腾出上下文', icon: <Minimize2 size={18} />, disabled: running || compacting !== null, onPress: () => void onCompact(id) },
+      { key: 'archive', label: '归档', detail: running ? '运行中的会话不能归档' : undefined, icon: <Archive size={18} />, disabled: running, onPress: () => setFlags(id, { archived: true }) }
+    )
+    if (session?.archivedAt) list.push(
+      { key: 'restore', label: '取消归档', icon: <Undo2 size={18} />, onPress: () => setFlags(id, { archived: false }) },
+      { key: 'delete', label: '删除会话', icon: <Trash2 size={18} />, danger: true, onPress: () => { if (window.confirm(`确定删除会话「${title || '未命名会话'}」吗？`)) removeSession(id) } }
+    )
+    if (full) list.push({ key: 'refresh', label: '刷新', icon: <RefreshIcon size={18} />, onPress: () => { if (client) void loadSnapshot(client) } })
+    return list
   }
 
   const onAbort = async (): Promise<void> => {
@@ -1005,41 +1071,42 @@ export function App(): ReactElement {
           <HalfFoldIcon size={16} />
         </button>
       ) : null}
-      {activeSession ? (
-        <button
-          type="button"
-          className={`v3w-icon-btn${activeSession.pinned ? ' active' : ''}`}
-          title={activeSession.pinned ? '取消置顶' : '置顶会话'}
-          onClick={() => client && void client.setSessionFlags(activeSession.id, { pinned: !activeSession.pinned }).then(() => loadSnapshot(client))}
-        >
-          <PinIcon size={14} />
+      {narrow ? (
+        <button type="button" className="v3w-icon-btn" title="新建会话" aria-label="新建会话" onClick={() => void onNewSession(activeSession?.projectId)} data-testid="remote-head-new">
+          <SquarePenIcon size={18} />
         </button>
-      ) : null}
-      <button type="button" className="v3w-icon-btn" title="刷新" onClick={() => client && void loadSnapshot(client)}>
-        <RefreshIcon size={14} />
-      </button>
-      <button
-        type="button"
-        className={`v3w-icon-btn${panelTab === 'branches' ? ' active' : ''}`}
-        title="Git 分支"
-        onClick={() => (panelTab === 'branches' ? setPanelTab(null) : openPanel('branches'))}
-      >
-        <BranchIcon size={15} />
-      </button>
-      <button
-        type="button"
-        className={`v3w-icon-btn${panelTab !== null ? ' active' : ''}`}
-        title="切换右栏工作台"
-        onClick={() => (panelTab ? setPanelTab(null) : openPanel('overview'))}
-        data-testid="remote-panel-toggle"
-      >
-        <PanelRightIcon size={16} open={panelTab !== null} />
+      ) : (
+        <>
+          <button
+            type="button"
+            className={`v3w-icon-btn${panelTab === 'branches' ? ' active' : ''}`}
+            title="Git 分支"
+            onClick={() => (panelTab === 'branches' ? setPanelTab(null) : openPanel('branches'))}
+          >
+            <BranchIcon size={15} />
+          </button>
+          <button
+            type="button"
+            className={`v3w-icon-btn${panelTab !== null ? ' active' : ''}`}
+            title="切换右栏工作台"
+            onClick={() => (panelTab ? setPanelTab(null) : openPanel('overview'))}
+            data-testid="remote-panel-toggle"
+          >
+            <PanelRightIcon size={16} open={panelTab !== null} />
+          </button>
+        </>
+      )}
+      <button type="button" className="v3w-icon-btn" title="更多" aria-label="更多" aria-haspopup="dialog" onClick={() => setMenu({ id: activeSessionId ?? '', full: true })} data-testid="remote-more">
+        <EllipsisVertical size={18} />
       </button>
     </>
   )
 
+  const splitPanel = narrow && !panelSlide && halfFold === null && panelTab !== null && panelSize !== 'max'
+  const headStatus = visibleQuestions.length ? '等你处理' : isRunning ? '运行中' : ''
+
   return (
-    <div className={`v3w-shell${dragging ? ' dragging' : ''}`} data-testid="remote-shell" data-layout={narrow ? 'phone' : 'wide'} data-book={bookPosture && !bookDetached ? '' : undefined} data-halffold={halfFold ?? undefined} data-rail={railMode ? '' : undefined}>
+    <div data-split={splitPanel ? '' : undefined} className={`v3w-shell${dragging ? ' dragging' : ''}`} data-testid="remote-shell" data-layout={narrow ? 'phone' : 'wide'} data-book={bookPosture && !bookDetached ? '' : undefined} data-halffold={halfFold ?? undefined} data-rail={railMode ? '' : undefined}>
       {narrow && sidebarOpen && !sideHalf ? (
         <div className="v3w-scrim" onClick={() => setSidebarOpen(false)} />
       ) : null}
@@ -1067,26 +1134,24 @@ export function App(): ReactElement {
           if (client) void client.selectSession(id).catch(() => undefined)
         }}
         onNewSession={(pid) => void onNewSession(pid)}
-        onPinSession={(id, pinned) => client && void client.setSessionFlags(id, { pinned }).then(() => loadSnapshot(client))}
-        onArchiveSession={(id, archived) => client && void client.setSessionFlags(id, { archived }).then(() => loadSnapshot(client))}
-        onDeleteSession={(id) => client && void client.deleteSession(id).then(() => {
-          client.reading.evict(id)
-          client.reading.saveIndex(sessions.filter(s => s.id !== id))
-          if (activeClient.current !== client) return
-          if (activeSessionId === id) setActiveSessionId(null)
-          return loadSnapshot(client)
-        })}
+        onPinSession={(id, pinned) => setFlags(id, { pinned })}
+        onArchiveSession={(id, archived) => setFlags(id, { archived })}
+        onDeleteSession={removeSession}
+        onSessionMenu={(id) => setMenu({ id, full: false })}
+        onSearch={client ? (q) => client.search(q) : undefined}
         onOpenSettings={() => openPanel('settings')}
         onOpenUsage={() => openPanel('usage')}
         onSwitchConnection={handleSwitchConnection}
       />
 
+      {/* tabIndex：Chromium 会把手指触点修正到附近“可点”的元素上，分隔条不可聚焦时拖动会落到旁边的会话行 */}
       {!narrow && sidebarOpen && panelSize !== 'max' ? (
         <div
           className={`v3w-splitter${dragging === 'left' ? ' active' : ''}`}
           role="separator"
           aria-orientation="vertical"
           aria-label="左栏宽度"
+          tabIndex={-1}
           onPointerDown={startDrag('left')}
           onDoubleClick={resetPane('left')}
           title={bookPosture ? '拖动调节左栏宽度，双击回到折痕' : '拖动调节左栏宽度，双击恢复默认'}
@@ -1114,7 +1179,13 @@ export function App(): ReactElement {
                   <span className="v3w-head-sep">/</span>
                 </>
               ) : null}
-              <span className="v3w-head-title">{activeSession?.title || sessionState?.sessionName || 'Inkstone'}</span>
+              <span className="v3w-head-title">{activeSession?.title || sessionState?.sessionName || (activeSessionId ? '新会话' : 'Inkstone')}</span>
+              {narrow && (activeProjectName || headStatus) ? (
+                <span className="v3w-head-sub">
+                  {headStatus ? <span className={`v3w-dot ${visibleQuestions.length ? 'ask' : 'run'}`} /> : null}
+                  {[headStatus, activeProjectName].filter(Boolean).join(' · ')}
+                </span>
+              ) : null}
             </div>
           </div>
 
@@ -1193,6 +1264,7 @@ export function App(): ReactElement {
           />
         ) : null}
 
+        {compacting === activeSessionId && compacting !== null || sessionState?.isCompacting ? <div className="rw-pending-model" role="status">正在压缩上下文…</div> : null}
         {pendingModel && <div className="rw-pending-model" role="status">模型设置待生效</div>}
         <Composer
           key={connection.id}
@@ -1238,6 +1310,7 @@ export function App(): ReactElement {
           role="separator"
           aria-orientation="vertical"
           aria-label="右栏宽度"
+          tabIndex={-1}
           onPointerDown={startDrag('right')}
           onDoubleClick={resetPane('right')}
           title="拖动调节右栏宽度，双击恢复默认"
@@ -1274,6 +1347,16 @@ export function App(): ReactElement {
           onAddDevice={() => { setPanelTab(null); setAddingPair(true) }}
           onUnpair={handleUnpair}
         />
+      ) : null}
+
+      {menu ? (
+        <ActionSheet title={sessions.find((s) => s.id === menu.id)?.title || (menu.id ? '未命名会话' : 'Inkstone')} actions={menuActions(menu.id, menu.full)} onClose={() => setMenu(null)} />
+      ) : null}
+      {renaming && client ? (
+        <RenameSheet value={renaming.title} onClose={() => setRenaming(null)} onSave={async (name) => {
+          await client.renameSession(renaming.id, name)
+          await loadSnapshot(client)
+        }} />
       ) : null}
 
       {lightboxUrl ? (
