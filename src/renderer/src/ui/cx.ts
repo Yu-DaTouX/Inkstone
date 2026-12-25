@@ -1,3 +1,5 @@
+import type { KeyboardEvent } from 'react'
+
 export type ClassValue = string | false | null | undefined | 0 | readonly ClassValue[]
 
 export function cx(...parts: ClassValue[]): string {
@@ -9,4 +11,8 @@ export function cx(...parts: ClassValue[]): string {
   }
   for (const part of parts) push(part)
   return out.join(' ')
+}
+
+export function isImeComposing(event: KeyboardEvent<HTMLElement>): boolean {
+  return event.nativeEvent.isComposing || event.keyCode === 229
 }

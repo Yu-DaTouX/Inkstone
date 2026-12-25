@@ -272,15 +272,6 @@
     border-radius: var(--r-2xs);
   }
 
-  .v3-visual-legend-item i:is(.v3-visual-swatch-ring, .v3-visual-swatch-dot) {
-    border-radius: var(--r-full);
-    corner-shape: round;
-  }
-
-  .v3-visual-legend-item i.v3-visual-swatch-ring {
-    border: 2px solid;
-  }
-
   .v3-visual-statgrid {
     row-gap: var(--s-12);
     margin-bottom: var(--s-12);

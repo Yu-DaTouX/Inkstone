@@ -1,14 +1,8 @@
-import { runSuite } from './lib/test-suite.mjs'
+import { runSuite, electronStub } from './lib/test-suite.mjs'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
-const electronStub = testModulePlugin('electron-stub', {
-  namespace: 'stub',
-  imports: [[/^electron$/, 'electron']],
-  load: () => ({ loader: 'js', contents: 'export const app = { getPath: () => process.env.YAN_DATA_DIR, getLocale: () => "zh-CN", isPackaged: false, getVersion: () => "0.0.0" }; export const safeStorage = { isEncryptionAvailable: () => false }' })
-})
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const { buildYearRecap, recapWords, recapPhrases } = await compile('src/shared/year-recap.ts')
@@ -129,7 +123,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     rmSync(dir, { recursive: true, force: true })
   }
 
-  const { writeYearLetter, cancelYearLetter } = await compile('src/main/year-letter.ts', { plugins: [electronStub] })
+  const { writeYearLetter, cancelYearLetter } = await compile('src/main/year-letter.ts', { plugins: [electronStub()] })
   let sent = null
   const done = await writeYearLetter({ model: 'a/b', prompt: '写' }, async (request) => { sent = request; return { text: '寄语', model: 'a/b' } })
   ok(done.ok && done.text === '寄语' && sent.model === 'a/b' && sent.prompt === '写', '按所选模型发送提示词')

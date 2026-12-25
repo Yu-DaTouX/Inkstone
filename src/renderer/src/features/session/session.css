@@ -313,7 +313,7 @@
   .v3-para { min-width: 0; }
   .v3-para.dim { color: var(--fg2); }
 
-  .v3-think, .v3-steps, .v3-code, .v3-fallback-note { min-width: 0; }
+  .v3-think, .v3-steps, .v3-code { min-width: 0; }
 
 
   .v3-session { position: relative; container-type: inline-size; --rail-gutter: calc(var(--s-8) + 28px + var(--s-8)); }

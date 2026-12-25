@@ -1,26 +1,9 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
-import { mkdir } from 'node:fs/promises'
-import { resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { bundleNeutralTest } from './lib/test-bundle.mjs'
+import { loadRendererStore } from './lib/store-test-fixture.mjs'
 
-const output = resolve('.tmp/pending-sends-keep')
-await mkdir(output, { recursive: true })
-const storage = new Map()
-globalThis.localStorage = { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v), removeItem: (k) => storage.delete(k) }
-globalThis.document = { documentElement: { lang: 'zh-CN' }, addEventListener() {}, querySelector: () => null, hasFocus: () => true }
-globalThis.requestAnimationFrame = () => 1
-globalThis.cancelAnimationFrame = () => {}
-globalThis.window = { addEventListener() {}, removeEventListener() {}, location: { href: 'http://localhost/' }, yan: {} }
-await bundleNeutralTest({
-  entryPoints: ['src/renderer/src/state/store.ts'],
-  outfile: resolve(output, 'store.mjs'),
-  logLevel: 'silent',
-  define: { 'import.meta.env.DEV': 'false', 'import.meta.env.PROD': 'true' }
-})
-const { useStore, pendingSendsForView } = await import(pathToFileURL(resolve(output, 'store.mjs')).href + '?' + Date.now())
+const { useStore, pendingSendsForView } = await loadRendererStore({})
 const get = useStore.getState
 const initial = get()
 

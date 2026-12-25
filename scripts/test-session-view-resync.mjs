@@ -1,39 +1,11 @@
 #!/usr/bin/env node
-import './lib/test-isolate.mjs'
+import { runSuite, sleep } from './lib/test-suite.mjs'
+import { installStoreDom } from './lib/store-test-fixture.mjs'
 import { readFileSync } from 'node:fs'
-import { runSuite } from './lib/test-suite.mjs'
 
-const storage = new Map()
-globalThis.localStorage = {
-  getItem: (key) => (storage.has(String(key)) ? storage.get(String(key)) : null),
-  setItem: (key, value) => storage.set(String(key), String(value)),
-  removeItem: (key) => storage.delete(String(key)),
-  clear: () => storage.clear(),
-  key: () => null,
-  length: 0
-}
-globalThis.requestAnimationFrame = (fn) => { fn(0); return 0 }
-globalThis.cancelAnimationFrame = () => {}
-globalThis.document = {
-  addEventListener: () => {},
-  removeEventListener: () => {},
-  visibilityState: 'visible',
-  hasFocus: () => true,
-  documentElement: { lang: 'zh-CN' },
-  querySelector: () => null,
-  createElement: () => ({ style: {}, setAttribute: () => {}, appendChild: () => {} })
-}
 if (!('navigator' in globalThis)) globalThis.navigator = { userAgent: 'node' }
 const resyncCalls = []
-const api = { resyncView: async (request) => { resyncCalls.push(request); return { ok: true } }, pendingUiRequests: async () => [] }
-globalThis.window = {
-  yan: new Proxy(api, { get: (target, key) => target[key] ?? (async () => undefined) }),
-  addEventListener: () => {},
-  removeEventListener: () => {},
-  location: { href: 'http://localhost/' }
-}
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+installStoreDom({ resyncView: async (request) => { resyncCalls.push(request); return { ok: true } }, pendingUiRequests: async () => [] }, { docOverrides: { documentElement: { lang: 'zh-CN' } } })
 const browser = { platform: 'neutral', define: { 'import.meta.env.DEV': 'false', 'import.meta.env.PROD': 'true' } }
 
 function fakeClock() {

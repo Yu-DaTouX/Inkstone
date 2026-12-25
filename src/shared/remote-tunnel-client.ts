@@ -290,8 +290,17 @@ export class RelayTunnel {
   directUrl: string | null = null
   private readonly codec: ReturnType<typeof relayFrameCodec>
 
-  constructor(readonly config: RelayConfig, protected readonly deviceName: string, protected readonly env: RelayTunnelEnv) {
+  constructor(
+    readonly config: RelayConfig,
+    protected readonly deviceName: string,
+    protected readonly env: RelayTunnelEnv,
+    private readonly options: { authKind?: string; onClose?: (error: Error) => void } = {}
+  ) {
     this.codec = relayFrameCodec(env.primitives)
+  }
+
+  get connected(): boolean {
+    return !!this.ws && this.channel !== null
   }
 
   private disconnectedAt?: number
@@ -422,7 +431,7 @@ export class RelayTunnel {
                 stopOthers(ws)
               }
               state = 'auth'
-              ws.send(channel.seal({ t: 'auth', name: this.deviceName, ...(pairCode ? { pair: pairCode } : {}) }))
+              ws.send(channel.seal({ t: 'auth', name: this.deviceName, ...(this.options.authKind ? { kind: this.options.authKind } : {}), ...(pairCode ? { pair: pairCode } : {}) }))
               return
             }
             const msg = channel!.open(text)
@@ -479,6 +488,7 @@ export class RelayTunnel {
 
   private teardown(error: Error): void {
     const ws = this.ws
+    const wasOpen = this.channel !== null && !this.abortHandshake
     if (this.lastFailure && this.disconnectedAt === undefined) {
       this.disconnectedAt = Date.now()
       this.env.trace?.(`disconnected via=${this.via ?? 'connecting'} cause=${this.lastFailure}`)
@@ -500,6 +510,7 @@ export class RelayTunnel {
     const streams = [...this.tcpStreams.values()]
     this.tcpStreams.clear()
     for (const s of streams) s.onEnd(error.message)
+    if (wasOpen) this.options.onClose?.(error)
   }
 
   /** 经加密隧道连被控电脑本机的 sshd；被控端没给这台设备开 SSH 时立刻结束 */
@@ -642,7 +653,13 @@ export class RelayTunnel {
     }
     const streamDecoder = new TextDecoder('utf-8', { fatal: false })
     this.pending.set(id, {
-      resolve: () => end(),
+      resolve: (res) => {
+        if (!res.headers || res.text) {
+          const text = res.text
+          if (text) handlers.onChunk(text)
+        }
+        end()
+      },
       reject: (e) => end(e),
       chunks: [],
       texts: [],

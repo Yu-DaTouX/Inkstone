@@ -69,28 +69,6 @@
     display: flow-root;
   }
 
-  .ui-morph {
-    display: inline-grid;
-    flex: none;
-    place-items: center;
-    vertical-align: middle;
-  }
-  .ui-morph__glyph {
-    display: inline-flex;
-    grid-area: 1 / 1;
-  }
-  .ui-morph__glyph[data-state='in'] {
-    animation: ui-fade-in var(--dur-2) var(--ease-linear) both;
-  }
-  .ui-morph__glyph[data-state='out'] {
-    animation: ui-fade-out var(--dur-2) var(--ease-linear) both;
-    pointer-events: none;
-  }
-
-  .ui-motion-list {
-    position: relative;
-  }
-
   :root[data-motion-hold] :is(.ui-expand, .ui-expand__clip, .ui-condense__clip, .ui-collapsible__panel, .ui-collapsible__panel > *, .ui-chevron > svg) {
     transition: none !important;
   }

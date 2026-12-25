@@ -627,6 +627,45 @@ function cutThenStroke(ctx: CanvasRenderingContext2D, shape: () => void, width: 
   ctx.stroke()
 }
 
+function badgePhase(cue: number, live: boolean, i: number): number {
+  const phase = (((cue / 1.1 - i * 0.18) % 1) + 1) % 1
+  return live && phase < 0.4 ? Math.sin((Math.PI * phase) / 0.4) : 0
+}
+
+function drawQuestionGlyph(ctx: CanvasRenderingContext2D, size: number, live: boolean, cue: number): void {
+  const pulse = live && cue < 0.94 ? Math.sin((Math.PI * (cue % 0.47)) / 0.47) : 0
+  ctx.rotate(live ? 0.24 * Math.sin((2 * Math.PI * cue) / 0.6) : 0)
+  ctx.scale(1 + 0.15 * pulse, 1 + 0.15 * pulse)
+  ctx.font = `800 ${size}px system-ui, "Segoe UI", sans-serif`
+  ctx.textAlign = 'center'
+  const box = ctx.measureText('?')
+  ctx.fillText('?', 0, (box.actualBoundingBoxAscent - box.actualBoundingBoxDescent) / 2)
+}
+
+function drawReadLines(ctx: CanvasRenderingContext2D, cueAlpha: number, live: boolean, cue: number, x0: number, dy: number, spanLong: number, spanShort: number, minLen: number, dimAlpha: number): void {
+  const active = live ? Math.min(2, Math.floor((cue * 3) / READ_LINES)) : -1
+  const progress = live ? cue - Math.floor(cue) : 1
+  for (let i = 0; i < 3; i++) {
+    const y = (i - 1) * dy
+    const span = i === 2 ? spanShort : spanLong
+    ctx.globalAlpha = cueAlpha * (live && i !== active ? dimAlpha : 1)
+    ctx.beginPath()
+    ctx.moveTo(x0, y)
+    ctx.lineTo(x0 + (i === active ? Math.max(minLen, span * progress) : span), y)
+    ctx.stroke()
+  }
+}
+
+function tracePencil(ctx: CanvasRenderingContext2D, L: number, W: number, tip: number): void {
+  ctx.beginPath()
+  ctx.moveTo(-L / 2, -W / 2)
+  ctx.lineTo(L / 2 - tip, -W / 2)
+  ctx.lineTo(L / 2, 0)
+  ctx.lineTo(L / 2 - tip, W / 2)
+  ctx.lineTo(-L / 2, W / 2)
+  ctx.closePath()
+}
+
 function drawBadge(ctx: CanvasRenderingContext2D, look: BotLook, S: number, pose: BotPose): void {
   if (!pose.badge || pose.cueAlpha <= 0.01 || pose.morph < 1) return
   const left = !!look.form.keeps
@@ -645,25 +684,17 @@ function drawBadge(ctx: CanvasRenderingContext2D, look: BotLook, S: number, pose
   if (pose.badge === 'think') {
     const w = 0.42 * U
     const h = 0.24 * U
-    cutThenFill(ctx, () => {
-      ctx.beginPath()
-      ctx.roundRect(ax - w / 2, ay - h / 2, w, h, h / 2)
-    }, halo, plate)
+    cutThenFill(ctx, () => { ctx.beginPath(); ctx.roundRect(ax - w / 2, ay - h / 2, w, h, h / 2) }, halo, plate)
     ctx.fillStyle = glyph
     for (let i = 0; i < 3; i++) {
-      const phase = (((cue / 1.1 - i * 0.18) % 1) + 1) % 1
-      const lift = live && phase < 0.4 ? Math.sin((Math.PI * phase) / 0.4) : 0
       ctx.beginPath()
-      ctx.arc(ax + (i - 1) * 0.11 * U, ay + 0.015 * U - lift * 0.05 * U, 0.034 * U, 0, Math.PI * 2)
+      ctx.arc(ax + (i - 1) * 0.11 * U, ay + 0.015 * U - badgePhase(cue, live, i) * 0.05 * U, 0.034 * U, 0, Math.PI * 2)
       ctx.fill()
     }
   } else if (pose.badge === 'command') {
     const w = 0.42 * U
     const h = 0.3 * U
-    cutThenFill(ctx, () => {
-      ctx.beginPath()
-      ctx.roundRect(ax - w / 2, ay - h / 2, w, h, 0.07 * U)
-    }, halo, plate)
+    cutThenFill(ctx, () => { ctx.beginPath(); ctx.roundRect(ax - w / 2, ay - h / 2, w, h, 0.07 * U) }, halo, plate)
     const beat = cue % COMMAND_BEAT
     const bursting = cue % (COMMAND_BURST + COMMAND_PAUSE) < COMMAND_BURST
     const nudge = live && bursting ? 0.025 * U * Math.sin((Math.PI * beat) / COMMAND_BEAT) : 0
@@ -674,8 +705,7 @@ function drawBadge(ctx: CanvasRenderingContext2D, look: BotLook, S: number, pose
     ctx.lineTo(ax - 0.05 * U + nudge, ay)
     ctx.lineTo(ax - 0.13 * U + nudge, ay + 0.07 * U)
     ctx.stroke()
-    const on = !live || (bursting ? beat < COMMAND_BEAT * 0.6 : cue % 1 < 0.6)
-    if (on) {
+    if (!live || (bursting ? beat < COMMAND_BEAT * 0.6 : cue % 1 < 0.6)) {
       ctx.fillStyle = glyph
       ctx.fillRect(ax + 0.01 * U, ay + 0.045 * U, 0.12 * U, 0.045 * U)
     }
@@ -684,10 +714,7 @@ function drawBadge(ctx: CanvasRenderingContext2D, look: BotLook, S: number, pose
     const x = ax + cue * 0.06 * U + toward * 0.03 * U
     const y = ay - 0.02 * U
     const out = -toward * Math.SQRT1_2
-    const lens = (): void => {
-      ctx.beginPath()
-      ctx.arc(x, y, r, 0, Math.PI * 2)
-    }
+    const lens = (): void => { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2) }
     const handle = (): void => {
       ctx.beginPath()
       ctx.moveTo(x + out * r * 1.05, y + Math.SQRT1_2 * r * 1.05)
@@ -701,61 +728,28 @@ function drawBadge(ctx: CanvasRenderingContext2D, look: BotLook, S: number, pose
     cutThenStroke(ctx, handle, 0.07 * U, halo, plate)
     cutThenStroke(ctx, lens, 0.05 * U, 0, plate)
   } else if (pose.badge === 'ask') {
-    const r = 0.16 * U
     const x = ax + 0.02 * U
-    const y = ay
-    cutThenFill(ctx, () => {
-      ctx.beginPath()
-      ctx.arc(x, y, r, 0, Math.PI * 2)
-    }, halo, plate)
-    const pulse = live && cue < 0.94 ? Math.sin((Math.PI * (cue % 0.47)) / 0.47) : 0
-    ctx.translate(x, y)
-    ctx.rotate(live ? 0.24 * Math.sin((2 * Math.PI * cue) / 0.6) : 0)
-    ctx.scale(1 + 0.15 * pulse, 1 + 0.15 * pulse)
+    cutThenFill(ctx, () => { ctx.beginPath(); ctx.arc(x, ay, 0.16 * U, 0, Math.PI * 2) }, halo, plate)
+    ctx.translate(x, ay)
     ctx.fillStyle = glyph
-    ctx.font = `800 ${0.27 * U}px system-ui, "Segoe UI", sans-serif`
-    ctx.textAlign = 'center'
-    const box = ctx.measureText('?')
-    ctx.fillText('?', 0, (box.actualBoundingBoxAscent - box.actualBoundingBoxDescent) / 2)
+    drawQuestionGlyph(ctx, 0.27 * U, live, cue)
   } else if (pose.badge === 'read') {
     const w = 0.3 * U
     const h = 0.32 * U
     ctx.translate(ax, ay + 0.01 * U)
     ctx.rotate(toward * 0.1)
-    cutThenFill(ctx, () => {
-      ctx.beginPath()
-      ctx.roundRect(-w / 2, -h / 2, w, h, 0.05 * U)
-    }, halo, plate)
-    const active = live ? Math.min(2, Math.floor((cue * 3) / READ_LINES)) : -1
-    const progress = live ? cue - Math.floor(cue) : 1
+    cutThenFill(ctx, () => { ctx.beginPath(); ctx.roundRect(-w / 2, -h / 2, w, h, 0.05 * U) }, halo, plate)
     ctx.strokeStyle = glyph
     ctx.lineWidth = 0.04 * U
-    for (let i = 0; i < 3; i++) {
-      const y = (i - 1) * 0.095 * U
-      const span = (i === 2 ? 0.1 : 0.17) * U
-      ctx.globalAlpha = pose.cueAlpha * (live && i !== active ? 0.45 : 1)
-      ctx.beginPath()
-      ctx.moveTo(-0.085 * U, y)
-      ctx.lineTo(-0.085 * U + (i === active ? Math.max(0.02 * U, span * progress) : span), y)
-      ctx.stroke()
-    }
+    drawReadLines(ctx, pose.cueAlpha, live, cue, -0.085 * U, 0.095 * U, 0.17 * U, 0.1 * U, 0.02 * U, 0.45)
   } else if (pose.badge === 'edit') {
     const L = 0.36 * U
     const W = 0.11 * U
     const tip = 0.1 * U
-    const poke = live ? 0.04 * U * cue : 0
     ctx.translate(ax, ay + 0.02 * U)
     ctx.rotate(Math.atan2(1, toward))
-    ctx.translate(poke, 0)
-    cutThenFill(ctx, () => {
-      ctx.beginPath()
-      ctx.moveTo(-L / 2, -W / 2)
-      ctx.lineTo(L / 2 - tip, -W / 2)
-      ctx.lineTo(L / 2, 0)
-      ctx.lineTo(L / 2 - tip, W / 2)
-      ctx.lineTo(-L / 2, W / 2)
-      ctx.closePath()
-    }, halo, plate)
+    ctx.translate(live ? 0.04 * U * cue : 0, 0)
+    cutThenFill(ctx, () => tracePencil(ctx, L, W, tip), halo, plate)
     ctx.strokeStyle = glyph
     ctx.lineWidth = 0.03 * U
     ctx.beginPath()
@@ -769,41 +763,31 @@ function drawBadge(ctx: CanvasRenderingContext2D, look: BotLook, S: number, pose
 function drawCornerBadge(ctx: CanvasRenderingContext2D, look: BotLook, S: number, pose: BotPose): void {
   if (!pose.badge || pose.cueAlpha <= 0.01 || pose.morph < 1) return
   const D = 0.5 * S
-  const bx = S - D / 2
-  const by = S - D / 2
-  const halo = S / 16
   const live = Number.isFinite(pose.cue)
   const cue = live ? pose.cue : 0
   const lightTheme = !look.ink || luminance(look.ink) < 0.6
-  const plate = lightTheme ? PLATE_LIGHT : PLATE_DARK
-  const glyph = GLYPH_DARK
   const pop = 0.7 + 0.3 * pose.cueAlpha
   ctx.save()
   ctx.globalAlpha = pose.cueAlpha
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
-  ctx.translate(bx, by)
+  ctx.translate(S - D / 2, S - D / 2)
   ctx.scale(pop, pop)
-  const disc = (): void => {
-    ctx.beginPath()
-    ctx.arc(0, 0, D / 2, 0, Math.PI * 2)
-  }
-  cutThenFill(ctx, disc, halo, plate)
+  const disc = (): void => { ctx.beginPath(); ctx.arc(0, 0, D / 2, 0, Math.PI * 2) }
+  cutThenFill(ctx, disc, S / 16, lightTheme ? PLATE_LIGHT : PLATE_DARK)
   if (lightTheme) {
     ctx.strokeStyle = PLATE_RING
     ctx.lineWidth = Math.max(1, S * 0.03)
     disc()
     ctx.stroke()
   }
-  ctx.fillStyle = glyph
-  ctx.strokeStyle = glyph
+  ctx.fillStyle = GLYPH_DARK
+  ctx.strokeStyle = GLYPH_DARK
   ctx.lineWidth = 0.15 * D
   if (pose.badge === 'think') {
     for (let i = 0; i < 3; i++) {
-      const phase = (((cue / 1.1 - i * 0.18) % 1) + 1) % 1
-      const lift = live && phase < 0.4 ? Math.sin((Math.PI * phase) / 0.4) : 0
       ctx.beginPath()
-      ctx.arc((i - 1) * 0.28 * D, 0.01 * D - lift * 0.1 * D, 0.095 * D, 0, Math.PI * 2)
+      ctx.arc((i - 1) * 0.28 * D, 0.01 * D - badgePhase(cue, live, i) * 0.1 * D, 0.095 * D, 0, Math.PI * 2)
       ctx.fill()
     }
   } else if (pose.badge === 'command') {
@@ -827,40 +811,14 @@ function drawCornerBadge(ctx: CanvasRenderingContext2D, look: BotLook, S: number
     ctx.lineTo(x + r * Math.SQRT1_2 + 0.15 * D, y + r * Math.SQRT1_2 + 0.15 * D)
     ctx.stroke()
   } else if (pose.badge === 'ask') {
-    const pulse = live && cue < 0.94 ? Math.sin((Math.PI * (cue % 0.47)) / 0.47) : 0
-    ctx.rotate(live ? 0.24 * Math.sin((2 * Math.PI * cue) / 0.6) : 0)
-    ctx.scale(1 + 0.15 * pulse, 1 + 0.15 * pulse)
-    ctx.font = `800 ${0.86 * D}px system-ui, "Segoe UI", sans-serif`
-    ctx.textAlign = 'center'
-    const box = ctx.measureText('?')
-    ctx.fillText('?', 0, (box.actualBoundingBoxAscent - box.actualBoundingBoxDescent) / 2)
+    drawQuestionGlyph(ctx, 0.86 * D, live, cue)
   } else if (pose.badge === 'read') {
-    const active = live ? Math.min(2, Math.floor((cue * 3) / READ_LINES)) : -1
-    const progress = live ? cue - Math.floor(cue) : 1
     ctx.lineWidth = 0.13 * D
-    for (let i = 0; i < 3; i++) {
-      const y = (i - 1) * 0.27 * D
-      const span = (i === 2 ? 0.3 : 0.5) * D
-      ctx.globalAlpha = pose.cueAlpha * (live && i !== active ? 0.5 : 1)
-      ctx.beginPath()
-      ctx.moveTo(-0.25 * D, y)
-      ctx.lineTo(-0.25 * D + (i === active ? Math.max(0.05 * D, span * progress) : span), y)
-      ctx.stroke()
-    }
+    drawReadLines(ctx, pose.cueAlpha, live, cue, -0.25 * D, 0.27 * D, 0.5 * D, 0.3 * D, 0.05 * D, 0.5)
   } else if (pose.badge === 'edit') {
-    const L = 0.66 * D
-    const W = 0.22 * D
-    const tip = 0.2 * D
-    const poke = live ? 0.05 * D * cue : 0
     ctx.rotate(Math.PI * 0.75)
-    ctx.translate(poke, 0)
-    ctx.beginPath()
-    ctx.moveTo(-L / 2, -W / 2)
-    ctx.lineTo(L / 2 - tip, -W / 2)
-    ctx.lineTo(L / 2, 0)
-    ctx.lineTo(L / 2 - tip, W / 2)
-    ctx.lineTo(-L / 2, W / 2)
-    ctx.closePath()
+    ctx.translate(live ? 0.05 * D * cue : 0, 0)
+    tracePencil(ctx, 0.66 * D, 0.22 * D, 0.2 * D)
     ctx.fill()
   }
   ctx.restore()

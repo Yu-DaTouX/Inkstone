@@ -6,7 +6,6 @@ import { iconSymbol } from '../../../src/renderer/src/icons/inkline-format.mjs'
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ROOT = join(HERE, '..', '..', '..')
 const ICON_DIR = HERE
-const PROTO = join(ROOT, 'scripts/design/prototype.html')
 const CHECK = process.argv.includes('--check')
 
 const catalog = JSON.parse(readFileSync(join(ICON_DIR, 'catalog.json'), 'utf8'))
@@ -56,13 +55,11 @@ const sprite = `<svg xmlns="http://www.w3.org/2000/svg" style="display:none">${s
 const names = Object.keys(icons).sort()
 
 const preview = previewHtml()
-const protoNext = syncPrototype()
 
 const outputs = [
   [join(ICON_DIR, 'sprite.svg'), sprite],
-  [join(ICON_DIR, 'preview.html'), preview],
-  [PROTO, protoNext]
-].filter(([, v]) => typeof v === 'string')
+  [join(ICON_DIR, 'preview.html'), preview]
+]
 
 if (problems.length) {
   console.error('✗ 几何校验失败：')
@@ -149,26 +146,4 @@ ${cards}
 ${sprite}
 </body></html>
 `
-}
-
-function syncPrototype() {
-  const START = '<!-- ICON-SPRITE-START -->'
-  const END = '<!-- ICON-SPRITE-END -->'
-  if (!existsSync(PROTO)) return null
-  const html = readFileSync(PROTO, 'utf8')
-  const i = html.indexOf(START)
-  const j = html.indexOf(END)
-  if (i < 0 || j < 0) return null
-
-  const bare = html.slice(0, i) + html.slice(j + END.length)
-  const used = new Set([...bare.matchAll(/#(i-[a-z0-9-]+)/g)].map((m) => m[1]))
-  for (const id of ['i-sun', 'i-moon', 'i-folder', 'i-folder-open']) used.add(id)
-  const missing = [...used].filter((id) => !names.includes(id.slice(2)))
-  if (missing.length) {
-    console.error('✗ 设计稿引用了编目外的图标：' + missing.join(', '))
-    process.exit(1)
-  }
-  const picked = symbols.filter((s) => used.has(s.match(/id="([^"]+)"/)[1]))
-  const block = `<svg xmlns="http://www.w3.org/2000/svg" style="display:none">${picked.join('')}</svg>`
-  return html.slice(0, i + START.length) + '\n' + block + '\n' + html.slice(j)
 }

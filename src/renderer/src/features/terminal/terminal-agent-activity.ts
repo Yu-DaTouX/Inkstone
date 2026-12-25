@@ -1,17 +1,18 @@
 import { useSyncExternalStore } from 'react'
+import { createListenerHub } from '../../lib/atom-store'
 
 const LINGER_MS = 1500
 
 const active = new Map<string, string>()
 const lingering = new Map<string, ReturnType<typeof setTimeout>>()
-const listeners = new Set<() => void>()
+const hub = createListenerHub()
 let snapshot: ReadonlyMap<string, string> = new Map()
 const seen = new Set<string>()
 let seenSnapshot: ReadonlySet<string> = new Set()
 
 function publish(): void {
   snapshot = new Map(active)
-  for (const listener of listeners) listener()
+  hub.emit()
 }
 
 export function forgetTerminalActivity(id: string): void {
@@ -49,25 +50,5 @@ export function noteTerminalAgent(id: string, phase: 'start' | 'end', action: st
   )
 }
 
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener)
-  return () => {
-    listeners.delete(listener)
-  }
-}
-
-function current(): ReadonlyMap<string, string> {
-  return snapshot
-}
-
-export function useTerminalAgentActivity(): ReadonlyMap<string, string> {
-  return useSyncExternalStore(subscribe, current, current)
-}
-
-function currentSeen(): ReadonlySet<string> {
-  return seenSnapshot
-}
-
-export function useTerminalAgentSeen(): ReadonlySet<string> {
-  return useSyncExternalStore(subscribe, currentSeen, currentSeen)
-}
+export const useTerminalAgentActivity = (): ReadonlyMap<string, string> => useSyncExternalStore(hub.subscribe, () => snapshot, () => snapshot)
+export const useTerminalAgentSeen = (): ReadonlySet<string> => useSyncExternalStore(hub.subscribe, () => seenSnapshot, () => seenSnapshot)

@@ -2,7 +2,7 @@
 import '../ui-coss/coss.css'
 import './ui.css'
 
-export { cx } from './cx'
+export { cx, isImeComposing } from './cx'
 export { useScrollbarReveal } from './scrollbar-reveal'
 export { revealCollapsedHeader } from './disclosure-scroll'
 
@@ -39,19 +39,14 @@ export { MiddleTruncate, type MiddleTruncateProps } from './MiddleTruncate'
 export {
   CondensingHeader,
   Expand,
-  MorphIcon,
-  MotionList,
   useCondensingHeader,
   type CondensingHeaderOptions,
   type CondensingHeaderProps,
   type CondensingHeaderState,
-  type ExpandProps,
-  type MorphIconProps,
-  type MotionListProps
+  type ExpandProps
 } from './Motion'
 export { holdMotion, motionAllowed, motionHeld, motionMs, useArrival, usePresence, useReducedMotion, type MotionDuration, type Presence } from './motion-hooks'
 export { DiffStat, type DiffStatProps } from './DiffStat'
-export { InlineRename, isImeComposing, type InlineRenameProps } from './InlineRename'
 export { ListRow, ListRowStatic, TreeRow, type ListRowProps, type ListRowStaticProps, type TreeRowProps } from './Row'
 export { QrCode, type QrCodeProps } from './QrCode'
 export {
@@ -83,7 +78,6 @@ export {
   type SegmentedControlOption,
   type SegmentedControlProps
 } from './SegmentedControl'
-export { Radio, RadioGroup, type RadioGroupProps, type RadioProps } from './Radio'
 export { Select, type SelectProps } from './Select'
 export {
   ListBox,
@@ -127,14 +121,12 @@ export { SiteIcon, type SiteIconProps } from './SiteIcon'
 export { SourceCard, type SourceCardProps } from './SourceCard'
 export { Meter, MeterRing, ProgressBar, Spinner, type MeterProps, type MeterRingProps, type ProgressBarProps, type ProgressTone, type SpinnerProps } from './Progress'
 export { MiniBars, Stat, StatGrid, type MiniBarsProps, type StatGridProps, type StatProps } from './Stat'
-export { AreaChart, type AreaChartPoint, type AreaChartProps } from './AreaChart'
 export { SegmentBar, Swatch, type DataTone, type SegmentBarProps, type SegmentBarSegment, type SwatchProps } from './SegmentBar'
 export { RailRow, RailValue, type RailGlyph, type RailRowButtonProps, type RailRowProps, type RailTone, type RailValueProps } from './Rail'
 export { Skeleton, type SkeletonProps, type SkeletonShape } from './Skeleton'
 export { ShimmerText, CompletionSweep, type ShimmerTextProps, type CompletionSweepProps } from './Shimmer'
-export { ScrambleText } from './ScrambleText'
 export { Separator, type SeparatorProps } from './Separator'
-export { AsciiRule, AsciiSpark, TermSpinner, type AsciiGlyph, type AsciiRuleProps, type AsciiSparkProps, type AsciiTone, type TermSpinnerProps } from './Terminal'
+export { TermSpinner, type TermSpinnerProps } from './Terminal'
 export { Slider, type SliderProps } from './Slider'
 export { ColorWell, GradientChip, type ColorWellProps, type GradientChipProps } from './ColorPicker'
 export {

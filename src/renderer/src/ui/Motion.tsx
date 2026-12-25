@@ -1,28 +1,18 @@
 import {
-  createElement,
   forwardRef,
   useCallback,
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
   type HTMLAttributes,
   type ReactElement,
   type ReactNode,
-  type Ref,
   type UIEvent
 } from 'react'
 import { cx } from './cx'
-import { createListMotion, type ListMotion } from './list-motion'
-import { motionAllowed, motionMs, usePresence } from './motion-hooks'
+import { usePresence } from './motion-hooks'
 import { compensatedScrollTop, condenseStep } from './motion-model'
 import './Motion.css'
-
-function assignRef<T>(ref: Ref<T> | undefined, value: T | null): void {
-  if (!ref) return
-  if (typeof ref === 'function') ref(value)
-  else (ref as { current: T | null }).current = value
-}
 
 export interface ExpandProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children'> {
   open: boolean
@@ -140,78 +130,3 @@ export function CondensingHeader({ state, compact, className, children, ...rest 
     </div>
   )
 }
-
-export interface MorphIconProps {
-  icon: ReactNode
-  iconKey: string
-  className?: string
-}
-
-export function MorphIcon({ icon, iconKey, className }: MorphIconProps): ReactElement {
-  const [shown, setShown] = useState(iconKey)
-  const [leaving, setLeaving] = useState<{ key: string; icon: ReactNode } | null>(null)
-  const [arriving, setArriving] = useState(false)
-  const last = useRef<ReactNode>(icon)
-  if (shown !== iconKey) {
-    const animate = motionAllowed()
-    setShown(iconKey)
-    setLeaving(animate ? { key: shown, icon: last.current } : null)
-    setArriving(animate)
-  }
-  useEffect(() => {
-    last.current = icon
-  })
-  useEffect(() => {
-    if (!arriving && !leaving) return
-    const timer = window.setTimeout(() => {
-      setLeaving(null)
-      setArriving(false)
-    }, motionMs('2'))
-    return () => window.clearTimeout(timer)
-  }, [arriving, leaving])
-  return (
-    <span className={cx('ui-morph', className)} aria-hidden="true">
-      {leaving && leaving.key !== iconKey ? (
-        <span key={`out:${leaving.key}`} className="ui-morph__glyph" data-state="out">
-          {leaving.icon}
-        </span>
-      ) : null}
-      <span key={`in:${iconKey}`} className="ui-morph__glyph" data-state={arriving ? 'in' : undefined}>
-        {icon}
-      </span>
-    </span>
-  )
-}
-
-export interface MotionListProps extends HTMLAttributes<HTMLElement> {
-  as?: 'div' | 'ul' | 'ol' | 'section'
-  animate?: boolean
-  children?: ReactNode
-}
-
-export const MotionList = forwardRef<HTMLElement, MotionListProps>(function MotionList({ as = 'div', animate = true, className, children, ...rest }, ref) {
-  const node = useRef<HTMLElement | null>(null)
-  const engine = useRef<ListMotion | null>(null)
-  const attach = useCallback(
-    (element: HTMLElement | null) => {
-      node.current = element
-      assignRef(ref, element)
-    },
-    [ref]
-  )
-  useLayoutEffect(() => {
-    const element = node.current
-    if (!element) return
-    const motion = createListMotion(element)
-    engine.current = motion
-    motion.update(false)
-    return () => {
-      motion.dispose()
-      if (engine.current === motion) engine.current = null
-    }
-  }, [])
-  useLayoutEffect(() => {
-    engine.current?.update(animate)
-  })
-  return createElement(as, { ...rest, ref: attach, className: cx('ui-motion-list', className) }, children)
-})

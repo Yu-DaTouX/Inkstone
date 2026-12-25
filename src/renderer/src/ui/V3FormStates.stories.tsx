@@ -4,8 +4,6 @@ import {
   Checkbox,
   CheckboxGroup,
   ListBoxItem,
-  Radio,
-  RadioGroup,
   SearchField,
   SegmentedControl,
   Select,
@@ -116,30 +114,6 @@ export const SegmentedControlStates: Story = {
       <SegmentedControl label="视图" value="list" options={[{ value: 'list', label: '列表' }, { value: 'grid', label: '网格', disabled: true }]} onChange={() => undefined} />
       <SegmentedControl label="项目" variant="plain" value="a" options={[{ value: 'a', label: '砚' }, { value: 'b', label: '官网' }, { value: 'c', label: '移动端' }]} onChange={() => undefined} />
       <SegmentedControl label="范围" showLabel value="7d" options={[{ value: '24h', label: '24 小时' }, { value: '7d', label: '7 天' }]} onChange={() => undefined} />
-    </div>
-  )
-}
-
-export const RadioStates: Story = {
-  name: 'Radio / RadioGroup · 选中 / 错误 / 禁用',
-  parameters: matrixParameters(['Radio', 'RadioGroup'], ['default', 'selected', 'focus', 'disabled', 'invalid'], ['focus']),
-  render: () => (
-    <div style={{ display: 'grid', gap: 'var(--s-16)', maxWidth: 360 }}>
-      <RadioGroup label="思考档" defaultValue="balanced">
-        <Radio value="fast">快速</Radio>
-        <Radio value="balanced">均衡</Radio>
-        <Radio value="deep" isDisabled>
-          深入（禁用）
-        </Radio>
-      </RadioGroup>
-      <RadioGroup label="优先级" isInvalid errorMessage="请选择一个优先级。">
-        <Radio value="low">低</Radio>
-        <Radio value="high">高</Radio>
-      </RadioGroup>
-      <RadioGroup label="禁用的组" isDisabled defaultValue="a">
-        <Radio value="a">甲</Radio>
-        <Radio value="b">乙</Radio>
-      </RadioGroup>
     </div>
   )
 }

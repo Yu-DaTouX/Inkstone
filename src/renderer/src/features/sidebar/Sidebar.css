@@ -112,7 +112,6 @@
     .v3-side { outline: 1px solid CanvasText; outline-offset: -1px; }
   }
   .v3-root[data-narrow='1'] .t3-sidebar-shell__header { padding-top: var(--sidebar-content-inset); }
-  .v3-root[data-narrow='1'] .v3-side-close { display: none; }
   /* 抽屉里没有固定在左上角的收起按钮，不留空位；标志与下面的搜索图标左对齐 */
   .v3-root[data-narrow='1'] .t3-sidebar-chrome__leading { display: none; }
   .v3-root[data-narrow='1'] .t3-sidebar-chrome__title { margin-left: calc(2 * var(--sidebar-content-inset)); }
@@ -145,12 +144,6 @@
     background: var(--alpha-2);
   }
 
-  .v3-grp:hover :is(.v3-grp-more, .v3-grp-add),
-  .v3-grp:focus-within :is(.v3-grp-more, .v3-grp-add),
-  .v3-grp[data-menu='1'] :is(.v3-grp-more, .v3-grp-add) {
-    opacity: 1;
-  }
-
   .v3-srow {
     position: relative;
     display: flex;
@@ -160,54 +153,6 @@
 
   .v3-srow + .v3-srow {
     margin-top: var(--s-2);
-  }
-
-  .v3-row-title {
-    flex: 1;
-    min-width: 0;
-    white-space: nowrap;
-    overflow: hidden;
-  }
-
-  .v3-row-title {
-    text-overflow: ellipsis;
-  }
-
-  .v3-srow > .v3-row {
-    min-height: calc(var(--d-row) + var(--s-2));
-    padding-left: calc(var(--s-2) + var(--s-8));
-  }
-
-  .v3-srow > .v3-row:not([data-variant='slim']) {
-    padding-inline: var(--s-4) var(--s-6);
-  }
-
-  .v3-srow > .v3-row[data-sub] {
-    height: auto;
-    min-height: calc(var(--t-body-lh) + var(--t-caption-lh) + var(--s-8));
-    padding-block: var(--s-4);
-  }
-
-  .v3-srow > .v3-row:not([data-variant]) .v3-row-title {
-    color: var(--fg);
-  }
-
-  .v3-srow > .v3-row:not([data-variant='slim'])[data-age='cold'] .v3-row-title {
-    color: var(--fg2);
-  }
-
-  .v3-srow > .v3-row:not([data-variant='slim']):is([data-status='unread'], [data-status='awaiting']) .v3-row-title {
-    color: var(--fg);
-    font-weight: var(--w-medium);
-  }
-
-  .v3-srow[data-file-drop='1'] > .v3-row,
-  .v3-srow[data-jumped='1'] > .v3-row {
-    box-shadow: inset 0 0 0 1px var(--accent);
-  }
-
-  .v3-srow[data-dragging='1'] > .v3-row {
-    opacity: 0.45;
   }
 
   .v3-flat-shelves {
@@ -220,55 +165,9 @@
     padding: var(--s-4) var(--s-10) var(--s-6);
     border-top: var(--hair, 1px) solid var(--line);
   }
-
-  .v3-srow[data-variant='slim'] > .v3-row {
-    padding-right: var(--s-8);
-  }
-
-  .v3-srow[data-variant='slim'] > .v3-row .v3-row-title {
-    color: var(--fg);
-  }
-
-  .v3-srow:is([data-variant='card'], [data-variant='slim']) > .v3-row .v3-row-title {
-    font-weight: var(--w-regular);
-  }
-
-  .v3-srow:is([data-variant='card'], [data-variant='slim']) > .v3-row:is([aria-current='true'], [data-status='unread']) .v3-row-title {
-    font-weight: var(--w-medium);
-  }
-
-  .v3-srow[data-variant='card'][data-variant] > .v3-row .v3-row-title {
-    flex: 1;
-    color: var(--fg);
-    mask-image: none;
-    text-overflow: ellipsis;
-  }
-
-  .v3-srow[data-variant='card'] > .v3-row[data-muted] .v3-row-title {
-    color: var(--fg2);
-  }
-
-  .v3-side .v3-srow > .v3-row:is([aria-current='true'], [aria-current='page']):not([data-signal]) {
-    background: var(--side-sel);
-  }
 }
 
 @layer features {
-
-  .v3-menu-when {
-    margin-inline-start: auto;
-    padding-inline-start: var(--s-12);
-    color: var(--fg3);
-    font-size: var(--t-footnote);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .v3-snooze-fields {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: var(--s-8);
-  }
-
   .v3-swap-fade {
     animation: v3-swap-fade var(--dur-base) var(--ease-linear) both;
   }

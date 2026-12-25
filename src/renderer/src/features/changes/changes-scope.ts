@@ -1,4 +1,5 @@
 import type { GitChangePatch, GitChangesScope } from '../../../../shared/git'
+import { formatBytes as formatBytesBase } from '../../lib/format'
 
 export type ChangesScopeKind = GitChangesScope['kind']
 
@@ -68,9 +69,4 @@ export function compareLabel(
   return shortSha(meta.targetSha ?? scope.sha)
 }
 
-export function formatBytes(size: number): string {
-  if (!Number.isFinite(size) || size < 0) return ''
-  if (size < 1024) return `${size} B`
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(size < 10 * 1024 ? 1 : 0)} KB`
-  return `${(size / (1024 * 1024)).toFixed(1)} MB`
-}
+export const formatBytes = (size: number): string => formatBytesBase(size, { emptyInvalid: true })

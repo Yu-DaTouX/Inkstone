@@ -5,108 +5,21 @@
     corner-shape: round;
   }
 
-  .wb-ctx-seg.c-system,
-  .wb-ctxw-cell.c-system,
-  .wb-ctxw-swatch.c-system,
-  .wb-ctx-swatch.c-system {
-    background: color-mix(in oklab, var(--fg) 30%, transparent);
-  }
-
-  .wb-ctx-seg.c-user,
-  .wb-ctxw-cell.c-user,
-  .wb-ctxw-swatch.c-user,
-  .wb-ctx-swatch.c-user {
-    background: color-mix(in oklab, var(--accent) 80%, var(--fg3));
-  }
-
-  .wb-ctx-seg.c-assistant,
-  .wb-ctxw-cell.c-assistant,
-  .wb-ctxw-swatch.c-assistant,
-  .wb-ctx-swatch.c-assistant {
-    background: color-mix(in oklab, var(--data-2) 60%, var(--fg3));
-  }
-
-  .wb-ctx-seg.c-thinking,
-  .wb-ctxw-cell.c-thinking,
-  .wb-ctxw-swatch.c-thinking,
-  .wb-ctx-swatch.c-thinking {
-    background: color-mix(in oklab, var(--data-3) 55%, var(--fg3));
-  }
-
-  .wb-ctx-seg.c-tools,
-  .wb-ctxw-cell.c-tools,
-  .wb-ctxw-swatch.c-tools,
-  .wb-ctx-swatch.c-tools {
-    background: color-mix(in oklab, var(--fg) 78%, transparent);
-  }
-
-  .wb-ctx-seg.c-prompt,
-  .wb-ctxw-cell.c-prompt,
-  .wb-ctxw-swatch.c-prompt,
-  .wb-ctx-swatch.c-prompt {
-    background: color-mix(in oklab, var(--fg) 30%, transparent);
-  }
-
-  .wb-ctx-seg.c-builtin,
-  .wb-ctxw-cell.c-builtin,
-  .wb-ctxw-swatch.c-builtin,
-  .wb-ctx-swatch.c-builtin {
-    background: color-mix(in oklab, var(--data-6) 55%, var(--fg3));
-  }
-
-  .wb-ctx-seg.c-mcp,
-  .wb-ctxw-cell.c-mcp,
-  .wb-ctxw-swatch.c-mcp,
-  .wb-ctx-swatch.c-mcp {
-    background: color-mix(in oklab, var(--data-5) 55%, var(--fg3));
-  }
-
-  .wb-ctx-seg.c-skills,
-  .wb-ctxw-cell.c-skills,
-  .wb-ctxw-swatch.c-skills,
-  .wb-ctx-swatch.c-skills {
-    background: color-mix(in oklab, var(--data-10) 55%, var(--fg3));
-  }
-
-  .wb-ctx-seg.c-mcpInfo,
-  .wb-ctxw-cell.c-mcpInfo,
-  .wb-ctxw-swatch.c-mcpInfo,
-  .wb-ctx-swatch.c-mcpInfo {
-    background: color-mix(in oklab, var(--data-11) 50%, var(--fg3));
-  }
-
-  .wb-ctx-seg.c-memory,
-  .wb-ctxw-cell.c-memory,
-  .wb-ctxw-swatch.c-memory,
-  .wb-ctx-swatch.c-memory {
-    background: color-mix(in oklab, var(--data-7) 55%, var(--fg3));
-  }
-
-  .wb-ctx-seg.c-globalMemory,
-  .wb-ctxw-cell.c-globalMemory,
-  .wb-ctxw-swatch.c-globalMemory,
-  .wb-ctx-swatch.c-globalMemory {
-    background: color-mix(in oklab, var(--data-4) 50%, var(--fg3));
-  }
-
-  .wb-ctx-seg.c-summary,
-  .wb-ctxw-cell.c-summary,
-  .wb-ctxw-swatch.c-summary,
-  .wb-ctx-swatch.c-summary {
-    background: color-mix(in oklab, var(--data-9) 55%, var(--fg3));
-  }
-
-  .wb-ctx-seg.c-buffer,
-  .wb-ctxw-swatch.c-buffer,
-  .wb-ctx-swatch.c-buffer {
-    background: var(--alpha-3);
-  }
-
-  .wb-ctx-seg.c-free,
-  .wb-ctxw-swatch.c-free,
-  .wb-ctx-swatch.c-free {
-    background: var(--alpha-1);
-  }
+  :is(.wb-ctx-seg, .wb-ctxw-cell, .wb-ctxw-swatch, .wb-ctx-swatch).c-system,
+  :is(.wb-ctx-seg, .wb-ctxw-cell, .wb-ctxw-swatch, .wb-ctx-swatch).c-prompt { background: color-mix(in oklab, var(--fg) 30%, transparent); }
+  :is(.wb-ctx-seg, .wb-ctxw-cell, .wb-ctxw-swatch, .wb-ctx-swatch).c-user { background: color-mix(in oklab, var(--accent) 80%, var(--fg3)); }
+  :is(.wb-ctx-seg, .wb-ctxw-cell, .wb-ctxw-swatch, .wb-ctx-swatch).c-assistant { background: color-mix(in oklab, var(--data-2) 60%, var(--fg3)); }
+  :is(.wb-ctx-seg, .wb-ctxw-cell, .wb-ctxw-swatch, .wb-ctx-swatch).c-thinking { background: color-mix(in oklab, var(--data-3) 55%, var(--fg3)); }
+  :is(.wb-ctx-seg, .wb-ctxw-cell, .wb-ctxw-swatch, .wb-ctx-swatch).c-tools { background: color-mix(in oklab, var(--fg) 78%, transparent); }
+  :is(.wb-ctx-seg, .wb-ctxw-cell, .wb-ctxw-swatch, .wb-ctx-swatch).c-builtin { background: color-mix(in oklab, var(--data-6) 55%, var(--fg3)); }
+  :is(.wb-ctx-seg, .wb-ctxw-cell, .wb-ctxw-swatch, .wb-ctx-swatch).c-mcp { background: color-mix(in oklab, var(--data-5) 55%, var(--fg3)); }
+  :is(.wb-ctx-seg, .wb-ctxw-cell, .wb-ctxw-swatch, .wb-ctx-swatch).c-skills { background: color-mix(in oklab, var(--data-10) 55%, var(--fg3)); }
+  :is(.wb-ctx-seg, .wb-ctxw-cell, .wb-ctxw-swatch, .wb-ctx-swatch).c-mcpInfo { background: color-mix(in oklab, var(--data-11) 50%, var(--fg3)); }
+  :is(.wb-ctx-seg, .wb-ctxw-cell, .wb-ctxw-swatch, .wb-ctx-swatch).c-memory { background: color-mix(in oklab, var(--data-7) 55%, var(--fg3)); }
+  :is(.wb-ctx-seg, .wb-ctxw-cell, .wb-ctxw-swatch, .wb-ctx-swatch).c-globalMemory { background: color-mix(in oklab, var(--data-4) 50%, var(--fg3)); }
+  :is(.wb-ctx-seg, .wb-ctxw-cell, .wb-ctxw-swatch, .wb-ctx-swatch).c-summary { background: color-mix(in oklab, var(--data-9) 55%, var(--fg3)); }
+  :is(.wb-ctx-seg, .wb-ctxw-swatch, .wb-ctx-swatch).c-buffer { background: var(--alpha-3); }
+  :is(.wb-ctx-seg, .wb-ctxw-swatch, .wb-ctx-swatch).c-free { background: var(--alpha-1); }
 
   .wb-ctx-legend li.free .wb-ctx-swatch.c-free,
   .wb-ctxw-part[data-rest] .wb-ctxw-swatch.c-free,

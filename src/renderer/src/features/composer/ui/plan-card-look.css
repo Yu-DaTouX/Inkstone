@@ -1,6 +1,0 @@
-@layer features {
-  .plan-card-check, .plan-card-count[data-complete] { color: var(--ok-t); }
-  .plan-card .v3-todo-row { transition: color var(--dur-1) var(--ease-linear), opacity var(--dur-2) var(--ease-linear); }
-  @media (prefers-reduced-motion: reduce) { .plan-card .v3-todo-row { transition: none; } }
-  :root[data-reduce-motion='true'] .plan-card .v3-todo-row { transition: none; }
-}

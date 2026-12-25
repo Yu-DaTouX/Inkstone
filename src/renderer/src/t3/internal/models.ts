@@ -1,5 +1,4 @@
 import type {
-  EnvironmentId,
   MessageId,
   OrchestrationV2ProviderFailureClass,
   OrchestrationV2RunStatus,
@@ -46,55 +45,27 @@ export function threadRuntimeIsActive(runtime: ThreadStructureRuntime | null | u
 }
 
 export interface EnvironmentThreadShell {
-  readonly environmentId: EnvironmentId
   readonly id: string
   readonly projectId: string
   readonly title: string
-  readonly providerInstanceId: ProviderInstanceId
-  readonly modelSelection: { readonly instanceId: ProviderInstanceId; readonly model: string } | null
-  readonly runtimeMode: 'local'
   readonly interactionMode: 'default' | 'plan'
   readonly branch: string | null
   readonly worktreePath: string | null
-  readonly lineage: null
-  readonly forkedFrom: null
-  readonly linkOrigin: null
-  readonly delegatedFrom: null
-  readonly activeProviderThreadId: string | null
   readonly latestRun: ThreadRunSummary | null
   readonly runtime: ThreadRuntimeSummary | null
   readonly blockedOnThreadWait: boolean
-  readonly latestUserMessageAt: string | null
   readonly latestUserAuthoredMessageAt: string | null
   readonly hasPendingApprovals: boolean
   readonly hasPendingUserInput: boolean
   readonly pendingSubagentRequest: PendingSubagentRequest | null
   readonly pendingGuestMessageCount: number
   readonly hasActionableProposedPlan: boolean
-  readonly pendingBackgroundTasks: readonly never[]
-  readonly providerInstanceHistory: readonly ProviderInstanceId[]
-  readonly goal: null
   readonly itemCount: number
-  readonly visibleItemCount: number
   readonly createdAt: string
   readonly updatedAt: string
   readonly archivedAt: string | null
-  readonly settledOverride: null
-  readonly settledAt: string | null
-  readonly unsettledAt: null
   readonly snoozedUntil: string | null
   readonly snoozedAt: string | null
-  readonly limitRecovery: null
   readonly pinnedAt: string | null
-  readonly autoSettleDisabledAt: null
-  readonly pinOrderKey: null
-  readonly activeOrderKey: null
-  readonly pullRequests: readonly never[]
-  readonly linkedPullRequest: null
-  readonly branchPullRequest: null
   readonly lastVisitedAt: string | null
-  readonly opens: null
-  readonly titleRegeneration: null
-  readonly deletedAt: null
-  readonly source: null
 }

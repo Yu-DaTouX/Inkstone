@@ -406,24 +406,6 @@
     color: var(--del);
   }
 
-  .ui-inline-rename {
-    flex: 1;
-    width: 100%;
-    min-width: 0;
-    height: calc(var(--d-row) - var(--s-4));
-    padding: 0 var(--s-4);
-    border: 0;
-    border-radius: var(--r-xs);
-    background: var(--surface);
-    box-shadow: var(--ring-accent);
-    color: var(--fg);
-    font: inherit;
-    outline: none;
-  }
-  .ui-inline-rename::selection {
-    background: var(--text-sel);
-  }
-
   .ui-qr {
     display: inline-flex;
     flex: none;

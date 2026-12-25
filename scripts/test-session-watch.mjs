@@ -20,7 +20,7 @@ const electronStub = {
 }
 await build({
   stdin: {
-    contents: `export { RemoteAccess } from './src/main/remote-access'; export { WatchClient } from './src/main/watch-client'; export { WatchTunnel } from './src/main/watch-tunnel'; export { RemoteServer } from './src/main/remote-server'; export { RemoteDeviceStore } from './src/main/remote-devices'; export * from './src/shared/session-watch'; export { watchProjection } from './src/main/session-watch-host'`,
+    contents: `export { RemoteAccess } from './src/main/remote-access'; export { WatchClient, createWatchTunnel } from './src/main/watch-client'; export { RemoteServer } from './src/main/remote-server'; export { RemoteDeviceStore } from './src/main/remote-devices'; export * from './src/shared/session-watch'; export { watchProjection } from './src/main/session-watch-host'`,
     resolveDir: process.cwd(),
     loader: 'ts'
   },
@@ -211,35 +211,40 @@ try {
   assert.equal(live.state.model, '模型甲')
   ok('事件流：按顺序收到本会话的流式增量、状态和待处理数，别的会话收不到')
 
-  const peer = new M.WatchTunnel({ url: M.parseWatchInvite(share.share.invite).direct[0], hostKey: M.parseWatchInvite(share.share.invite).hostKey, deviceName: '探测', pairingCode: M.parseWatchInvite(share.share.invite).code })
-  await peer.connect()
-  const pair = await peer.request('POST', '/remote/v1/pair', { body: { code: M.parseWatchInvite(share.share.invite).code, kind: 'phone', deviceName: '冒充手机' } })
+  const parsedInvite = M.parseWatchInvite(share.share.invite)
+  const peer = M.createWatchTunnel({ direct: parsedInvite.direct, hostKey: parsedInvite.hostKey, deviceName: '探测' })
+  await peer.connect(parsedInvite.code)
+  const req = (method, path, { token: bearer, body } = {}) => peer.request(method, path, {
+    headers: { ...VERSION_HEADERS, ...(bearer ? { authorization: `Bearer ${bearer}` } : {}), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) })
+  })
+  const pair = await req('POST', '/remote/v1/pair', { body: { code: parsedInvite.code, kind: 'phone', deviceName: '冒充手机' } })
   const token = JSON.parse(pair.text).token
   questions = [
     { id: 'q1', sessionId: 'sess-1', message: 'private-request-text' },
     { id: 'approval:other', sessionId: 'sess-2' }, { id: 'approval:global', sessionId: null }
   ]
-  const snapshot = await peer.request('GET', '/remote/v1/watch', { token })
+  const snapshot = await req('GET', '/remote/v1/watch', { token })
   assert.deepEqual(JSON.parse(snapshot.text).data.pendingIds, ['q1'])
   assert.doesNotMatch(snapshot.text, /private-request-text|approval:other|approval:global/)
   questions = []
   assert.equal(JSON.parse(pair.text).device.kind, 'viewer', '经旁观通道配对只能得到旁观身份')
   for (const [method, path, body] of [['GET', '/remote/v1/sessions'], ['GET', '/remote/v1/status'], ['GET', '/remote/v1/events'], ['GET', '/remote/v1/sessions/sess-1'], ['POST', '/remote/v1/sessions/sess-1/messages', { text: 'hi' }], ['POST', '/remote/v1/runs/abort', { runId: 'r1' }]]) {
-    const reply = await peer.request(method, path, { token, body })
+    const reply = await req(method, path, { token, body })
     assert.equal(reply.status, 403, `${method} ${path}`)
   }
   assert.equal(commands.length, 0, '旁观者没能触发任何操作')
   assert.equal(access.shareView('sess-1').viewers.length, 2)
-  const left = await peer.request('POST', '/remote/v1/devices/self/revoke', { token, body: {} })
+  const left = await req('POST', '/remote/v1/devices/self/revoke', { token, body: {} })
   assert.equal(left.status, 200)
   assert.equal(access.shareView('sess-1').viewers.length, 1, '自我退出后从主机名单消失')
-  assert.equal((await peer.request('GET', '/remote/v1/watch', { token })).status, 401, '退出后令牌失效')
+  assert.equal((await req('GET', '/remote/v1/watch', { token })).status, 401, '退出后令牌失效')
   peer.close()
   ok('权限：旁观通道只能读共享会话，发消息、停止、读其他会话都被拒绝')
 
-  const oldHost = new M.WatchTunnel({ url: M.parseWatchInvite(share.share.invite).direct[0], hostKey: Buffer.alloc(65, 4).toString('base64url'), deviceName: '旧版', pairingCode: 'c'.repeat(32) })
-  const oldError = await oldHost.connect().then(() => null, (error) => error)
-  assert.equal(oldError?.code, 'tunnel-denied')
+  const oldHost = M.createWatchTunnel({ direct: parsedInvite.direct, hostKey: Buffer.alloc(65, 4).toString('base64url'), deviceName: '旧版' })
+  const oldError = await oldHost.connect('c'.repeat(32)).then(() => null, (error) => error)
+  assert.equal(oldError?.denied, true)
   assert.match(oldError.message, /更新到最新版|update/i)
   oldHost.close()
   ok('旧版邀请（P-256 主机公钥）：直接提示两边更新并重新配对，不去连')

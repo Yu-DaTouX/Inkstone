@@ -4,10 +4,7 @@ import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 
-const TARGETS = [
-  ...['app', 'design', 'features', 'patterns', 'ui'].map((dir) => join(root, 'src/renderer/src', dir)),
-  join(root, 'scripts/design/prototype.html')
-]
+const TARGETS = ['app', 'design', 'features', 'patterns', 'ui'].map((dir) => join(root, 'src/renderer/src', dir))
 
 async function collect(target) {
   if (target.endsWith('.html') || target.endsWith('.css')) return [target]

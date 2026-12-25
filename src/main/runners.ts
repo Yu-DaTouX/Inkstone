@@ -587,43 +587,51 @@ export class RunnerRegistry {
     return this.mutatingRunner(idle.id, () => this.relaunchNow(idle, target))
   }
 
+  private async bootAgentSession(
+    agent: AgentController,
+    sessionFile: string | undefined,
+    opts: { createNew?: boolean; prepareNew?: boolean; startError: string; switchError: string; prepareError?: string }
+  ): Promise<string | undefined> {
+    try {
+      const started = await agent.start(sessionFile ? { sessionFile } : undefined)
+      if (!started.ok) return started.error ?? opts.startError
+      const alreadyOpened = !!sessionFile && !!started.openedSessionFile &&
+        canonicalCwd(started.openedSessionFile) === canonicalCwd(sessionFile)
+      if (!alreadyOpened) {
+        if (sessionFile) {
+          const switched = await agent.switchSession(sessionFile)
+          if (!switched.ok) return switched.error ?? opts.switchError
+        } else if (opts.createNew) {
+          const created = await agent.newSession()
+          if (!created.ok) return created.error ?? opts.switchError
+        }
+      }
+      if (!sessionFile && opts.prepareNew && this.opts.prepareNewSession) {
+        const prepared = await this.opts.prepareNewSession(agent)
+        if (!prepared.ok) return prepared.error ?? opts.prepareError ?? opts.switchError
+      }
+      return undefined
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error)
+    }
+  }
+
   private async relaunchNow(idle: Runner, target: SelectTarget): Promise<SelectResult> {
     const previous = idle.agent
     const generation = nextGeneration()
-    let replacement: AgentController | undefined
-    let failure: string | undefined
-    try {
-      replacement = this.spawnAgent(idle.id, target.cwd, generation)
-      replacement.setRunnerGeneration(generation)
-      const started = await replacement.start(target.sessionFile ? { sessionFile: target.sessionFile } : undefined)
-      if (!started.ok) {
-        failure = started.error ?? pick('替代运行实例启动失败', 'Replacement runtime failed to start')
-      } else {
-        const alreadyOpened = !!target.sessionFile && !!started.openedSessionFile &&
-          canonicalCwd(started.openedSessionFile) === canonicalCwd(target.sessionFile)
-        let prepared = alreadyOpened
-          ? { ok: true as const }
-          : target.sessionFile
-            ? await replacement.switchSession(target.sessionFile)
-            : await replacement.newSession()
-        if (prepared.ok && !target.sessionFile && this.opts.prepareNewSession) {
-          prepared = await this.opts.prepareNewSession(replacement)
-        }
-        if (!prepared.ok) {
-          failure = prepared.error ?? pick('替代运行实例准备会话失败', 'Replacement runtime failed to prepare the session')
-        }
-      }
-    } catch (error) {
-      failure = error instanceof Error ? error.message : String(error)
-    }
+    const replacement = this.spawnAgent(idle.id, target.cwd, generation)
+    replacement.setRunnerGeneration(generation)
+    let failure = await this.bootAgentSession(replacement, target.sessionFile, {
+      createNew: true,
+      prepareNew: true,
+      startError: pick('替代运行实例启动失败', 'Replacement runtime failed to start'),
+      switchError: pick('替代运行实例准备会话失败', 'Replacement runtime failed to prepare the session')
+    })
     if (failure === undefined && (this.disposed || this.runners.get(idle.id) !== idle || idle.agent !== previous)) {
       failure = pick('运行实例在替换过程中被停止', 'Runtime was stopped during replacement')
     }
     if (failure !== undefined) {
-      try {
-        await replacement?.stop({ keepDescendants: true })
-      } catch {
-      }
+      await replacement.stop({ keepDescendants: true }).catch(() => undefined)
       return { ok: false, error: failure }
     }
 
@@ -802,27 +810,12 @@ export class RunnerRegistry {
 
   private async startNewRunner(id: string, runner: Runner, target: SelectTarget, previousActive: string | null): Promise<SelectResult> {
     const agent = runner.agent
-    let failure: string | undefined
-    try {
-      const started = await agent.start(target.sessionFile ? { sessionFile: target.sessionFile } : undefined)
-      if (!started.ok) {
-        failure = started.error ?? pick('实例启动失败', 'Runtime failed to start')
-      } else if (target.sessionFile) {
-        const alreadyOpened = !!started.openedSessionFile &&
-          canonicalCwd(started.openedSessionFile) === canonicalCwd(target.sessionFile)
-        if (!alreadyOpened) {
-          const sw = await agent.switchSession(target.sessionFile)
-          if (!sw.ok) failure = sw.error ?? pick('切换会话失败', 'Failed to switch session')
-        }
-      } else {
-        if (this.opts.prepareNewSession) {
-          const prepared = await this.opts.prepareNewSession(agent)
-          if (!prepared.ok) failure = prepared.error ?? pick('新会话模型初始化失败', 'Failed to initialize the model for the new session')
-        }
-      }
-    } catch (error) {
-      failure = error instanceof Error ? error.message : String(error)
-    }
+    let failure = await this.bootAgentSession(agent, target.sessionFile, {
+      prepareNew: true,
+      startError: pick('实例启动失败', 'Runtime failed to start'),
+      switchError: pick('切换会话失败', 'Failed to switch session'),
+      prepareError: pick('新会话模型初始化失败', 'Failed to initialize the model for the new session')
+    })
     if (failure === undefined && (this.disposed || this.runners.get(id) !== runner)) {
       failure = pick('运行实例在启动过程中被停止', 'Runtime was stopped during startup')
       if (this.runners.get(id) !== runner) {
@@ -966,24 +959,17 @@ export class RunnerRegistry {
     runner.generation = generation
     this.opts.onChanged?.()
 
-    let failure: string | undefined
-    try {
-      const started = await replacement.start({ sessionFile })
-      if (!started.ok) failure = started.error ?? pick('替代运行实例启动失败', 'Replacement runtime failed to start')
-      if (!failure) {
-        const alreadyOpened = !!started.openedSessionFile &&
-          canonicalCwd(started.openedSessionFile) === canonicalCwd(sessionFile)
-        if (!alreadyOpened) {
-          const switched = await replacement.switchSession(sessionFile)
-          if (!switched.ok) failure = switched.error ?? pick('替代运行实例载入原会话失败', 'Replacement runtime failed to load the original session')
-        }
-      }
-      if (!failure) {
+    let failure = await this.bootAgentSession(replacement, sessionFile, {
+      startError: pick('替代运行实例启动失败', 'Replacement runtime failed to start'),
+      switchError: pick('替代运行实例载入原会话失败', 'Replacement runtime failed to load the original session')
+    })
+    if (!failure) {
+      try {
         const restored = await replacement.restoreQueueSnapshot(queue)
         if (!restored.ok) failure = restored.error ?? pick('替代运行实例恢复排队消息失败', 'Replacement runtime failed to restore queued messages')
+      } catch (error) {
+        failure = error instanceof Error ? error.message : String(error)
       }
-    } catch (error) {
-      failure = error instanceof Error ? error.message : String(error)
     }
 
     const removed = this.disposed || this.runners.get(id) !== runner

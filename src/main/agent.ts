@@ -912,30 +912,7 @@ export class AgentController extends EventEmitter {
     dangerGuardExtension?: string
     providerExtensions?: string[]
     yanCliEnv?: YanCliEnv
-    capability?: {
-      sessionId: string
-      projectId: string
-      opsDir: string
-      binDir: string
-      artifactDir: string
-      runnerGeneration?: number
-      devResourcesDir?: string
-      preserveResult?: (command: string, operationId: string, data: unknown) => void
-      onBashSettled?: () => void
-      trashItem?: (path: string) => Promise<void>
-      previewHtml?: (htmlPath: string, root: string, options?: { at?: number[] }) => Promise<unknown>
-      exportVideo?: (
-        htmlPath: string,
-        root: string,
-        request: { fps?: number; scale?: number; outPath?: string; signal?: AbortSignal }
-      ) => Promise<unknown>
-      exportImage?: (
-        htmlPath: string,
-        root: string,
-        request: { width?: number; height?: number; scale?: number; selector?: string; outPath?: string }
-      ) => Promise<unknown>
-      quota?: QuotaCommandDeps
-    }
+    capability?: Omit<CapabilityRunOptions, 'runnerGeneration'> & { runnerGeneration?: number }
     observeRun?: RunObserver
   }) {
     super()

@@ -17,6 +17,7 @@ import { Button } from '../../ui-coss/button'
 import { FormDialog, FormDialogBody, FormDialogFooter, FormField, SwitchField } from '../../ui-coss/form-dialogs'
 import { feedbackText, type FeedbackText } from './feedback-text'
 import { useFeedback } from './feedback-store'
+import { formatBytes as formatSize } from '../../lib/format'
 import './feedback-dialog.css'
 
 type Phase = { kind: 'edit'; error?: string; fallback?: boolean } | { kind: 'sending' } | { kind: 'sent' }
@@ -30,12 +31,6 @@ interface Picked {
 export function FeedbackDialog(): ReactElement | null {
   const open = useFeedback((s) => s.open)
   return open ? <FeedbackForm /> : null
-}
-
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
 }
 
 function addFiles(current: Picked[], files: File[], nextId: () => number, text: FeedbackText): { list: Picked[]; error?: string } {

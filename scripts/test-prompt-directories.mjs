@@ -1,11 +1,11 @@
 import './lib/test-isolate.mjs'
+import { electronStub } from './lib/test-suite.mjs'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 
 import { importTestOutput } from './lib/test-bundle.mjs'
-import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 await mkdir('.tmp/prompt-directories', { recursive: true })
 const root = await mkdtemp(resolve('.tmp/prompt-directories/run-'))
@@ -25,22 +25,15 @@ try {
     logLevel: 'silent',
     external: ['@modelcontextprotocol/*'],
     banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" },
-    plugins: [testModulePlugin('electron-fixture', {
-      namespace: "fixture",
-      imports: [[/^electron$/, 'electron']],
-      load: () => ({
-          loader: 'js',
-          contents: [
-            'export const shell = { opened: [], error: "", failure: null, async openPath(path) { this.opened.push(path); if (this.failure) throw this.failure; return this.error }, showItemInFolder() {}, async trashItem() {} }',
-            'export const app = { getPath: () => process.env.YAN_DATA_DIR, getLocale: () => "zh-CN", isPackaged: false, getVersion: () => "0.0.0" }',
-            'export const dialog = { showMessageBox: async () => ({ response: 1 }) }',
-            'export const ipcMain = { handle() {} }',
-            'export const BrowserWindow = class {}',
-            'export const safeStorage = { isEncryptionAvailable: () => false, encryptString: value => Buffer.from(String(value)), decryptString: value => Buffer.from(value).toString() }',
-            'export const nativeImage = { createFromBuffer: () => ({ isEmpty: () => true, resize: () => ({}) }) }'
-          ].join('\n')
-        })
-    })]
+    plugins: [electronStub([
+      'export const shell = { opened: [], error: "", failure: null, async openPath(path) { this.opened.push(path); if (this.failure) throw this.failure; return this.error }, showItemInFolder() {}, async trashItem() {} }',
+      'export const app = { getPath: () => process.env.YAN_DATA_DIR, getLocale: () => "zh-CN", isPackaged: false, getVersion: () => "0.0.0" }',
+      'export const dialog = { showMessageBox: async () => ({ response: 1 }) }',
+      'export const ipcMain = { handle() {} }',
+      'export const BrowserWindow = class {}',
+      'export const safeStorage = { isEncryptionAvailable: () => false, encryptString: value => Buffer.from(String(value)), decryptString: value => Buffer.from(value).toString() }',
+      'export const nativeImage = { createFromBuffer: () => ({ isEmpty: () => true, resize: () => ({}) }) }'
+    ])]
   })
   const handlers = new Map()
   let runner

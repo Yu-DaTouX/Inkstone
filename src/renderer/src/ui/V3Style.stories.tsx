@@ -2,15 +2,11 @@ import { useState, type CSSProperties, type ReactNode } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { matrixParameters } from './story-matrix'
 import {
-  AsciiRule,
-  AsciiSpark,
   Badge,
   Button,
   CompletionSweep,
   CondensingHeader,
   Expand,
-  MorphIcon,
-  MotionList,
   useCondensingHeader,
   DiffStat,
   Heading,
@@ -169,23 +165,11 @@ export const Typography: Story = {
 export const TerminalElements: Story = {
   name: 'ASCII / 终端元素 · 结构而非纹理',
   parameters: matrixParameters(
-    ['AsciiRule', 'AsciiSpark', 'TermSpinner', 'Kbd', 'KbdGroup', 'Badge'],
+    ['TermSpinner', 'Kbd', 'KbdGroup', 'Badge'],
     ['default', 'loading', 'tone-accent', 'theme-light', 'theme-dark']
   ),
   render: () => (
     <ThemePair>
-      <Section title="字符分隔线：回合边界、列表分组">
-        <AsciiRule />
-        <AsciiRule glyph="─" tone="ink" label="最近" />
-        <AsciiRule glyph="┄" label="第 3 轮 · 20:26" align="center" />
-      </Section>
-      <Section title="字符柱：用量、频率等小型数据">
-        <div style={metaRowStyle}>
-          <AsciiSpark label="最近 14 天用量" values={[0, 1, 0, 3, 8, 2, 0, 0, 5, 9, 4, 0, 6, 7]} />
-          <AsciiSpark label="本周" tone="accent" values={[2, 4, 6, 8, 6, 4, 9]} />
-          <span style={noteStyle}>峰值一格用正文墨色，其余用 ASCII 墨色</span>
-        </div>
-      </Section>
       <Section title="终端式运行指示与键位">
         <div style={metaRowStyle}>
           <TermSpinner label="正在运行" />
@@ -220,27 +204,22 @@ export const TitlebarToggles: Story = {
 
 export const Motion: Story = {
   name: '动效 · 反馈 / 过渡 / 表演三档',
-  parameters: matrixParameters(['Button', 'ShimmerText', 'CompletionSweep', 'AsciiSpark'], ['default', 'loading', 'press'], ['press']),
+  parameters: matrixParameters(['Button', 'ShimmerText', 'CompletionSweep'], ['default', 'loading', 'press'], ['press']),
   render: () => <MotionDemo />
 }
 
 export const MotionPrimitives: Story = {
-  name: '动效基元 · 展开 / 收缩头部 / 图标形变 / 列表进出',
+  name: '动效基元 · 展开 / 收缩头部',
   parameters: matrixParameters(
-    ['Expand', 'CondensingHeader', 'MorphIcon', 'MotionList'],
+    ['Expand', 'CondensingHeader'],
     ['default', 'open', 'theme-light', 'theme-dark']
   ),
   render: () => <MotionPrimitivesDemo />
 }
 
-const MOTION_ROWS = ['重构侧栏', '右栏分区折叠', '过程块展开', '改动卡抵达', '设置弹窗入场', '命令面板下落']
-
 function MotionPrimitivesDemo() {
   const [open, setOpen] = useState(true)
-  const [morph, setMorph] = useState(false)
-  const [rows, setRows] = useState(MOTION_ROWS.slice(0, 4))
   const condense = useCondensingHeader('story')
-  const shuffle = () => setRows((prev) => (prev.length > 3 ? [...prev.slice(1), prev[0]].slice(0, prev.length - 1) : MOTION_ROWS.slice(0, prev.length + 2)))
   return (
     <ThemePair>
       <Section title="Expand · 高度与淡入同步匀速">
@@ -269,24 +248,6 @@ function MotionPrimitivesDemo() {
           </div>
         </div>
       </Section>
-      <Section title="MorphIcon · 开关图标形变">
-        <Button size="sm" variant="secondary" onPress={() => setMorph((value) => !value)}>
-          <MorphIcon iconKey={morph ? 'close' : 'open'} icon={<span className="ui-num">{morph ? '×' : '+'}</span>} />
-          {morph ? '还原' : '最大化'}
-        </Button>
-      </Section>
-      <Section title="MotionList · 列表行进入 / 离开 / 重排（FLIP）">
-        <Button size="sm" variant="secondary" onPress={shuffle}>
-          轮换
-        </Button>
-        <MotionList style={{ display: 'grid', gap: 2, maxWidth: 280 }}>
-          {rows.map((row) => (
-            <ListRow key={row} trailing={<span className="ui-num">{row.length}</span>}>
-              {row}
-            </ListRow>
-          ))}
-        </MotionList>
-      </Section>
     </ThemePair>
   )
 }
@@ -310,7 +271,6 @@ function TitlebarDemo() {
 
 function MotionDemo() {
   const [done, setDone] = useState(false)
-  const [seed, setSeed] = useState(0)
   return (
     <div style={{ display: 'grid', gap: 'var(--s-16)' }}>
       <div style={{ display: 'grid', gridTemplateColumns: 'max-content max-content max-content minmax(0, 1fr)', gap: 'var(--s-8) var(--s-16)', alignItems: 'baseline' }}>
@@ -325,11 +285,9 @@ function MotionDemo() {
       </div>
       <Separator />
       <div style={metaRowStyle}>
-        <Button variant="secondary" onPress={() => setSeed((n) => n + 1)}>重放表演</Button>
         <Button variant="ghost" onPress={() => setDone((value) => !value)}>切换完成</Button>
         <ShimmerText>正在思考</ShimmerText>
         <CompletionSweep done={done} />
-        <AsciiSpark key={seed} label="重放的字符柱" values={[1, 3, 6, 9, 7, 4, 2, 5, 8, 3]} />
       </div>
       <p style={noteStyle}>
         「减少动效」开启时：表演档全部停在终态，过渡档只保留透明度，反馈档不变。流式输出、自动滚动、审批卡片与输入框附近不放表演档。

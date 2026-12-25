@@ -145,7 +145,7 @@ const MAX_INVITE_ISSUES = 5
 const PAIR_RATE_LIMIT = 10
 const INVITE_RATE_LIMIT = 20
 const RELAY_HANDOFF_HEADER = 'x-yan-relay-client'
-const STATIC_MIME: Record<string, string> = {
+export const STATIC_MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8',
@@ -163,7 +163,7 @@ const STATIC_MIME: Record<string, string> = {
   '.ttf': 'font/ttf'
 }
 
-function safeStaticPath(rootDir: string, pathname: string): string | null {
+export function safeStaticPath(rootDir: string, pathname: string): string | null {
   let decoded: string
   try {
     decoded = decodeURIComponent(pathname)
