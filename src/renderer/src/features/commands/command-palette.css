@@ -23,6 +23,18 @@
     cursor: pointer;
   }
 
+  .cmd-option.ui-row--two-line {
+    height: auto;
+    min-height: var(--size-menu-row);
+    padding-block: var(--s-6);
+  }
+
+  .cmd-option__mark {
+    background: transparent;
+    color: var(--fg);
+    font-weight: 600;
+  }
+
   .cmd-option > .ui-row__lead {
     width: var(--s-16);
     height: var(--s-16);

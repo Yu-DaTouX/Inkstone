@@ -13,6 +13,7 @@ export interface CommandText {
   groupShell: string
   groupSession: string
   groupMessage: string
+  groupGlobalMessage: string
   groupHelp: string
   groupFile: string
   groupContent: string
@@ -55,6 +56,10 @@ export interface CommandText {
   shellNoContext: string
   shellNoSession: string
   messageHint: string
+  messageSearching: string
+  messageFailed: string
+  messageMatchesSuffix: string
+  archivedBadge: string
   empty: string
   messageEmpty: string
   failed: string
@@ -68,7 +73,7 @@ export interface CommandText {
 
 const [ZH, EN] = defineLabels<CommandText>({
   paletteLabel: ['命令面板', 'Command palette'],
-  placeholder: ['搜索命令或会话…', 'Search commands or sessions…'],
+  placeholder: ['搜索命令、会话或消息内容…', 'Search commands, sessions, or messages…'],
   footRun: ['执行', 'Run'],
   tipLabels: {
     '/': ['命令', 'Commands'],
@@ -83,7 +88,8 @@ const [ZH, EN] = defineLabels<CommandText>({
   groupRecent: ['最近', 'Recent'],
   groupShell: ['Shell', 'Shell'],
   groupSession: ['会话', 'Sessions'],
-  groupMessage: ['消息', 'Messages'],
+  groupMessage: ['当前会话消息', 'This session'],
+  groupGlobalMessage: ['全部会话内容', 'All session content'],
   groupHelp: ['帮助', 'Help'],
   groupFile: ['文件', 'Files'],
   groupContent: ['内容', 'Content'],
@@ -124,17 +130,21 @@ const [ZH, EN] = defineLabels<CommandText>({
     '/': ['只看命令：模型、权限、工作区、设置', 'Commands only: model, permissions, workspace, settings'],
     '@': ['找文件：按文件名打开项目里的文件', 'Files: open a project file by name'],
     '%': ['搜内容：在项目文件里全文搜索', 'Content: full-text search in project files'],
-    '#': ['搜消息：只搜当前会话', 'Messages: search this session only'],
+    '#': ['搜消息：搜索当前会话与全部历史会话内容', 'Messages: search this session and all past sessions'],
     '!': ['运行命令：和输入框一样，直接在电脑上执行', 'Run a command on your computer, same as the composer'],
     '?': ['显示这段说明', 'Show this help']
   },
-  helpDefault: ['不带符号：命令和会话一起搜', 'No symbol: search commands and sessions together'],
+  helpDefault: ['不带符号：命令、会话与历史内容一起搜', 'No symbol: search commands, sessions, and history together'],
   shellHint: ['输入命令，回车在当前会话里运行', 'Type a command; Enter runs it in this session'],
   shellNoContext: ['不进上下文', 'Not in context'],
   shellNoSession: ['先打开一个会话', 'Open a session first'],
-  messageHint: ['输入关键词搜索当前会话的消息', 'Type keywords to search messages in this session'],
+  messageHint: ['输入关键词搜索当前与全部历史会话消息', 'Type keywords to search messages across all sessions'],
+  messageSearching: ['正在搜索全部会话…', 'Searching all sessions…'],
+  messageFailed: ['全文搜索失败，可稍后重试', 'Full-text search failed. Try again later.'],
+  messageMatchesSuffix: ['处命中', 'matches'],
+  archivedBadge: ['已归档', 'Archived'],
   empty: ['没有匹配的命令', 'No matching commands'],
-  messageEmpty: ['当前会话里没有匹配的消息', 'No matching messages in this session'],
+  messageEmpty: ['没有匹配的消息内容', 'No matching messages found'],
   failed: ['操作失败', 'Action failed'],
   switchFailed: ['会话切换未生效', 'Session did not switch'],
   messageNotFound: ['这条消息已不在当前会话中', 'This message is no longer in the current session'],

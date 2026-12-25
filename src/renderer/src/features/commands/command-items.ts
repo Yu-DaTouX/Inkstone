@@ -1,10 +1,10 @@
 import { shellInputOf } from '../composer/composer-layout'
 
-export type CommandGroupId = 'common' | 'recent' | 'action' | 'session' | 'message' | 'file' | 'content' | 'shell' | 'help'
+export type CommandGroupId = 'common' | 'recent' | 'action' | 'session' | 'message' | 'globalMessage' | 'file' | 'content' | 'shell' | 'help'
 
 export const COMMAND_GROUP_ORDER: readonly CommandGroupId[] = ['action', 'session']
 
-export const PALETTE_GROUP_ORDER: readonly CommandGroupId[] = ['common', 'recent', 'action', 'session', 'message', 'file', 'content', 'shell', 'help']
+export const PALETTE_GROUP_ORDER: readonly CommandGroupId[] = ['common', 'recent', 'action', 'session', 'message', 'globalMessage', 'file', 'content', 'shell', 'help']
 
 export const COMMAND_ACTION_IDS = {
   newSession: 'newSession',
@@ -99,6 +99,8 @@ export interface CommandItem {
   id: string
   group: CommandGroupId
   label: string
+  description?: string
+  matchQuery?: string
   keywords: string
   shortcut?: readonly string[]
   disabled?: boolean

@@ -46,6 +46,16 @@ import { WORKBENCH_ACTIVE_TABS, type WorkbenchTabId } from '../workbench/types'
 import { showPreview } from '../workbench/preview-bindings'
 import { toAbsolutePath } from '../files/files-model'
 import { usePaletteFileOwner, usePaletteFileSearch, type PaletteFileSearch } from './use-palette-file-search'
+import { usePaletteSessionSearch, type PaletteSessionSearch } from './use-palette-session-search'
+import {
+  buildCurrentSessionMessageItems,
+  buildGlobalSessionMessageItems,
+  CURRENT_MESSAGE_LIMIT,
+  findMatchingMessageId,
+  GLOBAL_MESSAGE_LIMIT_DEFAULT,
+  GLOBAL_MESSAGE_LIMIT_MODE
+} from './command-message-search'
+import { splitSnippet } from '../sidebar/content-search'
 import {
   CommandSurface,
   CommandSurfaceBody,
@@ -73,7 +83,6 @@ import {
   groupCommands,
   limitCommandGroup,
   limitCommands,
-  messageSnippet,
   navigableCommands,
   paletteShellItem,
   parsePaletteQuery,
@@ -96,7 +105,6 @@ import { requestPermissionMode } from '../permission-confirm'
 import { runtimeModeIcons } from '../../t3/components/chat/runtimeModeConfig'
 
 const SESSION_LIMIT = 8
-const MESSAGE_LIMIT = 12
 
 const WORKSPACE_ACTION_TABS: Record<string, WorkbenchTabId> = {
   [COMMAND_ACTION_IDS.workspaceChanges]: 'changes',
@@ -154,7 +162,7 @@ const PERMISSION_COMMANDS = [
 function commandIcon(item: CommandItem, theme: string): LucideIcon {
   if (item.group === 'session' || item.group === 'recent') return MessageSquare
   if (item.group === 'shell') return SquareTerminal
-  if (item.group === 'message') return MessageSquareText
+  if (item.group === 'message' || item.group === 'globalMessage') return MessageSquareText
   if (item.group === 'help') return CircleHelp
   if (item.group === 'file') return FileText
   if (item.group === 'content') return TextSearch
@@ -207,17 +215,18 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate, onAfterClose }: 
   const parsed = useMemo(() => parsePaletteQuery(query), [query])
   const trimmedTerm = parsed.term.trim()
   const searchSessions = parsed.mode === 'default'
+  const needSessions = parsed.mode === 'default' || parsed.mode === 'message'
   const searchArchived = searchSessions && !!trimmedTerm
   const searchMessages = isOpen && parsed.mode === 'message' && !!trimmedTerm
   const searchActions = parsed.mode === 'default' || parsed.mode === 'action'
   const theme = useStore((s) => s.settings?.theme ?? 'dark')
   const permission = useStore((s) => normalizePermissionMode(s.settings?.permissionMode))
   const hasSession = useStore((s) => !!s.session?.sessionId)
-  const viewPath = useStore((s) => searchSessions ? (s.peekedPath ?? s.session?.sessionFile ?? null) : null)
+  const viewPath = useStore((s) => needSessions ? (s.peekedPath ?? s.session?.sessionFile ?? null) : null)
   const canRunShell = useStore((s) => !!(s.session?.sessionId || s.peekedPath))
-  const sessions = useStore((s) => searchSessions ? s.sessions : NO_SESSIONS)
-  const titles = useStore((s) => searchSessions ? s.titles : NO_TITLES)
-  const manualTitles = useStore((s) => searchSessions ? s.manualTitles : NO_TITLES)
+  const sessions = useStore((s) => needSessions ? s.sessions : NO_SESSIONS)
+  const titles = useStore((s) => needSessions ? s.titles : NO_TITLES)
+  const manualTitles = useStore((s) => needSessions ? s.manualTitles : NO_TITLES)
   const messages = useStore((s) => searchMessages ? s.messages : NO_MESSAGES)
   const running = useStore((s) => {
     if (!searchActions || !(s.session?.isAgentRunning || s.session?.isStreaming)) return false
@@ -411,18 +420,44 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate, onAfterClose }: 
   const archivedSessionItems = useMemo(() => searchArchived ? sessionItemsOf(true) : [], [searchArchived, sessionItemsOf])
   const owner = usePaletteFileOwner(parsed.mode)
   const fileSearch = usePaletteFileSearch(parsed.mode, trimmedTerm, owner)
+  const sessionSearch = usePaletteSessionSearch(isOpen, parsed.mode, trimmedTerm)
 
   const messageItems = useMemo<CommandItem[]>(() => {
-    return messages
-      .filter((message) => message.text.trim().length > 0)
-      .map((message) => ({
-        id: `message:${message.id}`,
-        group: 'message' as const,
-        label: `${roleLabel(message.role, text)}: ${messageSnippet(message.text)}`,
-        keywords: message.text.slice(0, 2000).toLowerCase(),
-        messageId: message.id
-      }))
-  }, [messages, text])
+    if (!searchMessages) return []
+    return limitCommandGroup(
+      buildCurrentSessionMessageItems(messages, trimmedTerm, (role) => roleLabel(role, text), CURRENT_MESSAGE_LIMIT),
+      'message',
+      CURRENT_MESSAGE_LIMIT
+    )
+  }, [searchMessages, messages, trimmedTerm, text])
+
+  const defaultRanked = useMemo<CommandItem[]>(() => {
+    if (parsed.mode !== 'default' || !trimmedTerm) return []
+    return limitCommands(
+      [...rankCommands([...actionItems, ...sessionItems], parsed.term), ...rankCommands(archivedSessionItems, parsed.term)],
+      SESSION_LIMIT
+    )
+  }, [parsed.mode, parsed.term, trimmedTerm, actionItems, sessionItems, archivedSessionItems])
+
+  const globalMessageItems = useMemo<CommandItem[]>(() => {
+    if (sessionSearch.hits.length === 0 || sessionSearch.query !== trimmedTerm) return []
+    const isMessageMode = parsed.mode === 'message'
+    const excludePaths = isMessageMode
+      ? (messageItems.length > 0 && viewPath ? [viewPath] : [])
+      : defaultRanked.flatMap((item) => (item.sessionPath ? [item.sessionPath] : []))
+    return buildGlobalSessionMessageItems({
+      hits: sessionSearch.hits,
+      sessions,
+      titles,
+      manualTitles,
+      query: trimmedTerm,
+      excludePaths,
+      limit: isMessageMode ? GLOBAL_MESSAGE_LIMIT_MODE : GLOBAL_MESSAGE_LIMIT_DEFAULT,
+      archivedLabel: text.archivedBadge,
+      matchesSuffix: text.messageMatchesSuffix,
+      fallbackTitle: (updatedAt) => new Date(updatedAt).toLocaleString(lang)
+    })
+  }, [sessionSearch.hits, sessionSearch.query, trimmedTerm, parsed.mode, messageItems.length, viewPath, defaultRanked, sessions, titles, manualTitles, text.archivedBadge, text.messageMatchesSuffix, lang])
 
   const helpItems = useMemo<CommandItem[]>(
     () => [
@@ -453,7 +488,7 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate, onAfterClose }: 
         return rankCommands(actionItems, parsed.term)
       case 'message':
         if (!trimmedTerm) return []
-        return limitCommandGroup(rankCommands(messageItems, parsed.term), 'message', MESSAGE_LIMIT)
+        return [...messageItems, ...globalMessageItems]
       case 'file':
       case 'content':
         return trimmedTerm ? fileSearch.items : []
@@ -463,10 +498,10 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate, onAfterClose }: 
         return rankCommands(helpItems, parsed.term)
       default: {
         if (!trimmedTerm) return [...commonCommands(actionItems), ...recentSessionCommands(sessionItems, viewPath)]
-        return limitCommands([...rankCommands([...actionItems, ...sessionItems], parsed.term), ...rankCommands(archivedSessionItems, parsed.term)], SESSION_LIMIT)
+        return [...defaultRanked, ...globalMessageItems]
       }
     }
-  }, [parsed.mode, parsed.term, trimmedTerm, actionItems, sessionItems, archivedSessionItems, messageItems, helpItems, fileSearch.items, shellItem, viewPath])
+  }, [parsed.mode, parsed.term, trimmedTerm, actionItems, sessionItems, defaultRanked, messageItems, globalMessageItems, helpItems, fileSearch.items, shellItem, viewPath])
 
   const groups = useMemo(() => groupCommands(visible, PALETTE_GROUP_ORDER), [visible])
   const options = useMemo(() => navigableCommands(visible), [visible])
@@ -649,12 +684,17 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate, onAfterClose }: 
         if (!item.sessionPath) return { ok: false, error: text.failed }
         const before = new Set(store.notices.map((notice) => notice.id))
         onNavigate?.('chat')
-        await store.switchSession(item.sessionPath)
+        const alreadyViewing = store.peekedPath === item.sessionPath || store.session?.sessionFile === item.sessionPath
+        if (!alreadyViewing) await store.switchSession(item.sessionPath)
         const after = useStore.getState()
         const addedError = after.notices.find((notice) => notice.type === 'error' && !before.has(notice.id))
         if (addedError) return { ok: false, error: addedError.text }
         if (after.peekedPath === item.sessionPath || after.session?.sessionFile === item.sessionPath) {
-          return { ok: true }
+          const matchedId = item.matchQuery ? findMatchingMessageId(after.messages, item.matchQuery) : null
+          return {
+            ok: true,
+            ...(matchedId ? { afterClose: () => { void useStore.getState().locateMessage(matchedId) } } : {})
+          }
         }
         return { ok: false, error: text.switchFailed }
       }
@@ -749,7 +789,7 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate, onAfterClose }: 
       <CommandSurfaceBody>
         <div ref={listRef} id="cmd-list" className="cmd-list" role="listbox" aria-label={text.paletteLabel}>
           {options.length === 0 ? (
-            <EmptyState size="sm" title={emptyTitle(parsed.mode, trimmedTerm, text, fileSearch, !!owner?.cwd, canRunShell)} data-testid="v3-command-empty" />
+            <EmptyState size="sm" title={emptyTitle(parsed.mode, trimmedTerm, text, fileSearch, sessionSearch, !!owner?.cwd, canRunShell)} data-testid="v3-command-empty" />
           ) : (
             groups.map((section) => (
               <div key={section.group} className="cmd-group" role="group" aria-label={groupLabel(section.group, text)}>
@@ -775,6 +815,7 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate, onAfterClose }: 
                       data-selected={active ? '' : undefined}
                       className="cmd-option"
                       icon={<ItemIcon size={16} />}
+                      description={item.description ? renderHighlightedSnippet(item.description, item.matchQuery) : undefined}
                       trailing={
                         aside || item.shortcut?.length ? (
                           <>
@@ -842,7 +883,32 @@ function roleLabel(role: string, text: ReturnType<typeof commandText>): string {
   return text.roleUser
 }
 
-function emptyTitle(mode: PaletteMode, term: string, text: ReturnType<typeof commandText>, search: PaletteFileSearch, hasProject: boolean, canRunShell: boolean): string {
+function renderHighlightedSnippet(snippet: string, query?: string): ReactElement {
+  const parts = query ? splitSnippet(snippet, query) : [{ text: snippet, hit: false }]
+  return (
+    <>
+      {parts.map((part, idx) =>
+        part.hit ? (
+          <mark key={idx} className="cmd-option__mark">
+            {part.text}
+          </mark>
+        ) : (
+          <span key={idx}>{part.text}</span>
+        )
+      )}
+    </>
+  )
+}
+
+function emptyTitle(
+  mode: PaletteMode,
+  term: string,
+  text: ReturnType<typeof commandText>,
+  search: PaletteFileSearch,
+  sessionSearch: PaletteSessionSearch,
+  hasProject: boolean,
+  canRunShell: boolean
+): string {
   if (mode === 'shell') return canRunShell ? text.shellHint : text.shellNoSession
   if (mode === 'file' || mode === 'content') {
     if (!hasProject) return text.fileNoProject
@@ -852,7 +918,13 @@ function emptyTitle(mode: PaletteMode, term: string, text: ReturnType<typeof com
     if (search.issue) return text.fileFailed
     return mode === 'file' ? text.fileEmpty : text.contentEmpty
   }
-  if (mode === 'message') return term ? text.messageEmpty : text.messageHint
+  if (mode === 'message') {
+    if (!term) return text.messageHint
+    if (sessionSearch.phase === 'searching') return text.messageSearching
+    if (sessionSearch.failed) return text.messageFailed
+    return text.messageEmpty
+  }
+  if (term && sessionSearch.phase === 'searching') return text.messageSearching
   return text.empty
 }
 
@@ -868,6 +940,8 @@ function groupLabel(group: CommandItem['group'], text: ReturnType<typeof command
       return text.groupSession
     case 'message':
       return text.groupMessage
+    case 'globalMessage':
+      return text.groupGlobalMessage
     case 'help':
       return text.groupHelp
     case 'file':
