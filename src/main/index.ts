@@ -11,7 +11,7 @@ import { disposeUsageStatsWorker, readUsageStatsOffThread } from './usage-stats-
 import { disposeSessionSearch } from './session-search'
 import { accountQuotaReport } from './account-quota'
 import { noteClaudeRuns } from './claude-usage'
-import { providerQuotaWithFallback } from './quota'
+import { providerQuota, providerQuotaWithFallback } from './quota'
 import { createQuotaCache, readTextHead, remoteJobsFor, remoteQuotaOf, remoteStopJob, remoteSubagentPatch, remoteUsageOf, remoteWorkflowControl, remoteWorkflowsFor } from './remote-activity'
 import { stopTerminalJob } from './terminal-job-stop'
 import { disposeGitReadHost } from './git-read-host'
@@ -3551,6 +3551,17 @@ app.whenReady().then(async () => {
       dir: YAN_DIR,
       load: async () => (await getSettings()).subscriptionSchedule,
       signedIn: providerUsesOAuth,
+      windows: async (provider) => (await providerQuota(provider)).windows,
+      notify: (provider) => {
+        if (!Notification.isSupported()) return
+        const label = provider === 'anthropic' ? 'Claude' : 'GPT'
+        attentionNotices.show({
+          key: `quota-reset:${provider}`,
+          title: pick(`${label} · 5 小时额度已刷新`, `${label} · 5-hour quota reset`),
+          body: pick('新的 5 小时额度已可用。', 'Your next 5-hour allowance is available.'),
+          icon: trayResources.iconPath()
+        })
+      },
       send: (model, signal) => completePluginText(model, 'Reply only with OK.', 'ping', signal)
     }).start()
     app.once('will-quit', stop)

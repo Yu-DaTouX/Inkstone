@@ -1,0 +1,39 @@
+.subscription-provider {
+  container-type: inline-size;
+}
+
+.subscription-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 36px;
+}
+
+.subscription-option > :last-child {
+  grid-column: 3;
+}
+
+.subscription-option .subscription-symbol {
+  transition: color var(--dur-2), rotate var(--dur-3) var(--ease-overshoot);
+}
+
+.subscription-option[data-on='true'] .subscription-symbol {
+  color: var(--foreground);
+}
+
+.subscription-option[data-on='true'][data-option='autoRenew'] .subscription-symbol {
+  rotate: 180deg;
+}
+
+@container (max-width: 285px) {
+  .subscription-option:has(input) > :first-child {
+    grid-column: 1 / 3;
+  }
+
+  .subscription-option [data-slot='input-control'] {
+    grid-area: 2 / 1 / 3 / 4;
+    margin-inline-start: 24px;
+    justify-self: start;
+  }
+}
