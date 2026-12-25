@@ -142,6 +142,35 @@ export function approvalSessionGrantable(request: { kind?: string; tool?: string
   return !approvalBindsCommand(request) || !!request.cwd?.trim()
 }
 
+const NON_PERSISTABLE_TEXT_RE = /(?:（删除）|删除|删库|凭据|密钥|账号|登录|口令|密码|强推|关机|自启动|credential|secret|token|password|api[_ -]?key|reset\s+--hard|push\s+--force|\brm\s+-[a-z]*r|\bdel\b|\bremove-item\b)/i
+
+/**
+ * 重启后仍允许保留的「同会话持久化授权」严格白名单：
+ * - 必须先满足 approvalSessionGrantable 且绑定明确 sessionId（无会话授权只驻内存）
+ * - 严格排除 delete / move / permission 放宽及任何涉及删除、凭据、密钥、账号、强推、关机等高危语义
+ */
+export function approvalPersistableForSession(request: {
+  kind?: string
+  tool?: string
+  title?: string
+  detail?: string
+  danger?: string
+  reasons?: readonly string[]
+  cwd?: string
+  rememberDirs?: readonly string[]
+  sessionId?: string
+  subagentId?: string
+  sessionGrant?: false
+}): boolean {
+  if (!request.sessionId?.trim()) return false
+  if (request.subagentId) return false
+  if (!approvalSessionGrantable(request)) return false
+  if (request.kind === 'delete' || request.kind === 'move' || request.kind === 'permission') return false
+  const haystack = [request.title, request.danger, ...(request.reasons ?? [])].filter(Boolean).join('\n')
+  if (NON_PERSISTABLE_TEXT_RE.test(haystack)) return false
+  return true
+}
+
 const HEADLINE_MAX = 80
 
 export function approvalHeadline(request: Pick<ApprovalRequest, 'kind' | 'title' | 'reasons'>): string {
