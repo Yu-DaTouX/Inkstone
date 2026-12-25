@@ -137,7 +137,7 @@ async function runShortcutsAndPalette() {
   assert.deepEqual(parsePaletteQuery('《新'), { mode: 'default', term: '《新' }, '其他中文标点不切模式')
 
   assert.deepEqual(COMMAND_GROUP_ORDER, ['action', 'session'], '旧默认顺序保持不变')
-  assert.deepEqual(PALETTE_GROUP_ORDER, ['common', 'recent', 'action', 'session', 'message', 'file', 'content', 'shell', 'help'], '面板渲染顺序')
+  assert.deepEqual(PALETTE_GROUP_ORDER, ['common', 'recent', 'action', 'session', 'message', 'globalMessage', 'file', 'content', 'shell', 'help'], '面板渲染顺序')
 
   assert.equal(messageSnippet('  hello\n  world  '), 'hello world', '压平空白')
   assert.equal(messageSnippet('abcdef', 4), 'abc…', '超长截断并加省略号')
