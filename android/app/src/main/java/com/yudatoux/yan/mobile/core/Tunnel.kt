@@ -1,0 +1,317 @@
+package com.yudatoux.yan.mobile.core
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import java.nio.ByteBuffer
+import java.nio.CharBuffer
+import java.nio.charset.CodingErrorAction
+import java.util.concurrent.TimeUnit
+
+@Serializable
+data class RelayConfig(val join: String? = null, val direct: List<String>? = null, val hostKey: String, val clientKey: String)
+
+class RelayException(message: String, val denied: Boolean = false) : Exception(message)
+
+class TunnelResponse(val status: Int, val headers: Map<String, String>, private val textBody: String?, private val rawBody: ByteArray?) {
+    val text: String get() = textBody ?: rawBody?.decodeToString().orEmpty()
+    val bytes: ByteArray get() = rawBody ?: textBody.orEmpty().toByteArray()
+}
+
+fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+
+private const val DISCONNECTED = "与电脑的连接断开了"
+private const val UPGRADE = "电脑和这台手机上的砚版本不一致：请把两边都更新到最新版，再在电脑上重新生成二维码配对"
+
+/** 电脑端 src/shared/remote-tunnel-client.ts 的 Kotlin 对应。全部状态只在 ctx（单线程）里读写 */
+class Tunnel(val config: RelayConfig, private val deviceName: String) {
+    private val ctx = Dispatchers.Default.limitedParallelism(1)
+    private val scope = CoroutineScope(SupervisorJob() + ctx)
+
+    private sealed interface Event {
+        data object Open : Event
+        class Text(val text: String) : Event
+        class Closed(val code: Int) : Event
+    }
+
+    private class Socket(url: String) : WebSocketListener() {
+        val events = Channel<Event>(Channel.UNLIMITED)
+        val ws: WebSocket = http.newWebSocket(Request.Builder().url(url).build(), this)
+        override fun onOpen(webSocket: WebSocket, response: Response) { events.trySend(Event.Open) }
+        override fun onMessage(webSocket: WebSocket, text: String) { events.trySend(Event.Text(text)) }
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null); events.trySend(Event.Closed(code)) }
+        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { events.trySend(Event.Closed(code)) }
+        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { events.trySend(Event.Closed(1006)) }
+    }
+
+    private class Pending(val onStart: ((Int) -> Unit)?, val onText: ((String) -> Unit)?) {
+        val done = CompletableDeferred<TunnelResponse>()
+        var status = 502
+        var headers = emptyMap<String, String>()
+        val texts = StringBuilder()
+        var bytes = ByteArray(0)
+        // 流式正文按字节来时，一个汉字可能被切在两块之间
+        private val decoder = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPLACE)
+        private var rest = ByteArray(0)
+        fun decode(chunk: ByteArray): String {
+            val input = ByteBuffer.wrap(rest + chunk)
+            val out = CharBuffer.allocate(input.remaining() + 1)
+            decoder.decode(input, out, false)
+            rest = ByteArray(input.remaining()).also(input::get)
+            return out.flip().toString()
+        }
+    }
+
+    private var socket: Socket? = null
+    private var channel: SealedChannel? = null
+    private var ready: Deferred<Unit>? = null
+    private var seq = 0
+    // 断开重连会让旧的握手作废；旧握手收尾时不能把新连接一起拆掉
+    private var generation = 0
+    private val pending = HashMap<String, Pending>()
+
+    @Volatile var via: String? = null
+        private set
+
+    /** 同时试所有内网地址，先连上的赢；2.5 秒没有就改走中继 */
+    private suspend fun openDirect(): Socket? {
+        val urls = config.direct.orEmpty()
+        if (urls.isEmpty()) return null
+        val winner = CompletableDeferred<Socket?>()
+        var left = urls.size
+        val sockets = urls.mapNotNull { runCatching { Socket(it) }.getOrNull() }
+        left -= urls.size - sockets.size
+        if (left == 0) return null
+        val jobs = sockets.map { s ->
+            scope.launch {
+                if (s.events.receive() is Event.Open) winner.complete(s)
+                else if (--left == 0) winner.complete(null)
+            }
+        }
+        val won = withTimeoutOrNull(2_500) { winner.await() }
+        jobs.forEach { it.cancel() }
+        sockets.forEach { if (it !== won) it.ws.cancel() }
+        return won
+    }
+
+    suspend fun connect(pairCode: String? = null) {
+        val attempt = withContext(ctx) {
+            ready ?: scope.async { open(pairCode) }.also { ready = it }
+        }
+        attempt.await()
+    }
+
+    private suspend fun open(pairCode: String?) {
+        val mine = ++generation
+        try {
+            withTimeout(18_000) {
+                val direct = openDirect()
+                if (generation != mine) { direct?.ws?.cancel(); throw RelayException(DISCONNECTED) }
+                val s = direct ?: config.join?.let(::Socket)
+                    ?: throw RelayException("连不上电脑：请确认手机与电脑在同一个 Tailscale / Radmin / 局域网，且电脑上的砚在运行")
+                socket = s
+                via = if (direct != null) "direct" else "relay"
+                if (direct == null) expectOpen(s)
+                handshake(s, pairCode)
+                scope.launch { read(s) }
+            }
+        } catch (error: Throwable) {
+            val shown = when (error) {
+                is RelayException -> error
+                is TimeoutCancellationException -> RelayException("连接电脑超时：请确认电脑上的砚在运行")
+                is CancellationException -> RelayException(DISCONNECTED)
+                else -> RelayException(error.message ?: "无法建立加密连接")
+            }
+            if (generation == mine) teardown(shown)
+            throw shown
+        }
+    }
+
+    private suspend fun expectOpen(s: Socket) {
+        when (val event = s.events.receive()) {
+            is Event.Open -> Unit
+            is Event.Closed -> throw closed(event.code, handshake = true)
+            is Event.Text -> throw RelayException("电脑的握手消息不对")
+        }
+    }
+
+    private suspend fun nextText(s: Socket): String = when (val event = s.events.receive()) {
+        is Event.Text -> event.text
+        is Event.Closed -> throw closed(event.code, handshake = true)
+        is Event.Open -> nextText(s)
+    }
+
+    private fun closed(code: Int, handshake: Boolean): RelayException = when {
+        handshake && (code == 4426 || code == 4400) -> RelayException(UPGRADE, denied = true)
+        code == 4004 -> RelayException("电脑不在线：请确认电脑开机、砚在运行并开启了中继接入")
+        handshake && code == 1006 -> RelayException("连不上中继服务器：请检查网络或中继地址")
+        else -> RelayException(DISCONNECTED)
+    }
+
+    private suspend fun handshake(s: Socket, pairCode: String?) {
+        val clientSecret = config.clientKey.fromB64u()
+        val ephSecret = Crypto.randomBytes(KEY_BYTES)
+        s.ws.send(buildJsonObject {
+            put("t", "hi"); put("v", RELAY_VERSION); put("x", 2)
+            put("c", Crypto.publicKey(clientSecret).b64u()); put("e", Crypto.publicKey(ephSecret).b64u())
+        }.toString())
+        val hi = AppJson.parseToJsonElement(nextText(s)).jsonObject
+        if (hi.str("t") == "upgrade") throw RelayException(UPGRADE, denied = true)
+        val hostEph = hi.str("e").takeIf { hi.str("t") == "hi" } ?: throw RelayException("电脑的握手消息不对")
+        val sealed = SealedChannel(Crypto.clientKeys(clientSecret, ephSecret, config.hostKey.fromB64u(), hostEph.fromB64u()))
+        s.ws.send(sealed.seal(buildJsonObject {
+            put("t", "auth"); put("name", deviceName); if (pairCode != null) put("pair", pairCode)
+        }.toString()))
+        val answer = AppJson.parseToJsonElement(sealed.open(nextText(s))).jsonObject
+        when (answer.str("t")) {
+            "welcome" -> channel = sealed
+            "denied" -> throw RelayException(answer.str("reason") ?: "电脑拒绝了连接", denied = true)
+            else -> throw RelayException("电脑的回应不对")
+        }
+    }
+
+    private suspend fun read(s: Socket) {
+        try {
+            for (event in s.events) {
+                if (socket !== s) return
+                when (event) {
+                    is Event.Text -> frame(AppJson.parseToJsonElement(channel!!.open(event.text)).jsonObject)
+                    is Event.Closed -> throw closed(event.code, handshake = false)
+                    is Event.Open -> Unit
+                }
+            }
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            if (socket === s) teardown(error as? RelayException ?: RelayException(error.message ?: DISCONNECTED))
+        }
+    }
+
+    private fun frame(msg: JsonObject) {
+        val id = msg.str("id") ?: return
+        val p = pending[id] ?: return
+        when (msg.str("t")) {
+            "res" -> {
+                p.status = (msg["status"] as? JsonPrimitive)?.intOrNull ?: 502
+                p.headers = (msg["headers"] as? JsonObject)?.mapValues { (it.value as? JsonPrimitive)?.contentOrNull.orEmpty() }.orEmpty()
+                p.onStart?.invoke(p.status)
+                if (pending[id] !== p || (msg["stream"] as? JsonPrimitive)?.contentOrNull == "true") return
+                pending.remove(id)
+                p.done.complete(TunnelResponse(p.status, p.headers, msg.str("text"), msg.str("body")?.fromB64()))
+            }
+            "chunk" -> {
+                val text = msg.str("text")
+                val data = msg.str("data")?.fromB64()
+                when {
+                    p.onText != null -> (text ?: data?.let(p::decode))?.takeIf { it.isNotEmpty() }?.let(p.onText)
+                    text != null -> p.texts.append(text)
+                    data != null -> p.bytes += data
+                }
+            }
+            "end" -> {
+                pending.remove(id)
+                val error = msg.str("error")
+                if (error != null) p.done.completeExceptionally(RelayException(error))
+                else p.done.complete(TunnelResponse(p.status, p.headers, if (p.bytes.isEmpty()) p.texts.toString() else null, p.bytes.takeIf { it.isNotEmpty() }))
+            }
+        }
+    }
+
+    private fun teardown(error: RelayException) {
+        generation++
+        val old = socket
+        socket = null
+        channel = null
+        ready = null
+        old?.ws?.cancel()
+        val waiting = pending.values.toList()
+        pending.clear()
+        waiting.forEach { it.done.completeExceptionally(error) }
+    }
+
+    /** 封帧和发送之间不能挂起：计数必须和发出的顺序一致 */
+    private suspend fun send(frame: JsonObject) {
+        connect()
+        withContext(ctx) {
+            val s = socket
+            val c = channel
+            if (s == null || c == null || !s.ws.send(c.seal(frame.toString()))) throw RelayException(DISCONNECTED)
+        }
+    }
+
+    private suspend fun abort(id: String) = withContext(NonCancellable + ctx) {
+        if (pending.remove(id) == null) return@withContext
+        val c = channel ?: return@withContext
+        socket?.ws?.send(c.seal(buildJsonObject { put("t", "abort"); put("id", id) }.toString()))
+    }
+
+    private suspend fun register(prefix: String, p: Pending): String = withContext(ctx) { "$prefix${++seq}".also { pending[it] = p } }
+
+    private fun JsonObjectBuilder.request(id: String, method: String, path: String, headers: Map<String, String>) {
+        put("t", "req"); put("id", id); put("method", method); put("path", path)
+        putJsonObject("headers") { headers.forEach { (k, v) -> put(k, v) } }
+    }
+
+    suspend fun request(method: String, path: String, headers: Map<String, String>, body: String? = null, timeoutMs: Long = 20_000): TunnelResponse {
+        val p = Pending(null, null)
+        val id = register("w", p)
+        try {
+            return withTimeout(timeoutMs) {
+                send(buildJsonObject { request(id, method, path, headers); if (body != null) put("text", body) })
+                p.done.await()
+            }
+        } catch (error: TimeoutCancellationException) {
+            throw RelayException("请求超时：请确认电脑上的砚在运行")
+        } finally {
+            abort(id)
+        }
+    }
+
+    /** 一直挂起到流结束；取消协程就是停止订阅。回调都在隧道线程里按序触发 */
+    suspend fun stream(path: String, headers: Map<String, String>, onStart: (Int) -> Unit, onText: (String) -> Unit) {
+        val p = Pending(onStart, onText)
+        val id = register("s", p)
+        try {
+            send(buildJsonObject { request(id, "GET", path, headers) })
+            p.done.await()
+        } finally {
+            abort(id)
+        }
+    }
+
+    fun reset() { scope.launch { teardown(RelayException(DISCONNECTED)) } }
+
+    companion object {
+        // 心跳由电脑端每 25 秒发一次；手机侧按「多久没动静」判断断线，不另设 ping
+        private val http = OkHttpClient.Builder().connectTimeout(12, TimeUnit.SECONDS).readTimeout(0, TimeUnit.SECONDS).build()
+        private val shared = HashMap<RelayConfig, Tunnel>()
+
+        @Synchronized fun of(config: RelayConfig, deviceName: String): Tunnel = shared.getOrPut(config) { Tunnel(config, deviceName) }
+        @Synchronized fun drop(config: RelayConfig) { shared.remove(config)?.reset() }
+    }
+}

@@ -1,0 +1,484 @@
+package com.yudatoux.yan.mobile
+
+import android.app.Application
+import android.os.Build
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.yudatoux.yan.mobile.core.*
+import com.yudatoux.yan.mobile.data.LegacyPairing
+import com.yudatoux.yan.mobile.data.Store
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.put
+
+data class Draft(val text: String = "", val images: List<ImageInput> = emptyList(), val sending: Boolean = false)
+
+/** 整个 App 的状态，进程内只有一份：界面和后台保持连接的服务看的是同一个。全部在主线程读写 */
+class AppModel(private val app: Application) {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val store = Store(app)
+
+    var booting by mutableStateOf(true); private set
+    var connections by mutableStateOf(emptyList<Connection>()); private set
+    var client by mutableStateOf<RemoteClient?>(null); private set
+    var link by mutableStateOf(Link.Connecting); private set
+    var stalled by mutableStateOf(false); private set
+    var unauthorized by mutableStateOf(false); private set
+    var error by mutableStateOf("")
+    var pairing by mutableStateOf(false)
+
+    var sessions by mutableStateOf(emptyList<SessionItem>()); private set
+    var projects by mutableStateOf(emptyList<Project>()); private set
+    var runners by mutableStateOf(emptyList<Runner>()); private set
+    var questions by mutableStateOf(emptyList<Question>()); private set
+    var sessionId by mutableStateOf<String?>(null); private set
+    var history by mutableStateOf(HistoryPage()); private set
+    var loadingHistory by mutableStateOf(false); private set
+    var loadingMore by mutableStateOf(false); private set
+    var sessionState by mutableStateOf<SessionState?>(null); private set
+    var queue by mutableStateOf<Queue?>(null); private set
+    var models by mutableStateOf(ModelsInfo()); private set
+    var changing by mutableStateOf(false); private set
+    var compacting by mutableStateOf<String?>(null); private set
+    val drafts = mutableStateMapOf<String, Draft>()
+
+    var theme by mutableStateOf(store.theme); private set
+    var grouped by mutableStateOf(store.grouped); private set
+    var keepAlive by mutableStateOf(store.keepAlive); private set
+    /** 双栏时左栏宽度（dp）；null 是没拖过，按屏宽取默认 */
+    var sideWidth by mutableStateOf(store.sideWidth); private set
+    fun dragSide(value: Float) { sideWidth = value }
+    fun saveSide(value: Float?) { sideWidth = value; store.sideWidth = value }
+    var foreground = false; private set
+
+    private var stream: EventStream? = null
+    private val refresh = Refresh()
+    private var questionVersion = 0
+    private var pendingRead: Job? = null
+    private var stallTimer: Job? = null
+    private var known: Set<String>? = null
+
+    val connection get() = client?.connection
+    val session get() = sessions.find { it.id == sessionId }
+    val runner get() = runners.find { it.sessionId == sessionId && it.running }
+    val running get() = runner != null || sessionState?.isStreaming == true || sessionState?.isAgentRunning == true
+    val here get() = questions.filter { it.sessionId == null || it.sessionId == sessionId }
+    val elsewhere get() = questions.filter { it.sessionId != null && it.sessionId != sessionId }
+
+    fun projectName(s: SessionItem?): String = s?.projectId?.let { id -> projects.find { it.id == id }?.name?.ifBlank { null } } ?: s?.cwdName.orEmpty()
+
+    fun boot() {
+        scope.launch {
+            connections = withContext(Dispatchers.IO) { store.loadConnections() }
+            if (LegacyPairing.needed(app, store)) {
+                val found = LegacyPairing.read(app)
+                // 读超时（found == null）下次启动再试
+                if (found != null) {
+                    if (connections.isEmpty() && found.connections.isNotEmpty()) {
+                        withContext(Dispatchers.IO) { store.saveConnections(found.connections) }
+                        connections = found.connections
+                        store.activeId = found.activeId
+                        found.theme?.let(::changeTheme)
+                    }
+                    store.legacyStep = 1
+                }
+            }
+            open(connections.find { it.id == store.activeId } ?: connections.firstOrNull())
+            wanted?.let(::openSession)
+            wanted = null
+            booting = false
+        }
+    }
+
+    // ---------- 连接 ----------
+
+    private fun open(next: Connection?) {
+        stream?.stop()
+        refresh.reset()
+        val old = client?.connection
+        if (old != null && old.id != next?.id) Tunnel.drop(old.relay)
+        sessions = emptyList(); projects = emptyList(); runners = emptyList(); questions = emptyList(); known = null
+        unauthorized = false; error = ""; link = Link.Connecting
+        client = next?.let(::RemoteClient)
+        setSession(null)
+        Notifier.clear(app)
+        val c = client ?: return KeepAliveService.sync(app, this)
+        stream = EventStream(c, scope, ::onEvent, onResync = { refresh.reset(); loadSnapshot() }, onLink = ::onLink, onUnauthorized = { unauthorized = true }).also { it.start() }
+        watchStall()
+        loadSnapshot()
+        KeepAliveService.sync(app, this)
+    }
+
+    private fun onLink(next: Link) {
+        val was = link
+        link = next
+        if (next == Link.Open) { stalled = false; stallTimer?.cancel(); unauthorized = false; if (error.isNotEmpty() || sessions.isEmpty()) loadSnapshot() }
+        else if (was == Link.Open) watchStall()
+        KeepAliveService.sync(app, this)
+    }
+
+    private fun watchStall() {
+        stallTimer?.cancel()
+        stalled = false
+        stallTimer = scope.launch { delay(20_000); if (link != Link.Open) stalled = true }
+    }
+
+    fun switchTo(id: String) { store.activeId = id; open(connections.find { it.id == id }) }
+    fun retry() { stream?.wake(force = link != Link.Open); loadSnapshot() }
+    fun onNetworkChanged() { stream?.wake(force = true) }
+
+    fun onForeground(on: Boolean) {
+        foreground = on
+        if (!on) return
+        Notifier.clear(app)
+        stream?.wake()
+        if (client != null) loadSnapshot()
+        KeepAliveService.sync(app, this)
+    }
+
+    suspend fun finishPairing(target: Pairing, name: String) {
+        val made = pair(target, name)
+        val next = listOf(made) + connections.filter { it.id != made.id && it.relay.hostKey != made.relay.hostKey }
+        withContext(Dispatchers.IO) { store.saveConnections(next) }
+        connections = next
+        store.activeId = made.id
+        pairing = false
+        open(made)
+    }
+
+    suspend fun unpair() {
+        val c = client ?: return
+        withTimeoutOrNull(6_000) { runCatching { c.revokeSelf() } }
+        val next = connections.filter { it.id != c.connection.id }
+        withContext(Dispatchers.IO) { store.saveConnections(next) }
+        connections = next
+        store.activeId = next.firstOrNull()?.id
+        open(next.firstOrNull())
+    }
+
+    fun changeTheme(value: String) { theme = value; store.theme = value }
+    fun changeGrouped(value: Boolean) { grouped = value; store.grouped = value }
+    fun changeKeepAlive(value: Boolean) { keepAlive = value; store.keepAlive = value; KeepAliveService.sync(app, this) }
+
+    // ---------- 读取 ----------
+
+    private fun current(c: RemoteClient, sid: String? = null) = client === c && (sid == null || sessionId == sid)
+
+    /** 重连后第一次读可能正好撞上旧连接作废，只读操作允许再试一次；写操作绝不在这里重试 */
+    private suspend fun <T> readTwice(c: RemoteClient, read: suspend () -> T): T = try {
+        read()
+    } catch (first: RemoteException) {
+        if (first.status != 0 || !current(c)) throw first
+        delay(500)
+        read()
+    }
+
+    private fun fail(c: RemoteClient, cause: Throwable) {
+        if (cause is CancellationException) throw cause
+        // 断线时横幅已经在说重连，不再叠一条同样意思的错误
+        if (current(c) && !((cause as? RemoteException)?.status == 0 && link != Link.Open)) error = cause.message ?: cause.toString()
+    }
+
+    fun loadSnapshot(prefer: String? = null) {
+        val c = client ?: return
+        val finish = refresh.beginSnapshot()
+        val selected = sessionId
+        val version = questionVersion
+        scope.launch {
+            try {
+                val snap = readTwice(c) { c.snapshot() }
+                val events = finish() ?: return@launch
+                if (!current(c)) return@launch
+                sessions = snap.sessions; projects = snap.projects; runners = snap.agent?.runners.orEmpty()
+                events.forEach(::apply)
+                if (version == questionVersion) { if (snap.questions != null) updateQuestions(snap.questions) else loadQuestions() }
+                error = ""
+                if (selected != sessionId) return@launch
+                val target = prefer ?: sessionId ?: snap.agent?.activeSessionId ?: snap.sessions.firstOrNull { it.archivedAt == null }?.id
+                if (target != null && target != sessionId) setSession(target) else if (target != null) loadHistory(target)
+            } catch (cause: Exception) {
+                if (finish() != null) fail(c, cause)
+            }
+        }
+    }
+
+    fun loadQuestions() {
+        val c = client ?: return
+        val version = ++questionVersion
+        scope.launch {
+            val next = try { c.questions().questions } catch (_: RemoteException) { return@launch }
+            if (current(c) && version == questionVersion) updateQuestions(next)
+        }
+    }
+
+    private fun updateQuestions(next: List<Question>) {
+        questions = next
+        val ids = next.map { it.id }.toSet()
+        val seen = known
+        known = ids
+        if (seen != null && !foreground) next.filter { it.id !in seen }.forEach { Notifier.ask(app, it, sessions.find { s -> s.id == it.sessionId }?.label) }
+        seen?.minus(ids)?.forEach { Notifier.cancel(app, it) }
+    }
+
+    fun setSession(id: String?) {
+        if (id == sessionId && id != null) return
+        sessionId = id
+        pendingRead?.cancel()
+        history = HistoryPage(); sessionState = null; queue = null; models = ModelsInfo(); changing = false; loadingMore = false; loadingHistory = false
+        if (id != null) loadHistory(id)
+    }
+
+    fun openSession(id: String) {
+        setSession(id)
+        val c = client ?: return
+        scope.launch { try { c.select(id) } catch (_: RemoteException) { } }
+    }
+
+    /** 每从通知点进来一次加一，界面据此回到聊天页 */
+    var noticeOpened by mutableStateOf(0); private set
+    fun openFromNotice(id: String) {
+        noticeOpened++
+        if (client != null) openSession(id) else wanted = id
+    }
+    private var wanted: String? = null
+
+    private fun loadHistory(sid: String, tailOnly: Boolean = false) {
+        val c = client ?: return
+        val finish = refresh.beginHistory(sid)
+        if (history.messages.isEmpty()) loadingHistory = true
+        scope.launch {
+            try {
+                val page = readTwice(c) { c.history(sid, if (tailOnly) 8 else 150) }
+                val events = finish(page.messageSeq) ?: return@launch
+                if (!current(c, sid)) return@launch
+                history = mergeTail(history, page)
+                sessionState = page.state
+                queue = page.queue
+                loadingHistory = false
+                events.forEach(::apply)
+                if (!tailOnly) loadModels(sid)
+            } catch (cause: Exception) {
+                if (finish(null) != null && current(c, sid)) { loadingHistory = false; fail(c, cause) }
+            }
+        }
+    }
+
+    fun loadEarlier() {
+        val c = client ?: return
+        val sid = sessionId ?: return
+        val before = history.nextBefore ?: return
+        if (loadingMore) return
+        loadingMore = true
+        scope.launch {
+            try {
+                val page = c.history(sid, 150, before)
+                if (current(c, sid) && history.nextBefore == before) history = HistoryPage(page.messages + history.messages, hasMore = page.hasMore, nextBefore = page.nextBefore)
+            } catch (cause: Exception) { fail(c, cause) } finally { if (current(c, sid)) loadingMore = false }
+        }
+    }
+
+    private suspend fun readModels(c: RemoteClient, sid: String) {
+        try {
+            val next = c.models(sid)
+            if (current(c, sid)) models = next
+        } catch (cause: Exception) { if (current(c, sid)) fail(c, cause) }
+    }
+    private fun loadModels(sid: String) { val c = client ?: return; scope.launch { readModels(c, sid) } }
+
+    // ---------- 实时事件 ----------
+
+    private fun onEvent(event: Envelope) {
+        val sid = event.sessionId ?: sessionId
+        val accepted = refresh.accept(event, sid) {
+            if (sid != null && sid == sessionId && pendingRead?.isActive != true) pendingRead = scope.launch {
+                delay(500)
+                while (refresh.reading(sid)) delay(500)
+                if (sid == sessionId) loadHistory(sid, tailOnly = true)
+            }
+        }
+        if (!accepted) return
+        when (event.channel) {
+            "approval", "ui-request", "approval-close", "ui-resolved" -> loadQuestions()
+            "turn-settled", "agent-error" -> {
+                if (sid != null && sid == sessionId) loadHistory(sid)
+                if (!foreground && sid != null) Notifier.done(app, sid, sessions.find { it.id == sid }?.label, failed = event.channel == "agent-error")
+            }
+            else -> apply(event)
+        }
+    }
+
+    private fun edit(id: String, change: (Message) -> Message) {
+        // 实时事件几乎都落在最后几条上，从尾部找
+        val at = history.messages.indexOfLast { it.id == id }
+        if (at >= 0) history = history.copy(messages = history.messages.toMutableList().also { it[at] = change(it[at]) })
+    }
+
+    private inline fun <reified T> decode(json: kotlinx.serialization.json.JsonElement?): T? =
+        json?.let { runCatching { AppJson.decodeFromJsonElement<T>(it) }.getOrNull() }
+
+    private fun apply(event: Envelope) {
+        val here = event.sessionId.let { it == null || it == sessionId }
+        val p = event.body
+        when (event.channel) {
+            "msg-add" -> if (here) decode<Message>(p)?.let { m -> if (history.messages.none { it.id == m.id }) history = history.copy(messages = history.messages + m) }
+            "msg-update" -> if (here && p != null) {
+                val patch = p["patch"] as? JsonObject ?: return
+                edit(p.str("id") ?: return) { m ->
+                    m.copy(
+                        text = patch.str("textDelta")?.let { m.text.orEmpty() + it } ?: patch.str("text") ?: m.text,
+                        thinking = patch.str("thinkingDelta")?.let { m.thinking.orEmpty() + it } ?: patch.str("thinking") ?: m.thinking,
+                        isError = (patch["isError"] as? JsonPrimitive)?.booleanOrNull ?: m.isError,
+                        error = if ("error" in patch) patch.str("error") else m.error,
+                        errorMessage = patch.str("errorMessage") ?: m.errorMessage,
+                        elapsedMs = (patch["elapsedMs"] as? JsonPrimitive)?.doubleOrNull ?: m.elapsedMs,
+                        model = patch.str("model") ?: m.model,
+                        artifacts = decode<List<Artifact>>(patch["artifacts"]) ?: m.artifacts
+                    )
+                }
+            }
+            "tool" -> if (here && p != null) {
+                val call = decode<ToolCall>(p["call"]) ?: return
+                val delta = p.str("outputDelta")
+                edit(p.str("msgId") ?: return) { m ->
+                    val list = m.toolCalls.orEmpty().toMutableList()
+                    val at = list.indexOfFirst { it.id == call.id }
+                    if (at < 0) list += call.copy(output = (call.output.orEmpty() + delta.orEmpty()).ifEmpty { null })
+                    else {
+                        val old = list[at]
+                        list[at] = call.copy(
+                            name = call.name.ifEmpty { old.name }, args = call.args ?: old.args, summary = call.summary ?: old.summary, startedAt = call.startedAt ?: old.startedAt,
+                            endedAt = call.endedAt ?: old.endedAt, status = call.status ?: old.status, imageIndexes = call.imageIndexes ?: old.imageIndexes, images = call.images ?: old.images,
+                            output = if (delta != null) old.output.orEmpty() + delta else call.output ?: old.output
+                        )
+                    }
+                    m.copy(toolCalls = list)
+                }
+            }
+            "state" -> if (here) decode<SessionState>(p)?.let { next ->
+                sessionState = next
+                val model = next.model
+                val changed = model != null && model.key != models.current?.key
+                models = models.copy(
+                    current = model ?: models.current, pending = next.pendingModelChange.let { it != null && it.toString() != "false" && it.toString() != "null" },
+                    thinking = Thinking(next.thinkingLevel ?: models.thinking?.level.orEmpty(), next.availableThinkingLevels ?: models.thinking?.levels.orEmpty())
+                )
+                if (changed) sessionId?.let(::loadModels)
+            }
+            "queue" -> if (here) queue = decode<Queue>(p)
+            "runners" -> decode<List<Runner>>(event.payload as? JsonArray ?: p?.get("runners"))?.let { runners = it }
+            "session-title" -> {
+                val id = event.sessionId ?: return
+                val title = p?.str("title")?.ifEmpty { null } ?: return
+                sessions = sessions.map { if (it.id == id) it.copy(title = title) else it }
+            }
+        }
+    }
+
+    // ---------- 操作 ----------
+
+    /** 跑一个写操作；失败落到顶部横幅 */
+    fun act(then: (() -> Unit)? = null, run: suspend (RemoteClient) -> Unit) {
+        val c = client ?: return
+        error = ""
+        scope.launch { try { run(c); if (current(c)) then?.invoke() } catch (cause: Exception) { fail(c, cause) } }
+    }
+
+    fun newSession(projectId: String?) = act { c -> val id = c.newSession(projectId); if (current(c)) loadSnapshot(id) }
+    fun pin(id: String, on: Boolean) = act(::loadSnapshot0) { it.pin(id, on) }
+    fun archive(id: String, on: Boolean) = act(::loadSnapshot0) { it.archive(id, on) }
+    fun delete(id: String) = act({ if (sessionId == id) setSession(null); loadSnapshot() }) { it.delete(id) }
+    private fun loadSnapshot0() = loadSnapshot()
+    suspend fun rename(id: String, name: String) { val c = client ?: return; c.rename(id, name); sessions = sessions.map { if (it.id == id) it.copy(title = name) else it }; loadSnapshot() }
+
+    fun compact(id: String) {
+        if (compacting != null) return
+        compacting = id
+        val c = client
+        act { try { it.compact(id); if (c != null && current(c, id)) loadHistory(id) } finally { compacting = null } }
+    }
+
+    fun abort() { val r = runner ?: return; act { it.abort(r.runId, r.taskId) } }
+    fun queueOp(op: String, item: QueueItem) { val sid = sessionId ?: return; act { it.queueOp(sid, op, item) } }
+
+    fun change(run: suspend (RemoteClient, String) -> Unit) {
+        val c = client ?: return
+        val sid = sessionId ?: return
+        if (changing) return
+        changing = true
+        error = ""
+        scope.launch {
+            try { run(c, sid) } catch (cause: Exception) { if (current(c, sid)) fail(c, cause) } finally {
+                withContext(NonCancellable) { if (current(c, sid)) { readModels(c, sid); if (current(c, sid)) changing = false } }
+            }
+        }
+    }
+
+    val answerTarget get() = here.firstOrNull { it.answersInComposer }
+    fun draftKey(sid: String? = sessionId) = "$sid|${if (sid == sessionId) answerTarget?.id.orEmpty() else ""}"
+
+    fun send(mode: String?) {
+        val c = client ?: return
+        val target = answerTarget
+        var key = draftKey()
+        val sent = drafts[key] ?: return
+        if (sent.sending || (sent.text.isBlank() && sent.images.isEmpty())) return
+        drafts[key] = sent.copy(sending = true)
+        error = ""
+        scope.launch {
+            var ok = false
+            try {
+                if (target != null) {
+                    c.answer(target, buildJsonObject { put("value", sent.text.trim()) })
+                    settle(c, target)
+                } else {
+                    val from = sessionId
+                    val sid = from ?: c.newSession(null)?.also { id ->
+                        // 会话先建好了：草稿搬过去，这样发送失败时原文和图片还在
+                        drafts.remove(key); key = "$id|"; drafts[key] = sent.copy(sending = true)
+                        if (current(c) && sessionId == null) setSession(id)
+                    } ?: throw RemoteException(409, "没有可用的会话")
+                    c.send(sid, sent.text, sent.images, mode, runners.find { it.sessionId == sid && it.running }?.taskId)
+                    if (current(c)) loadSnapshot()
+                }
+                ok = true
+            } catch (cause: Exception) { fail(c, cause) } finally {
+                val now = drafts[key]
+                if (now != null) drafts[key] = if (ok) Draft(if (now.text == sent.text) "" else now.text, now.images - sent.images.toSet()) else now.copy(sending = false)
+            }
+        }
+    }
+
+    private fun settle(c: RemoteClient, q: Question) {
+        if (!current(c)) return
+        updateQuestions(questions.filter { it.id != q.id })
+        loadQuestions()
+    }
+
+    /** 回答一条审批或提问；失败抛出，由卡片就地显示 */
+    suspend fun reply(q: Question, run: suspend (RemoteClient) -> Unit) {
+        val c = client ?: return
+        try { run(c) } catch (cause: Exception) { if (cause !is CancellationException) loadQuestions(); throw cause }
+        settle(c, q)
+    }
+
+    companion object {
+        fun deviceName(): String = listOf(Build.MANUFACTURER.replaceFirstChar(Char::uppercase), Build.MODEL).distinct().joinToString(" ").take(60)
+    }
+}

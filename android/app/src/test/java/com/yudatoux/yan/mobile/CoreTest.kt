@@ -1,0 +1,72 @@
+package com.yudatoux.yan.mobile
+
+import com.yudatoux.yan.mobile.core.*
+import com.yudatoux.yan.mobile.ui.splitPatch
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class CoreTest {
+    private val v = AppJson.parseToJsonElement(javaClass.getResource("/relay-vector.json")!!.readText()).jsonObject
+    private fun frames(key: String) = (v[key] as JsonArray).map { (it as JsonPrimitive).content }
+    private fun channel() = SealedChannel(Crypto.clientKeys(v.str("clientSecret")!!.fromB64u(), v.str("ephSecret")!!.fromB64u(), v.str("host")!!.fromB64u(), v.str("hostEph")!!.fromB64u()))
+
+    // 向量由 scripts/test-android-relay-vector.mjs 用电脑端实现生成
+    @Test fun `加密帧和电脑端逐字节一致`() {
+        val c = channel()
+        assertEquals(frames("clientFrames"), listOf("""{"t":"auth","name":"手机"}""", """{"t":"abort","id":"w1"}""").map(c::seal))
+        assertEquals(listOf("""{"t":"welcome"}""", """{"t":"chunk","text":"你好"}"""), frames("serverFrames").map(c::open))
+        assertEquals(v.str("fingerprint"), Crypto.fingerprint(v.str("host")!!))
+    }
+
+    @Test fun `重放乱序和改过的帧都拒收`() {
+        val (first, second) = frames("serverFrames")
+        assertThrows(Exception::class.java) { channel().open(second) }
+        channel().run { open(first); assertThrows(Exception::class.java) { open(first) } }
+        val raw = first.substring(2).fromB64u().also { it[12] = (it[12] + 1).toByte() }
+        assertThrows(Exception::class.java) { channel().open("x." + raw.b64u()) }
+    }
+
+    @Test fun `全零公钥拒绝`() { assertThrows(Exception::class.java) { Crypto.clientKeys(ByteArray(32) { 1 }, ByteArray(32) { 2 }, ByteArray(32), ByteArray(32)) } }
+
+    private fun link(extra: String = "") = "https://x.example/r/#p=" + """{"v":2,"k":"yan","m":"phone","d":["ws://100.64.0.2:37892/remote/v1/tunnel","file:///etc"],"s":"${v.str("host")}","c":"R","y":"C","n":"书房"$extra}""".toByteArray().b64u()
+
+    @Test fun `配对链接`() {
+        val p = parsePairing(link())!!
+        assertEquals("书房", p.computerName)
+        assertEquals(listOf("ws://100.64.0.2:37892/remote/v1/tunnel"), p.config.direct)
+        assertNotNull(parsePairing(link(""","f":"${v.str("fingerprint")}"""")))
+        assertNull("指纹和公钥对不上", parsePairing(link(""","f":"0000-0000-0000-0000"""")))
+        assertNull(parsePairing("https://example.com"))
+    }
+
+    private fun page(vararg ids: String, more: Boolean) = HistoryPage(ids.map { Message(it) }, hasMore = more, nextBefore = ids.first())
+
+    @Test fun `补读尾部不丢已翻出来的旧消息`() {
+        val merged = mergeTail(page("a", "b", "c", more = false), page("b", "c", "d", more = true))
+        assertEquals(listOf("a", "b", "c", "d"), merged.messages.map { it.id })
+        assertFalse(merged.hasMore)
+        assertEquals("接不上就整页换掉", listOf("x", "y"), mergeTail(page("a", more = false), page("x", "y", more = true)).messages.map { it.id })
+    }
+
+    private fun event(seq: Long, channel: String, payload: String) = AppJson.decodeFromString<Envelope>("""{"seq":$seq,"channel":"$channel","payload":$payload,"runtime":{"sessionId":"s"}}""")
+
+    @Test fun `读历史期间的事件只补没包含的`() {
+        val r = Refresh()
+        val finish = r.beginHistory("s")
+        listOf(4L, 6L).forEach { assertTrue(r.accept(event(it, "msg-update", """{"id":"m","patch":{"textDelta":"x"}}"""), "s") {}) }
+        assertEquals(listOf(6L), finish(5)!!.map { it.seq })
+        assertFalse("已包含在历史里的迟到事件", r.accept(event(5, "msg-update", """{"id":"m","patch":{}}"""), "s") {})
+        var reread = false
+        assertFalse(r.accept(event(7, "msg-add", """{"sessionId":"s"}"""), "s") { reread = true })
+        assertTrue("不带正文的通知触发重读", reread)
+    }
+
+    @Test fun `拆分补丁`() {
+        val files = splitPatch("diff --git a/a.sql b/a.sql\r\n--- a/a.sql\r\n+++ b/a.sql\r\n@@ -1 +1 @@\r\n--- 旧注释\r\n+++ 新内容\r\n\\ No newline at end of file\r\ndiff --git a/图 片.png b/图 片.png\r\nBinary files a/x and b/x differ\r\n")
+        assertEquals(listOf("a.sql", "图 片.png"), files.map { it.path })
+        assertEquals(1 to 1, files[0].added to files[0].removed)
+    }
+}

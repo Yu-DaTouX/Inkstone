@@ -1,0 +1,284 @@
+package com.yudatoux.yan.mobile.ui
+
+import android.graphics.BitmapFactory
+import android.util.LruCache
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.yudatoux.yan.mobile.AppModel
+import com.yudatoux.yan.mobile.core.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private sealed interface Step { class Think(val text: String) : Step; class Tool(val messageId: String, val call: ToolCall) : Step }
+private sealed interface Item {
+    val key: String
+    class User(val m: Message) : Item { override val key get() = "u:${m.id}" }
+    class Body(val m: Message) : Item { override val key get() = "b:${m.id}" }
+    class Work(val id: String, val steps: List<Step>, val live: Boolean) : Item { override val key get() = "w:$id" }
+    class End(val m: Message, val text: String, val model: String) : Item { override val key get() = "e:${m.id}" }
+    class Shell(val m: Message) : Item { override val key get() = "s:${m.id}" }
+    class Info(val m: Message) : Item { override val key get() = "i:${m.id}" }
+}
+
+/** 一轮回复里的思考和工具收成一条，正文按出现顺序留在外面 */
+private fun arrange(messages: List<Message>, running: Boolean, models: List<Model>): List<Item> {
+    val out = ArrayList<Item>()
+    var steps = ArrayList<Step>()
+    var stepId = ""
+    var last: Message? = null
+    val said = StringBuilder()
+    var modelName = ""
+    fun flush(live: Boolean = false) { if (steps.isNotEmpty()) { out += Item.Work(stepId, steps, live); steps = ArrayList() } }
+    fun end(live: Boolean) {
+        flush(live)
+        last?.let { if (!live) out += Item.End(it, said.toString().trim(), modelName) }
+        last = null; said.clear(); modelName = ""
+    }
+    for (m in messages) when (m.role) {
+        "assistant", "toolResult" -> {
+            last = m
+            m.model?.trim()?.ifEmpty { null }?.let { id -> modelName = models.find { it.key == id || (it.id == id && (m.provider == null || m.provider == it.provider)) }?.label ?: id }
+            if (!m.thinking.isNullOrBlank()) { if (steps.isEmpty()) stepId = m.id; steps += Step.Think(m.thinking.trim()) }
+            if (!m.text.isNullOrBlank() || m.failure != null || !m.images.isNullOrEmpty() || !m.artifacts.isNullOrEmpty()) { flush(); out += Item.Body(m); if (!m.text.isNullOrBlank()) said.append(m.text.trim()).append("\n\n") }
+            m.toolCalls.orEmpty().forEach { if (steps.isEmpty()) stepId = "${m.id}/${it.id}"; steps += Step.Tool(m.id, it) }
+        }
+        else -> { end(false); out += when { m.role == "user" -> Item.User(m); m.bash != null -> Item.Shell(m); else -> Item.Info(m) } }
+    }
+    end(running)
+    return out
+}
+
+/** 阅读位置。放在页面外层：横竖屏切换会换一套布局，从成果页返回会重建聊天页，都不该丢位置 */
+class ChatScroll { val list = LazyListState(); var follow by mutableStateOf(true) }
+
+@Composable
+fun MessageList(model: AppModel, scroll: ChatScroll, modifier: Modifier, onArtifact: (Artifact) -> Unit) {
+    val sid = model.sessionId
+    val messages = model.history.messages
+    val rows = remember(messages, model.running, model.models.models) { arrange(messages, model.running, model.models.models) }
+    val list = scroll.list
+    val scope = rememberCoroutineScope()
+    var viewing by remember { mutableStateOf<ImageBitmap?>(null) }
+
+    // 手指一拖就停止跟随，停在底部附近再恢复；键盘弹出、审批卡出现、新内容到达都会改变布局，一律重新贴底
+    LaunchedEffect(list) { list.interactionSource.interactions.filterIsInstance<DragInteraction.Start>().collect { scroll.follow = false } }
+    LaunchedEffect(list) { snapshotFlow { !list.isScrollInProgress && !list.canScrollForward }.collect { if (it) scroll.follow = true } }
+    LaunchedEffect(list) {
+        snapshotFlow { Triple(scroll.follow, list.layoutInfo.viewportSize, list.layoutInfo.visibleItemsInfo.lastOrNull()?.let { it.index to it.size } to list.layoutInfo.totalItemsCount) }
+            .collect { (on, _, end) -> if (on && list.canScrollForward) list.scrollToItem((end.second - 1).coerceAtLeast(0), Int.MAX_VALUE / 2) }
+    }
+    // 往前翻出来的消息插在最上面：如果当时正停在顶上，把位置挪回原来那条
+    val firstKey = rows.firstOrNull()?.key
+    var knownFirst by remember(sid) { mutableStateOf(firstKey) }
+    LaunchedEffect(firstKey) {
+        val at = rows.indexOfFirst { it.key == knownFirst }
+        if (at > 0 && !scroll.follow && list.firstVisibleItemIndex == 0) list.scrollToItem(at)
+        knownFirst = firstKey
+    }
+
+    Box(modifier) {
+        when {
+            messages.isEmpty() && model.loadingHistory -> Box(Modifier.fillMaxSize(), Alignment.Center) { Spinner(22.dp) }
+            messages.isEmpty() -> Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+                Text("要做什么？", style = T.title); Note("在下面输入，电脑上的砚会开始干活。", Modifier.padding(top = 6.dp))
+            }
+            else -> LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 20.dp)) {
+                if (model.history.hasMore) item(key = "more") {
+                    Box(Modifier.fillMaxWidth().padding(8.dp), Alignment.Center) { if (model.loadingMore) Spinner() else Btn("加载更早的消息") { model.loadEarlier() } }
+                }
+                items(rows, key = { it.key }, contentType = { it::class }) { row ->
+                    Box(Modifier.widthIn(max = 760.dp).padding(vertical = 7.dp)) {
+                        when (row) {
+                            is Item.User -> UserBubble(model, row.m) { viewing = it }
+                            is Item.Body -> Body(model, row.m, onArtifact) { viewing = it }
+                            is Item.Work -> Work(model, row) { viewing = it }
+                            is Item.End -> End(row)
+                            is Item.Shell -> Code("$ ${row.m.bash!!.command}\n${row.m.text.orEmpty()}".trimEnd(), if (row.m.bash.cancelled) "命令 · 已取消" else row.m.bash.exitCode?.let { "命令 · 退出码 $it" } ?: "命令")
+                            is Item.Info -> if (!row.m.text.isNullOrBlank()) Note(row.m.text)
+                        }
+                    }
+                }
+                if (model.running && rows.lastOrNull().let { it !is Item.Work || !it.live }) item(key = "live") { Row(Modifier.padding(vertical = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { Spinner(14.dp); Note(if (model.sessionState?.isCompacting == true) "正在压缩上下文…" else "正在处理…") } }
+            }
+        }
+        if (!scroll.follow && list.canScrollForward) Surface(
+            { scroll.follow = true; scope.launch { list.scrollToItem(Int.MAX_VALUE / 2) } }, Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp).size(40.dp), shape = CircleShape, color = c.surface, shadowElevation = 4.dp
+        ) { Box(contentAlignment = Alignment.Center) { Ic(Icons.ToEnd, 18.dp, c.fg2, "回到最新") } }
+    }
+    viewing?.let { ImageViewer(it) { viewing = null } }
+}
+
+@Composable
+private fun UserBubble(model: AppModel, m: Message, onImage: (ImageBitmap) -> Unit) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Alignment.End) {
+    if (!m.qa.isNullOrEmpty()) Column(Modifier.widthIn(max = 480.dp).clip(R.box).background(c.muted).padding(14.dp, 10.dp), Arrangement.spacedBy(8.dp)) {
+        m.qa.forEach { Column { Note(it.question); Text(it.answer?.ifBlank { null } ?: "已跳过") } }
+    } else if (!m.text.isNullOrBlank()) SelectionContainer {
+        Text(m.text, Modifier.padding(start = 40.dp).clip(R.box).background(c.muted).padding(14.dp, 10.dp), style = T.body)
+    }
+    Pictures(model, m.id, m.images, onImage)
+    m.timestamp?.let { Text(clock(it), color = c.fg3, style = T.tiny) }
+}
+
+private fun clock(at: Double) = java.text.SimpleDateFormat(if (System.currentTimeMillis() - at < 86_400_000) "HH:mm" else "M月d日 HH:mm", java.util.Locale.CHINA).format(java.util.Date(at.toLong()))
+
+@Composable
+private fun Body(model: AppModel, m: Message, onArtifact: (Artifact) -> Unit, onImage: (ImageBitmap) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    if (!m.text.isNullOrBlank()) SelectionContainer { Markdown(m.text) }
+    Pictures(model, m.id, m.images, onImage)
+    m.artifacts.orEmpty().forEach { a ->
+        Row(Modifier.fillMaxWidth().clip(R.box).border(1.dp, c.line, R.box).background(c.surface).clickable(enabled = !a.unavailable && a.previewable) { onArtifact(a) }.padding(14.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Ic(Icons.File, tint = c.accentText); Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) { Text(a.filename, maxLines = 1, overflow = TextOverflow.Ellipsis); Note(if (a.unavailable) "文件已不在" else if (a.previewable) "点按预览" else "请在电脑上打开") }
+        }
+    }
+    m.failure?.let { Row(Modifier.fillMaxWidth().clip(R.ctl).background(c.failBg).padding(12.dp)) { Ic(Icons.Alert, 18.dp, c.fail); Spacer(Modifier.width(10.dp)); SelectionContainer { Text(it, color = c.fail, style = T.small) } } }
+}
+
+@Composable
+private fun End(row: Item.End) {
+    val clipboard = LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) { if (copied) { delay(1500); copied = false } }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (row.text.isNotEmpty()) Box(Modifier.offset(x = (-12).dp)) { IconBtn(if (copied) Icons.Check else Icons.Copy, "复制回复", size = 16.dp, tint = if (copied) c.ok else c.fg3) { clipboard.setText(AnnotatedString(row.text)); copied = true } }
+        Text(listOfNotNull(row.model.ifEmpty { null }, row.m.elapsedMs?.takeIf { it > 0 }?.let(::span), row.m.timestamp?.let(::clock)).joinToString(" · "), Modifier.offset(x = if (row.text.isEmpty()) 0.dp else (-10).dp), c.fg3, style = T.tiny, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+private fun toolName(name: String) = when (name.lowercase()) {
+    "read" -> "读取"; "write" -> "写入"; "edit", "multiedit" -> "修改"; "bash", "shell" -> "运行"; "grep", "search" -> "搜索"; "find", "glob", "ls" -> "查找"
+    "web_search" -> "联网搜索"; "web_fetch" -> "打开网页"; "question" -> "提问"; "todos" -> "更新待办"; else -> name
+}
+private fun toolTitle(t: ToolCall) = (toolName(t.name) + " " + (t.arg("description").ifEmpty { t.arg("path", "file_path", "command", "pattern", "query", "url") }.ifEmpty { t.summary.orEmpty() })).trim()
+
+@Composable
+private fun Work(model: AppModel, row: Item.Work, onImage: (ImageBitmap) -> Unit) {
+    var open by remember(row.id) { mutableStateOf(false) }
+    val tools = row.steps.filterIsInstance<Step.Tool>()
+    val current = tools.lastOrNull { it.call.state == "running" }
+    val failed = tools.count { it.call.state == "error" }
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.clip(R.ctl).clickable { open = !open }.heightIn(min = 44.dp).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (row.live) Spinner(14.dp) else Ic(if (tools.isEmpty()) Icons.Brain else Icons.Tool, 16.dp, c.fg3)
+            Text(
+                when { current != null -> toolTitle(current.call); tools.isEmpty() -> if (row.live) "正在思考" else "思考过程"; row.live -> "正在处理 · ${tools.size} 步"; else -> "执行了 ${tools.size} 步" + if (failed > 0) "，$failed 步出错" else "" },
+                Modifier.weight(1f, false).padding(horizontal = 10.dp), c.fg2, style = T.small, maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            Ic(if (open) Icons.Down else Icons.Right, 14.dp, c.fg3)
+        }
+        if (open) Column(Modifier.padding(start = 4.dp), Arrangement.spacedBy(4.dp)) {
+            row.steps.forEach { step -> when (step) { is Step.Think -> SelectionContainer { Text(step.text, Modifier.padding(vertical = 6.dp), c.fg2, style = T.small) }; is Step.Tool -> ToolRow(step.call) } }
+        }
+        tools.forEach { t -> val list = t.call.images ?: t.call.imageIndexes?.map { ImageRef(index = it) }; if (!list.isNullOrEmpty()) Pictures(model, t.messageId, list, onImage) }
+    }
+}
+
+@Composable
+private fun ToolRow(t: ToolCall) {
+    var open by remember(t.id) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().clip(R.ctl).background(c.surface).border(1.dp, c.line, R.ctl)) {
+        Row(Modifier.fillMaxWidth().clickable { open = !open }.heightIn(min = 44.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            when (t.state) { "running" -> Spinner(13.dp); "error", "denied" -> Ic(Icons.Alert, 15.dp, c.fail); "cancelled" -> Ic(Icons.Close, 15.dp, c.fg3); else -> Ic(Icons.Check, 15.dp, c.ok) }
+            Text(toolTitle(t), Modifier.weight(1f).padding(horizontal = 10.dp), c.fg2, style = T.small, maxLines = if (open) 4 else 1, overflow = TextOverflow.Ellipsis)
+            when (t.state) { "denied" -> Note("已拒绝"); "cancelled" -> Note("已取消"); else -> if (t.startedAt != null && t.endedAt != null && t.endedAt - t.startedAt >= 1000) Note(span(t.endedAt - t.startedAt)) }
+        }
+        if (open) {
+            val input = t.arg("command", "path", "file_path", "pattern", "query", "url")
+            // 输出可能有几万行，只排版末尾一段
+            val output = t.output.orEmpty().trimEnd().let { if (it.length > 6000) "…（前面的内容在电脑上看）\n" + it.takeLast(6000) else it }
+            SelectionContainer {
+                Text(listOf(input, output).filter { it.isNotEmpty() }.joinToString("\n\n").ifEmpty { "没有输出" }, Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(12.dp), c.fg2, style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 18.sp), softWrap = false)
+            }
+        }
+    }
+}
+
+// ---------- 图片 ----------
+
+private val cache = object : LruCache<String, ImageBitmap>(48 * 1024 * 1024) { override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4 }
+
+fun decodeImage(bytes: ByteArray, max: Int = 2048): ImageBitmap? {
+    val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
+    var sample = 1
+    while (maxOf(size.outWidth, size.outHeight) / sample > max) sample *= 2
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+}
+
+@Composable
+private fun Pictures(model: AppModel, messageId: String, images: List<ImageRef>?, onOpen: (ImageBitmap) -> Unit) {
+    if (images.isNullOrEmpty()) return
+    Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { images.forEachIndexed { i, ref -> Picture(model, messageId, ref.index ?: i, onOpen) } }
+}
+
+@Composable
+private fun Picture(model: AppModel, messageId: String, index: Int, onOpen: (ImageBitmap) -> Unit) {
+    val client = model.client ?: return
+    val sid = model.sessionId ?: return
+    val key = "${client.connection.id}/$sid/$messageId/$index"
+    var image by remember(key) { mutableStateOf(cache.get(key)) }
+    var failed by remember(key) { mutableStateOf(false) }
+    LaunchedEffect(key, failed) {
+        if (image != null || failed) return@LaunchedEffect
+        try {
+            val made = withContext(Dispatchers.Default) { decodeImage(client.image(sid, messageId, index)) }
+            if (made != null) { cache.put(key, made); image = made } else failed = true
+        } catch (error: CancellationException) { throw error } catch (_: Exception) { failed = true }
+    }
+    val shape = R.box
+    val shown = image
+    if (shown != null) Image(shown, "图片，点按放大", Modifier.heightIn(max = 220.dp).widthIn(max = 280.dp).clip(shape).clickable { onOpen(shown) }, contentScale = ContentScale.Fit)
+    else Box(Modifier.size(140.dp, 100.dp).clip(shape).background(c.muted).clickable(enabled = failed) { failed = false }, Alignment.Center) { if (failed) Note("点按重试") else Spinner() }
+}
+
+@Composable
+fun ImageViewer(image: ImageBitmap, onClose: () -> Unit) = Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+    val state = rememberTransformableState { zoom, pan, _ -> scale = (scale * zoom).coerceIn(1f, 6f); offset = if (scale == 1f) Offset.Zero else offset + pan }
+    Box(Modifier.fillMaxSize().background(Color.Black).transformable(state).pointerInput(Unit) { detectTapGestures(onDoubleTap = { scale = if (scale > 1f) 1f else 2.5f; offset = Offset.Zero }, onTap = { if (scale == 1f) onClose() }) }) {
+        Image(image, "图片", Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y }, contentScale = ContentScale.Fit)
+        Box(Modifier.align(Alignment.TopEnd).safeDrawingPadding()) { IconBtn(Icons.Close, "关闭", tint = Color.White, onClick = onClose) }
+    }
+}

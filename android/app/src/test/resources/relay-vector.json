@@ -1,0 +1,15 @@
+{
+  "clientSecret": "AQgPFh0kKzI5QEdOVVxjanF4f4aNlJuiqbC3vsXM09o",
+  "ephSecret": "MjlAR05VXGNqcXh_ho2Um6KpsLe-xczT2uHo7_b9BAs",
+  "host": "O2pPxMltAJ1sWOIocAlsB7dWu7o5zFPTZRievjCI9Vg",
+  "hostEph": "eJDGcSb6RuUsiJADJQ08T5iODEopIm0ggwYUH78rKDI",
+  "fingerprint": "A513-FC74-B8BB-371C",
+  "clientFrames": [
+    "x.AAAAAAAAAAB3YQYv2_cMG5nig583IcnMACRmrWE7RqXaxxEfC8qUp_uhWzrrNAz_Fxtv5A",
+    "x.AAAAAAAAAAFWpz7FhMg6CnJz9j2q8YCL20bpRMS8FVeLOWWic6hpRQwtv_8DuUQ"
+  ],
+  "serverFrames": [
+    "x.AAAAAAAAAAAjDhPXnCvZc-y8Z4L2yUkBN8b00z_CNArwBP30rA34",
+    "x.AAAAAAAAAAHQzkdvxO5Fn_RIT--xTk3VOjyERbgzGj87J3OVwdrq9AkaoKruxoFsHhEBD-o"
+  ]
+}
