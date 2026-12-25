@@ -144,6 +144,9 @@ export class WorkflowService {
   private readonly notifier: WorkflowNotifier<WorkflowRecord>
   private readonly now: () => number
 
+  // 不持久化：进程重启后不能把旧结果插进后来发起的任务。
+  private readonly parentTasks = new WeakMap<WorkflowRecord, string>()
+
   constructor(private readonly deps: WorkflowServiceDeps) {
     this.now = deps.now ?? Date.now
     // 工作流子代理按内存余量放行；保底名额让内存已紧但用户 --confirm-memory 的运行仍能推进
@@ -152,8 +155,20 @@ export class WorkflowService {
       running: () => deps.runningSubagents(),
       pollMs: deps.slotPollMs
     })
+    const sessionOf = (record: WorkflowRecord): string => record.view.sessionId ?? `pending:${record.view.parentRunId}:${record.view.parentGeneration}`
     this.notifier = createWorkflowNotifier<WorkflowRecord>({
       keyOf: (record) => record.view.id,
+      sessionOf,
+      taskOf: (record) => this.parentTasks.get(record),
+      hasRunningSibling: (record) => {
+        const task = this.parentTasks.get(record)
+        if (!task) return false
+        for (const [id, runner] of this.runners) {
+          const other = this.records.get(id)
+          if (!runner.paused && other && other !== record && this.parentTasks.get(other) === task && sessionOf(other) === sessionOf(record)) return true
+        }
+        return false
+      },
       find: (record) => deps.findTarget(this.viewOf(record)),
       build: (record) => this.noticeText(record),
       delivered: (record) => {
@@ -489,6 +504,10 @@ export class WorkflowService {
 
   private launch(record: WorkflowRecord, code: string, journalStart: Buffer, previous: Map<number, JournalEntry>, previousModels: Map<number, JournalEntry>): void {
     const id = record.view.id
+    const parent = this.deps.findTarget(record.view)
+    const task = parent?.userRunActive?.() && parent.getState?.()?.taskId
+    if (task) this.parentTasks.set(record, task)
+    else this.parentTasks.delete(record)
     const subagentContext = (): WorkflowContext => ({ ...record.context, parentMessageId: workflowAnchor(id) })
     const runner = new WorkflowRunner({
       workerPath: this.deps.workerPath,
@@ -573,6 +592,7 @@ export class WorkflowService {
     this.runners.delete(id)
     this.schedulePush(record, true)
     if (record.notified === false) this.notifier.notify(record)
+    else if (this.notifier.pending()) this.notifier.retry()
   }
 
   private viewOf(record: WorkflowRecord): WorkflowRunView {
@@ -674,10 +694,13 @@ export class WorkflowService {
             this.records.set(id, raw)
             await this.persist(raw)
           } else this.records.set(id, raw)
-          if (raw.notified === false && (raw.view.status === 'done' || raw.view.status === 'failed')) this.notifier.notify(raw)
         } catch {
         }
       }
+    }
+    // 逐条读盘时投递会让每次 await 都触发一次独立唤醒，先还原完整的待投集合。
+    for (const record of this.records.values()) {
+      if (record.notified === false && (record.view.status === 'done' || record.view.status === 'failed')) this.notifier.notify(record)
     }
   }
 

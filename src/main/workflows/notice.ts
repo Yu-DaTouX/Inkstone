@@ -75,6 +75,10 @@ export interface WorkflowNotifierDeps<T> {
   claim?(item: T): Promise<void>
   release?(item: T): void
   keyOf(item: T): string
+  sessionOf?(item: T): string
+  taskOf?(item: T): string | undefined
+  hasRunningSibling?(item: T): boolean
+  maxBatchWaitMs?: number
   pollMs?: number
 }
 
@@ -86,80 +90,100 @@ export interface WorkflowNotifier<T> {
 }
 
 export function createWorkflowNotifier<T>(deps: WorkflowNotifierDeps<T>): WorkflowNotifier<T> {
-  const waiting = new Map<string, { item: T; attempts: number; timer?: ReturnType<typeof setTimeout>; sending?: boolean }>()
+  const waiting = new Map<string, { item: T; attempts: number; deadline: number; timer?: ReturnType<typeof setTimeout>; sending?: boolean }>()
   const poll = deps.pollMs ?? WORKFLOW_NOTICE_BUSY_POLL_MS
 
-  const schedule = (key: string): void => {
+  const schedule = (key: string, delay = poll): void => {
     const slot = waiting.get(key)
     if (!slot || slot.timer) return
     slot.timer = setTimeout(() => {
       slot.timer = undefined
       void attempt(key)
-    }, poll)
+    }, delay)
     if (typeof slot.timer === 'object' && slot.timer && 'unref' in slot.timer) slot.timer.unref()
   }
 
+  const active = new Set<NoticeTarget>()
   const attempt = async (key: string): Promise<void> => {
-    const slot = waiting.get(key)
-    if (!slot || slot.sending) return
-    const target = deps.find(slot.item)
+    const first = waiting.get(key)
+    if (!first || first.sending) return
+    const target = deps.find(first.item)
     if (!target || target.holdsNotices?.()) return
-    const state = target.getState?.()
-    if (state?.isAgentRunning === true || state?.isStreaming === true) {
-      schedule(key)
-      return
+    const route = (item: T): 'steer' | 'followUp' | null => {
+      if (deps.find(item) !== target || target.holdsNotices?.()) return null
+      const state = target.getState?.()
+      const task = deps.taskOf?.(item)
+      if (task && task === state?.taskId && target.steerIntoUserRun && target.userRunActive?.()) return 'steer'
+      return state?.isAgentRunning || state?.isStreaming ? null : 'followUp'
     }
-    slot.sending = true
-    let ok = false
-    let claimed = false
+    // pi 逐条消费 steer；同批工作流错峰结束时，逐条送入同一任务仍然会触发多轮模型回答。
+    const remaining = first.deadline - Date.now()
+    if (remaining > 0 && deps.hasRunningSibling?.(first.item)) return schedule(key, Math.min(poll, remaining))
+    const mode = route(first.item)
+    if (!mode || active.has(target)) return schedule(key)
+
+    // 同一会话积压的结果只唤醒一次；单独认领、撤销及重试，不能按工作流名称去重。
+    const session = deps.sessionOf?.(first.item)
+    const batch = Array.from(waiting, ([id, slot]) => ({ id, slot, claimed: false, text: '', failed: false, sent: false }))
+      .filter(({ slot }) => !slot.sending && deps.sessionOf?.(slot.item) === session && route(slot.item) === mode)
+    const current = ({ id, slot }: typeof batch[number]): boolean => waiting.get(id) === slot
+    active.add(target)
+    for (const { slot } of batch) slot.sending = true
     try {
-      const text = await deps.build(slot.item)
-      if (waiting.get(key) !== slot) return
-      if (deps.claim) {
-        await deps.claim(slot.item)
-        claimed = true
-        if (waiting.get(key) !== slot) return
-      }
-      ok = (await target.send(text, undefined, 'followUp')).ok
-    } catch {
-      ok = false
-    }
-    slot.sending = false
-    if (!ok && claimed) {
+      await Promise.all(batch.map(async entry => {
+        try {
+          entry.text = await deps.build(entry.slot.item)
+          if (current(entry) && deps.claim) {
+            await deps.claim(entry.slot.item)
+            entry.claimed = true
+          }
+        } catch {
+          entry.failed = true
+        }
+      }))
+      const ready = batch.filter(entry => current(entry) && !entry.failed && route(entry.slot.item) === mode)
+      if (!ready.length) return
+      const text = ready.map(entry => entry.text).join('\n\n')
       try {
-        deps.release?.(slot.item)
+        const result = mode === 'steer' ? await target.steerIntoUserRun!(text) : await target.send(text, undefined, 'followUp')
+        for (const entry of ready) {
+          entry.sent = result.ok
+          entry.failed = !result.ok && !('idle' in result && result.idle)
+        }
       } catch {
+        for (const entry of ready) entry.failed = true
+      }
+    } finally {
+      active.delete(target)
+      for (const entry of batch) {
+        if (!current(entry)) continue
+        const { id, slot } = entry
+        slot.sending = false
+        if (entry.sent) {
+          if (slot.timer) clearTimeout(slot.timer)
+          waiting.delete(id)
+          try { deps.delivered(slot.item) } catch {}
+          continue
+        }
+        if (entry.claimed) {
+          try { deps.release?.(slot.item) } catch {}
+        }
+        if (entry.failed && ++slot.attempts >= MAX_DELIVERY_ATTEMPTS) {
+          waiting.delete(id)
+          console.warn(`[workflow] 完成通知连续投递失败 ${slot.attempts} 次，放弃：${id}`)
+        } else schedule(id)
       }
     }
-    if (waiting.get(key) !== slot) return
-    if (ok) {
-      waiting.delete(key)
-      try {
-        deps.delivered(slot.item)
-      } catch {
-      }
-      return
-    }
-    slot.attempts += 1
-    if (slot.attempts >= MAX_DELIVERY_ATTEMPTS) {
-      waiting.delete(key)
-      console.warn(`[workflow] 完成通知连续投递失败 ${slot.attempts} 次，放弃：${key}`)
-      return
-    }
-    schedule(key)
   }
 
   return {
     notify(item) {
       const key = deps.keyOf(item)
       const known = waiting.get(key)
-      if (known?.sending) {
-        known.item = item
-        return
-      }
+      if (known?.sending) return
       if (known?.timer) clearTimeout(known.timer)
-      waiting.set(key, { item, attempts: 0 })
-      void attempt(key)
+      waiting.set(key, { item, attempts: known?.attempts ?? 0, deadline: known?.deadline ?? Date.now() + (deps.maxBatchWaitMs ?? 20_000) })
+      queueMicrotask(() => { void attempt(key) })
     },
     cancel(key) {
       const slot = waiting.get(key)

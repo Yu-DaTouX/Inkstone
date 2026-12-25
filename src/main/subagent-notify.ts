@@ -38,7 +38,7 @@ function takeUnread(runs: SubagentRun[]): SubagentRun[] {
 
 export interface NoticeTarget {
   send(text: string, images: undefined, mode: 'followUp'): Promise<{ ok: boolean; error?: string }>
-  getState?(): { isAgentRunning?: boolean; isStreaming?: boolean } | null
+  getState?(): { isAgentRunning?: boolean; isStreaming?: boolean; taskId?: string } | null
   holdsNotices?(): boolean
   userRunActive?(): boolean
   steerIntoUserRun?(text: string): Promise<{ ok: boolean; idle?: boolean; error?: string }>

@@ -241,6 +241,49 @@ return { a, rest }
     await delay(150)
     ok(sent.length === 5, '重新加载后也不补发', String(sent.length))
 
+    const steered = []
+    const beforeTask = target.getState
+    target.getState = () => ({ isAgentRunning: true, taskId: 'origin' })
+    target.userRunActive = () => true
+    target.steerIntoUserRun = async text => { steered.push(text); return { ok: true } }
+    fake.hang = true
+    const inTurn = await Promise.all([1, 2, 3].map(async n => (await service.run('workflow.run', { file: 'quick.js', args: { n } }, ctx)).summary.id))
+    await waitFor(() => fake.running() === 3, '同一回合启动三个同名工作流')
+    const children = [...fake.runs.values()].filter(run => run.status === 'running')
+    for (const [i, child] of children.entries()) {
+      fake.finish(child.id, 'done', `答:Q${i}`)
+      await waitFor(async () => (await service.list()).filter(run => inTurn.includes(run.id) && run.status === 'done').length === i + 1, '错峰落盘')
+      if (i < 2) {
+        service.retryNotices()
+        await delay(35)
+        ok(!steered.length, '仍有同批工作流运行时，轮询和主动重试都不提前插话')
+      }
+    }
+    fake.hang = false
+    await waitFor(() => steered.length === 1, '工作流结果送入发起它的用户回合')
+    target.getState = beforeTask
+    delete target.userRunActive
+    delete target.steerIntoUserRun
+    service.retryNotices()
+    await delay(50)
+    ok(steered.length === 1 && inTurn.every(id => steered[0].includes(id)) && [0, 1, 2].every(i => steered[0].includes(`答:Q${i}`)) && sent.length === 5, '三个结果只插入一次，空闲后不再唤醒')
+
+    {
+      const paths = inTurn.map(id => join(root, 's1', id, 'run.json'))
+      for (const path of paths) {
+        const saved = JSON.parse(await readFile(path, 'utf8'))
+        await writeFile(path, JSON.stringify({ ...saved, notified: false }))
+      }
+      const restored = make()
+      await restored.list()
+      await waitFor(() => sent.length > 5, '恢复未投递结果')
+      await delay(60)
+      ok(sent.length === 6 && inTurn.every(id => sent[5].text.includes(id)), '冷启动收集完同一会话的全部未投记录后再唤醒一次')
+      await make().list()
+      await delay(60)
+      ok(sent.length === 6, '再次启动不重复投递已恢复的批次')
+      sent.pop()
+    }
     const pending = { cwd: project, parentSessionId: 'pending:run-9', parentRunId: 'run-9', parentGeneration: 2 }
     const early = (await service.run('workflow.run', { file: 'quick.js' }, pending)).summary.id
     ok(join(root, 'pending_run-9', early) === (await service.list()).find((item) => item.id === early).dir, '会话 ID 未定时按运行实例归档')

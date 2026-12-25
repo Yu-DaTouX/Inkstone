@@ -180,6 +180,57 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(shared.isLargeWorkflow({ agents: Array.from({ length: 26 }, (_, seq) => ({ seq, status: 'done' })) }) && !shared.isLargeWorkflow({ agents: Array.from({ length: 25 }, (_, seq) => ({ seq, status: 'done' })) }), '超过 25 个子代理算大规模')
     ok(shared.workflowIdOfAnchor('workflow:wf-1a2b3c4d') === 'wf-1a2b3c4d' && shared.workflowIdOfAnchor('a1') === null && shared.normalizeWorkflowId('wf-zz') === null, '运行锚点与 ID 校验')
     {
+        const sent = []
+        const target = { send: async text => { sent.push(text); return { ok: true } } }
+        const notifier = createWorkflowNotifier({ find: () => target, build: async item => item.id, delivered: () => {},
+          keyOf: item => item.id, hasRunningSibling: () => true, pollMs: 5, maxBatchWaitMs: 65 })
+        notifier.notify({ id: 'fast' })
+        await delay(15)
+        notifier.notify({ id: 'next' })
+        notifier.retry()
+        ok(!sent.length, '有慢任务时短暂等待其他结果')
+        await until(() => sent.length === 1)
+        ok(sent[0] === 'fast\n\nnext' && !notifier.pending(), '慢任务不阻塞已完成结果，等待上限按最早的结果计算')
+      }
+    {
+        let task = 'original'
+        const sent = []
+        const done = []
+        const target = {
+          getState: () => ({ isAgentRunning: !!task, taskId: task }), userRunActive: () => !!task,
+          steerIntoUserRun: async text => { sent.push(['steer', text]); return { ok: true } },
+          send: async text => { sent.push(['followUp', text]); return { ok: true } }
+        }
+        const notifier = createWorkflowNotifier({
+          find: () => target, build: async item => item.id, keyOf: item => item.id,
+          taskOf: item => item.task, sessionOf: item => item.session,
+          delivered: item => done.push(item.id), pollMs: 10
+        })
+        const add = (id, session = 'one') => notifier.notify({ id, session, task: 'original' })
+        add('done-1'); add('failed-2'); add('consumed'); notifier.cancel('consumed')
+        await until(() => done.length === 2)
+        ok(sent.length === 1 && sent[0][0] === 'steer' && sent[0][1] === 'done-1\n\nfailed-2', '同任务两个终态合并交给原回合，不额外唤醒或重复发送已消费结果')
+        task = 'other'
+        add('late-1'); add('late-2'); add('other-session', 'two')
+        await delay(35)
+        ok(sent.length === 1, '原任务结束后不插入新任务')
+        task = undefined
+        notifier.retry()
+        await until(() => done.length === 5)
+        ok(sent.length === 3 && sent[1][0] === 'followUp' && sent[1][1] === 'late-1\n\nlate-2' && sent[2][1] === 'other-session', '同会话补投一次，跨会话即使复用控制器也不能合并')
+      }
+    {
+        const log = []
+        let current = true
+        const target = { send: async text => { log.push(text); return { ok: true } } }
+        const notifier = createWorkflowNotifier({ find: () => current ? target : null, build: async () => 'result', keyOf: item => item.id,
+          claim: async () => { log.push('claim'); current = false }, release: () => log.push('release'), delivered: () => log.push('sent'), pollMs: 10 })
+        notifier.notify({ id: 'race' })
+        await until(() => log.includes('release'))
+        notifier.cancel('race')
+        ok(log.join() === 'claim,release', '异步认领期间切走会话，撤销认领，不向旧目标投递')
+      }
+    {
         let busy = true
         const sent = []
         const delivered = []
