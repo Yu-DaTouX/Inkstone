@@ -4,9 +4,9 @@ import { addPromptRules, reserveInkstoneSections } from './prompt-sections.js'
 const WHEN_TO_ASK = 'Ask only about material ambiguity unresolved by context or files. Honor requests to ask more or less. Keep approvals and high-risk confirmations.'
 // 难题留给自己：技术取舍由模型定，用户只回答自己才知道的事
 const OWN_THE_HARD_PART = 'Settle technical trade-offs yourself and mention the choice in your reply; ask the user only for goals, taste, scope, or facts they alone know, phrased as the result they will see rather than how it is built.'
-const KEEP_SHORT = 'Write the question as one short plain sentence without background or jargon, and each option as a few words (60 chars max).'
+const KEEP_SHORT = 'Write the question as one short plain sentence without background or jargon, and each option as a few words (60 chars max). Never add an "other" option; the user can always type their own answer.'
 
-export const TOOL_GUIDANCE = `${WHEN_TO_ASK} ${OWN_THE_HARD_PART} Use the \`question\` tool for one decision at a time; group related fields in one form, which shows one per page, and leave out any you can default. ${KEEP_SHORT} Say what an option leads to in its description (one line) and mark the one you would pick as recommended. Add previews only when layouts or snippets must be compared side by side.`
+export const TOOL_GUIDANCE = `${WHEN_TO_ASK} ${OWN_THE_HARD_PART} Use the \`question\` tool for one decision at a time; group related fields in one form, which shows one per page, and leave out any you can default. ${KEEP_SHORT} Say what an option leads to in its description (one line) and mark the one you would pick as recommended. When layouts or snippets must be compared, draw them in the option previews, not in your reply; otherwise leave previews out.`
 
 export const CLI_GUIDANCE = `${WHEN_TO_ASK} ${OWN_THE_HARD_PART} Ask with \`yan question ask\` (at most 3 concrete options), one focused question at a time, and wait for the answer. ${KEEP_SHORT}`
 
@@ -72,7 +72,7 @@ const OPTION = {
     label: { type: 'string', maxLength: 60 },
     description: { type: 'string', maxLength: 120, description: 'One line: what choosing it leads to.' },
     recommended: { type: 'boolean', description: 'At most one per question.' },
-    preview: { type: 'string', maxLength: 2000, description: 'Single choice only. Plain-text sketch or snippet, about 60 columns by 16 lines, shown in monospace.' }
+    preview: { type: 'string', maxLength: 2000, description: 'Single choice only. Plain-text sketch or snippet, about 60 columns by 12 lines, shown in monospace. Draw boxes with ┌─┬┐│├┤└┴┘, not + - |.' }
   },
   required: ['label']
 }
@@ -115,7 +115,7 @@ const QUESTION_TOOL = {
             min: { type: 'number', description: 'Required for range, optional for number (min/max).' },
             max: { type: 'number' },
             step: { type: 'number' },
-            optional: { type: 'boolean' }
+            optional: { type: 'boolean', description: 'Shown next to the label; do not repeat it there.' }
           },
           required: ['name', 'label', 'kind']
         }

@@ -1,3 +1,4 @@
+import { alignBoxes } from './mono-cells'
 import { pick } from './ui-lang'
 
 export type QuestionFieldKind = 'choice' | 'multi' | 'text' | 'date' | 'number' | 'range' | 'secret'
@@ -63,7 +64,7 @@ function previewText(value: unknown, where: string): string | undefined {
   if (body.length > PREVIEW_MAX_CHARS || body.split('\n').length > PREVIEW_MAX_LINES) {
     throw new QuestionFormError(`${where} 不能超过 ${PREVIEW_MAX_CHARS} 个字符或 ${PREVIEW_MAX_LINES} 行`)
   }
-  return body
+  return alignBoxes(body)
 }
 
 export function parseQuestionOptions(raw: readonly unknown[], where: string, kind: 'choice' | 'multi', labelMax = 80): QuestionFieldOption[] {

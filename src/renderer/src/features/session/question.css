@@ -111,6 +111,7 @@
   .v3-qpreviews { display: grid; align-items: start; min-width: 0; max-height: 18rem; overflow: auto; scrollbar-width: thin; border: var(--hair, 1px) solid var(--line); border-radius: var(--r-md); background: var(--alpha-1); }
   .v3-qpreview { grid-area: 1 / 1; margin: 0; padding: var(--s-8) var(--s-12); visibility: hidden; color: var(--fg2); font: var(--t-footnote) / 1.3 var(--font-mono); white-space: pre; }
   .v3-qpreview-wide { display: inline-block; width: 2ch; text-align: center; }
+  .v3-qpreview-symbol { display: inline-block; width: 1ch; text-align: center; }
   .v3-qpreview[data-on] { visibility: visible; }
   /* 进度条在第一行正中：左右两边等宽，左边补上右侧收起按钮的宽度 */
   .v3-qhead[data-steps] > .ui-card__status { flex: 1 1 calc(var(--size-btn-sm) + var(--s-8)); }

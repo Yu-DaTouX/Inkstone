@@ -171,7 +171,7 @@ function StructuredForm({
                 {compares ? (
                   <div className="v3-qpreviews">
                     {f.options?.map((o, i) => o.preview ? (
-                      <pre key={o.label} className="v3-qpreview" data-on={(v ? v === o.label : i === 0) || undefined}>{monoRuns(o.preview).map((run, k) => run.wide ? <span key={k} className="v3-qpreview-wide">{run.text}</span> : run.text)}</pre>
+                      <pre key={o.label} className="v3-qpreview" data-on={(v ? v === o.label : i === 0) || undefined}>{monoRuns(o.preview).map((run, k) => run.wide || run.symbol ? <span key={k} className={run.wide ? 'v3-qpreview-wide' : 'v3-qpreview-symbol'}>{run.text}</span> : run.text)}</pre>
                     ) : null)}
                   </div>
                 ) : null}

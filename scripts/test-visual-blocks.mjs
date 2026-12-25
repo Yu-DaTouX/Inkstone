@@ -88,9 +88,24 @@ export async function runVisualBlockTests(ok) {
   const picked = form.parseQuestionOptions(['甲', { label: '乙（推荐）', description: '说明', preview: '\n  ┌─┐\n\t└─┘\n' }, { label: '丙', recommended: true }], 'options', 'choice')
   ok(picked[0].label === '乙' && picked[0].recommended === true && picked[0].preview === '  ┌─┐\n  └─┘' && picked.filter((o) => o.recommended).length === 1 && picked[1].label === '甲', '选项：推荐写进名字也认，只留一个并排第一，示意图保留首行缩进')
   await build({ entryPoints: ['src/shared/mono-cells.ts'], outfile: 'out/test/mono-cells.mjs', bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
-  const { monoRuns } = await import(pathToFileURL('out/test/mono-cells.mjs').href)
+  const { monoRuns, alignBoxes } = await import(pathToFileURL('out/test/mono-cells.mjs').href)
   const runs = monoRuns('│ 登录 ok，│')
   ok(runs.map((r) => r.text).join('') === '│ 登录 ok，│' && runs.filter((r) => r.wide).map((r) => r.text).join('') === '登录，', '示意图：中文和全角标点单独成格，边框和英文不动')
+  ok(monoRuns('│ ☐ a').filter((r) => r.symbol).map((r) => r.text).join('') === '☐', '示意图：勾选框等符号单独钉成一格')
+  // DeepSeek V4.1 Flash 实测画出的两张图，中文行各差一两格
+  const drawn = [
+    ['┌────────────────────────────────┐', '│  待 办                    3 项  │', '│  ┌──────────────────────┐ 添加  │', '│  │ 添加新任务…           │      │', '│  └──────────────────────┘      │', '│  ○  □  买牛奶                  │', '│  2 项待完成 · 1 项已完成        │', '└────────────────────────────────┘'],
+    ['┌──────────────┬───────────────────────────────────────┐', '│  待 办        │  今天            [ 添加新任务… ]  ＋   │', '│              ├───────────────────┬───────────────────┤', '│ ● 全部    5  │  待完成           │  已完成           │', '│ ○ 今天    3  │  ┌─────────────┐  │  ┌─────────────┐  │', '│ ○ 已完成  2  │  │ □ 买牛奶     │  │  │ ☑ 回复邮件   │  │', '│              │  └─────────────┘  │  └─────────────┘  │', '└──────────────┴───────────────────┴───────────────────┘']
+  ].map((lines) => lines.join('\n'))
+  const cells = (line) => monoRuns(line).reduce((n, r) => n + (r.wide ? 2 : [...r.text].length), 0)
+  const bars = (line) => { let at = 0; const found = []; for (const c of line) { if ('│┌┐└┘├┤┬┴'.includes(c)) found.push(at); at += cells(c) } return found }
+  const fixed = drawn.map(alignBoxes)
+  ok(fixed.every((t) => new Set(t.split('\n').map(cells)).size === 1) && String(bars(fixed[1].split('\n')[5])) === String(bars(fixed[1].split('\n')[4])), '示意图：模型数错宽度时，内外边框都推回原列')
+  ok(fixed.every((t, i) => t.replace(/ /g, '') === drawn[i].replace(/ /g, '') && alignBoxes(t) === t), '示意图：只增减空格，画对的图原样不动')
+  const tight = alignBoxes('┌────┬─────────────────────┐\n│ 5  │ [ 新待办     ] [添加]│\n└────┴─────────────────────┘').split('\n')
+  ok(new Set(tight.map(cells)).size === 1 && tight[1].includes('] [添加]│') && tight[1].startsWith('│ 5  │'), '示意图：文字紧贴边框时，从同一格的空白里借')
+  const code = 'a │ b\nconst x = 1 | 2\n│ 单独一条 │'
+  ok(alignBoxes(code) === code, '示意图：没有方框的内容不动')
   const many = form.parseQuestionOptions([{ label: 'a', recommended: true, preview: 'x' }, { label: 'b', recommended: true }], 'options', 'multi')
   ok(many.every((o) => o.recommended) && !many[0].preview, '选项：多选可以推荐几项，不带示意图')
   const longPreview = (preview) => { try { form.parseQuestionOptions([{ label: 'a', preview }], 'options', 'choice'); return false } catch (e) { return e instanceof form.QuestionFormError } }

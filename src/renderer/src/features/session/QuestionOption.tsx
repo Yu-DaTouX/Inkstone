@@ -21,7 +21,7 @@ export function OptionPreviews({ idPrefix, options, active }: { idPrefix: string
   return (
     <div className="v3-qpreviews" data-testid="v3-question-preview">
       {options.map((option, i) => option.preview ? (
-        <pre key={option.label} id={`${idPrefix}-${i}`} className="v3-qpreview" data-on={option.label === active || undefined}>{monoRuns(option.preview).map((run, k) => run.wide ? <span key={k} className="v3-qpreview-wide">{run.text}</span> : run.text)}</pre>
+        <pre key={option.label} id={`${idPrefix}-${i}`} className="v3-qpreview" data-on={option.label === active || undefined}>{monoRuns(option.preview).map((run, k) => run.wide || run.symbol ? <span key={k} className={run.wide ? 'v3-qpreview-wide' : 'v3-qpreview-symbol'}>{run.text}</span> : run.text)}</pre>
       ) : null)}
     </div>
   )
