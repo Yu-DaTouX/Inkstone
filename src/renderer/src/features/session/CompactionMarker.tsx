@@ -32,7 +32,7 @@ export function CompactionMarker(): JSX.Element | null {
     ? compactionRunningText(t, model.run)
     : failed
       ? [compactionReasonText(t, model.run), compactionErrorText(t, model.run.error)].filter(Boolean).join(' · ')
-      : compactionSummary(t, model.run)
+      : model.run.status === 'completed' ? compactionReasonText(t, model.run) : compactionSummary(t, model.run)
   return (
     <div
       className="v3-compaction"
@@ -43,7 +43,7 @@ export function CompactionMarker(): JSX.Element | null {
       role={failed ? 'alert' : undefined}
     >
       <Icon name="layers" size={13} />
-      {model.running ? null : <span className="v3-compaction-title">{tt(failed ? 'compactionFailedTitle' : 'compactionTitle')}</span>}
+      {model.running ? null : <span className="v3-compaction-title">{tt(failed ? 'compactionFailedTitle' : model.run.status === 'completed' ? 'compactionTitle' : 'compactionSkippedTitle')}</span>}
       {text ? <span className="v3-compaction-text">{text}</span> : null}
       {tokens ? (
         <span className="v3-compaction-detail">

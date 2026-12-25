@@ -75,7 +75,7 @@
 
   .plan-card-scroll {
     position: relative;
-    max-height: min(calc(6.5 * (var(--t-footnote-lh) + 2 * var(--s-2) + 1px) + var(--s-6)), 32svh);
+    max-height: min(calc(6.5 * (var(--t-body-lh) + 2 * var(--s-2) + 1px) + var(--s-6)), 32svh);
     padding-bottom: var(--s-6);
     overflow-y: auto;
     overscroll-behavior: contain;

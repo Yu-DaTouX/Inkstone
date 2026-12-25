@@ -1,10 +1,11 @@
 import { useMemo, useState, type JSX } from 'react'
-import { Badge, Button, showToast } from '../../ui'
-import { Card, CardActions, CardHead, CardTitle } from '../../ui/Card'
+import { Button, showToast } from '../../ui'
+import { Card, CardActions, CardHead, CardStatus, CardTitle } from '../../ui/Card'
 import type { UIToolCall } from '../../../../shared/ui-message'
 import { inheritSteps, suggestedTasks, type InheritStep, type SuggestedTask } from '../../../../shared/session-suggest'
 import type { ExpectedRuntimeOwner, SessionState } from '../../../../shared/ipc'
 import { useStore } from '../../state/store'
+import { Icon } from './Icon'
 import { Markdown } from './Markdown'
 import { useSessionText } from './text'
 import './suggested-task.css'
@@ -115,8 +116,8 @@ function SuggestedTaskCard({ item, sessionId, cwd, readOnly }: { item: Suggested
   return (
     <Card as="section" padding="none" receipt={!!outcome} className="v3-suggest-task" data-state={outcome?.state ?? 'open'} aria-label={item.title} data-testid="v3-suggest-task">
       <CardHead className="v3-suggest-task-head">
+        <CardStatus tone={outcome ? 'muted' : 'ask'} icon={<Icon name={outcome ? 'check' : 'external'} size={14} />} className="v3-suggest-task-status">{status}</CardStatus>
         <CardTitle className="v3-suggest-task-title">{item.title}</CardTitle>
-        <Badge tone={outcome ? 'neutral' : 'ask'} className="v3-suggest-task-status">{status}</Badge>
         {!readOnly && outcome?.state === 'started' && outcome.sessionId ? (
           <Button variant="ghost" size="sm" className="v3-suggest-task-open" onPress={() => openSession(outcome.sessionId!)} data-testid="v3-suggest-task-open">{tt('suggestTaskOpen')}</Button>
         ) : null}
@@ -128,10 +129,10 @@ function SuggestedTaskCard({ item, sessionId, cwd, readOnly }: { item: Suggested
       )}
       {readOnly || outcome ? null : (
         <CardActions className="v3-suggest-task-actions" lead={
-          <Button variant="ghost" size="sm" onPress={() => setExpanded((value) => !value)}>{tt(expanded ? 'outputLess' : 'suggestTaskDetails')}</Button>
+          <Button variant="ghost" onPress={() => setExpanded((value) => !value)}>{tt(expanded ? 'outputLess' : 'suggestTaskDetails')}</Button>
         }>
-          <Button variant="secondary" size="sm" isDisabled={busy} onPress={here} data-testid="v3-suggest-task-here">{tt('suggestTaskHere')}</Button>
-          <Button variant="primary" size="sm" isDisabled={busy} onPress={start} data-testid="v3-suggest-task-start">{tt('suggestTaskStart')}</Button>
+          <Button variant="secondary" isDisabled={busy} onPress={here} data-testid="v3-suggest-task-here">{tt('suggestTaskHere')}</Button>
+          <Button variant="primary" isDisabled={busy} onPress={start} data-testid="v3-suggest-task-start">{tt('suggestTaskStart')}</Button>
         </CardActions>
       )}
     </Card>

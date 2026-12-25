@@ -23,7 +23,7 @@ object Notifier {
 
     fun channels(context: Context) {
         context.getSystemService(NotificationManager::class.java).createNotificationChannels(listOf(
-            NotificationChannel(ASK, "等你处理", NotificationManager.IMPORTANCE_HIGH).apply { description = "审批和提问" },
+            NotificationChannel(ASK, "等你操作", NotificationManager.IMPORTANCE_HIGH).apply { description = "审批和提问" },
             NotificationChannel(DONE, "任务完成", NotificationManager.IMPORTANCE_DEFAULT),
             NotificationChannel(KEEP, "保持连接", NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) }
         ))
@@ -49,7 +49,7 @@ object Notifier {
     }
 
     fun ask(context: Context, owner: String, q: Question, session: String?) = post(
-        context, owner, "$owner:q:${q.id}", ASK, if (q.sensitive || q.approvalDigest != null) "有操作等你批准" else "有问题等你回答",
+        context, owner, "$owner:q:${q.id}", ASK, if (q.sensitive || q.approvalDigest != null) "有操作等你确认" else "有问题等你回答",
         listOfNotNull(session, q.title.take(120).ifBlank { null }).joinToString("：").ifBlank { "打开查看" }, q.sessionId
     )
 

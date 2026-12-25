@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react'
 import { CircleAlert, CircleCheck, CircleDashed, CircleEllipsis } from '../../ui/icons'
+import { Spinner } from '../../ui'
 import type { Lang } from '../../i18n'
 import type { TodoRowKind, TodoTileModel } from './todo-tile-model'
 import './todo-tile.css'
@@ -18,21 +19,28 @@ export function todoTileText(lang: Lang): TodoTileText {
   return lang === 'en-US' ? EN : ZH
 }
 
-function RowMark({ kind }: { kind: TodoRowKind }): ReactElement {
+function markIcon(kind: TodoRowKind, live: boolean): ReactElement {
   if (kind === 'done') return <CircleCheck size={14} aria-hidden />
-  if (kind === 'running') return <CircleEllipsis size={14} aria-hidden />
+  if (kind === 'running') return live ? <Spinner size={14} /> : <CircleEllipsis size={14} aria-hidden />
   if (kind === 'blocked') return <CircleAlert size={14} aria-hidden />
   return <CircleDashed size={14} aria-hidden />
+}
+
+/** 消息流、输入框上方和工作树准备步骤共用的一套进度图标；live 时「进行中」才转 */
+export function TodoMark({ kind, live, label }: { kind: TodoRowKind; live: boolean; label?: string }): ReactElement {
+  return <span className="v3-todo-mark" data-kind={kind} {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}>{markIcon(kind, live)}</span>
 }
 
 export function TodoTileRows({
   model,
   text,
+  live,
   anchorIndex = model.activeIndex,
   markAnchorRow
 }: {
   model: TodoTileModel
   text: TodoTileText
+  live: boolean
   anchorIndex?: number
   markAnchorRow?: (el: HTMLLIElement | null) => void
 }): ReactElement {
@@ -47,9 +55,7 @@ export function TodoTileRows({
           data-testid="v3-todo-row"
           title={row.text}
         >
-          <span className="v3-todo-mark" aria-label={text[row.kind]}>
-            <RowMark kind={row.kind} />
-          </span>
+          <TodoMark kind={row.kind} live={live} label={text[row.kind]} />
           <span className="v3-todo-text">{row.text}</span>
         </li>
       ))}

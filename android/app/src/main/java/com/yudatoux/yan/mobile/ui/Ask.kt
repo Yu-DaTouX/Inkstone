@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -18,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -64,18 +66,19 @@ private fun AskCard(model: AppModel, q: Question) {
             Ic(if (q.isApproval) Icons.Shield else Icons.Ask, 17.dp, c.askText)
             Text(if (q.isApproval) "等你确认" else "等你回答", Modifier.weight(1f).padding(start = 8.dp), c.askText, style = T.small, fontWeight = FontWeight.Medium)
             if (left > 0) Note("%d:%02d 后超时".format(left / 60, left % 60))
+            if (!q.isApproval && (q.method != "confirm" || q.sensitive)) Text("跳过", Modifier.offset(x = 8.dp).clip(R.sm).clickable(enabled = !busy, role = Role.Button) { run { it.answer(q, buildJsonObject { put("cancelled", true) }) } }.padding(horizontal = 8.dp), c.fg2, style = T.small, fontWeight = FontWeight.Medium)
         }
-        Text(q.title.ifBlank { if (q.isApproval) "需要你批准" else "Agent 提问" }, fontWeight = FontWeight.SemiBold)
-        if (q.isApproval) Approval(q, busy, ::run) else Ask(q, busy, ::run)
+        val info = remember(q.message, q.isApproval) { if (q.isApproval) runCatching { AppJson.decodeFromString<ApprovalInfo>(q.message) }.getOrNull() else null }
+        Text(info?.headline(q.heading) ?: q.heading, fontWeight = FontWeight.SemiBold)
+        if (q.isApproval) Approval(q, info, busy, ::run) else Ask(q, busy, ::run)
         if (error.isNotEmpty()) Text(error, color = c.fail, style = T.small)
     }
 }
 
 @Composable
-private fun Approval(q: Question, busy: Boolean, run: (suspend (RemoteClient) -> Unit) -> Unit) {
-    val info = remember(q.message) { runCatching { AppJson.decodeFromString<ApprovalInfo>(q.message) }.getOrNull() }
-    info?.reasons?.forEach { Text("• $it", color = c.fg2, style = T.small) }
-    info?.cwd?.let { cwd -> Note("工作目录：" + cwd.split('/', '\\').filter { it.isNotEmpty() }.let { if (it.size > 2) "…/" + it.takeLast(2).joinToString("/") else cwd }) }
+private fun Approval(q: Question, info: ApprovalInfo?, busy: Boolean, run: (suspend (RemoteClient) -> Unit) -> Unit) {
+    info?.shownReasons(q.heading)?.forEach { Text("• $it", color = c.fg2, style = T.small) }
+    info?.cwd?.let { cwd -> Row(Modifier, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) { Ic(Icons.Folder, 14.dp, c.fg3, "工作目录"); Note(cwd.split('/', '\\').filter { it.isNotEmpty() }.let { if (it.size > 2) "…/" + it.takeLast(2).joinToString("/") else cwd }) } }
     // 内容可能是别人写好等着骗人点「允许」的：原样整段显示，自动换行，不截断
     (if (info == null) q.message else info.detail)?.takeIf { it.isNotBlank() }?.let {
         SelectionContainer { Text(it, Modifier.fillMaxWidth().clip(R.ctl).background(c.muted).padding(12.dp), style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 19.sp)) }
@@ -89,18 +92,14 @@ private fun Approval(q: Question, busy: Boolean, run: (suspend (RemoteClient) ->
 
 @Composable
 private fun Ask(q: Question, busy: Boolean, run: (suspend (RemoteClient) -> Unit) -> Unit) {
-    val skip = { run { it.answer(q, buildJsonObject { put("cancelled", true) }) } }
-    if (q.message.isNotBlank() && q.message != q.title) Text(q.message, color = c.fg2)
+    if (q.message.isNotBlank() && q.message != q.heading) Text(q.message, color = c.fg2)
     when {
-        q.sensitive && (q.approvalDigest == null || q.protectedKind == null) -> { Note("请在电脑上处理，或更新电脑端后重试。"); Btn("跳过", enabled = !busy) { skip() } }
-        !q.form.isNullOrEmpty() -> Form(q, busy, skip) { json -> run { client -> if (q.protectedKind == "input") client.protectedAnswer(q) { put("kind", "input"); put("value", json) } else client.answer(q, buildJsonObject { put("value", json) }) } }
+        q.sensitive && (q.approvalDigest == null || q.protectedKind == null) -> Note("请在电脑上处理，或更新电脑端后重试。")
+        !q.form.isNullOrEmpty() -> Form(q, busy) { json -> run { client -> if (q.protectedKind == "input") client.protectedAnswer(q) { put("kind", "input"); put("value", json) } else client.answer(q, buildJsonObject { put("value", json) }) } }
         q.protectedKind == "input" -> {
             var value by remember { mutableStateOf("") }
             Input(value, { value = it }, q.placeholder, secret = true)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Btn("跳过", Modifier.weight(1f), enabled = !busy) { skip() }
-                Btn("提交", Modifier.weight(1.4f), Kind.Primary, !busy && value.isNotEmpty()) { val sent = value; value = ""; run { it.protectedAnswer(q) { put("kind", "input"); put("value", sent) } } }
-            }
+            Btn("提交", Modifier.fillMaxWidth(), Kind.Primary, !busy && value.isNotEmpty()) { val sent = value; value = ""; run { it.protectedAnswer(q) { put("kind", "input"); put("value", sent) } } }
         }
         q.method == "confirm" -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Btn("取消", Modifier.weight(1f), enabled = !busy) { run { it.answer(q, buildJsonObject { put("confirmed", false) }) } }
@@ -108,22 +107,30 @@ private fun Ask(q: Question, busy: Boolean, run: (suspend (RemoteClient) -> Unit
         }
         else -> {
             q.options.orEmpty().forEachIndexed { i, option ->
-                Choice(option, null, false, !busy) { run { client -> if (q.protectedKind == "package") client.protectedAnswer(q) { put("kind", "package"); put("index", i); put("confirmed", true) } else client.answer(q, buildJsonObject { put("value", option) }) } }
+                Choice(option, null, false, !busy, if (q.protectedKind == null) Mark.One else Mark.None) { run { client -> if (q.protectedKind == "package") client.protectedAnswer(q) { put("kind", "package"); put("index", i); put("confirmed", true) } else client.answer(q, buildJsonObject { put("value", option) }) } }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Note(if (!q.answersInComposer) "" else if (q.options.isNullOrEmpty()) "在下方输入框回答" else "都不合适就在下方输入框写", Modifier.weight(1f))
-                TextButton(skip, enabled = !busy) { Text("跳过", color = c.fg2) }
-            }
+            if (q.answersInComposer) Note(if (q.options.isNullOrEmpty()) "在下方输入框回答" else "都不合适就在下方输入框写")
         }
     }
 }
 
+private enum class Mark { None, One, Many }
+
+/** 和电脑端一样：单选是圆圈，多选是方框，都在文字左边 */
 @Composable
-private fun Choice(text: String, detail: String?, on: Boolean, enabled: Boolean, onClick: () -> Unit) {
+private fun Tick(mark: Mark, on: Boolean) {
+    val shape = if (mark == Mark.One) CircleShape else R.sm
+    Box(Modifier.size(18.dp).clip(shape).background(if (on) c.accent else Color.Transparent).border(1.dp, if (on) c.accent else c.fg3, shape), Alignment.Center) {
+        if (on && mark == Mark.One) Box(Modifier.size(7.dp).background(c.onAccent, CircleShape)) else if (on) Ic(Icons.Check, 13.dp, c.onAccent)
+    }
+}
+
+@Composable
+private fun Choice(text: String, detail: String?, on: Boolean, enabled: Boolean, mark: Mark, onClick: () -> Unit) {
     val shape = R.ctl
-    Row(Modifier.fillMaxWidth().clip(shape).background(if (on) c.muted else Color.Transparent).border(1.dp, if (on) c.accent else c.line2, shape).clickable(enabled = enabled, onClick = onClick).heightIn(min = 46.dp).padding(14.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clip(shape).background(if (on) c.muted else Color.Transparent).border(1.dp, if (on) c.accent else c.line2, shape).clickable(enabled = enabled, onClick = onClick).heightIn(min = 46.dp).padding(14.dp, 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        if (mark != Mark.None) Tick(mark, on)
         Column(Modifier.weight(1f)) { Text(text); if (!detail.isNullOrBlank()) Note(detail) }
-        if (on) Ic(Icons.Check, 18.dp, c.accentText)
     }
 }
 
@@ -135,7 +142,7 @@ private fun Input(value: String, onChange: (String) -> Unit, hint: String?, secr
 )
 
 @Composable
-private fun Form(q: Question, busy: Boolean, onSkip: () -> Unit, onSubmit: (String) -> Unit) {
+private fun Form(q: Question, busy: Boolean, onSubmit: (String) -> Unit) {
     val fields = q.form.orEmpty()
     val text = remember { mutableStateMapOf<String, String>().apply { fields.forEach { if (it.kind == "range") put(it.name, num(it.min ?: 0.0)) } } }
     val picked = remember { mutableStateMapOf<String, List<String>>() }
@@ -143,14 +150,15 @@ private fun Form(q: Question, busy: Boolean, onSkip: () -> Unit, onSubmit: (Stri
     var missing by remember { mutableStateOf(emptySet<String>()) }
     fields.forEach { f ->
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (f.label != q.message.ifBlank { q.title }.trim()) Text(f.label + if (f.optional) "（选填）" else "", style = T.small, fontWeight = FontWeight.Medium)
+            if (f.label != q.message.ifBlank { q.heading }.trim() && f.label != q.heading) Text(f.label + if (f.optional) "（选填）" else "", style = T.small, fontWeight = FontWeight.Medium)
+            else if (f.optional) Note("选填")
             val value = text[f.name].orEmpty()
             when (f.kind) {
                 "choice", "multi" -> {
                     val now = picked[f.name].orEmpty()
                     f.choices.forEach { (label, detail) ->
                         val on = label in now
-                        Choice(label, detail, on, !busy) { picked[f.name] = if (f.kind == "multi") (if (on) now - label else now + label) else { text.remove(f.name); listOf(label) }; missing = missing - f.name }
+                        Choice(label, detail, on, !busy, if (f.kind == "multi") Mark.Many else Mark.One) { picked[f.name] = if (f.kind == "multi") (if (on) now - label else now + label) else { text.remove(f.name); listOf(label) }; missing = missing - f.name }
                     }
                     Input(value, { text[f.name] = it; missing = missing - f.name }, "其他，自己写")
                 }
@@ -171,26 +179,23 @@ private fun Form(q: Question, busy: Boolean, onSkip: () -> Unit, onSubmit: (Stri
             if (f.name in missing) Text(if (f.kind == "number") "请填写数字" else "请填写或选择此项", color = c.fail, style = T.small)
         }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Btn("跳过", Modifier.weight(1f), enabled = !busy) { onSkip() }
-        Btn("提交", Modifier.weight(1.4f), Kind.Primary, !busy) {
-            missing = fields.filter { f ->
-                val own = text[f.name].orEmpty().trim()
-                if (f.kind == "number" && own.isNotEmpty()) own.toDoubleOrNull() == null else !f.optional && own.isEmpty() && picked[f.name].isNullOrEmpty()
-            }.map { it.name }.toSet()
-            if (missing.isEmpty()) onSubmit(buildJsonObject {
-                fields.forEach { f ->
-                    val own = text[f.name].orEmpty()
-                    when (f.kind) {
-                        "multi" -> putJsonArray(f.name) { picked[f.name].orEmpty().forEach { add(JsonPrimitive(it)) }; if (own.isNotBlank()) add(JsonPrimitive(own.trim())) }
-                        "choice" -> put(f.name, own.trim().ifEmpty { picked[f.name]?.firstOrNull().orEmpty() })
-                        "number", "range" -> put(f.name, own.trim().toDoubleOrNull()?.let { if (it % 1.0 == 0.0) JsonPrimitive(it.toLong()) else JsonPrimitive(it) } ?: JsonNull)
-                        else -> put(f.name, own)
-                    }
+    Btn("提交", Modifier.fillMaxWidth(), Kind.Primary, !busy) {
+        missing = fields.filter { f ->
+            val own = text[f.name].orEmpty().trim()
+            if (f.kind == "number" && own.isNotEmpty()) own.toDoubleOrNull() == null else !f.optional && own.isEmpty() && picked[f.name].isNullOrEmpty()
+        }.map { it.name }.toSet()
+        if (missing.isEmpty()) onSubmit(buildJsonObject {
+            fields.forEach { f ->
+                val own = text[f.name].orEmpty()
+                when (f.kind) {
+                    "multi" -> putJsonArray(f.name) { picked[f.name].orEmpty().forEach { add(JsonPrimitive(it)) }; if (own.isNotBlank()) add(JsonPrimitive(own.trim())) }
+                    "choice" -> put(f.name, own.trim().ifEmpty { picked[f.name]?.firstOrNull().orEmpty() })
+                    "number", "range" -> put(f.name, own.trim().toDoubleOrNull()?.let { if (it % 1.0 == 0.0) JsonPrimitive(it.toLong()) else JsonPrimitive(it) } ?: JsonNull)
+                    else -> put(f.name, own)
                 }
-                if (plain.isNotEmpty()) putJsonArray("__plain") { plain.forEach { add(JsonPrimitive(it)) } }
-            }.toString())
-        }
+            }
+            if (plain.isNotEmpty()) putJsonArray("__plain") { plain.forEach { add(JsonPrimitive(it)) } }
+        }.toString())
     }
 }
 

@@ -103,10 +103,23 @@ data class Pairing(val config: RelayConfig, val relayCode: String, val code: Str
     val approvalDigest: String? = null, val protectedKind: String? = null, val deadline: Double = 0.0
 ) {
     val isApproval get() = sensitive && method == "confirm"
+    /** 和电脑端一致：没给标题时，一行的说明或唯一一项的问题就是标题。审批的 message 是 JSON，不能拿来当标题 */
+    val heading get() = title.ifBlank { if (isApproval) "确认操作" else message.takeIf { it.isNotBlank() && '\n' !in it } ?: form?.singleOrNull()?.label ?: "Agent 提问" }
     /** 选择题、填空题可以直接在主输入框里自由回答，确认题和表单题不行 */
     val answersInComposer get() = !sensitive && protectedKind == null && form.isNullOrEmpty() && method != "confirm"
 }
-@Serializable data class ApprovalInfo(val kind: String? = null, val detail: String? = null, val reasons: List<String> = emptyList(), val cwd: String? = null, val sessionGrant: Boolean = false)
+/** 放在文件级：@Serializable 类的 companion 不能是 private，别的文件解析时会报 IllegalAccessError */
+private const val OUTSIDE = "写入项目之外的路径："
+@Serializable data class ApprovalInfo(val kind: String? = null, val detail: String? = null, val reasons: List<String> = emptyList(), val cwd: String? = null, val sessionGrant: Boolean = false) {
+    /** 和电脑端 approvalCardText 一致：标题取自第一条理由，正文不再写一遍 */
+    fun headline(title: String) = (if (kind == "danger") reasons.firstOrNull()?.trim().orEmpty().ifEmpty { title } else title).let { full ->
+        if (full.startsWith(OUTSIDE) && full in reasons && full !in unlisted) OUTSIDE.dropLast(1) else if (full.length > 80) full.take(79) + "…" else full
+    }
+    fun shownReasons(title: String) = headline(title).let { head -> unlisted.filter { it.trim() != head } }
+    /** 项目外写入的路径已是详情第一行时不再重复。后面是文件内容，不参与比对 */
+    private val unlisted get() = detail.orEmpty().lineSequence().first().slashes().let { shown -> reasons.filter { shown.isEmpty() || !it.startsWith(OUTSIDE) || it.removePrefix(OUTSIDE).slashes() != shown } }
+    private fun String.slashes() = trim().replace('\\', '/')
+}
 @Serializable data class Questions(val questions: List<Question> = emptyList())
 
 @Serializable data class ContextUse(val percent: Double? = null, val tokens: Double? = null, val window: Double = 0.0)

@@ -51,7 +51,7 @@ function liveItems(zh: boolean, statuses: TraySessionStatus[], callbacks: Attent
   return live.map((status) => {
     const name = status.title?.trim() || (status.sessionFile ? basename(status.sessionFile) : '') || status.sessionId || status.id
     const state = status.waiting
-      ? (zh ? '等待回答' : 'Waiting')
+      ? (zh ? '等你回答' : 'Waiting')
       : status.running
         ? (zh ? '运行中' : 'Running')
         : (zh ? '启动中' : 'Starting')
@@ -75,7 +75,7 @@ export function buildAttentionMenu(input: AttentionMenuInput): AttentionMenuNode
   if (summary.attentionCount > 0) {
     submenu.push({
       type: 'item',
-      label: zh ? `等你处理 ${summary.attentionCount} 项` : `${summary.attentionCount} need attention`,
+      label: zh ? `等你操作 ${summary.attentionCount} 项` : `${summary.attentionCount} need attention`,
       enabled: false
     })
     submenu.push({ type: 'separator' })

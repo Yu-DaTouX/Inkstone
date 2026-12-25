@@ -3,9 +3,10 @@ import { createPortal } from 'react-dom'
 import { QUESTION_PLAIN_KEY, type QuestionField, type QuestionFieldOption } from '@shared/question-form'
 import { initialFormValues, isBlankAnswer, isMaskedField, keepTyped, stepForm, typedAnswer, type FormAnswers } from '@shared/question-answers'
 import { monoRuns } from '@shared/mono-cells'
+import { approvalCardText } from '@shared/approval'
 import type { RemoteAnswer, RemotePendingQuestion } from '@shared/remote-protocol'
 import { Input } from '@coss/input'
-import { AlertCircle, CheckIcon, ChevronDown, ChevronLeft, ChevronUp, Clock, MessageSquare, ShieldCheck } from '@icons'
+import { AlertCircle, CheckIcon, ChevronDown, ChevronLeft, ChevronUp, Clock, FolderOpen, MessageSquare, ShieldCheck } from '@icons'
 import type { ComposerAnswerTarget } from './Composer'
 import { Btn, CardStatus } from './DesktopUi'
 
@@ -58,6 +59,8 @@ function StructuredForm({
   onTarget,
   fields,
   question,
+  titled,
+  onPage,
   busy,
   onSubmit,
   stepsSlot
@@ -68,6 +71,9 @@ function StructuredForm({
   onTarget: (target: ComposerAnswerTarget | null) => void
   fields: readonly QuestionField[]
   question: string
+  /** 卡片标题就是当前这一项的问题 */
+  titled: boolean
+  onPage: (page: number) => void
   busy: boolean
   onSubmit: (json: string) => void
   stepsSlot: HTMLElement | null
@@ -77,6 +83,7 @@ function StructuredForm({
   const form = useRef<HTMLDivElement>(null)
   const [missing, setMissing] = useState<string[]>([])
   const [page, setPage] = useState(0)
+  useEffect(() => onPage(page), [page, onPage])
   const current = fields[page]
   const last = page === fields.length - 1
   // 密文页让出主输入框，在卡片的密码框里填
@@ -135,9 +142,9 @@ function StructuredForm({
         const bad = missing.includes(f.name)
         return (
           <div key={f.name} className={`v3-qfield${bad ? ' missing' : ''}`}>
-            {f.label !== question.trim() ? (
+            {(!titled && f.label !== question.trim()) || f.optional ? (
               <span className="v3-qfield-label">
-                {f.label}
+                {titled || f.label === question.trim() ? null : f.label}
                 {f.optional ? <span className="v3-qoptional">选填</span> : null}
               </span>
             ) : null}
@@ -261,7 +268,8 @@ function ApprovalCard({
   onApprove: ApprovalAndQuestionProps['onApprove']
 }): ReactElement {
   const approval = parseApprovalMessage(q.message)
-  const title = q.title || '需要你批准'
+  const { headline, reasons } = approvalCardText({ kind: approval?.kind, title: q.title, reasons: approval?.reasons ?? [], detail: approval?.detail })
+  const title = headline || '确认操作'
   const detail = approval?.detail ?? (approval ? '' : q.message)
   return (
     <div role="alertdialog" aria-label={title} className="ui-card ui-card--pad-md v3-approval" data-kind={approval?.kind ?? 'command'} data-testid="remote-approval-card">
@@ -278,15 +286,15 @@ function ApprovalCard({
         ) : null}
       </div>
       <div className="ui-card__body v3-approval-body">
-        {approval?.reasons?.length ? (
+        {reasons.length ? (
           <ul className="v3-approval-reasons" aria-label="为什么需要确认">
-            {approval.reasons.map((reason) => (
+            {reasons.map((reason) => (
               <li key={reason}>{reason}</li>
             ))}
           </ul>
         ) : null}
         {approval?.cwd ? (
-          <div className="v3-approval-cwd" title={approval.cwd}>工作目录：{shortCwd(approval.cwd)}</div>
+          <div className="v3-approval-cwd" title={`工作目录：${approval.cwd}`}><FolderOpen size={14} /><span>{shortCwd(approval.cwd)}</span></div>
         ) : null}
         {detail ? (
           <pre className="ui-card__code v3-approval-detail" title={detail}>{detail}</pre>
@@ -337,7 +345,11 @@ function QuestionCard({
   onTarget: (target: ComposerAnswerTarget | null) => void
 }): ReactElement {
   const [collapsed, setCollapsed] = useState(false)
-  const title = q.title || 'Agent 提问'
+  const [fieldPage, setFieldPage] = useState(0)
+  // 和桌面端一致：没给标题时，一行的说明或当前这一项的问题就是标题
+  const promoted = !q.title && !!q.message && !q.message.includes('\n')
+  const fieldTitle = q.title || promoted ? undefined : q.form?.[fieldPage]?.label
+  const title = q.title || (promoted ? q.message : fieldTitle) || 'Agent 提问'
   const secret = useRef<HTMLInputElement>(null)
   const paged = (q.form?.length ?? 0) > 1
   const [stepsSlot, setStepsSlot] = useState<HTMLElement | null>(null)
@@ -365,6 +377,8 @@ function QuestionCard({
         onTarget={onTarget}
         fields={q.form}
         question={q.message || q.title}
+        titled={!!fieldTitle}
+        onPage={setFieldPage}
         busy={busy}
         stepsSlot={stepsSlot}
         onSubmit={(json) => run(() => q.protectedKind === 'input'
@@ -394,6 +408,7 @@ function QuestionCard({
                 if (event.detail <= 1) run(() => onProtected(q, { kind: 'package', index: i, confirmed: true }))
               } else run(() => onAnswer(q.id, { value: opt }))
             }}>
+            {q.protectedKind ? null : <span className="v3-qcheck" aria-hidden />}
             <span className="v3-qoption-copy">
               <span className="v3-qoption-label">{opt}{q.optionDetails?.[i]?.recommended ? <RecommendedBadge /> : null}</span>
               {q.optionDetails?.[i]?.description ? <span className="v3-qoption-desc">{q.optionDetails[i].description}</span> : null}
@@ -411,14 +426,14 @@ function QuestionCard({
         {paged ? <span className="v3-qsteps-slot" ref={setStepsSlot} hidden={collapsed} /> : null}
         <span className="ui-card__title v3-qtitle">{title}</span>
         <span className="ui-card__meta">
+          {q.method !== 'confirm' ? (
+            <Btn variant="ghost" size="xs" disabled={busy} onClick={() => run(() => onAnswer(q.id, { cancelled: true }))}>跳过</Btn>
+          ) : null}
           {left > 0 ? (
             <span className="v3-approval-wait">
               <Clock size={12} />
               <span className="ui-num">{clock(left)}</span>
             </span>
-          ) : null}
-          {q.method !== 'confirm' ? (
-            <Btn variant="ghost" size="xs" disabled={busy} onClick={() => run(() => onAnswer(q.id, { cancelled: true }))}>跳过</Btn>
           ) : null}
         </span>
         <span className="ui-card__control">
@@ -428,7 +443,7 @@ function QuestionCard({
         </span>
       </div>
       <div className="v3-qbody" hidden={collapsed}>
-        {q.message ? <div className="v3-qmsg">{q.message}</div> : null}
+        {q.message && q.message !== title ? <div className="v3-qmsg">{q.message}</div> : null}
         {body}
         {answersInComposer && !q.form?.length ? <span className="v3-qoption-desc rw-answer-below">{q.options?.length ? '都不合适就在下方输入框写' : '在下方输入框回答'}</span> : null}
         <ErrorLine text={error} />

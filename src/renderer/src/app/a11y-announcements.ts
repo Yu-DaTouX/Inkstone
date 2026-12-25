@@ -13,7 +13,7 @@ export function announcementText(zh: boolean) {
   return {
     running: zh ? '开始运行' : 'Run started',
     finished: zh ? '运行结束' : 'Run finished',
-    approval: (headline: string) => (zh ? `需要你确认：${headline}` : `Approval needed: ${headline}`),
+    approval: (headline: string) => (zh ? `等你确认：${headline}` : `Approval needed: ${headline}`),
     approvalDone: zh ? '审批已处理' : 'Approval handled',
     question: zh ? '有问题等你回答' : 'A question needs your answer',
     switched: (title: string) => (zh ? `已切换到会话：${title}` : `Switched to session: ${title}`),

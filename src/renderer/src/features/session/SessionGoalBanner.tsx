@@ -2,16 +2,17 @@ import { useEffect, useState, type ReactElement } from 'react'
 import { defineLabels } from '../../i18n/define-labels'
 import { useI18n } from '../../i18n'
 import { useStore } from '../../state/store'
-import { Button } from '../../ui'
+import { Button, TextField } from '../../ui'
 import { goalStatus } from '../../../../shared/goal-banner'
 import { useGoalBanner } from './goal-banner-store'
 import './goal-banner.css'
 
 const [zh, en] = defineLabels({
-  titlePlaceholder: ['输入会话目标（空会话可在发第一条消息前预埋）', 'Session goal (can be pre-staged before the first message)'],
+  titlePlaceholder: ['会话目标', 'Session goal'],
   save: ['设定目标', 'Set goal'],
   cancel: ['取消', 'Cancel'],
-  pending: ['待生效（首条消息后自动绑定）', 'Pending (binds on first message)'],
+  pending: ['待生效', 'Pending'],
+  pendingTip: ['发出第一条消息后生效', 'Takes effect after the first message'],
   active: ['目标进行中', 'Goal active'],
   paused: ['已暂停', 'Paused'],
   completed: ['目标已达成', 'Goal met'],
@@ -61,12 +62,15 @@ export function SessionGoalBanner(): ReactElement | null {
     }
     return (
       <div className="goal-banner goal-banner-editor" data-testid="goal-banner-editor">
-        <input
+        <TextField
           className="goal-banner-input"
+          aria-label={text.titlePlaceholder}
           value={draftTitle}
           placeholder={text.titlePlaceholder}
-          onChange={(e) => setDraftTitle(e.target.value)}
+          onChange={setDraftTitle}
           onKeyDown={(e) => {
+            e.continuePropagation()
+            if (e.nativeEvent.isComposing) return
             if (e.key === 'Enter') submit()
             if (e.key === 'Escape') closeComposer()
           }}
@@ -86,7 +90,7 @@ export function SessionGoalBanner(): ReactElement | null {
   return (
     <div className="goal-banner" data-status={status} data-testid="session-goal-banner">
       <div className="goal-banner-main">
-        <span className="goal-banner-badge">{text[status]}</span>
+        <span className="goal-banner-badge" title={status === 'pending' ? text.pendingTip : undefined}>{text[status]}</span>
         <span className="goal-banner-title" title={goal.title}>{goal.title}</span>
       </div>
       <div className="goal-banner-actions">

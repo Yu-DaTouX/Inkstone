@@ -42,7 +42,7 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit, onKeepAlive: (Boolean) -
         TopBar("设置", left = { IconBtn(Icons.Back, "返回", onClick = onBack) })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(bottom = 24.dp).windowInsetsPadding(bottomBar()), Arrangement.spacedBy(8.dp)) {
             Section("外观") { Segmented(listOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色"), model.theme, Modifier.padding(6.dp)) { model.changeTheme(it) } }
-            Section("提醒", "开启后会有一条常驻通知，用来保持和电脑的加密连接。锁屏上只显示「有操作等你批准」，不显示内容。") {
+            Section("提醒", "开启后会有一条常驻通知，用来保持和电脑的加密连接。锁屏上只显示「有操作等你确认」，不显示内容。") {
                 ToggleRow("后台提醒", "审批、提问和任务完成时通知我", model.keepAlive == true) { onKeepAlive(it) }
                 if (model.keepAlive == true && !Notifier.allowed(context)) Row2("系统没有允许通知", "点按去系统设置里打开", Icons.Alert, danger = true) { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }
                 Row2("收不到提醒？", "把砚加入系统的电池优化白名单") { runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } }

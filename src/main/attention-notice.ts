@@ -55,13 +55,13 @@ export function withSubject(event: string, subject?: string): string {
 }
 
 export function approvalNoticeTitle(lang: NoticeLang, subject?: string): string {
-  return withSubject(lang === 'en' ? 'Needs your approval' : '需要你确认', subject)
+  return withSubject(lang === 'en' ? 'Needs your approval' : '等你确认', subject)
 }
 
 export function terminalNoticeText(lang: NoticeLang, kind: string | undefined, title?: string): { title: string; body: string } {
   const event =
     kind === 'permission'
-      ? lang === 'en' ? 'Terminal needs approval' : '终端在等你批准'
+      ? lang === 'en' ? 'Terminal needs approval' : '终端在等你确认'
       : kind === 'question'
         ? lang === 'en' ? 'Terminal needs an answer' : '终端在等你回答'
         : kind === 'auth'

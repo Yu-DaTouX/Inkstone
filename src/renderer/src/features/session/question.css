@@ -9,7 +9,7 @@
   .v3-qcard > .v3-qbody { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; padding: var(--s-10) var(--s-16) var(--s-12); overflow: hidden; }
   /* 长说明自己滚动、几乎独自让位（系数取大，免得选项分到零点几像素而冒出滚动条）；选项、输入框和按钮留在视野里。 */
   .v3-qbody > * { flex: none; }
-  .v3-qbody > .v3-qmsg { flex: 0 100000 auto; min-height: calc(2 * var(--t-prose-lh)); overflow-y: auto; scrollbar-width: thin; animation: v3-more-below linear both; animation-timeline: scroll(self); }
+  .v3-qbody > .v3-qmsg { flex: 0 100000 auto; min-height: calc-size(max-content, min(size, 2 * var(--t-prose-lh))); overflow-y: auto; scrollbar-width: thin; animation: v3-more-below linear both; animation-timeline: scroll(self); }
   .v3-qbody > .v3-qoptions-list { flex: 0 1 auto; min-height: calc(2 * var(--t-prose-lh) + 2 * var(--s-8)); overflow: hidden auto; scrollbar-width: thin; }
   .v3-qbody > .v3-qform { flex: 0 1 auto; min-height: 0; }
   @keyframes v3-more-below {
@@ -62,7 +62,7 @@
   .v3-qoption-n { flex: none; margin-inline-start: auto; }
   .v3-qtitle { font-weight: var(--w-medium); }
   .v3-qoption-t { min-width: 0; flex: 1; overflow-wrap: anywhere; }
-  .v3-qcard > .v3-qfoot { margin: 0; padding: 0 var(--s-16) var(--s-12); }
+  .v3-qcard > .v3-qfoot { margin: 0; padding: var(--s-12) var(--s-16); }
   /* 超时后的补答卡：比原卡矮一截，题目一行，选项排成一排小按钮，最多两行字 */
   .v3-qlate-body { animation: v3-ask-in var(--dur-2) var(--ease-linear); }
   .v3-qlate.collapsed > .v3-qhead { padding-bottom: var(--s-12); }
@@ -75,7 +75,8 @@
 
   .v3-qfield { margin-bottom: var(--s-10); }
   .v3-qfield-label { display: block; margin-bottom: var(--s-4); color: var(--fg); font-size: var(--t-prose); line-height: var(--t-prose-lh); overflow-wrap: anywhere; }
-  .v3-qoptional { margin-left: var(--s-6); color: var(--fg3); font-size: var(--t-footnote); }
+  .v3-qoptional:not(:first-child) { margin-left: var(--s-6); }
+  .v3-qoptional { color: var(--fg3); font-size: var(--t-footnote); }
   .v3-qoption-copy { display: flex; flex-direction: column; gap: var(--s-2); flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .v3-qoption-desc { color: var(--fg2); font-size: var(--t-footnote); line-height: var(--t-footnote-lh); }
   .v3-qoption.on {
@@ -94,6 +95,7 @@
     color: var(--on-accent);
     transition: background-color var(--dur-1), border-color var(--dur-1);
   }
+  .v3-qoption-row .v3-qcheck,
   .v3-qoption[data-kind='choice'] .v3-qcheck,
   .v3-qoption[data-kind='choice'] .v3-qcheck::after { border-radius: 50%; corner-shape: round; }
   .v3-qoption.on .v3-qcheck { background: var(--accent); border-color: var(--accent); }

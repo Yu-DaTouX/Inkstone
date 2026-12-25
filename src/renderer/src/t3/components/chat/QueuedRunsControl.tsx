@@ -62,10 +62,10 @@ export function QueuedRunsControl({ className, editingId, onEdit }: { className?
     const label = pendingIdle ? t('queue.sendNow') : t('queue.steerNow')
     const testId = row.kind === 'pending' ? (pendingIdle ? 'pending-follow' : 'pending-steer') : 'queue-steer'
     const press = (): void => (pendingIdle ? queue.sendNow(row) : queue.steer(row))
-    if (lane) {
+    if (lane || !pendingIdle) {
       return (
         <span className="t3-queue__action">
-          <IconButton data-t3-btn variant="ghost" size="sm" onPress={press} data-testid={testId} aria-label={label} tooltip={label}>
+          <IconButton data-t3-btn variant="ghost" size="sm" onPress={press} data-testid={testId} aria-label={label} tooltip={pendingIdle ? label : <TooltipHint label={label} detail={t('queue.steerNowTip')} />}>
             {pendingIdle ? <ArrowUpIcon /> : <CornerUpRightIcon />}
           </IconButton>
         </span>
@@ -81,11 +81,11 @@ export function QueuedRunsControl({ className, editingId, onEdit }: { className?
             onPress={press}
             data-testid={testId}
           >
-            {pendingIdle ? <ArrowUpIcon /> : <CornerUpRightIcon />}
+            <ArrowUpIcon />
             {label}
           </Button>
         </span></Focusable>
-        <Tooltip><TooltipHint label={pendingIdle ? t('queue.sendNowTip') : t('queue.steerNowTip')} /></Tooltip>
+        <Tooltip><TooltipHint label={t('queue.sendNowTip')} /></Tooltip>
       </TooltipTrigger>
     )
   }

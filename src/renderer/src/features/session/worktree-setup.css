@@ -71,17 +71,11 @@
   .v3-worktree-setup-step {
     display: flex;
     align-items: center;
-    gap: var(--s-10);
+    gap: var(--s-6);
     padding-inline: var(--s-6) 0;
   }
 
   .v3-worktree-setup-step[data-state='pending'] .v3-worktree-setup-label {
-    color: var(--fg3);
-  }
-
-  .v3-worktree-setup-check,
-  .v3-worktree-setup-spin {
-    flex: none;
     color: var(--fg3);
   }
 
@@ -103,7 +97,7 @@
     grid-template-columns: max-content minmax(0, 1fr);
     gap: var(--s-2) var(--s-12);
     margin: var(--s-8) 0 0;
-    padding-inline-start: calc(var(--s-6) + 14px + var(--s-10));
+    padding-inline-start: calc(var(--s-6) + 14px + var(--s-6));
     color: var(--fg3);
     font-size: var(--t-footnote);
   }

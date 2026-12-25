@@ -53,6 +53,27 @@ class CoreTest {
         assertNull(parsePairing("https://example.com"))
     }
 
+    @Test fun `审批内容能从电脑端的 JSON 解析`() {
+        val info = AppJson.decodeFromString<ApprovalInfo>("""{"kind":"danger","tool":"bash","detail":"git push -f","reasons":["强推"],"cwd":"D:/a","sessionGrant":true}""")
+        assertEquals("强推", info.headline("强推"))
+        assertTrue(info.sessionGrant)
+    }
+
+    @Test fun `审批理由只在路径已是详情第一行时省略`() {
+        val out = "写入项目之外的路径："
+        fun shown(detail: String, vararg reasons: String) = ApprovalInfo(detail = detail, reasons = reasons.toList()).shownReasons("标题")
+        val outside = ApprovalInfo(kind = "outside", detail = "D:/a.txt", reasons = listOf(out + "D:/a.txt"))
+        assertEquals("写入项目之外的路径", outside.headline(out + "D:/a.txt"))
+        assertEquals(emptyList<String>(), outside.shownReasons(out + "D:/a.txt"))
+        val long = ApprovalInfo(kind = "danger", detail = "x", reasons = listOf("长".repeat(100)))
+        assertEquals("标题截短时正文给全文", listOf("长".repeat(100)), long.shownReasons("长".repeat(100)))
+        assertEquals(listOf("删除 stash"), ApprovalInfo(kind = "danger", detail = "x", reasons = listOf("强推", "删除 stash")).shownReasons("强推"))
+        assertEquals(emptyList<String>(), shown("D:/other/a.txt\n\n内容", out + "D:\\other\\a.txt"))
+        assertEquals("内容里写着真实目标也照样显示", listOf(out + "D:/real.txt"), shown("link/a.txt\n\nD:/real.txt", out + "D:/real.txt"))
+        assertEquals(listOf(out + "D:/a.txt（删除）"), shown("D:/a.txt", out + "D:/a.txt（删除）"))
+        assertEquals(listOf("强推"), shown("git push -f", "强推"))
+    }
+
     private fun page(vararg ids: String, more: Boolean) = HistoryPage(ids.map { Message(it) }, hasMore = more, nextBefore = ids.first())
 
     @Test fun `补读尾部不丢已翻出来的旧消息`() {

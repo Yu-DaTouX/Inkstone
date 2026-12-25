@@ -1,9 +1,10 @@
 import { useContext, useMemo, useState, type JSX } from 'react'
-import { Badge, Button } from '../../ui'
-import { Card, CardActions, CardHead, CardTitle } from '../../ui/Card'
+import { Button } from '../../ui'
+import { Card, CardActions, CardHead, CardStatus, CardTitle } from '../../ui/Card'
 import type { AssistantTurn } from '../../../../shared/turns'
 import { TurnChanges } from './TurnChanges'
 import { useStore } from '../../state/store'
+import { Icon } from './Icon'
 import { TranslatedMarkdown } from './TranslatedMarkdown'
 import { AutoTranslateScope } from './session-translate'
 import { useSessionText } from './text'
@@ -28,7 +29,7 @@ export function DecisionBlock({ question, sourceCwd, sessionId, messageId, answe
 }): JSX.Element {
   const tt = useSessionText()
   const answered = answer !== null
-  const status = answered ? tt('decisionReplied') : tt('wrapUpDecide')
+  const status = answered ? tt('decisionReplied') : tt('awaitAnswer')
   const { title, rest } = useMemo(() => decisionTitle(question), [question])
   const original = title ? plainTitle(title) : ''
   const translation = useThinkingTranslation(original, useContext(AutoTranslateScope))
@@ -44,8 +45,8 @@ export function DecisionBlock({ question, sourceCwd, sessionId, messageId, answe
   return (
     <Card as="section" padding="none" receipt={answered} className="v3-decision" data-state={answered ? 'answered' : 'open'} data-arrive={arrive ? '' : undefined} aria-label={heading.replace(/`/g, '') || status} data-testid="v3-decision">
       <CardHead className="v3-decision-head">
+        {heading ? <CardStatus tone={answered ? 'muted' : 'ask'} icon={<Icon name={answered ? 'check' : 'message'} size={14} />} className="v3-decision-status" data-testid="v3-decision-status">{status}</CardStatus> : null}
         <CardTitle className="v3-decision-title" data-testid="v3-decision-title">{heading ? <InlineCodeText text={heading} /> : status}</CardTitle>
-        {heading ? <Badge tone={answered ? 'neutral' : 'ask'} className="v3-decision-status" data-testid="v3-decision-status">{status}</Badge> : null}
       </CardHead>
       {rest ? (
         <div className="v3-para v3-decision-body">
@@ -54,8 +55,8 @@ export function DecisionBlock({ question, sourceCwd, sessionId, messageId, answe
       ) : null}
       {quick ? (
         <CardActions className="v3-decision-actions" data-testid="v3-decision-actions">
-          <Button variant="secondary" size="sm" isDisabled={sending} onPress={() => reply(tt('decisionNo'))} data-testid="v3-decision-no">{tt('decisionNo')}</Button>
-          <Button variant="primary" size="sm" isDisabled={sending} onPress={() => reply(tt('decisionYes'))} data-testid="v3-decision-yes">{tt('decisionYes')}</Button>
+          <Button variant="secondary" isDisabled={sending} onPress={() => reply(tt('decisionNo'))} data-testid="v3-decision-no">{tt('decisionNo')}</Button>
+          <Button variant="primary" isDisabled={sending} onPress={() => reply(tt('decisionYes'))} data-testid="v3-decision-yes">{tt('decisionYes')}</Button>
         </CardActions>
       ) : null}
       {answered && result ? (

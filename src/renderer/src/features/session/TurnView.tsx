@@ -489,7 +489,7 @@ function AssistantTurnView({ turn: rawTurn, streaming, readOnly, sessionId, rewi
           {decision && split?.reply && answer !== undefined ? <DecisionBlock arrive={arrived} question={decision.question} sourceCwd={split.reply.response?.sourceCwd} sessionId={sessionId} messageId={split.reply.response?.id ?? split.reply.id} answer={answer} outcome={outcome} readOnly={readOnly} /> : null}
           {streaming ? null : errorCard}
           {tail && !streaming && !readOnly && !turn.error ? <QuotaResumeNotice sessionId={sessionId} /> : null}
-          {runEnded ? <TurnMeta turn={sourceTurn} readOnly={readOnly} segments={runTurn.segments} waitMs={runTurn.waitMs} elapsedMs={turnElapsedMs} alertFailures={failuresAlert} /> : null}
+          {runEnded ? <TurnMeta turn={sourceTurn} readOnly={readOnly} segments={runTurn.segments} waitMs={runTurn.waitMs} elapsedMs={turnElapsedMs} alertFailures={failuresAlert} folded={folded && processSegs.length > 0} /> : null}
           {compactionSpot !== null ? <CompactCommandEcho /> : null}
           {showCompaction || (folded && compactionInProcess) ? <CompactionMarker /> : null}
         </div>
@@ -543,7 +543,8 @@ function useCopyState(): [CopyState, (next: CopyState) => void] {
   return [copyState, setCopyState]
 }
 
-function TurnMeta({ turn, readOnly, segments, waitMs, elapsedMs, alertFailures }: { turn: AssistantTurn; readOnly: boolean; segments: readonly TurnSegment[]; waitMs?: number; elapsedMs?: number; alertFailures: boolean }): JSX.Element | null {
+/** folded：上面的「已处理」一行写了用时和失败数，这里不再重复 */
+function TurnMeta({ turn, readOnly, segments, waitMs, elapsedMs, alertFailures, folded }: { turn: AssistantTurn; readOnly: boolean; segments: readonly TurnSegment[]; waitMs?: number; elapsedMs?: number; alertFailures: boolean; folded: boolean }): JSX.Element | null {
   const t = useT()
   const models = useStore((s) => s.models)
   const [copyState, setCopyState] = useCopyState()
@@ -561,8 +562,8 @@ function TurnMeta({ turn, readOnly, segments, waitMs, elapsedMs, alertFailures }
   return (
     <div className="v3-msg-meta v3-turn-meta" data-testid="v3-turn-meta">
       {worked ? <TurnOperationTimeline actions={summary.actions} segments={segments} messageId={readOnly ? undefined : turn.sourceIds[0] ?? turn.id} /> : null}
-      {stopLabel || elapsed ? <span className={stopLabel ? 'v3-msg-meta-stop v3-turn-receipt' : 'v3-turn-receipt'} data-sum={worked ? '' : undefined} title={elapsedTip} data-testid="v3-turn-receipt">{stopLabel ? <Icon name="stop" size={12} /> : turn.terminalReason === 'completed' && !turn.error && !turn.tools.some((call) => call.cancelled) ? <Icon name="check" size={12} /> : null}{stopLabel ?? elapsed}</span> : null}
-      {worked && summary.failed ? <TurnOperationFailure segments={segments} failed={summary.failed} alert={alertFailures} /> : null}
+      {stopLabel || (elapsed && !folded) ? <span className={stopLabel ? 'v3-msg-meta-stop v3-turn-receipt' : 'v3-turn-receipt'} data-sum={worked ? '' : undefined} title={elapsedTip} data-testid="v3-turn-receipt">{stopLabel ? <Icon name="stop" size={12} /> : turn.terminalReason === 'completed' && !turn.error && !turn.tools.some((call) => call.cancelled) ? <Icon name="check" size={12} /> : null}{stopLabel ?? elapsed}</span> : null}
+      {worked && summary.failed && !folded ? <TurnOperationFailure segments={segments} failed={summary.failed} alert={alertFailures} /> : null}
       {worked ? <i className="v3-turn-meta-gap" aria-hidden="true" /> : null}
       {turn.timestamp ? <span className="v3-msg-meta-part" title={elapsedTip}><TurnClock timestamp={turn.timestamp} /></span> : null}
       {modelDisplay ? <span className="v3-act-model" title={elapsedTip ? `${modelDisplay.identity}\n${elapsedTip}` : modelDisplay.identity}>{modelDisplay.label}</span> : null}

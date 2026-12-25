@@ -102,7 +102,7 @@ const [ZH, EN] = defineLabels({
   notifSound: ['提示音', 'Sound'],
   notifSoundDesc: ['只管声音，弹窗另算。', 'Sound only; pop-ups are separate.'],
   notifEventDone: ['回合完成', 'Turn done'],
-  notifEventQuestion: ['需要你回答', 'Needs you'],
+  notifEventQuestion: ['等你回答', 'Needs your answer'],
   notifEventError: ['出错', 'Error'],
 
   securityMode: ['权限档', 'Permission tier'],

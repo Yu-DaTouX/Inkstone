@@ -211,7 +211,7 @@
     store.getState().holdSend('YAN-PENDING-RUNNING')
     busy()
     ok(await until(() => rowActions().includes('pending-steer')), '回合在跑时多出「插话」', JSON.stringify(rowActions()))
-    ok(!rowButton('pending-follow') && /(插话|Steer)$/.test(rowButton('pending-steer')?.textContent ?? ''), '运行时「改成插话」替代空闲时的「发送」', JSON.stringify(rowButton('pending-steer')?.textContent))
+    ok(!rowButton('pending-follow') && /(插话|Steer)/.test(rowButton('pending-steer')?.getAttribute('aria-label') ?? ''), '运行时「改成插话」替代空闲时的「发送」', JSON.stringify(rowButton('pending-steer')?.getAttribute('aria-label')))
     clickRowButton('pending-steer')
     ok(await until(() => sent.length === 1), '点「插话」投递一次', `投递记录 = ${JSON.stringify(sent)}`)
     ok(sent[0]?.mode === 'steer', '插话以 steer 投递')

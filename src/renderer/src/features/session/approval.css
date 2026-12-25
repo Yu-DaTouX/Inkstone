@@ -1,5 +1,5 @@
 @layer features {
-  @keyframes v3-ask-in { from { opacity: 0; } }
+  @keyframes v3-approval-in { from { opacity: 0; } }
   .v3-approval {
     display: flex;
     flex-direction: column;
@@ -7,7 +7,7 @@
     max-height: 60vh;
     overflow: hidden;
     box-sizing: border-box;
-    animation: v3-ask-in var(--dur-1) var(--ease-linear) both;
+    animation: v3-approval-in var(--dur-1) var(--ease-linear) both;
   }
   .v3-approval > :is(.ui-card__head, .ui-card__actions) { flex: none; }
   /* 边缘颜色按命令预计的危险程度：低 蓝、中 黄、高 橙、最高 红（外加一圈淡红光） */
@@ -30,9 +30,11 @@
   .v3-approval-source { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-8); color: var(--fg3); font-size: var(--t-footnote); }
   .v3-approval-why { display: flex; flex-direction: column; gap: 2px; color: var(--fg); font-size: var(--t-prose); line-height: var(--t-prose-lh); overflow-wrap: anywhere; }
   .v3-approval-why-label { color: var(--fg3); font-size: var(--t-footnote); }
-  .v3-approval-reasons { margin: 0; padding-left: var(--s-16); color: var(--fg2); font-size: var(--t-prose); line-height: var(--t-prose-lh); }
+  .v3-approval-reasons { margin: 0; padding-left: var(--s-16); list-style: disc; color: var(--fg2); font-size: var(--t-prose); line-height: var(--t-prose-lh); }
   .v3-approval-reasons:has(> li:only-child) { padding-left: 0; list-style: none; }
-  .v3-approval-cwd { color: var(--fg2); font-size: var(--t-prose); line-height: var(--t-prose-lh); overflow-wrap: anywhere; }
+  .v3-approval-cwd { display: flex; align-items: center; gap: var(--s-6); min-width: 0; color: var(--fg3); font-size: var(--t-footnote); line-height: var(--t-footnote-lh); }
+  .v3-approval-cwd > svg { flex: none; }
+  .v3-approval-cwd > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* 命令不再自带滚动条：整张卡只有正文一层滚动，读闸看命令末尾是否滚进视野。 */
   .v3-approval-detail { font-size: var(--t-body); line-height: var(--t-body-lh); }
   .v3-approval-body:focus-visible { outline: none; box-shadow: var(--ring-focus); border-radius: var(--r-sm); }
@@ -50,7 +52,7 @@
   .v3-approval-origin:focus-visible { outline: none; box-shadow: var(--ring-focus); }
   .ask-dock-list > .v3-approval[data-foreign] { background: var(--alpha-1); }
   .ask-dock-list .v3-approval[data-foreign] .v3-approval-head > .v3-approval-title { flex: 1 1 8em; order: 0; }
-  .v3-approval-dirs { color: var(--fg3); font-family: var(--font-mono); font-size: var(--t-footnote); word-break: break-all; }
+  .v3-approval-dir { display: block; font-family: var(--font-mono); word-break: break-all; }
   /* 按钮一行放不下时两组各占满一行、按钮等分，左右边对齐，不再一行靠左一行靠右 */
   .v3-approval-foot > :is(.ui-card__actions-lead, .ui-card__actions-main) { flex: 1 1 auto; }
   .v3-approval-foot > :is(.ui-card__actions-lead, .ui-card__actions-main) > * { flex: 1 1 0; min-width: max-content; }
@@ -95,16 +97,12 @@
   .v3-approval-line-time { margin-inline-start: auto; }
   .v3-approval-receipt-reason { margin: var(--s-2) 0 var(--s-4) var(--s-4); padding-left: var(--s-10); border-left: var(--hair, 1px) solid var(--line); color: var(--fg2); font-size: var(--t-body); line-height: var(--t-body-lh); white-space: pre-wrap; overflow-wrap: anywhere; }
 
-  .v3-approval .v3-typing-defer,
-  .v3-approval-read-hint {
+  .v3-approval .v3-typing-defer {
     margin: 0;
     color: var(--fg3);
     font-size: var(--t-footnote);
     line-height: var(--t-footnote-lh);
   }
-  /* 模型审阅中的提示钉在按钮上方，正文怎么长都看得到。 */
-  .v3-approval > .v3-approval-read-hint { flex: none; display: flex; align-items: center; gap: var(--s-4); margin-top: var(--s-8); }
-  .v3-approval > .v3-approval-read-hint > svg { flex: none; }
 
   .v3-approval-feedback {
     display: flex;
@@ -112,24 +110,5 @@
     gap: var(--s-6);
   }
 
-  .v3-approval-feedback-input {
-    width: 100%;
-    min-height: 64px;
-    max-height: 160px;
-    padding: var(--s-8) var(--s-10);
-    border: var(--hair, 1px) solid var(--line2);
-    border-radius: var(--r-sm);
-    background: var(--bg);
-    color: var(--fg);
-    font-family: var(--font-ui);
-    font-size: var(--t-body);
-    line-height: var(--t-body-lh);
-    resize: vertical;
-    outline: none;
-  }
-
-  .v3-approval-feedback-input:focus-visible {
-    box-shadow: var(--ring-focus);
-  }
-
+  .v3-approval-feedback-input { max-height: 160px; }
 }

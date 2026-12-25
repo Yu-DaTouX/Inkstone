@@ -175,7 +175,7 @@ export function buildPushNoticeFromEvent(channel: string, payload: unknown): Web
     return {
       kind: 'question',
       sessionId,
-      title: pick('砚 · 等待回答', 'Inkstone · Question Waiting'),
+      title: pick('砚 · 等你回答', 'Inkstone · Question Waiting'),
       body: pick('Agent 正在等你回答一个问题', 'The agent is waiting for your answer'),
       tag: `question:${typeof box.id === 'string' ? box.id : sessionId ?? 'global'}`,
       urgency: 'high',

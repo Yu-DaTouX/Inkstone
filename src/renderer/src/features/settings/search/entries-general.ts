@@ -69,7 +69,7 @@ export const GENERAL_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   { id: 'notifications-system', section: 'notifications', zh: '系统通知', en: 'System notifications', keywords: ['通知', '弹窗', '提醒', 'notification', 'popup'] },
   { id: 'notifications-volume', section: 'notifications', zh: '音量', en: 'Volume', keywords: ['声音大小', '试听', 'volume'] },
   { id: 'notifications-event-done', section: 'notifications', zh: '回合完成', en: 'Turn done', keywords: ['完成提醒', '提醒', '弹窗', '试听', 'done'] },
-  { id: 'notifications-event-question', section: 'notifications', zh: '需要你回答', en: 'Needs you', keywords: ['提问', '审批', '等你回答', '提醒', '弹窗', '试听', 'question', 'approval'] },
+  { id: 'notifications-event-question', section: 'notifications', zh: '等你回答', en: 'Needs your answer', keywords: ['提问', '审批', '等你回答', '提醒', '弹窗', '试听', 'question', 'approval'] },
   { id: 'notifications-event-error', section: 'notifications', zh: '出错', en: 'Error', keywords: ['错误提醒', '提醒', '弹窗', '失败', '试听', 'error'] },
 
   { id: 'security-permission-mode', section: 'security', zh: '权限档', en: 'Permission tier', keywords: ['权限', '有疑问就问我', '只拦危险操作', '全部放开', '自动批准', '不受限制', '审批', 'permission', 'approve', 'unrestricted', 'full access'] },

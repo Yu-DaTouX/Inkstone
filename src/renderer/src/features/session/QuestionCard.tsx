@@ -16,6 +16,7 @@ import { claimDigitKeys, digitChoiceIndex, optionClickAnswer, repeatedOptionKey 
 import { cardFocusKeysText, isTypingKey, useTypingDeferredFocus } from './typing-guard'
 import { isMacPlatform } from '../../app/shortcuts'
 import { useLateQuestions } from './late-question'
+import { useAskDrafts } from './ask-drafts'
 import { keyYieldsToModal } from '../../lib/modalLayer'
 import './question.css'
 
@@ -105,6 +106,7 @@ function PanelBody({ req, fallbackStart, collapsed, setCollapsed, page, onPrev, 
   const composing = useRef(false)
   const [expired, setExpired] = useState(false)
   const [bump, setBump] = useState(0)
+  const [fieldPage, setFieldPage] = useState(() => Math.min(useAskDrafts.getState().forms[reqId]?.page ?? 0, (req.form?.length ?? 1) - 1))
 
   const deadline = req.deadline === undefined ? (req.timeout ? fallbackStart + req.timeout : 0) : req.deadline
   const [remaining, setRemaining] = useState(() => (deadline ? Math.max(0, deadline - Date.now()) : 0))
@@ -193,9 +195,12 @@ function PanelBody({ req, fallbackStart, collapsed, setCollapsed, page, onPrev, 
   pickDigit.current = (value) => answer({ value })
 
   const promoted = !req.title && !!req.message && !req.message.includes('\n')
+  // 表单没给标题：当前这一项的问题就是标题，字段上不再写一遍
+  const fieldTitle = !req.title && !promoted ? req.form?.[fieldPage]?.label : undefined
   const title = req.title
-    ?? (promoted ? req.message : null)
-    ?? (req.form?.length ? t('qf.title') : req.method === 'select' ? t('q.select') : req.method === 'confirm' ? t('q.confirm') : req.method === 'editor' ? t('q.editor') : t('q.input'))
+    || (promoted ? req.message : null)
+    || fieldTitle
+    || (req.method === 'select' ? t('q.select') : req.method === 'confirm' ? t('q.confirm') : req.method === 'editor' ? t('q.editor') : t('q.input'))
 
   const text = draft || req.prefill || ''
   const trimmed = text.trim()
@@ -233,9 +238,9 @@ function PanelBody({ req, fallbackStart, collapsed, setCollapsed, page, onPrev, 
         </CardStatus>
         {paged ? <span className="v3-qsteps-slot" ref={setStepsSlot} hidden={collapsed} /> : null}
         <CardTitle className="v3-qtitle" id={titleId}>{title}</CardTitle>
-        {deadline || page.total > 1 || viaComposer || paged ? (
+        {deadline || page.total > 1 || !optionsOnly || paged ? (
           <CardMeta>
-            {viaComposer && !collapsed ? (
+            {!optionsOnly && !collapsed ? (
               <Button size="xs" variant="ghost" isDisabled={busy} onPress={() => answer({ cancelled: true })} data-testid="v3-question-skip">{t('q.skip')}</Button>
             ) : null}
             {deadline ? (
@@ -281,7 +286,7 @@ function PanelBody({ req, fallbackStart, collapsed, setCollapsed, page, onPrev, 
           {t('session.typingDefer.hint', { keys: cardFocusKeysText(isMacPlatform()) })}
         </p>
       ) : null}
-      {collapsed ? <div className="v3-qmini">{t('q.collapsed', { n: page.total })}</div> : null}
+      {collapsed && page.total > 1 ? <div className="v3-qmini">{t('q.collapsed', { n: page.total })}</div> : null}
       {(
         <div className="v3-qbody" data-testid="v3-question-body" hidden={collapsed}>
           {req.message && req.message.trim() !== title.trim() ? <div className="v3-qmsg">{req.message}</div> : null}
@@ -291,6 +296,8 @@ function PanelBody({ req, fallbackStart, collapsed, setCollapsed, page, onPrev, 
               requestId={reqId}
               fields={req.form as QuestionField[]}
               question={req.message || title}
+              titled={!!fieldTitle}
+              onPage={setFieldPage}
               busy={busy}
               submitLabel={page.total > 1 ? t('q.next') : t('q.submit')}
               onSubmit={(json) => answer({ value: json })}
@@ -313,6 +320,7 @@ function PanelBody({ req, fallbackStart, collapsed, setCollapsed, page, onPrev, 
                   onClick={(event) => selectOption(i, event.detail)}
                   data-testid={`v3-question-option-${i}`}
                 >
+                  {optionsOnly ? null : <span className="v3-qcheck" aria-hidden />}
                   {req.optionDetails?.[i] ? <OptionCopy option={req.optionDetails[i]} /> : <span className="v3-qoption-t">{o}</span>}
                   {!optionsOnly && i < 9 ? <Kbd className="v3-qoption-n" aria-hidden>{i + 1}</Kbd> : null}
                 </button>
@@ -349,11 +357,8 @@ function PanelBody({ req, fallbackStart, collapsed, setCollapsed, page, onPrev, 
         </div>
       )}
 
-      {collapsed || optionsOnly || req.form?.length || viaComposer ? null : (
-        <CardActions
-          className="v3-qfoot"
-          lead={<Button isDisabled={busy} onPress={() => answer({ cancelled: true })} data-testid="v3-question-skip">{t('q.skip')}</Button>}
-        >
+      {collapsed || optionsOnly || req.form?.length || viaComposer || !known ? null : (
+        <CardActions className="v3-qfoot">
           {req.method === 'confirm' ? (
             <>
               <Button isDisabled={busy} onPress={() => answer({ confirmed: false })}>{t('ui.no')}</Button>
@@ -365,7 +370,6 @@ function PanelBody({ req, fallbackStart, collapsed, setCollapsed, page, onPrev, 
               {page.total > 1 ? t('q.next') : t('q.submit')}
             </Button>
           ) : null}
-          {!known ? <Button isDisabled={busy} onPress={() => answer({ cancelled: true })} data-testid="v3-question-dismiss">{t('q.skip')}</Button> : null}
         </CardActions>
       )}
     </Card>

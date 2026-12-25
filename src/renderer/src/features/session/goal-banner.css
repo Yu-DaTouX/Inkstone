@@ -1,62 +1,55 @@
-.goal-banner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-  padding: 8px 14px;
-  /* 右侧面板浮在主区上方，让开它才点得到右边的按钮 */
-  margin-inline-end: var(--tiles-reserve, 0px);
-  border-bottom: var(--hair, 1px) solid var(--line);
-  background: var(--surface-0);
-  font-size: 12px;
-}
+@layer features {
+  .goal-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s-8) var(--s-12);
+    padding: var(--s-8) var(--s-12);
+    /* 右侧面板浮在主区上方，让开它才点得到右边的按钮 */
+    margin-inline-end: var(--tiles-reserve, 0px);
+    border-bottom: var(--hair, 1px) solid var(--line);
+    background: var(--surface-0);
+    font-size: var(--t-footnote);
+    line-height: var(--t-footnote-lh);
+  }
 
-.goal-banner-main {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  flex: 1 1 240px;
-}
+  .goal-banner-main {
+    display: flex;
+    align-items: center;
+    gap: var(--s-8);
+    min-width: 0;
+    flex: 1 1 240px;
+  }
 
-.goal-banner-badge {
-  padding: 2px 7px;
-  border-radius: var(--r-full);
-  background: var(--muted);
-  color: var(--fg2);
-  font-size: 11px;
-  font-weight: 500;
-  white-space: nowrap;
-}
+  .goal-banner-badge {
+    flex: none;
+    padding: var(--s-2) var(--s-6);
+    border-radius: var(--r-full);
+    background: var(--muted);
+    color: var(--fg2);
+    font-weight: var(--w-medium);
+    white-space: nowrap;
+  }
 
-.goal-banner-title {
-  color: var(--fg);
-  font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+  .goal-banner-title {
+    min-width: 0;
+    color: var(--fg);
+    font-weight: var(--w-medium);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 
-.goal-banner-editor {
-  align-items: center;
-}
+  .goal-banner-input {
+    flex: 1 1 220px;
+    min-width: 160px;
+  }
 
-.goal-banner-input {
-  flex: 1 1 220px;
-  min-width: 160px;
-  padding: 5px 10px;
-  border-radius: var(--r-md, 8px);
-  border: var(--hair, 1px) solid var(--line2);
-  background: var(--surface);
-  color: var(--fg);
-  font-size: 12px;
-}
-
-.goal-banner-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
+  .goal-banner-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-4);
+    flex: none;
+  }
 }

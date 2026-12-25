@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type JSX, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type JSX, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useI18n, useT } from '../../i18n'
 import { useStore } from '../../state/store'
 import { isModalOpen } from '../../lib/modalLayer'
 import { formatCountdown } from '../../../../shared/ui-timeout'
 import { localizeApprovalText } from './approval-reason-text'
-import { approvalBindsCommand, approvalGrantsFolders, approvalHeadline, approvalSessionGrantable, type ApprovalAnswerIdentity, type ApprovalChoice, type ApprovalRequest } from '../../../../shared/approval'
-import { Button, Kbd } from '../../ui'
+import { approvalBindsCommand, approvalCardText, approvalGrantsFolders, approvalSessionGrantable, type ApprovalAnswerIdentity, type ApprovalChoice, type ApprovalRequest } from '../../../../shared/approval'
+import { Button, Kbd, TextArea } from '../../ui'
 import { Card, CardActions, CardBody, CardCode, CardHead, CardMeta, CardStatus, CardTitle } from '../../ui/Card'
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from '../../ui-coss/menu'
 import { Icon } from './Icon'
@@ -93,7 +93,7 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
   )
   const childModelName = useSubagentModelName(child?.model)
   const cardRef = useRef<HTMLDivElement>(null)
-  const feedbackRef = useRef<HTMLTextAreaElement>(null)
+  const feedbackRef = useRef<HTMLDivElement>(null)
   const [bodyMore, setBodyMore] = useState(false)
   const gateRef = useRef<ApprovalGate | null>(null)
   if (!gateRef.current) gateRef.current = createApprovalGate()
@@ -280,8 +280,9 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
   const foreign = !isCurrent && !!originSessionId
   const showSource = (!isCurrent && !foreign) || !!current.subagentId
   const lang = zh ? 'zh-CN' : 'en-US'
-  const headline = localizeApprovalText(approvalHeadline(current), lang)
-  const reasons = (approvalHeadline(current) === current.title ? current.reasons : current.reasons.slice(1)).map((reason) => localizeApprovalText(reason, lang))
+  const cardText = approvalCardText(current)
+  const headline = localizeApprovalText(cardText.headline, lang)
+  const reasons = cardText.reasons.map((reason) => localizeApprovalText(reason, lang))
   const clickOnly = (action: () => void) => (event: { pointerType?: string | null }): void => {
     if (!allowsPointerPress(event.pointerType)) return
     action()
@@ -303,7 +304,7 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
   }
 
   // 「允许」旁下拉里的其余范围，从窄到宽
-  const scopes: { id: string; icon: 'layers' | 'message' | 'folder'; label: string; description: string; title?: string; run: () => void }[] = []
+  const scopes: { id: string; icon: 'layers' | 'message' | 'folder'; label: string; description: ReactNode; title?: string; run: () => void }[] = []
   if (batchable.length > 1) {
     scopes.push({ id: 'batch', icon: 'layers', label: t('approval.allowBatch'), description: t('approval.allowBatchDesc', { n: batchable.length }), title: batchable.map((item) => item.title).join('\n'), run: allowBatch })
   }
@@ -319,7 +320,15 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
     })
   }
   if (current.canRemember && rememberLabel) {
-    scopes.push({ id: 'remember', icon: 'folder', label: rememberLabel, description: t('approval.rememberDirsDesc'), run: () => answer('remember') })
+    const dirs = current.rememberDirs ?? []
+    scopes.push({
+      id: 'remember',
+      icon: 'folder',
+      label: rememberLabel,
+      description: <>{t('approval.rememberDirsDesc')}{dirs.map((dir) => <span key={dir} className="v3-approval-dir">{dir}</span>)}</>,
+      title: dirs.join('\n'),
+      run: () => answer('remember')
+    })
   }
   keyStateRef.current = { denying: feedbackOpen, feedback, hasMore: scopes.length > 0 }
 
@@ -363,7 +372,7 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
         {foreign ? null : (
           <CardStatus tone="ask" icon={<Icon name={risky ? 'alert' : 'shield'} size={14} />}>{tt('awaitApproval')}</CardStatus>
         )}
-        <CardTitle className="v3-approval-title" title={headline === current.title ? undefined : `${current.title}\n${current.reasons[0]}`}>{headline}</CardTitle>
+        <CardTitle className="v3-approval-title" title={cardText.headline === current.title ? undefined : [...new Set([current.title, ...current.reasons.slice(0, 1)])].join('\n')}>{headline}</CardTitle>
         {waited || clock || approvals.length > 1 ? (
           <CardMeta>
             {clock ? (
@@ -403,11 +412,10 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
           </ul>
         ) : null}
 
-        {current.cwd ? <div className="v3-approval-cwd" title={current.cwd}>{tt('approvalCwd', { cwd: shortCwd(current.cwd) })}</div> : null}
+        {current.cwd ? <div className="v3-approval-cwd" title={tt('approvalCwd', { cwd: current.cwd })}><Icon name="folder" size={14} /><span>{shortCwd(current.cwd)}</span></div> : null}
 
         {current.detail ? (
           <CardCode
-            tone={risky ? 'ask' : undefined}
             className="v3-approval-detail"
             data-testid="v3-approval-detail"
             title={visibleDetail}
@@ -422,26 +430,27 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
           </p>
         ) : null}
 
-        {current.rememberDirs?.length ? <div className="v3-approval-dirs" title={current.rememberDirs.join('\n')}>{current.rememberDirs.join('  ·  ')}</div> : null}
-
         {feedbackOpen ? (
           <div className="v3-approval-feedback" data-testid="v3-approval-feedback">
-            <textarea
+            <TextArea
               ref={feedbackRef}
               autoFocus
-              className="v3-approval-feedback-input"
+              textAreaClassName="v3-approval-feedback-input"
               value={feedback}
               rows={3}
               spellCheck={false}
               aria-label={t('approval.feedbackLabel')}
               placeholder={t('approval.feedbackPh')}
               data-testid="v3-approval-feedback-input"
-              onChange={(event) => {
-                setFeedback(event.target.value)
-                rememberFeedback({ open: true, text: event.target.value })
+              onChange={(value) => {
+                setFeedback(value)
+                rememberFeedback({ open: true, text: value })
               }}
               onKeyDown={(event) => {
-                if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+                if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
+                  event.continuePropagation()
+                  return
+                }
                 if (event.key === 'Escape') {
                   event.preventDefault()
                   event.stopPropagation()
@@ -452,7 +461,9 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
                   event.preventDefault()
                   event.stopPropagation()
                   denyWithFeedback()
+                  return
                 }
+                event.continuePropagation()
               }}
             />
           </div>

@@ -4,7 +4,7 @@ import { QUOTA_RESUME_PROMPT } from '../../../../shared/quota-resume'
 import { currentLang, useT } from '../../i18n'
 import { useStore } from '../../state/store'
 import { Button } from '../../ui'
-import { Card, CardActions, CardBody, CardHead, CardStatus, CardTitle } from '../../ui/Card'
+import { Card, CardActions, CardHead, CardStatus, CardTitle } from '../../ui/Card'
 import { Icon } from './Icon'
 import './wrap-up.css'
 
@@ -40,7 +40,9 @@ export function QuotaResumeNotice({ sessionId }: { sessionId: string | null | un
     : minutesLeft >= 60
       ? t('quota.resume.leftHM', { h: Math.floor(minutesLeft / 60), m: minutesLeft % 60 })
       : t('quota.resume.leftM', { m: minutesLeft })
-  const eta = wait.resetAt && left ? t('quota.resume.eta', { time: clockTime(wait.resetAt), left }) : t('quota.resume.etaUnknown')
+  const known = wait.resetAt && left
+  const title = known ? t('quota.resume.title', { time: clockTime(wait.resetAt!) }) : t('quota.resume.titleUnknown')
+  const tip = known ? t('quota.resume.eta', { left }) : t('quota.resume.etaUnknown')
   const resumeNow = (): void => {
     cancel()
     void useStore.getState().send(QUOTA_RESUME_PROMPT)
@@ -50,11 +52,8 @@ export function QuotaResumeNotice({ sessionId }: { sessionId: string | null | un
     <Card as="section" padding="md" className="v3-wrapup" data-pending="" aria-label={t('quota.resume.kicker')} data-testid="quota-resume-bar">
       <CardHead>
         <CardStatus tone="run" icon={<Icon name="clock" size={14} />}>{t('quota.resume.kicker')}</CardStatus>
-        <CardTitle>{t('quota.resume.title')}</CardTitle>
+        <CardTitle className="ui-num" role="status" aria-live="polite" title={tip}>{title}</CardTitle>
       </CardHead>
-      <CardBody className="v3-wrapup-body">
-        <p className="v3-wrapup-recap" role="status" aria-live="polite">{eta}</p>
-      </CardBody>
       <CardActions
         className="v3-wrapup-actions"
         lead={

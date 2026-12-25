@@ -7,7 +7,7 @@ import { flattenToolNodes, type ToolCallNode } from '../../../../shared/tool-cal
 import { useSessionText } from './text'
 import { callPath, editArgLines, readPiDiff, readPrimaryFileDiff, type CallDiffLine } from './turn-changes'
 import { generatingArgs, summarize, toolRunningLabel } from './tool-summary'
-import { isDeniedCall, stepCategory, stepDescription, toolStepTitle, type ToolStepTitle } from './tool-title'
+import { isDeniedCall, stepCategory, stepDescription, stepVerbKey, toolStepTitle, type ToolStepTitle } from './tool-title'
 import { approvalCallIds, cachedToolRows, coalesceNodes, formatToolRun, groupTally, liveToolGlowId, mcpDisplayName, summarizeToolRun, toolCategory, toolNodesEqual, toolRunParts, toolTally, toolTallyText, type ToolRow, type ToolRowsCache, type ToolTallyPart } from './tool-run-model'
 import { estimateCallLines } from './turn-process'
 import { argEntries, isCodemodeTool, isTestCommand, isYanJsonCommand, lastOutputLine, parseTestSummary, parseYanSummaries, previewOutput, readLineRange, relativePath, toolOutputView, writeArgContent, type OutputNotice, type ToolOutputView, type YanSummary } from './tool-output'
@@ -233,6 +233,7 @@ function StepNode({ node, depth, glowId, blocked = false, repeat = 1, asking = f
   const exitCode = failed && settledView && settledView.exitCode !== null && settledView.exitCode !== 0 ? settledView.exitCode : null
   const tests = command && settledView && isTestCommand(command) ? parseTestSummary(settledView.body) : null
   const lines = kind === 'change' && call.status === 'ok' && !call.cancelled && !nestedTitle ? estimateCallLines(call) : null
+  const verbSaysFailed = failed && title.label === stepVerbKey(call, tt)
   const tooltip = [`${title.label} ${meta}`.trim(), title.hint ?? ''].filter(Boolean).join('\n')
 
   const step = (
@@ -240,7 +241,7 @@ function StepNode({ node, depth, glowId, blocked = false, repeat = 1, asking = f
       <CollapsibleHeader className="v3-step-head" size="compact" chevron="none" rowHover data-testid="v3-step" data-tool-call-id={call.id} icon={<Icon name={stepIconName(call)} size={13} />} actions={!showImages ? undefined : <ToolImagePreviews calls={[call, ...(!nested.shown.length ? flattenToolNodes(node.children).map((child) => child.call) : [])]} limit={node.children.length ? 3 : Infinity} />}>
         <CompletionSweep done={!running && !call.cancelled && !denied} settledAt={call.endedAt} />
         <span className="v3-step-line" title={tooltip}>
-          <span className="v3-step-label">
+          <span className="v3-step-label" data-failed={verbSaysFailed || undefined}>
             <ShimmerText active={running && !blocked && call.id === glowId}>{title.label}</ShimmerText>
           </span>
           {denied ? <Icon name="deny" size={13} className="v3-step-deny" /> : null}
@@ -253,7 +254,7 @@ function StepNode({ node, depth, glowId, blocked = false, repeat = 1, asking = f
           {tests ? <Badge tone={tests.failed ? 'fail' : 'ok'} className="v3-steps-badge" data-testid="v3-step-tests">{tt('testSummary', { p: tests.passed, f: tests.failed })}</Badge> : null}
           {running && !blocked ? <StepElapsed call={call} /> : null}
           {kind === 'command' && call.status === 'ok' && !call.cancelled ? <span className="v3-step-state" role="img" aria-label={tt('stepDoneMark')} data-testid="v3-step-done"><Icon name="check" size={13} /></span> : null}
-          {failed ? <span className="v3-step-fail" role="img" aria-label={tt('stepFailedMark')} data-testid="v3-step-failed"><Icon name="close" size={13} /></span> : null}
+          {failed && !verbSaysFailed ? <span className="v3-step-fail" role="img" aria-label={tt('stepFailedMark')} data-testid="v3-step-failed"><Icon name="close" size={13} /></span> : null}
           {exitCode !== null ? <span className="v3-step-time" data-testid="v3-step-exit-code">{tt('exitCode', { n: exitCode })}</span> : null}
           {call.cancelled ? <Badge className="v3-steps-badge" data-testid="v3-step-cancelled">{t('run.cancelled')}</Badge> : null}
           {repeat > 1 ? <span className="v3-step-time">{tt('runRepeat', { n: repeat })}</span> : null}

@@ -16,11 +16,14 @@ import { keyYieldsToModal } from '../../lib/modalLayer'
 
 type Value = FormValue
 
-export function QuestionForm({ requestId, fields, question, busy, submitLabel, onSubmit, stepsSlot }: {
+export function QuestionForm({ requestId, fields, question, titled, onPage, busy, submitLabel, onSubmit, stepsSlot }: {
   /** 填了一半的内容也按它存，切会话回来还在 */
   requestId: string
   fields: QuestionField[]
   question?: string
+  /** 卡片标题就是当前这一项的问题 */
+  titled?: boolean
+  onPage?: (page: number) => void
   busy: boolean
   submitLabel: string
   onSubmit: (json: string) => void
@@ -62,6 +65,7 @@ export function QuestionForm({ requestId, fields, question, busy, submitLabel, o
     turned.current = true
     setPeek(null)
     setPage(next)
+    onPage?.(next)
   }
   // 翻页后接着用键盘答；首次出现时的焦点由卡片决定
   useEffect(() => {
@@ -211,20 +215,18 @@ export function QuestionForm({ requestId, fields, question, busy, submitLabel, o
         {[current].map((f) => {
           const v = values[f.name]
           const bad = missing.includes(f.name)
+          const label = titled || f.label === question?.trim() ? null : f.label
+          const optional = f.optional ? <span className="v3-qoptional">{t('qf.optional')}</span> : null
           const errId = `v3qf-${f.name}-err`
           const describedBy = bad ? errId : undefined
           const compares = f.kind === 'choice' && f.options!.some((o) => o.preview)
           const previewId = `v3qf-${f.name}-preview`
           return (
             <div key={f.name} className={`v3-qfield${bad ? ' missing' : ''}`}>
-              {f.kind === 'range' ? (
-                <span className="v3-qfield-label">
-                  {f.label}{f.optional ? <span className="v3-qoptional">{t('qf.optional')}</span> : null}
-                </span>
-              ) : f.label === question?.trim() ? null : (
-                <label className="v3-qfield-label" htmlFor={`v3qf-${f.name}`}>
-                  {f.label}{f.optional ? <span className="v3-qoptional">{t('qf.optional')}</span> : null}
-                </label>
+              {!label && !optional ? null : f.kind === 'range' || !label ? (
+                <span className="v3-qfield-label">{label}{optional}</span>
+              ) : (
+                <label className="v3-qfield-label" htmlFor={`v3qf-${f.name}`}>{label}{optional}</label>
               )}
 
               {f.kind === 'choice' || f.kind === 'multi' ? (

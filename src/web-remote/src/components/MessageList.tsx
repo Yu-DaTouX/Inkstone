@@ -263,6 +263,7 @@ function StepRow({
   const [done, active, failed] = VERBS[category]
   const label =
     category === 'other' ? call.name : state === 'error' ? failed : running ? active : done
+  const verbSaysFailed = state === 'error' && label === failed && failed !== done
   const target = stepTarget(call, category)
   const imageIndexes = call.imageIndexes ?? call.images?.map(img => img.index)
   return (
@@ -274,7 +275,7 @@ function StepRow({
           </span>
           <span className="ui-collapsible__label">
             <span className="v3-step-line" title={`${label} ${target.text}`.trim()}>
-              <span className="v3-step-label">
+              <span className="v3-step-label" data-failed={verbSaysFailed || undefined}>
                 <Shimmer active={running}>{label}</Shimmer>
               </span>
               {state === 'denied' ? <Ban size={13} className="v3-step-deny" /> : null}
@@ -287,7 +288,7 @@ function StepRow({
               {category === 'command' && state === 'ok' ? (
                 <span className="v3-step-state" role="img" aria-label="完成"><Check size={13} /></span>
               ) : null}
-              {state === 'error' ? (
+              {state === 'error' && !verbSaysFailed ? (
                 <span className="v3-step-fail" role="img" aria-label="失败"><X size={13} /></span>
               ) : null}
             </span>
@@ -407,7 +408,6 @@ function TurnProcess({
 
 function TurnMeta({ msg, models }: { msg: HistoryMessage; models: readonly RemoteModel[] }): ReactElement | null {
   const calls = msg.toolCalls ?? []
-  const failed = calls.filter((c) => callState(c) === 'error').length
   const parts: Array<'think' | 'tool' | 'fail'> = []
   if (msg.thinking?.trim()) parts.push('think')
   for (const call of calls) {
@@ -433,7 +433,6 @@ function TurnMeta({ msg, models }: { msg: HistoryMessage; models: readonly Remot
         </span>
       ) : null}
       {took ? <span className="v3-turn-receipt" data-sum="">{took}</span> : null}
-      {failed ? <span className="v3-turn-sum v3-operation-failure" data-sum="">{failed} 个失败</span> : null}
       {calls.length ? <i className="v3-turn-meta-gap" aria-hidden="true" /> : null}
       {msg.timestamp ? (
         <span className="v3-msg-meta-part">

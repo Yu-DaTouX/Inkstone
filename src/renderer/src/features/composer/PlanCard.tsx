@@ -115,7 +115,7 @@ export function PlanCard(): ReactElement | null {
           data-overflow={overflowing}
           onScroll={(event) => setOverflowing(hidesRowsBelow(event.currentTarget))}
         >
-          <TodoTileRows model={model} text={rowText} anchorIndex={anchorIndex} markAnchorRow={markAnchorRow} />
+          <TodoTileRows model={model} text={rowText} live={agentRunning} anchorIndex={anchorIndex} markAnchorRow={markAnchorRow} />
         </div>
       ) : null}
     </div>

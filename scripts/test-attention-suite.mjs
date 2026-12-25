@@ -39,7 +39,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
       }
       const center = notices.createAttentionNotices(make, (link) => opened.push(link ?? null))
 
-      center.show({ key: 'session:a', title: '需要你确认 · 修复', body: '删除 dist', link: { action: 'session', sessionId: 'a' } })
+      center.show({ key: 'session:a', title: '等你确认 · 修复', body: '删除 dist', link: { action: 'session', sessionId: 'a' } })
       assert.equal(made.length, 1)
       assert.equal(made[0].shown, true, '通知弹出')
       assert.equal(made[0].options.silent, true, '系统通知一律静音，提示音由应用负责')
@@ -59,7 +59,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
       assert.equal(notices.noticeLang('en-US'), 'en')
       assert.equal(notices.noticeLang('zh-CN'), 'zh')
       assert.equal(notices.noticeLang(undefined), 'zh')
-      assert.equal(notices.approvalNoticeTitle('zh', '修复精度'), '需要你确认 · 修复精度')
+      assert.equal(notices.approvalNoticeTitle('zh', '修复精度'), '等你确认 · 修复精度')
       assert.equal(notices.approvalNoticeTitle('en'), 'Needs your approval', '没有会话名时只写事件')
       assert.deepEqual(notices.terminalNoticeText('en', 'permission', ''), { title: 'Terminal needs approval', body: 'Switch to the terminal to continue' }, '审批类终端通知跟随英文界面')
       assert.equal(notices.terminalNoticeText('zh', undefined, 'npm login').title, '终端在等你')

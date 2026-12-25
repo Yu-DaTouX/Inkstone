@@ -127,7 +127,7 @@
   .rw-range input { flex: 1 1 auto; accent-color: var(--accent); }
   .rw-ask-error { display: block; padding: 0 var(--s-16) var(--s-12); }
   .ui-card--pad-md .rw-ask-error { padding: var(--s-8) 0 0; }
-  .rw-answer-below { display: block; padding: var(--s-8) var(--s-16) var(--s-12); }
+  .rw-answer-below { display: block; padding-block: var(--s-8) var(--s-4); }
 
   /* 侧栏底部的电脑名：多台电脑时用一个透明的原生下拉盖在上面，点电脑名就能切换 */
   .rw-host { position: relative; }

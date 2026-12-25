@@ -14,8 +14,8 @@
     gap: var(--s-6);
     padding: var(--s-2) var(--s-8);
     border-radius: var(--r-xs);
-    font-size: var(--t-footnote);
-    line-height: var(--t-footnote-lh);
+    font-size: var(--t-body);
+    line-height: var(--t-body-lh);
     color: var(--fg);
   }
 
@@ -34,15 +34,19 @@
     white-space: nowrap;
   }
 
-  .v3-todo-row[data-kind='done'] .v3-todo-mark {
+  .v3-todo-row[data-kind='done'] {
+    color: var(--fg3);
+  }
+
+  .v3-todo-mark[data-kind='done'] {
     color: var(--fg2);
   }
 
-  .v3-todo-row[data-kind='running'] .v3-todo-mark {
+  .v3-todo-mark[data-kind='running'] {
     color: var(--run);
   }
 
-  .v3-todo-row[data-kind='blocked'] .v3-todo-mark {
+  .v3-todo-mark[data-kind='blocked'] {
     color: var(--fail);
   }
 }

@@ -15,6 +15,7 @@ const EXACT: Record<string, string> = {
   '命令嵌套层数过多，砚无法检查最内层的操作': 'Command is nested too deeply to check the innermost operation',
   '以管理员身份删除文件': 'Deletes files as administrator',
   '子 Agent 想执行一个难以撤销的操作': 'A subagent wants to run an operation that is hard to undo',
+  '写入项目之外的路径': 'Writes outside the project',
   '允许把这次会话移到另一个文件夹？': 'Move this session to another folder?'
 }
 

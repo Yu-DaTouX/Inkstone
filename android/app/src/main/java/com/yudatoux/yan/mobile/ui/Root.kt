@@ -172,7 +172,7 @@ private fun Chat(model: AppModel, scroll: ChatScroll, push: (Page) -> Unit, keep
 
 @Composable
 private fun KeepAliveAsk(onChoose: (Boolean) -> Unit, model: AppModel) = Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).clip(R.box).background(c.muted).padding(16.dp)) {
-    Text("锁屏时也提醒你？"); Note("有操作等你批准、任务做完时发通知。会有一条常驻通知保持连接。", Modifier.padding(top = 2.dp, bottom = 12.dp))
+    Text("锁屏时也提醒你？"); Note("有操作等你确认、任务做完时发通知。会有一条常驻通知保持连接。", Modifier.padding(top = 2.dp, bottom = 12.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Btn("不用", Modifier.weight(1f)) { model.changeKeepAlive(false) }; Btn("开启提醒", Modifier.weight(1.4f), Kind.Primary) { onChoose(true) } }
 }
 
@@ -190,7 +190,7 @@ private fun Banner(model: AppModel) {
         model.link == Link.Reconnecting -> Line("正在重连…", null, false) {}
         model.error.isNotEmpty() -> Line(model.error, "知道了", true) { model.error = "" }
     }
-    if (away.isNotEmpty()) Line("另一个会话在等你处理" + if (away.size > 1) "（${away.size}）" else "", "去看看", false) { model.openSession(away.first().sessionId!!) }
+    if (away.isNotEmpty()) Line("另一个会话在等你操作" + if (away.size > 1) "（${away.size}）" else "", "去看看", false) { model.openSession(away.first().sessionId!!) }
 }
 
 @Composable

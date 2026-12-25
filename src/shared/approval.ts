@@ -121,6 +121,26 @@ export const OUTSIDE_WRITE_REASON = '写入项目之外的路径：'
 
 const OUTSIDE_REMOVAL_NOTE = '（删除）'
 
+/**
+ * 项目外写入的路径在详情里已经列出时不再重复，带删除的照写。
+ * 只认详情第一行：后面是文件内容，里面碰巧（或故意）写着真实目标也不能把理由藏掉。
+ */
+function approvalShownReasons(reasons: readonly string[], detail: string | undefined): string[] {
+  const slashes = (path: string): string => path.trim().replaceAll('\\', '/')
+  const shown = slashes(detail?.split('\n', 1)[0] ?? '')
+  return reasons.filter((reason) => !shown || !reason.startsWith(OUTSIDE_WRITE_REASON) || reason.endsWith(OUTSIDE_REMOVAL_NOTE) ||
+    slashes(reason.slice(OUTSIDE_WRITE_REASON.length)) !== shown)
+}
+
+/** 审批卡的标题和正文理由。标题本来就取自第一条理由，正文不再写一遍；标题被截短时正文照样给全文 */
+export function approvalCardText(request: Pick<ApprovalRequest, 'reasons'> & { kind?: string; title?: string; detail?: string }): { headline: string; reasons: string[] } {
+  const full = (request.kind === 'danger' ? request.reasons[0]?.trim() : '') || request.title || ''
+  const shown = approvalShownReasons(request.reasons, request.detail)
+  const pathInDetail = full.startsWith(OUTSIDE_WRITE_REASON) && request.reasons.includes(full) && !shown.includes(full)
+  const headline = pathInDetail ? OUTSIDE_WRITE_REASON.slice(0, -1) : clipHeadline(full)
+  return { headline, reasons: shown.filter((reason) => reason.trim() !== headline) }
+}
+
 /** 只是往项目外写文件的审批：本会话允许按文件夹生效；带删除的仍只认同一工具、同一组文件夹 */
 export function approvalGrantsFolders(request: { kind?: string; reasons?: readonly string[]; rememberDirs?: readonly string[] }): boolean {
   return request.kind === 'outside' && !!request.rememberDirs?.length && !!request.reasons?.length &&
@@ -173,10 +193,13 @@ export function approvalPersistableForSession(request: {
 
 const HEADLINE_MAX = 80
 
+function clipHeadline(text: string): string {
+  return text.length > HEADLINE_MAX ? `${text.slice(0, HEADLINE_MAX - 1)}…` : text
+}
+
 export function approvalHeadline(request: Pick<ApprovalRequest, 'kind' | 'title' | 'reasons'>): string {
   const reason = request.kind === 'danger' ? request.reasons[0]?.trim() : ''
-  if (!reason) return request.title
-  return reason.length > HEADLINE_MAX ? `${reason.slice(0, HEADLINE_MAX - 1)}…` : reason
+  return reason ? clipHeadline(reason) : request.title
 }
 
 export function isApprovalChoice(value: unknown): value is ApprovalChoice {

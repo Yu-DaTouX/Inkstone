@@ -481,7 +481,7 @@ export function Sidebar({
           {ask || run ? (
             <>
               <StatusDot kind={ask ? 'awaiting' : 'running'} />
-              <span className="sr-only">{ask ? '有会话等你处理' : '有会话在运行'}</span>
+              <span className="sr-only">{ask ? '有会话等你操作' : '有会话在运行'}</span>
             </>
           ) : null}
           {isFolded ? <span className="t3-folder__hidden-count">{g.items.length}</span> : null}

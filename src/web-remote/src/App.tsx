@@ -43,7 +43,7 @@ import {
 } from './api/storage'
 import { parsePairingPayload, RelayTunnel, type RelayPairing } from './api/tunnel'
 import { ActionSheet, RenameSheet, type SheetAction } from './components/ActionSheet'
-import { ApprovalAndQuestion, composerQuestion } from './components/ApprovalAndQuestion'
+import { ApprovalAndQuestion, composerQuestion, isApprovalQuestion } from './components/ApprovalAndQuestion'
 import { sortByProviderThenNewest } from '@shared/model-selection'
 import { Composer, type ComposerAnswerTarget } from './components/Composer'
 import { BranchIcon, HalfFoldIcon, MonitorIcon, PanelLeftIcon, PanelRightIcon, RefreshIcon, ShieldIcon, WifiIcon } from './components/Icons'
@@ -234,7 +234,7 @@ export function App(): ReactElement {
     const fresh = questions.filter((q) => !seen.has(q.id))
     if (!fresh.length) return
     const first = fresh[0]!
-    const title = first.sensitive || first.approvalDigest ? '有操作等你批准' : '有问题等你回答'
+    const title = first.sensitive || first.approvalDigest ? '有操作等你确认' : '有问题等你回答'
     const body = fresh.length > 1 ? `${first.title.slice(0, 80)} 等 ${fresh.length} 项` : first.title.slice(0, 120)
     bridge.notify(title, body)
   }, [questions])
@@ -1105,7 +1105,7 @@ export function App(): ReactElement {
   )
 
   const splitPanel = narrow && !panelSlide && halfFold === null && panelTab !== null && panelSize !== 'max'
-  const headStatus = visibleQuestions.length ? '等你处理' : isRunning ? '运行中' : ''
+  const headStatus = visibleQuestions.length ? visibleQuestions.some(isApprovalQuestion) ? '等你确认' : '等你回答' : isRunning ? '运行中' : ''
 
   return (
     <div data-split={splitPanel ? '' : undefined} className={`v3w-shell${dragging ? ' dragging' : ''}`} data-testid="remote-shell" data-layout={narrow ? 'phone' : 'wide'} data-book={bookPosture && !bookDetached ? '' : undefined} data-halffold={halfFold ?? undefined} data-rail={railMode ? '' : undefined}>

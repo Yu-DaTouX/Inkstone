@@ -1,7 +1,7 @@
 import type { JSX } from 'react'
 import { useT } from '../../i18n'
-import { Check, ChevronRight, Circle } from '../../ui/icons'
-import { Spinner } from '../../ui'
+import { ChevronRight } from '../../ui/icons'
+import { TodoMark } from '../todos/TodoTileView'
 import { useWorktreeLaunches, useWorktreeSetups, type WorktreeLaunch, type WorktreeSetupRecord } from '../../state/worktree-setups'
 import type { WorktreeSetupStepKey } from '../../../../shared/worktree-setup'
 import './worktree-setup.css'
@@ -36,9 +36,7 @@ function SetupRunning({ launch }: { launch: WorktreeLaunch }): JSX.Element {
           const state = done ? 'done' : index === active ? 'active' : 'pending'
           return (
             <li key={key} className="v3-worktree-setup-step" data-step={key} data-state={state}>
-              {state === 'done' ? <Check size={14} className="v3-worktree-setup-check" aria-hidden />
-                : state === 'active' ? <Spinner size={14} className="v3-worktree-setup-spin" />
-                  : <Circle size={14} className="v3-worktree-setup-check" aria-hidden />}
+              <TodoMark kind={state === 'active' ? 'running' : state} live />
               <span className="v3-worktree-setup-label">{t(`chat.worktreeSetup.step.${key}`)}</span>
               {done ? <span className="v3-worktree-setup-ms">{duration(done.ms)}</span> : null}
             </li>
@@ -61,7 +59,7 @@ function SetupDone({ record }: { record: WorktreeSetupRecord }): JSX.Element {
       <ol className="v3-worktree-setup-steps">
         {record.steps.map((step) => (
           <li key={step.key} className="v3-worktree-setup-step" data-step={step.key}>
-            <Check size={14} className="v3-worktree-setup-check" aria-hidden />
+            <TodoMark kind="done" live={false} />
             <span className="v3-worktree-setup-label">{t(`chat.worktreeSetup.step.${step.key}`)}</span>
             <span className="v3-worktree-setup-ms">{duration(step.ms)}</span>
           </li>

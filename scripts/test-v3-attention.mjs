@@ -286,7 +286,7 @@ function runTrayTests(mod) {
   const menu = h.tray.state.menu
   assert.deepEqual(menu.filter((n) => n.type !== 'separator').map((n) => n.label), ['显示砚', '新建会话', '运行中的会话', '退出砚'])
   const submenu = menu.find((n) => n.type === 'submenu')
-  assert.equal(submenu.items[0].label, '等你处理 2 项')
+  assert.equal(submenu.items[0].label, '等你操作 2 项')
   assert.equal(submenu.items[0].enabled, false)
   assert.equal(submenu.items[1].type, 'separator')
   const live = submenu.items.filter((n) => n.type === 'item' && n.enabled !== false)
