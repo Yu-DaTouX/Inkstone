@@ -6,7 +6,7 @@
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: color-mix(in srgb, var(--ink-0) 48%, transparent);
+  background: var(--scrim);
 }
 
 .privacy-capture-dialog {
@@ -15,9 +15,10 @@
   display: flex;
   flex-direction: column;
   border-radius: var(--r-xl, 16px);
-  background: var(--bg-1);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-lg, 0 20px 48px rgba(0, 0, 0, 0.24));
+  background: var(--surface-0);
+  border: var(--hair, 1px) solid var(--line2);
+  box-shadow: var(--shadow-pop-drop);
+  color: var(--fg);
   overflow: hidden;
 }
 
@@ -27,14 +28,14 @@
   justify-content: space-between;
   gap: 12px;
   padding: 12px 16px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: var(--hair, 1px) solid var(--line);
 }
 
 .privacy-capture-head h2 {
   margin: 0;
   font-size: 14px;
   font-weight: 600;
-  color: var(--fg-1);
+  color: var(--fg);
 }
 
 .privacy-capture-controls {
@@ -48,7 +49,7 @@
   align-items: center;
   gap: 8px;
   font-size: 12px;
-  color: var(--fg-2);
+  color: var(--fg2);
   cursor: pointer;
 }
 
@@ -61,17 +62,17 @@
 .privacy-capture-chip {
   padding: 4px 10px;
   border-radius: var(--r-md, 8px);
-  border: 1px solid var(--border);
+  border: var(--hair, 1px) solid var(--line2);
   background: transparent;
-  color: var(--fg-2);
+  color: var(--fg2);
   font-size: 12px;
   cursor: pointer;
 }
 
 .privacy-capture-chip[data-active='true'] {
-  background: var(--accent-soft, var(--bg-2));
+  background: var(--sel);
   border-color: var(--accent);
-  color: var(--fg-1);
+  color: var(--fg);
 }
 
 .privacy-capture-body {
@@ -82,7 +83,7 @@
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: var(--bg-2);
+  background: var(--muted);
 }
 
 .privacy-capture-body[data-backdrop='paper'] {
@@ -115,7 +116,7 @@
   position: absolute;
   border: 1px dashed var(--accent);
   border-radius: var(--r-xs);
-  background: color-mix(in srgb, var(--fg-3) 82%, transparent);
+  background: color-mix(in srgb, var(--fg3) 82%, transparent);
   backdrop-filter: blur(8px);
   padding: 0;
   cursor: pointer;
@@ -129,7 +130,7 @@
 }
 
 .privacy-capture-empty {
-  color: var(--fg-3);
+  color: var(--fg3);
   font-size: 13px;
 }
 
@@ -139,12 +140,12 @@
   justify-content: space-between;
   gap: 12px;
   padding: 10px 16px;
-  border-top: 1px solid var(--border);
+  border-top: var(--hair, 1px) solid var(--line);
 }
 
 .privacy-capture-hint {
   font-size: 12px;
-  color: var(--fg-3);
+  color: var(--fg3);
 }
 
 .privacy-capture-actions {
