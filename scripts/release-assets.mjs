@@ -39,10 +39,10 @@ if (hash(setup, 'sha512', 'base64') !== latestSha512 || statSync(setup).size !==
 // 安卓 App：本机用正式签名打的 release APK 也放进发布页（文件名与 README 一致）。
 // 默认取 gradle assembleRelease 的产物，YAN_RELEASE_APK 可指定别的路径；云端打包没有签名密钥，用 YAN_RELEASE_SKIP_APK=1 跳过
 const apkName = `Inkstone-mobile-${version}.apk`
-const apkSource = process.env.YAN_RELEASE_APK?.trim() || join('mobile', 'android', 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk')
+const apkSource = process.env.YAN_RELEASE_APK?.trim() || join('android', 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk')
 const withApk = process.env.YAN_RELEASE_SKIP_APK !== '1'
 if (withApk) {
-  if (!existsSync(apkSource)) throw new Error(`缺少签名 APK：${apkSource}（在 mobile/android 设好 YAN_ANDROID_KEYSTORE 等环境变量后运行 gradlew assembleRelease；只发 Windows 包时设 YAN_RELEASE_SKIP_APK=1）`)
+  if (!existsSync(apkSource)) throw new Error(`缺少签名 APK：${apkSource}（在 android 设好 YAN_ANDROID_KEYSTORE 等环境变量后运行 gradlew assembleRelease；只发 Windows 包时设 YAN_RELEASE_SKIP_APK=1）`)
   if (/(?:-debug|-unsigned)\.apk$/i.test(apkSource)) throw new Error(`不是正式签名的 APK：${apkSource}`)
   // gradle 会在 APK 旁写 output-metadata.json；yanVersionName 漏传时会打出 0.0.0-dev 的包，改名后无法从文件名看出
   const metadataPath = join(dirname(apkSource), 'output-metadata.json')

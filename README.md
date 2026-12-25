@@ -24,7 +24,7 @@
 | --- | --- | --- |
 | Windows x64 | [最新发布页](https://github.com/Yu-DaTouX/Inkstone/releases/latest)：安装版 `Inkstone-<版本>-win-1-setup.exe`（推荐，可自动更新）；便携版 `Inkstone-<版本>-win-2-portable.exe`；校验和在 `SHA256SUMS.txt` | 安装或直接运行便携版，在 **设置 → 模型** 登录或填入 API Key 即可使用。 |
 | iOS / Android（Web / PWA） | 无需安装 App；随桌面端内置，或部署 `out/remote-web/` 至自建中继的 `/r/` | 在电脑端 **设置 → 手机与远程** 打开手机接入（内网：Tailscale、局域网）或配置自建公网中继，手机相机扫二维码直接打开，支持添加到主屏幕与后台 Web Push 审批提醒。 |
-| Android / iOS App（测试中） | 安卓：发布页的 `Inkstone-mobile-<版本>.apk`；iOS：Actions 里「Mobile packages」运行页的 Artifacts `yan-ios`（未签名 ipa） | 安卓直接安装；iOS 用 Sideloadly 或 AltStore 以自己的 Apple ID 签名安装（免费 ID 每 7 天重签）。打开后粘贴电脑端 **设置 → 手机与远程** 的配对链接。App 内暂无后台提醒。 |
+| Android / iOS App（测试中） | 安卓：发布页的 `Inkstone-mobile-<版本>.apk`；iOS：Actions 里「Mobile packages」运行页的 Artifacts `yan-ios`（未签名 ipa） | 安卓直接安装，可覆盖旧版并保留配对，支持后台提醒；iOS 用 Sideloadly 或 AltStore 以自己的 Apple ID 签名安装（免费 ID 每 7 天重签）。打开后粘贴电脑端 **设置 → 手机与远程** 的配对链接。iOS App 内暂无后台提醒。 |
 
 第一次用选安装版：在发布页 **Assets** 里下载以 `-setup.exe` 结尾的文件（会自动更新）；`.blockmap`、`latest.yml`、`.sig` 是更新器用的，不用下载。
 
@@ -104,7 +104,7 @@ pi 子模块的约定：
 | `src/core/`、`src/main/`、`src/preload/`、`src/shared/` | 核心原语、主进程、宿主桥接接口、共用类型与纯逻辑 |
 | `src/renderer/src/`、`src/renderer/auxwin/` | 主界面（`app/`、`features/`、`ui/`、`design/tokens.json`）与独立快问窗 |
 | `resources/` | 随包 pi 扩展、技能、`yan` CLI、搜索二进制、浏览器扩展与品牌素材 |
-| `integrations/`、`mobile/`、`scripts/` | 随包插件、Android 客户端、构建与测试脚本 |
+| `integrations/`、`android/`、`mobile/`、`scripts/` | 随包插件、安卓原生客户端、iOS 套壳、构建与测试脚本 |
 
 AI 协作约定见 [AGENTS.md](AGENTS.md)。
 

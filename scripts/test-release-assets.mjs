@@ -8,7 +8,7 @@ import { runSuite } from './lib/test-suite.mjs'
 
 const VERSION = '1.2.3'
 const APK = 'Inkstone-mobile-1.2.3.apk'
-const DEFAULT_APK = 'mobile/android/app/build/outputs/apk/release/app-release.apk'
+const DEFAULT_APK = 'android/app/build/outputs/apk/release/app-release.apk'
 
 await runSuite(import.meta.url, async (ok) => {
   await withTestDir('inkstone-release-assets-', async (root) => {

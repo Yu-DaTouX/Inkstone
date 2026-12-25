@@ -1,6 +1,6 @@
 name: Mobile packages
 
-# 把网页版（src/web-remote）用 Capacitor（mobile/）套成安卓 APK 和 iOS ipa，产物在本次运行的 Artifacts 里下载。
+# 安卓：android/ 的 Kotlin + Compose 原生工程出 APK。iOS：网页版（src/web-remote）用 Capacitor（mobile/）套成 ipa。产物在本次运行的 Artifacts 里下载。
 #
 # 安卓：没配签名时出 debug APK，每次签名不同，装新版前要先卸载旧版（会丢配对）。
 #   想让新版直接覆盖安装，自己生成签名文件（自己保管，别提交，丢了就没法覆盖安装）：
@@ -13,15 +13,16 @@ name: Mobile packages
 #     YAN_ANDROID_KEY_PASSWORD      key 密码
 # iOS：出没签名的 ipa，用 Sideloadly / AltStore 以自己的 Apple ID 签名安装。
 #
-# 本地构建：仓库根目录 npm run build:remote-web；mobile/ 下 npm ci && npx cap sync，再 npx cap open android|ios
-#（需要 Node 24；安卓要 JDK 21 + Android SDK，iOS 要 Xcode 26）。
-# 已知限制：App 里没有后台提醒；相机扫电脑端二维码会进浏览器而不是 App；iOS 上 ws:// 直连还没真机验证。
-# appId com.yudatoux.yan.mobile 和安卓页面地址 http://localhost 改了会让已配对的设备丢失配对。
+# 本地构建：安卓在 android/ 下 gradlew assembleDebug（JDK 21 以上 + Android SDK 37）；
+# iOS 在仓库根目录 npm run build:remote-web，再到 mobile/ 下 npm ci && npx cap sync ios && npx cap open ios（Node 24、Xcode 26）。
+# 已知限制：iOS App 里没有后台提醒；iOS 上 ws:// 直连还没真机验证。
+# 安卓包名 com.yudatoux.yan.mobile 不能改：旧的套壳版靠覆盖安装把配对搬过来（见 LegacyPairing.kt）。
 
 on:
   workflow_dispatch:
   pull_request:
     paths:
+      - 'android/**'
       - 'mobile/**'
       - 'src/web-remote/**'
       - 'vite.remote-web.config.ts'
@@ -50,33 +51,18 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            mobile/package-lock.json
 
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
 
-      - name: Build web
-        run: |
-          npm ci
-          npm run build:remote-web
-
-      - name: Sync Capacitor
-        working-directory: mobile
-        run: |
-          npm ci
-          npx cap sync android
-
       - name: Version
         id: version
         run: echo "name=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
 
       - name: Build APK
-        working-directory: mobile/android
+        working-directory: android
         env:
           KEYSTORE_BASE64: ${{ secrets.YAN_ANDROID_KEYSTORE_BASE64 }}
           YAN_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.YAN_ANDROID_KEYSTORE_PASSWORD }}
@@ -88,10 +74,10 @@ jobs:
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
             export YAN_ANDROID_KEYSTORE="$RUNNER_TEMP/release.jks"
-            ./gradlew --no-daemon assembleRelease $props
+            sh ./gradlew --no-daemon testDebugUnitTest assembleRelease $props
             cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/apk/yan-${{ steps.version.outputs.name }}.apk"
           else
-            ./gradlew --no-daemon assembleDebug $props
+            sh ./gradlew --no-daemon testDebugUnitTest assembleDebug $props
             cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/apk/yan-${{ steps.version.outputs.name }}-debug.apk"
           fi
           ls -l "$RUNNER_TEMP/apk"
