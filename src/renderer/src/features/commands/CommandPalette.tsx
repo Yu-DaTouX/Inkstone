@@ -377,8 +377,8 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate, onAfterClose }: 
       {
         id: COMMAND_ACTION_IDS.setSessionGoal,
         group: 'action',
-        label: lang === 'en-US' ? 'Set Session Goal & Budget' : '设置会话目标与预算',
-        keywords: 'goal loop budget checks limit 目标 循环 预算 上限 预埋'
+        label: lang === 'en-US' ? 'Set Session Goal' : '设置会话目标',
+        keywords: 'goal 目标 预埋'
       }
     ]
     if (hasSession && !running) {

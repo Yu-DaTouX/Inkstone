@@ -11,32 +11,14 @@ await runSuite(import.meta.url, async (ok) => {
     }
   })
 
-  // 空会话预埋目标
-  let goal = m.createSessionGoal({
-    id: 'g1',
-    sessionId: null,
-    title: '修完所有 typecheck 报错并跑绿单测',
-    maxChecks: 3,
-    maxTokens: 100_000,
-    baselineTokens: 0
-  })
-  ok(m.evaluateGoalBudget(goal, 0).status === 'pending', '空会话预埋目标处于 pending 状态')
+  let goal = m.createSessionGoal({ id: 'g1', sessionId: null, title: '  修完所有 typecheck 报错并跑绿单测  ' })
+  ok(goal.title === '修完所有 typecheck 报错并跑绿单测', '目标标题去掉首尾空白')
+  ok(m.goalStatus(goal) === 'pending', '空会话预埋目标处于 pending 状态')
 
-  // 首条消息建立会话后自动绑定，基线 Token 被扣除
-  goal = m.bindPendingGoal(goal, 'sess-1', 20_000)
-  ok(goal.sessionId === 'sess-1' && goal.baselineTokens === 20_000, '绑定正式会话并记录基线 Token')
-  ok(m.evaluateGoalBudget(goal, 50_000).usedTokens === 30_000, '准确计算增量消耗 Token')
-  ok(m.evaluateGoalBudget(goal, 50_000).status === 'active', '未超预算时为 active')
+  goal = m.bindPendingGoal(goal, 'sess-1')
+  ok(goal.sessionId === 'sess-1' && m.goalStatus(goal) === 'active', '首条消息后绑定会话并生效')
+  ok(m.bindPendingGoal(goal, 'sess-2').sessionId === 'sess-1', '已绑定的目标不会换会话')
 
-  // 触及 Token 预算上限
-  const over = m.evaluateGoalBudget(goal, 130_000)
-  ok(over.status === 'budget_reached' && over.overTokens === true, '超 Token 预算触发 budget_reached 闸门')
-
-  // 提高预算后恢复 active
-  goal = m.raiseGoalBudget(goal, 5, 200_000)
-  ok(m.evaluateGoalBudget(goal, 130_000).status === 'active', '提高预算后恢复 active')
-
-  // 检查次数触及上限
-  for (let i = 0; i < 8; i += 1) goal = m.recordGoalCheck(goal)
-  ok(m.evaluateGoalBudget(goal, 130_000).overChecks === true && m.evaluateGoalBudget(goal, 130_000).status === 'budget_reached', '检查次数达上限同样触发 budget_reached')
+  ok(m.goalStatus({ ...goal, paused: true }) === 'paused', '暂停后为 paused')
+  ok(m.goalStatus({ ...goal, paused: true, completed: true }) === 'completed', '完成优先于暂停')
 })

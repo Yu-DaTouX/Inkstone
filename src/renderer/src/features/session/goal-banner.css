@@ -12,10 +12,6 @@
   font-size: 12px;
 }
 
-.goal-banner[data-status='budget_reached'] {
-  background: color-mix(in srgb, var(--ask) 10%, var(--surface-0));
-}
-
 .goal-banner-main {
   display: flex;
   flex-wrap: wrap;
@@ -35,21 +31,11 @@
   white-space: nowrap;
 }
 
-.goal-banner[data-status='budget_reached'] .goal-banner-badge {
-  background: var(--ask-bg);
-  color: var(--ask-t);
-}
-
 .goal-banner-title {
   color: var(--fg);
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.goal-banner-metric {
-  color: var(--fg3);
   white-space: nowrap;
 }
 
@@ -62,23 +48,6 @@
   min-width: 160px;
   padding: 5px 10px;
   border-radius: var(--r-md, 8px);
-  border: var(--hair, 1px) solid var(--line2);
-  background: var(--surface);
-  color: var(--fg);
-  font-size: 12px;
-}
-
-.goal-banner-field {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--fg2);
-}
-
-.goal-banner-field input {
-  width: 64px;
-  padding: 4px 6px;
-  border-radius: var(--r-sm, 6px);
   border: var(--hair, 1px) solid var(--line2);
   background: var(--surface);
   color: var(--fg);

@@ -2,8 +2,6 @@ import { create } from 'zustand'
 import {
   bindPendingGoal,
   createSessionGoal,
-  raiseGoalBudget,
-  recordGoalCheck,
   type SessionGoal
 } from '../../../../shared/goal-banner'
 
@@ -13,11 +11,9 @@ interface GoalBannerState {
   bySession: Record<string, SessionGoal>
   openComposer: () => void
   closeComposer: () => void
-  setGoal: (input: { sessionId: string | null; title: string; criterion?: string; maxChecks?: number; maxTokens?: number; baselineTokens?: number }) => void
-  bindIfPending: (sessionId: string, currentTokens?: number) => void
-  noteCheck: (sessionId: string) => void
+  setGoal: (input: { sessionId: string | null; title: string; criterion?: string }) => void
+  bindIfPending: (sessionId: string) => void
   togglePause: (sessionId: string | null) => void
-  raiseBudget: (sessionId: string | null) => void
   completeGoal: (sessionId: string | null) => void
   clearGoal: (sessionId: string | null) => void
 }
@@ -28,32 +24,22 @@ export const useGoalBanner = create<GoalBannerState>((set) => ({
   bySession: {},
   openComposer: () => set({ composerOpen: true }),
   closeComposer: () => set({ composerOpen: false }),
-  setGoal: ({ sessionId, title, criterion, maxChecks, maxTokens, baselineTokens }) => {
+  setGoal: ({ sessionId, title, criterion }) => {
     const goal = createSessionGoal({
       id: `goal-${Date.now()}`,
       sessionId,
       title,
-      criterion,
-      maxChecks,
-      maxTokens,
-      baselineTokens
+      criterion
     })
     set((s) => (sessionId
       ? { composerOpen: false, bySession: { ...s.bySession, [sessionId]: goal } }
       : { composerOpen: false, pending: goal }))
   },
-  bindIfPending: (sessionId, currentTokens = 0) => {
+  bindIfPending: (sessionId) => {
     set((s) => {
       if (!s.pending || !sessionId || s.bySession[sessionId]) return s
-      const bound = bindPendingGoal(s.pending, sessionId, currentTokens)
+      const bound = bindPendingGoal(s.pending, sessionId)
       return { pending: null, bySession: { ...s.bySession, [sessionId]: bound } }
-    })
-  },
-  noteCheck: (sessionId) => {
-    set((s) => {
-      const current = s.bySession[sessionId]
-      if (!current) return s
-      return { bySession: { ...s.bySession, [sessionId]: recordGoalCheck(current) } }
     })
   },
   togglePause: (sessionId) => {
@@ -64,14 +50,6 @@ export const useGoalBanner = create<GoalBannerState>((set) => ({
       const current = s.bySession[sessionId]
       if (!current) return s
       return { bySession: { ...s.bySession, [sessionId]: { ...current, paused: !current.paused } } }
-    })
-  },
-  raiseBudget: (sessionId) => {
-    set((s) => {
-      if (!sessionId) return s.pending ? { pending: raiseGoalBudget(s.pending) } : s
-      const current = s.bySession[sessionId]
-      if (!current) return s
-      return { bySession: { ...s.bySession, [sessionId]: raiseGoalBudget(current) } }
     })
   },
   completeGoal: (sessionId) => {
