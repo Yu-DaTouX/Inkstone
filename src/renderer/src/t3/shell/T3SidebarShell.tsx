@@ -613,8 +613,6 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
             onSearchQueryChange={setQuery}
             onSearchKeyDown={onSearchKeyDown}
             isSearching={searching}
-            searchResultCount={search.threads.length}
-            activeSearchResultIndex={-1}
             onClearSearch={clearSearch}
           />
         </div>
