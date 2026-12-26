@@ -7,7 +7,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
   const stubs = {
     '../../state/store': 'export const useStore = { getState: () => globalThis.suggestFixture.state }',
     '../../ui': "import React from 'react'; export const Button = p => React.createElement('button', { onClick: p.onPress, 'data-testid': p['data-testid'] }, p.children); export const Badge = p => React.createElement('span', null, p.children); export const showToast = message => globalThis.suggestFixture.errors.push(message)",
-    '../../ui/Card': "import React from 'react'; export const Card = p => React.createElement('div', null, p.children); export const CardHead = Card; export const CardTitle = Card; export const CardActions = p => React.createElement('div', null, p.lead, p.children)",
+    '../../ui/Card': "import React from 'react'; export const Card = p => React.createElement('div', null, p.children); export const CardHead = Card; export const CardTitle = Card; export const CardStatus = Card; export const CardActions = p => React.createElement('div', null, p.lead, p.children)",
     './Markdown': 'export const Markdown = () => null',
     './text': 'export const useSessionText = () => key => key',
     './suggested-task.css': ''

@@ -112,7 +112,8 @@ export async function runVisualBlockTests(ok) {
   ok(longPreview('x'.repeat(2001)) && longPreview('x\n'.repeat(41) + 'x'), '选项：示意图超长拒绝')
   ok(!JSON.stringify(form.withoutPreviews([{ name: 'a', label: 'A', kind: 'choice', options: picked }])).includes('┌'), '回给模型的字段不带示意图')
   const bad = (raw) => { try { form.parseQuestionFields(raw); return false } catch (e) { return e instanceof form.QuestionFormError } }
-  ok(bad([{ name: 'a', label: 'x', kind: 'choice', options: ['1', '2', '3', '4'] }]), '表单：单选沿用最多 3 个选项')
+  const choices = (count) => [{ name: 'a', label: 'x', kind: 'choice', options: Array.from({ length: count }, (_, i) => String(i + 1)) }]
+  ok(!bad(choices(6)) && bad(choices(7)), '表单：单选最多 6 个选项')
   ok(bad([{ name: 'a', label: 'x', kind: 'range' }]) && bad([{ name: 'a', label: 'x' }, { name: 'a', label: 'y' }]) && bad([]), '表单：滑块缺范围、重名、空表单都拒绝')
   const answers = form.parseQuestionAnswers(fields, JSON.stringify({ side: '甲方', tags: ['价格', 3], deadline: '2026-10-20', budget: 99999, extra: 'x' }))
   ok(answers.side === '甲方' && answers.tags.length === 1 && answers.budget === 5000 && !('extra' in answers), '表单：答案按字段夹取，丢掉多余键')

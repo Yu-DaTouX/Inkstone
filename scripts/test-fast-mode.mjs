@@ -1,8 +1,8 @@
+import { runSuite } from './lib/test-suite.mjs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createJiti } from 'jiti'
-import { runSuite } from './lib/test-suite.mjs'
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const { fastModeSupported, fastModeFromEnv, fastModeEnv, activeSpeed, savedSpeed } = await compile('src/shared/fast-mode.ts')
