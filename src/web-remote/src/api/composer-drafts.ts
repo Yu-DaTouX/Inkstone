@@ -23,6 +23,16 @@ export function changeDraft(drafts: ReadonlyMap<string, Draft>, key: string, upd
   return next
 }
 
+/** 要存到本机的文字，按会话分。已经开始发送的归发件箱管；回答提问的内容可能是密钥，不存 */
+export function unsentTexts(drafts: ReadonlyMap<string, Draft>): Map<string | null, string> {
+  const texts = new Map<string | null, string>()
+  for (const [key, draft] of drafts) {
+    const [sessionId, questionId] = JSON.parse(key) as [string | null, string | null]
+    if (questionId === null && draft.text.trim() && (!draft.sending || sessionId === null)) texts.set(sessionId, draft.text)
+  }
+  return texts
+}
+
 // 空白页首发会先创建会话。发送失败时，原文和附件也要保留在新会话。
 export function moveDraft(drafts: ReadonlyMap<string, Draft>, from: string, to: string): Map<string, Draft> {
   const next = new Map(drafts)

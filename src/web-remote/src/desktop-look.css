@@ -15,6 +15,7 @@
 @import '../../renderer/src/features/session/question.css';
 @import '../../renderer/src/features/session/approval.css';
 @import '../../renderer/src/features/composer/composer.css';
+@import '../../renderer/src/features/suggestion-ink.css';
 @import '../../renderer/src/t3/components/ComposerSurface.css';
 @import '../../renderer/src/t3/components/chat/ComposerFrame.css';
 @import '../../renderer/src/t3/components/chat/ComposerBanner.css';
@@ -97,12 +98,6 @@
   .rw-system-line { max-width: var(--size-chat); margin: 0 auto var(--s-16); color: var(--fg3); font-size: var(--t-footnote); text-align: center; }
   .rw-pending { display: flex; align-items: center; gap: var(--s-8); color: var(--fg3); font-size: var(--t-footnote); }
   .rw-jump { position: absolute; right: var(--col-pr); bottom: var(--s-12); left: auto; }
-  .rw-empty {
-    display: flex; flex-direction: column; align-items: center; gap: var(--s-8);
-    max-width: 20rem; margin: auto; padding: var(--s-48) var(--s-24); color: var(--fg3); text-align: center;
-  }
-  .rw-empty h2 { margin-top: var(--s-4); color: var(--fg); font-size: var(--t-title, 17px); font-weight: 600; }
-  .rw-empty p { font-size: var(--t-body); }
 
   .rw-thumbs { display: flex; flex-wrap: wrap; gap: var(--s-8); }
   .v3-bubble .rw-thumbs { margin-top: var(--s-8); }
@@ -127,7 +122,6 @@
   .rw-range input { flex: 1 1 auto; accent-color: var(--accent); }
   .rw-ask-error { display: block; padding: 0 var(--s-16) var(--s-12); }
   .ui-card--pad-md .rw-ask-error { padding: var(--s-8) 0 0; }
-  .rw-answer-below { display: block; padding-block: var(--s-8) var(--s-4); }
 
   /* 侧栏底部的电脑名：多台电脑时用一个透明的原生下拉盖在上面，点电脑名就能切换 */
   .rw-host { position: relative; }

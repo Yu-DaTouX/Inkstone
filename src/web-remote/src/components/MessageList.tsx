@@ -3,9 +3,10 @@ import type { RemoteArtifact, RemoteModel } from '@shared/remote-protocol'
 import { AlertCircle, ArrowDown, Ban, Bot, Brain, Check, Eye, FileText, FolderOpen, Globe, ListTree, PencilLine, Search, Terminal, Wrench, X } from '@icons'
 import type { HistoryMessage, HistoryToolCall, RemoteClient } from '../api/client'
 import { MarkdownView } from './MarkdownView'
-import { BrandIcon } from './Icons'
+import { ReplyInk } from './Suggestions'
+import type { SuggestionInk } from '@shared/suggestion-ink'
 import { assistantRows, modelLabel } from './message-turns'
-import { Btn, CardStatus, Chevron, CopyButton, Shimmer, TermSpinner, formatClock, formatDuration } from './DesktopUi'
+import { BrandMark, Btn, CardStatus, Chevron, CopyButton, Shimmer, TermSpinner, formatClock, formatDuration } from './DesktopUi'
 import { CATEGORY_GROUP, callCopyVars, specialGroup, type LiveActivityKind } from '@shared/live-activity'
 import { GROUP_ANIMATION } from '@shared/pixel-animations'
 import { copyUsesClock, renderCopy, rotateCopy, STATUS_COPY_ROTATE_MS, type RotationState, type StatusCopyGroup, type StatusCopyVars } from '@shared/status-copy'
@@ -433,7 +434,6 @@ function TurnMeta({ msg, models }: { msg: HistoryMessage; models: readonly Remot
         </span>
       ) : null}
       {took ? <span className="v3-turn-receipt" data-sum="">{took}</span> : null}
-      {calls.length ? <i className="v3-turn-meta-gap" aria-hidden="true" /> : null}
       {msg.timestamp ? (
         <span className="v3-msg-meta-part">
           <time className="v3-time ui-num" dateTime={new Date(msg.timestamp).toISOString()}>{formatClock(msg.timestamp)}</time>
@@ -498,6 +498,7 @@ function UserMessage({
 
 function AssistantMessage({
   msg,
+  ink,
   receipt,
   models,
   tail,
@@ -508,6 +509,7 @@ function AssistantMessage({
   onOpenImage
 }: {
   msg: HistoryMessage
+  ink?: Ink
   receipt?: HistoryMessage
   models: readonly RemoteModel[]
   tail: boolean
@@ -522,7 +524,8 @@ function AssistantMessage({
   const hasProcess = !!thinking || !!msg.toolCalls?.length
   const prose = msg.text?.trim() ? (
     <div className="v3-process-notes">
-      <div className="v3-para">
+      <div className="v3-para" data-ink={ink ? '' : undefined}>
+        {ink ? <ReplyInk quote={ink.quote} ink={ink.color} /> : null}
         <MarkdownView text={msg.text} live={live && !msg.toolCalls?.length} />
       </div>
     </div>
@@ -568,24 +571,23 @@ function AssistantMessage({
   )
 }
 
-function EmptyState({ title, text }: { title: string; text: string }): ReactElement {
-  return (
-    <div className="rw-empty">
-      <BrandIcon size={28} />
-      <h2>{title}</h2>
-      <p>{text}</p>
-    </div>
-  )
-}
+interface Ink { quote: string; color: SuggestionInk }
 
 interface MessageListProps {
+  /** 最后一条回复里要用荧光笔划出的问题 */
+  ink?: Ink
   client: RemoteClient
+  /** 列表被首页盖住时两项都不传：没看到的不能算已读 */
+  unread: boolean
   unreadRunIds?: string[]
+  onSeen: () => void
   sessionId: string | null
   messages: readonly HistoryMessage[]
   models: readonly RemoteModel[]
   hasMore: boolean
   loadingMore: boolean
+  /** 第一页还没读到 */
+  loading: boolean
   running: boolean
   onLoadMore: () => void
   onOpenArtifact: (artifact: RemoteArtifact) => void
@@ -603,13 +605,17 @@ function captureAnchor(el: HTMLElement | null): { id: string; offset: number } |
 }
 
 export function MessageList({
+  ink,
   client,
+  unread,
   unreadRunIds,
+  onSeen,
   sessionId,
   messages,
   models,
   hasMore,
   loadingMore,
+  loading,
   running,
   onLoadMore,
   onOpenArtifact,
@@ -617,6 +623,7 @@ export function MessageList({
 }: MessageListProps): ReactElement {
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const pinnedRef = useRef(true)
+  const topRef = useRef(0)
   const restoredRef = useRef(false)
   const rememberTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const [showJump, setShowJump] = useState(false)
@@ -632,6 +639,7 @@ export function MessageList({
 
   useLayoutEffect(() => {
     pinnedRef.current = true
+    topRef.current = 0
     earlierRef.current = null
     anchorRef.current = null
     setShowJump(false)
@@ -652,14 +660,15 @@ export function MessageList({
   }, [client, sessionId, messages])
 
   useEffect(() => {
-    if (!sessionId || !unreadRunIds?.length || showJump || trimmedEnd) return
+    if (!sessionId || !(unread || unreadRunIds?.length) || showJump || trimmedEnd) return
     const timer = setTimeout(() => {
       if (document.visibilityState === 'visible' && pinnedRef.current && scrollRef.current?.clientHeight) {
-        void client.markSeen(sessionId, unreadRunIds).catch(() => undefined)
+        onSeen()
+        if (unreadRunIds?.length) void client.markSeen(sessionId, unreadRunIds).catch(() => undefined)
       }
     }, 250)
     return () => clearTimeout(timer)
-  }, [client, sessionId, unreadRunIds, showJump, trimmedEnd])
+  }, [client, sessionId, unread, unreadRunIds, onSeen, showJump, trimmedEnd])
 
   useLayoutEffect(() => {
     const el = scrollRef.current
@@ -681,6 +690,7 @@ export function MessageList({
     const el = scrollRef.current
     if (!el) return
     el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' })
+    topRef.current = el.scrollTop
     pinnedRef.current = true
     setShowJump(false)
   }
@@ -720,7 +730,9 @@ export function MessageList({
     const inner = innerRef.current
     if (!el || !inner) return undefined
     const observer = new ResizeObserver(() => {
-      if (pinnedRef.current) el.scrollTop = el.scrollHeight
+      if (!pinnedRef.current) return
+      el.scrollTop = el.scrollHeight
+      topRef.current = el.scrollTop
     })
     observer.observe(el)
     observer.observe(inner)
@@ -731,7 +743,10 @@ export function MessageList({
     const el = scrollRef.current
     if (!el) return
     const dist = el.scrollHeight - el.scrollTop - el.clientHeight
-    const nearBottom = dist < 80
+    // 滚到底之后内容又变长时，滚动事件会比 ResizeObserver 先到，这时离底部很远但人没动过；只有往上移才算离开底部
+    const movedUp = el.scrollTop < topRef.current - 1
+    topRef.current = el.scrollTop
+    const nearBottom = dist < 80 || (pinnedRef.current && !movedUp)
     pinnedRef.current = nearBottom && !trimmedEnd
     clearTimeout(rememberTimer.current)
     if (sessionId && restoredRef.current) rememberTimer.current = setTimeout(() => {
@@ -759,7 +774,7 @@ export function MessageList({
   if (!sessionId) {
     return (
       <div className="rw-stream-host">
-        <EmptyState title="Inkstone" text="在左侧选择一个会话，或新建对话开始。" />
+        <div className="rw-hero"><BrandMark size={40} /><h2 className="rw-hero-ask">要做什么？</h2></div>
       </div>
     )
   }
@@ -783,7 +798,8 @@ export function MessageList({
             </Btn>
           ) : null}
 
-          {!running && messages.length === 0 ? <EmptyState title="开始新对话" text="问点什么，或在电脑上让 Agent 直接动手。" /> : null}
+          {messages.length === 0 && loading ? <div className="rw-skeleton" role="status" aria-label="正在读取会话">{Array.from({ length: 4 }, (_, i) => <span key={i} />)}</div>
+            : !running && messages.length === 0 ? <div className="rw-hero"><BrandMark size={40} /><p>还没有内容</p></div> : null}
 
           {visible.map((msg, offset) => {
             const i = start + offset
@@ -805,6 +821,7 @@ export function MessageList({
                 msg={msg}
                 receipt={receipts.get(msg.id)}
                 models={models}
+                ink={i === messages.length - 1 && !trimmedEnd ? ink : undefined}
                 tail={i === messages.length - 1}
                 live={i === liveIndex}
                 client={client}

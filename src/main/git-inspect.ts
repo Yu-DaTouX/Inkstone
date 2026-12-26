@@ -314,7 +314,7 @@ async function prefillPatches(
   files: GitChangeEntry[],
   baseArgs: string[],
   deadline: GitDeadline,
-  ignoreWhitespace = false
+  options: GitChangesOptions
 ): Promise<Pick<GitChangesResult, 'patches' | 'patchBudget'>> {
   const byHeader = new Map<string, string>()
   const rootRels: string[] = []
@@ -336,7 +336,7 @@ async function prefillPatches(
   }
   const available = new Map<string, string>()
   if (rootRels.length > 0) {
-    const res = await gitRun(scope.root, [...READ_GLOBALS, ...safety, ...DIFF_FLAGS, ...(ignoreWhitespace ? ['-w'] : []), ...baseArgs, '--', ...rootRels], readOpts(deadline))
+    const res = await gitRun(scope.root, [...READ_GLOBALS, ...safety, ...DIFF_FLAGS, ...(options.ignoreWhitespace === true ? ['-w'] : []), ...baseArgs, '--', ...rootRels], readOpts(deadline))
     if (res.ok) {
       for (const chunk of splitPatch(res.stdout)) {
         const path = byHeader.get(chunk.slice(0, chunk.indexOf('\n')))
@@ -350,11 +350,13 @@ async function prefillPatches(
     untrackedRead += 1
     const abs = resolve(scope.scopeAbs, file.path)
     if (!(await isRealWithinScope(scope.scopeAbs, abs))) continue
+    // 未跟踪的链接可能指向被忽略的文件（.env 之类），不顺着它把正文预取出来
+    if ((await lstat(abs).catch(() => null))?.isSymbolicLink()) continue
     const content = await readUntrackedContent(abs)
     if (!content.ok || content.truncated) continue
     available.set(file.path, buildUntrackedPatch(normSlashes(relative(scope.root, abs)), content).patch)
   }
-  const allocated = allocatePatches(files.map((file) => file.path), available)
+  const allocated = allocatePatches(files.map((file) => file.path), available, options.patchBudget)
   return {
     patches: allocated.patches,
     patchBudget: { inlined: allocated.inlined, bytes: allocated.bytes, deferred: allocated.deferred }
@@ -393,7 +395,7 @@ export async function readChanges(cwd: string, authorize: AuthorizeReadCwd, opti
       const { files, truncated } = mapEntries(status.entries, scope)
       const baseArgs = status.unborn ? ['--cached'] : ['HEAD']
       const totals = await readLineTotals(scope, safety, files, baseArgs, deadline).catch(() => null)
-      const patches = options.patches ? await prefillPatches(scope, safety, files, baseArgs, deadline, options.ignoreWhitespace === true).catch(() => ({})) : {}
+      const patches = options.patches ? await prefillPatches(scope, safety, files, baseArgs, deadline, options).catch(() => ({})) : {}
       return { ...(totals ?? {}), ...header, files, truncated, ...patches }
     }
     const range = await resolveRange(scope.root, requestedScope, deadline)
@@ -402,7 +404,7 @@ export async function readChanges(cwd: string, authorize: AuthorizeReadCwd, opti
     const { files, truncated } = mapEntries(entries, scope)
     const baseArgs = rangeArgs(range)
     const totals = await readLineTotals(scope, safety, files, baseArgs, deadline).catch(() => null)
-    const patches = options.patches ? await prefillPatches(scope, safety, files, baseArgs, deadline, options.ignoreWhitespace === true).catch(() => ({})) : {}
+    const patches = options.patches ? await prefillPatches(scope, safety, files, baseArgs, deadline, options).catch(() => ({})) : {}
     return {
       ...(totals ?? {}),
       ...header,

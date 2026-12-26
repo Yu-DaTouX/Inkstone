@@ -65,6 +65,7 @@ export interface RemoteServerHandlers {
   models?(sessionId: string): Promise<RemoteOperationResult>
   subagents?(sessionId: string): Promise<RemoteOperationResult>
   insight?(sessionId: string): Promise<RemoteOperationResult>
+  diff?(sessionId: string): Promise<RemoteOperationResult>
   stopSubagent?(sessionId: string, runId: string): Promise<RemoteOperationResult>
   reviewSubagent?(sessionId: string, runId: string, action: 'merge' | 'discard'): Promise<RemoteOperationResult>
   sendSubagent?(sessionId: string, runId: string, text: string): Promise<RemoteOperationResult>

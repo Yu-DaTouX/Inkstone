@@ -50,7 +50,7 @@ try {
 
   const now = Date.now()
   const mk = (id, extra = {}) => ({ id, path: join(scratch, `${id}.jsonl`), cwd: repo, projectId: 'p', scope: 'project', title: id, named: true, createdAt: now, updatedAt: now, messageCount: 1, ...extra })
-  const sessions = [mk('s-idle'), mk('s-running'), mk('s-other', { cwd: join(scratch, 'elsewhere') })]
+  const sessions = [mk('s-idle'), mk('s-running'), mk('s-other', { cwd: join(scratch, 'elsewhere') }), mk('s-sub', { cwd: join(repo, 'pkg') })]
   const state = { running: new Set(['s-running']), hits: [] }
   globalThis.__rh = {
     deleted: [],
@@ -66,7 +66,8 @@ try {
   }
   const fakeHost = {
     runners: () => runners, ac: () => null, sessionChains: chainStore, push: () => {}, pushRunners: () => {},
-    validateCwd: async (cwd) => ({ ok: true, cwd }), win: () => null, remoteAccess: () => null, projectIdForCwd: () => 'p'
+    validateCwd: async (cwd) => ({ ok: true, cwd }), win: () => null, remoteAccess: () => null, projectIdForCwd: () => 'p',
+    authorizeReadCwd: async (cwd) => state.authorized?.(cwd) === false ? { ok: false, error: 'denied' } : { ok: true, cwd }
   }
 
   const built = await build({ entryPoints: [join(ROOT, 'src/main/remote-host.ts')], bundle: true, write: false, platform: 'node', format: 'esm', target: 'node20', logLevel: 'silent', plugins: [stubPlugin], external: ['electron'] })
@@ -139,6 +140,58 @@ try {
   const serialized = JSON.stringify(insight.data)
   assert.ok(!serialized.includes(repo.replace(/\\/g, '\\\\')) && !serialized.includes(scratch.replace(/\\/g, '\\\\')), 'insight 不含本机绝对路径')
   assert.equal(insight.data.changes?.files[0]?.path, 'a.txt', '改动文件使用仓库相对路径')
+
+  await writeFile(join(repo, 'new.txt'), 'token=ghp_abcdefghijklmnopqrstuvwxyz0123456789\nhello\n')
+  await writeFile(join(repo, 'huge.txt'), 'x'.repeat(100).concat('\n').repeat(3000))
+  const diff = await mod.remoteSessionDiff('s-running')
+  assert.equal(diff.ok, true, JSON.stringify(diff))
+  const byPath = Object.fromEntries(diff.data.files.map((file) => [file.path, file]))
+  assert.match(byPath['a.txt'].patch, /^\+changed$/m, '已跟踪文件带补丁正文')
+  assert.match(byPath['new.txt'].patch, /^\+hello$/m, '未跟踪文件也带补丁正文')
+  assert.ok(!byPath['new.txt'].patch.includes('ghp_abcdefghijklmnopqrstuvwxyz0123456789'), '补丁里的密钥已遮住')
+  assert.deepEqual([byPath['huge.txt'].omitted, byPath['huge.txt'].patch], ['large', undefined], '太大的文件只给行数')
+  const sent = JSON.stringify(diff.data)
+  assert.ok(![scratch, scratch.replace(/\\/g, '\\\\'), scratch.replace(/\\/g, '/')].some((form) => sent.includes(form)), 'diff 不含本机绝对路径')
+  assert.equal((await mod.remoteSessionDiff('no-such-session')).ok, false, '不存在的会话读不到改动')
+  await rm(join(repo, 'new.txt'))
+
+  await mkdir(join(repo, 'pkg'))
+  await writeFile(join(repo, 'pkg', 'own.txt'), 'own\n')
+  for (const name of ['.env', 'server.pem', 'auth.json.bak']) await writeFile(join(repo, name), 'plain-looking-value\n')
+  await writeFile(join(repo, '.env.example'), 'PORT=3000\n')
+  await writeFile(join(repo, 'blob.bin'), Buffer.from([0, 1, 2, 3, 0]))
+  await writeFile(join(repo, 'hex.txt'), 'ab'.repeat(50_000) + '\ntail\n')
+  const began = performance.now()
+  const more = await mod.remoteSessionDiff('s-running')
+  const spent = performance.now() - began
+  const kinds = Object.fromEntries(more.data.files.map((file) => [file.path, file]))
+  for (const name of ['.env', 'server.pem', 'auth.json.bak']) assert.deepEqual([kinds[name].omitted, kinds[name].patch], ['sensitive', undefined], `${name} 整份不给手机`)
+  assert.match(kinds['.env.example'].patch, /^\+PORT=3000$/m, '示例配置照常能看')
+  assert.equal(kinds['blob.bin'].omitted, 'binary')
+  assert.match(kinds['hex.txt'].patch, /^\+tail$/m, '超长的一行只给字数，同文件其他行照常')
+  assert.ok(!kinds['hex.txt'].patch.includes('abababab') && spent < 5_000, `十万字符的单行不会卡住（${Math.round(spent)}ms）`)
+
+  // 会话开在仓库的子目录：仓库根没授权时只看得到自己这一块
+  state.authorized = (cwd) => cwd.replace(/\\/g, '/').endsWith('/pkg')
+  const scoped = await mod.remoteSessionDiff('s-sub')
+  assert.deepEqual(scoped.data.files.map((file) => file.path), ['own.txt'], '看不到同仓库别处的改动')
+  assert.deepEqual((await mod.remoteInsight('s-sub')).data.changes.files.map((file) => file.path), ['own.txt'], '概览里也只有自己这一块')
+  state.authorized = undefined
+  assert.ok((await mod.remoteSessionDiff('s-sub')).data.files.some((file) => file.path === '.env'), '仓库根已授权时看整个仓库')
+  for (const name of ['pkg', '.env', 'server.pem', 'auth.json.bak', '.env.example', 'blob.bin', 'hex.txt', 'huge.txt']) await rm(join(repo, name), { recursive: true })
+
+  fakeHost.validateCwd = async () => ({ ok: false, error: 'gone' })
+  assert.equal((await mod.remoteSessionDiff('s-running')).status, 409, '目录已经不在时报错，不说成没有改动')
+  fakeHost.validateCwd = async (cwd) => ({ ok: true, cwd })
+
+  const run = (sessionId, startedAt, phase, extra = {}) => ({ runId: `${sessionId}-${startedAt}`, sessionId, kind: 'session', startedAt, phase, ...extra })
+  assert.deepEqual(mod.remoteUnreadSessions([
+    run('fresh', 1, { kind: 'done', at: 1, seen: false }),
+    run('failed', 1, { kind: 'failed', at: 1, seen: false }),
+    run('read', 1, { kind: 'done', at: 1, seen: true }),
+    run('stopped', 2, { kind: 'stopped', at: 2, by: 'user' }), run('stopped', 1, { kind: 'done', at: 1, seen: false }),
+    run('subagent:x', 1, { kind: 'done', at: 1, seen: false }, { kind: 'subagent' })
+  ]).sort(), ['failed', 'fresh'], '未读只看每个会话最近一次运行，子代理不算')
 
   const subs = [{ id: 'sub-one', parentSessionId: 's-running', status: 'running' }, { id: 'sub-two', parentSessionId: 'other', status: 'running' }, { id: 'sub-three', parentSessionId: 's-running', status: 'done' }]
   const stopped = []

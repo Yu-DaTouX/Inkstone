@@ -174,6 +174,8 @@ export type GitChangesScope =
 export interface GitChangesOptions {
   scope?: GitChangesScope
   patches?: boolean
+  /** 只取这么多补丁正文；不给就按电脑端的预取额度 */
+  patchBudget?: { totalBytes: number; maxFiles: number; singleFileBytes: number }
   ignoreWhitespace?: boolean
 }
 
