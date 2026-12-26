@@ -28,7 +28,7 @@ import { effectiveAutoArchiveDays } from '../../shared/session-archive'
 import { translateText } from '../translate'
 import { archivedCompressionStatus, compressArchivedSessions, COMPRESS_SWEEP_INTERVAL_MS } from '../session-compress'
 import { readUsageStatsOffThread } from '../usage-stats-host'
-import { launchMagpie } from '../magpie'
+import { launchMagpie, startMagpieAutoSync } from '../magpie'
 import { deleteSessionChain } from '../session-delete'
 import { closeBrowserForSessions } from '../session-browser-cleanup'
 import { isolationCwdKey } from '../session-isolation'
@@ -445,6 +445,7 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
     timer.unref?.()
   }
   scheduleCompressionSweep()
+  startMagpieAutoSync()
   handle('yan:archivedCompression', async (run: boolean) => (run === true ? compressArchivedSessions({ busyFiles: busySessionFiles() }) : archivedCompressionStatus()))
 
   async function setFlags(sessionId: string, flags: { archived?: boolean; pinned?: boolean; snoozedUntil?: number | null; markedUnread?: boolean }): Promise<{ ok: boolean; error?: string }> {
