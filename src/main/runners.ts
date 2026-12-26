@@ -118,7 +118,7 @@ export interface SelectResult {
   generation?: number
   via?: 'hit' | 'reuse' | 'new'
   deferred?: boolean
-  deferredReason?: 'cwd-busy' | 'limit' | 'pending-work' | 'preview'
+  deferredReason?: 'stopping' | 'limit' | 'pending-work' | 'preview'
   selection?: SessionSelection
   error?: string
 }
@@ -651,9 +651,9 @@ export class RunnerRegistry {
 
   private async selectNow(target: SelectTarget): Promise<SelectResult> {
     if (this.stoppingFor(target).length > 0) {
-      if (target.preview) return { ok: true, deferred: true, deferredReason: 'cwd-busy', sessionId: target.sessionId }
+      if (target.preview) return { ok: true, deferred: true, deferredReason: 'stopping', sessionId: target.sessionId }
       if (!(await this.waitForStopping(target))) {
-        return { ok: false, error: pick('该会话或同一工作目录的运行实例仍在停止中，请稍后再试', 'A runtime for this session or working folder is still stopping; try again shortly') }
+        return { ok: false, error: pick('这条会话的运行实例仍在停止中，请稍后再试', 'This session’s runtime is still stopping; try again shortly') }
       }
     }
 

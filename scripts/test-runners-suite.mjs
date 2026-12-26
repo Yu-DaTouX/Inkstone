@@ -245,6 +245,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const preview = await registry.select({ cwd: 'C:/p/a', sessionFile: 'C:/s/one.jsonl', preview: true })
     const other = registry.select({ cwd: 'c:\\P\\A', sessionFile: 'C:/s/two.jsonl' })
     await sleep(30)
+    ok(preview.deferredReason === 'stopping', '停止占位不是同目录写冲突')
     ok(preview.ok && preview.deferred && agents.length === 2 && (await other).ok, '停止期间同会话预览延后、同目录另一会话不受阻')
     agents[0].stopGate.release(); await stopping; await registry.stopAll()
   }
@@ -254,6 +255,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     agents[0].stopGate = deferred()
     const stopping = registry.stopOne(first.id)
     const result = await registry.select({ cwd: 'C:/p/a', sessionFile: 'C:/s/one.jsonl' })
+    ok(!/工作目录|working folder/.test(result.error), '停止超时不误指同目录其他任务')
     ok(!result.ok && !!result.error && agents.length === 1 && registry.hasBusyCwd('C:/p/a'), '等待停止超时报错并保留占位')
     agents[0].stopGate.release(); await stopping
     ok(!registry.hasBusyCwd('C:/p/a'), '真正停止后释放占位')

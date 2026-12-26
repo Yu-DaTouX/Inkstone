@@ -255,7 +255,7 @@ export function createSessionNavSlice({ set, get }: SliceContext): SessionNavSli
         pendingActivation: { sessionFile: sum?.path ?? path, sessionId: res.sessionId ?? sum?.id, projectId, scope, cwd, ...(res.selection ? { selection: res.selection } : {}) },
         peekedPath: path,
         peekedSessionId: res.sessionId ?? sum?.id ?? null,
-        ...(res.deferredReason === 'limit' || res.deferredReason === 'preview' ? {} : {
+        ...(res.deferredReason !== 'stopping' ? {} : {
           notices: pushNotice(
             get().notices,
             'info',

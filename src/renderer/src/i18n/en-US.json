@@ -1642,7 +1642,7 @@
   "state.compact.failed": "Compaction failed: {error}",
   "state.quota.otherWaiting": "Another session is already waiting for quota; cancel it first",
   "state.quota.noWindows": "This model service has no queryable quota windows; auto-resume is unavailable",
-  "state.session.readOnlyNotice": "This session is open read-only. To keep tasks in the same working directory from overwriting each other, the working directory is switched safely before sending.",
+  "state.session.readOnlyNotice": "This session is open read-only while its runtime stops.",
   "state.fork.createdNotActivated": "Fork created but could not be activated immediately; the original session was kept. Open the new fork from the session list. {error}",
   "state.fork.createdSessionChanged": "Fork created but the active session changed; the original was kept. Open the new fork from the list.",
   "state.fork.beforeMessage": "Forked before \"{text}\"; this message was restored to the input box",

@@ -1579,7 +1579,7 @@ export interface YanBridge {
     generation?: number
     via?: 'hit' | 'reuse' | 'new'
     deferred?: boolean
-    deferredReason?: 'cwd-busy' | 'limit' | 'preview'
+    deferredReason?: 'stopping' | 'limit' | 'preview'
     selection?: SessionSelection
     error?: string
   }>
