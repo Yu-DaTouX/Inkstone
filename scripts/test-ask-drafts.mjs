@@ -18,6 +18,11 @@ assert.equal(store().forms.q1, undefined, '答完清掉表单草稿')
 assert.equal(store().feedback.a1.text, '先备份', '清一张不影响别的')
 dropAskDraft('a1')
 assert.equal(store().feedback.a1, undefined)
+let restores = 0
+store().saveForm('chat', { values: {}, other: {}, plain: [], chat: { text: '草稿', restore: () => { restores++ } } })
+dropAskDraft('chat')
+dropAskDraft('chat')
+assert.equal(restores, 1, '表单在普通页结束时只恢复一次密文页暂存的聊天草稿')
 const before = store().forms
 dropAskDraft('nothing')
 assert.equal(store().forms, before, '没有草稿时不触发更新')

@@ -8,6 +8,7 @@ export interface FormDraft {
   other: Record<string, string>
   plain: string[]
   page?: number
+  chat?: { text: string; restore: () => void }
 }
 
 export interface FeedbackDraft {
@@ -56,5 +57,7 @@ export const useAskDrafts = create<AskDraftState>((set, get) => ({
 }))
 
 export function dropAskDraft(id: string): void {
-  useAskDrafts.getState().drop(id)
+  const { forms, drop } = useAskDrafts.getState()
+  drop(id)
+  forms[id]?.chat?.restore()
 }

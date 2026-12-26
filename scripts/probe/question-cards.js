@@ -136,13 +136,20 @@
       send().click()
       check(await until(() => q('v3-question-secret') && !send() && document.activeElement === q('v3-question-secret'), 1500), '密钥页只在卡片的密码框里填，主输入框还给聊天')
       await wait(500)
+      type('留给聊天的草稿')
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      check(await until(() => typed() === '留给聊天的草稿', 1500), '在密文页写聊天草稿')
+      q('v3-question-form-back').click()
+      check(await until(() => step() === 0 && typed() === '', 1500), '返回普通页不把聊天草稿当成回答')
+      q('v3-question-form-forward').click()
+      check(await until(() => q('v3-question-secret') && typed() === '留给聊天的草稿', 1500), '回到密文页恢复聊天草稿')
       answer = null
       const input = q('v3-question-secret')
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'fixture-pw')
       input.dispatchEvent(new Event('input', { bubbles: true }))
       await wait(100)
       q('v3-question-form-submit').click()
-      check(await until(() => answer, 1500) && JSON.stringify(JSON.parse(answer.value)) === JSON.stringify({ env: '测试库', pw: 'fixture-pw' }) && !typed(), '密钥随答案提交，没有进主输入框')
+      check(await until(() => answer, 1500) && JSON.stringify(JSON.parse(answer.value)) === JSON.stringify({ env: '测试库', pw: 'fixture-pw' }) && typed() === '留给聊天的草稿', '密钥随答案提交，没有进主输入框，聊天草稿仍保留')
       store.setState({ answerUi: deliver })
     }
   } finally {
