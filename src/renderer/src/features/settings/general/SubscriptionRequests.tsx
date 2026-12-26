@@ -33,11 +33,12 @@ export function SubscriptionRequests(): ReactElement {
           if (model.provider === provider && !choices.has(model.id)) choices.set(model.id, model.name || model.id)
         }
         if (!choices.has(row.model)) choices.set(row.model, row.model)
-        const update = (patch: Partial<DailyRequest>): void => {
+        const update = (patch: Partial<DailyRequest> | ((latest: DailyRequest) => Partial<DailyRequest>)): void => {
           saves = saves.then(async () => {
             const state = useStore.getState()
             const current = subscriptionSchedule(state.settings?.subscriptionSchedule)
-            await state.patchSettings({ subscriptionSchedule: { ...current, [provider]: { ...current[provider], ...patch } } })
+            const changes = typeof patch === 'function' ? patch(current[provider]) : patch
+            await state.patchSettings({ subscriptionSchedule: { ...current, [provider]: { ...current[provider], ...changes } } })
           }).catch(() => undefined)
         }
         const daily = en ? 'Daily request' : '每日定时请求'
@@ -57,7 +58,7 @@ export function SubscriptionRequests(): ReactElement {
           <div key={provider} role="group" aria-label={label} className="subscription-provider px-4 py-3">
             <div className="mb-2 flex flex-wrap items-center justify-end gap-2">
               <strong className="me-auto text-sm font-semibold">{label}</strong>
-              <SubscriptionAccounts provider={provider} name={label} accounts={accounts[provider]} selected={row.accounts} onOpen={reload} onChange={(keys) => update({ accounts: keys })} />
+              <SubscriptionAccounts provider={provider} name={label} accounts={accounts[provider]} selected={row.accounts} onOpen={reload} onChange={(change) => update((latest) => ({ accounts: change(latest.accounts) }))} />
               <div className="min-w-0 w-60 [&>*]:w-full">
                 <SettingsSelect label={`${label} ${en ? 'model' : '模型'}`} value={row.model}
                   options={Array.from(choices, ([value, name]) => ({ value, label: name }))}
