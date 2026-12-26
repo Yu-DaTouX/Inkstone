@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_bg">#1A1A1A</color>
+    <color name="widget_fg">#F5F5F5</color>
+    <color name="widget_fg2">#ABABAB</color>
+    <color name="widget_press">#29FFFFFF</color>
+    <color name="dot_ask">#FAB219</color>
+    <color name="dot_running">#0CA30C</color>
+    <color name="dot_unread">#5E9FE8</color>
+    <color name="widget_fail">#EC7E7E</color>
+    <color name="widget_screen">#0A0A0B</color>
+</resources>

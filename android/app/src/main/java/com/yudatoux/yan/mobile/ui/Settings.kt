@@ -1,7 +1,12 @@
 package com.yudatoux.yan.mobile.ui
 
+import android.app.StatusBarManager
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Intent
+import android.graphics.drawable.Icon
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,9 +27,13 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
 import com.yudatoux.yan.mobile.AppModel
 import com.yudatoux.yan.mobile.BuildConfig
+import com.yudatoux.yan.mobile.NewTaskTile
 import com.yudatoux.yan.mobile.Notifier
+import com.yudatoux.yan.mobile.QuotaWidget
+import com.yudatoux.yan.mobile.SessionsWidget
 import com.yudatoux.yan.mobile.core.RemoteClient
 import com.yudatoux.yan.mobile.core.str
 import kotlinx.coroutines.CancellationException
@@ -58,10 +67,26 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit, onKeepAlive: (Boolean) -
         val scroll = rememberScrollState()
         Column(Modifier.weight(1f).topFade(c.bg, { scroll.value.toFloat() }).verticalScroll(scroll).padding(horizontal = 14.dp).padding(bottom = 24.dp).windowInsetsPadding(bottomBar()), Arrangement.spacedBy(8.dp)) {
             Section("外观") { Segmented(listOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色"), model.theme, inset) { model.changeTheme(it) } }
-            Section("提醒", "开启后会有一条常驻通知，用来保持和电脑的加密连接。锁屏上只显示「有操作等你确认」，不显示内容。") {
+            Section("提醒", "开启后会有一条常驻通知，用来保持和电脑的加密连接；有任务在跑时显示进度。锁屏上不显示标题和内容。") {
                 ToggleRow("后台提醒", "审批、提问和任务完成时通知我", model.keepAlive == true) { onKeepAlive(it) }
                 if (model.keepAlive == true && !Notifier.allowed(context)) Row2("系统没有允许通知", "点按去系统设置里打开", Icons.Alert, danger = true) { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }
+                val promote = Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                // 安卓 16 首版有这套接口却没有这个开关，那时提示了也没处去开
+                if (model.keepAlive == true && Notifier.allowed(context) && Build.VERSION.SDK_INT >= 36 && !NotificationManagerCompat.from(context).canPostPromotedNotifications() && promote.resolveActivity(context.packageManager) != null) Row2("状态栏不显示进度", "点按去系统设置里打开", Icons.Alert) {
+                    runCatching { context.startActivity(promote) }
+                }
                 Row2("收不到提醒？", "把砚加入系统的电池优化白名单") { runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } }
+            }
+            val widgets = AppWidgetManager.getInstance(context)
+            val pinnable = widgets?.isRequestPinAppWidgetSupported == true
+            if (client != null && (pinnable || Build.VERSION.SDK_INT >= 33)) Section("放到手边") {
+                if (pinnable) {
+                    Row2("会话小组件", icon = Icons.Panel) { widgets.requestPinAppWidget(ComponentName(context, SessionsWidget::class.java), null, null) }
+                    Row2("额度小组件", icon = Icons.Zap) { widgets.requestPinAppWidget(ComponentName(context, QuotaWidget::class.java), null, null) }
+                }
+                if (Build.VERSION.SDK_INT >= 33) Row2("快捷设置磁贴", icon = Icons.Plus) {
+                    context.getSystemService(StatusBarManager::class.java).requestAddTileService(ComponentName(context, NewTaskTile::class.java), "新任务", Icon.createWithResource(context, com.yudatoux.yan.mobile.R.drawable.ic_notify), context.mainExecutor) {}
+                }
             }
             if (client != null) HostPreferences(model, client)
             // 解除配对放在 model.scope 里：返回后这一页就没了，用页面的协程会在电脑答复前被取消，留下一条失效的配对

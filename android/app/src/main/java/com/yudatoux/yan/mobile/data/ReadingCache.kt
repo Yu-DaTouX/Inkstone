@@ -22,6 +22,9 @@ internal class ReadingCache(private val store: Store) {
         write("index", "", AppJson.encodeToString(Directory(sessions.take(200), projects.take(200))), 1)
     }
 
+    suspend fun quota(owner: String) = access(owner) { read("quota", "")?.let { AppJson.decodeFromString<Quota>(it) } }
+    suspend fun saveQuota(owner: String, quota: Quota) = access(owner) { write("quota", "", AppJson.encodeToString(quota), 1) }
+
     suspend fun load(owner: String, sid: String) = access(owner) {
         write("active", "", sid, 1)
         Reading(read("page", sid)?.let { AppJson.decodeFromString<List<Message>>(it) }.orEmpty(),

@@ -90,7 +90,8 @@ fun Root(model: AppModel) {
         }
         val nav = remember(model.connection?.id) { Nav() }
         val home = remember(model.connection?.id) { HomeState() }
-        LaunchedEffect(model.noticeOpened) { if (model.noticeOpened > 0) { if (model.sessionId != null) nav.open(Page.Chat) else nav.open() } }
+        LaunchedEffect(model.noticeOpened) { if (model.noticeOpened > 0) { if (model.composing) nav.open(Page.New) else if (model.sessionId != null) nav.open(Page.Chat) else nav.open() } }
+        LaunchedEffect(model.quotaOpened) { if (model.quotaOpened > 0) { nav.open(); nav.push(Page.Bench("quota")) } }
         // 新任务发出去、会话建好以后换到会话页
         LaunchedEffect(model.sessionId) {
             if (model.sessionId != null) { if (nav.pages.last() == Page.New) nav.open(Page.Chat) }

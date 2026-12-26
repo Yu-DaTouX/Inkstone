@@ -153,10 +153,12 @@ private const val OUTSIDE = "写入项目之外的路径："
 @Serializable data class Workflows(val workflows: List<Workflow> = emptyList())
 @Serializable data class Branch(val name: String, val current: Boolean = false, val busy: Boolean = false)
 @Serializable data class Branches(val repo: Boolean = true, val current: String? = null, val branches: List<Branch> = emptyList())
-@Serializable data class QuotaWindow(val label: String = "", val used: Double = 0.0, val total: Double = 0.0, val resetAt: Double? = null, val exceeded: Boolean = false)
+@Serializable data class QuotaWindow(val label: String = "", val used: Double = 0.0, val total: Double = 0.0, val resetAt: Double? = null, val exceeded: Boolean = false) {
+    val percent get() = if (total > 0) (used / total * 100).toInt().coerceIn(0, 100) else 0
+}
 @Serializable data class Balance(val label: String = "", val amount: Double? = null, val currency: String = "")
-@Serializable data class QuotaCard(val key: String, val title: String = "", val status: String = "ok", val windows: List<QuotaWindow> = emptyList(), val balance: Balance? = null, val error: String? = null)
-@Serializable data class Quota(val cards: List<QuotaCard> = emptyList())
+@Serializable data class QuotaCard(val key: String, val title: String = "", val active: Boolean = false, val status: String = "ok", val windows: List<QuotaWindow> = emptyList(), val balance: Balance? = null, val error: String? = null)
+@Serializable data class Quota(val cards: List<QuotaCard> = emptyList(), val checkedAt: Double = 0.0)
 @Serializable data class Usage(val sessions: Int = 0, val messages: Int = 0, val tokens: Double = 0.0, val cost: Double = 0.0)
 @Serializable data class SearchHit(val sessionId: String, val snippet: String = "")
 @Serializable data class SearchResult(val hits: List<SearchHit> = emptyList())

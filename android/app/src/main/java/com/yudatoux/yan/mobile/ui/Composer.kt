@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -41,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -63,10 +65,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 
-private const val MAX_IMAGES = 4
+const val MAX_IMAGES = 4
 
 /** 缩到长边 1600 再转 JPEG；手机原图直接走加密隧道太慢 */
-private fun shrink(context: Context, uri: Uri): ImageInput? = runCatching {
+fun shrink(context: Context, uri: Uri): ImageInput? = runCatching {
     val bitmap = if (Build.VERSION.SDK_INT >= 28) ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         val scale = 1600f / maxOf(info.size.width, info.size.height)
@@ -80,6 +82,27 @@ private fun shrink(context: Context, uri: Uri): ImageInput? = runCatching {
     bitmap.compress(if (alpha) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 86, out)
     ImageInput(if (alpha) "image/png" else "image/jpeg", out.toByteArray().b64())
 }.getOrNull()
+
+/**
+ * 外接键盘按回车发送，Shift+回车换行；屏幕键盘的回车没有真实的设备号，还是换行。
+ * 输入法会先收走实体回车再自己插入换行，也可能拿它选词。所以先在它之前记下按过，等它真的多给一个换行时才当作发送。
+ */
+private class HardEnter {
+    private var at = 0L
+    val fresh get() = SystemClock.uptimeMillis() - at < 500
+    fun note(e: KeyEvent): Boolean {
+        if (e.type == KeyEventType.KeyDown && isEnter(e)) at = if (e.isShiftPressed || e.isAltPressed || e.nativeKeyEvent.deviceId <= 0) 0 else SystemClock.uptimeMillis()
+        return false
+    }
+    fun isEnter(e: KeyEvent) = e.key == Key.Enter || e.key == Key.NumPadEnter
+}
+
+internal fun addsNewline(old: String, new: String): Boolean {
+    if (new.length != old.length + 1) return false
+    val at = old.commonPrefixWith(new).length
+    // 光标在换行前时，共同前缀会越过插入点，所以比较去掉一个换行后的结果
+    return listOf(at, at - 1).any { it in new.indices && new[it] == '\n' && new.removeRange(it, it + 1) == old }
+}
 
 /** 闲着时是一行胶囊；点进去或有内容才展开成两行，露出模型等选项。fresh 是新任务页：一直展开，左下角放 tools；asked 是用户自己点进来的，才弹键盘 */
 @Composable
@@ -95,6 +118,8 @@ fun Composer(model: AppModel, fresh: Boolean = false, asked: Boolean = false, to
     var converting by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
+    val hard = remember { HardEnter() }
+    val send = { model.send(if (running) mode else null) }
     val haptic = LocalHapticFeedback.current
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_IMAGES)) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
@@ -166,9 +191,10 @@ fun Composer(model: AppModel, fresh: Boolean = false, asked: Boolean = false, to
                 if (!open) add()
                 Box(Modifier.weight(1f).padding(top = if (open) 14.dp else 12.dp, bottom = if (open) 4.dp else 14.dp)) {
                     Plain(
-                        draft.text, { model.drafts[key] = draft.copy(text = it) },
+                        draft.text, { if (hard.fresh && addsNewline(draft.text, it)) send() else model.drafts[key] = draft.copy(text = it) },
                         answer?.let { it.placeholder?.ifBlank { null } ?: "回答上面的问题" } ?: if (fresh) "交代一件事" else if (running) (if (mode == "steer") "插话，读到后接着做" else "排队，本轮结束后发送") else hint ?: "接着说",
-                        Modifier.heightIn(max = 160.dp).focusRequester(focus).onFocusChanged { focused = it.isFocused }, T.body, singleLine = false, hintLines = if (open) 3 else 1
+                        Modifier.heightIn(max = 160.dp).focusRequester(focus).onFocusChanged { focused = it.isFocused }
+                            .onInterceptKeyBeforeSoftKeyboard(hard::note).onPreviewKeyEvent { e -> (hard.isEnter(e) && hard.fresh).also { if (it && e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) send() } }, T.body, singleLine = false, hintLines = if (open) 3 else 1
                     )
                 }
                 if (!open && (running || hint != null)) go()
