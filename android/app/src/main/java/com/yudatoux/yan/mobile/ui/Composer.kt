@@ -46,6 +46,16 @@ import java.io.ByteArrayOutputStream
 
 private const val MAX_IMAGES = 4
 
+internal class ImageDestination {
+    private var pending: String? = null
+    fun begin(key: String) { pending = key }
+    fun take(current: String): String? {
+        val key = pending ?: return null
+        pending = null
+        return key.takeIf { it.substringBefore('|') == current.substringBefore('|') }
+    }
+}
+
 /** 缩到长边 1600 再转 JPEG；手机原图直接走加密隧道太慢 */
 private fun shrink(context: Context, uri: Uri): ImageInput? = runCatching {
     val bitmap = if (Build.VERSION.SDK_INT >= 28) ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
@@ -74,16 +84,20 @@ fun Composer(model: AppModel) {
     var picker by remember { mutableStateOf(false) }
     var effort by remember { mutableStateOf(false) }
     var converting by remember { mutableStateOf(false) }
+    val destination = remember(model.client, model.unauthorized) { ImageDestination() }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_IMAGES)) { uris ->
+        val source = model.client ?: return@rememberLauncherForActivityResult
+        val target = destination.take(model.draftKey()) ?: return@rememberLauncherForActivityResult
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         converting = true
         scope.launch {
             val made = withContext(Dispatchers.IO) { uris.map { shrink(context, it) } }
             converting = false
+            if (model.client !== source || model.unauthorized) return@launch
             if (made.any { it == null }) model.error = "有图片读不出来，已跳过"
-            val now = model.drafts[key] ?: Draft()
+            val now = model.drafts[target] ?: Draft()
             if (now.images.size + made.size > MAX_IMAGES) model.error = "一次最多发 $MAX_IMAGES 张图片"
-            model.drafts[key] = now.copy(images = (now.images + made.filterNotNull()).take(MAX_IMAGES))
+            model.drafts[target] = now.copy(images = (now.images + made.filterNotNull()).take(MAX_IMAGES))
         }
     }
     val info = model.models
@@ -119,7 +133,7 @@ fun Composer(model: AppModel) {
             }
             Row(Modifier.padding(start = 4.dp, end = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (answer == null) {
-                    IconBtn(Icons.Image, "添加图片", !draft.sending && draft.images.size < MAX_IMAGES) { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                    IconBtn(Icons.Image, "添加图片", !draft.sending && draft.images.size < MAX_IMAGES) { destination.begin(key); pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
                     Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                         if (running && draft.text.isNotEmpty()) Segmented(listOf("steer" to "插话", "followUp" to "排队"), mode, Modifier.width(132.dp)) { mode = it }
                         else if (model.sessionId != null) {

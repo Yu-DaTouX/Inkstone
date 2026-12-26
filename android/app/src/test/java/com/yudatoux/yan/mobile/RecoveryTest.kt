@@ -5,6 +5,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RecoveryTest {
+    @Test fun `选图返回仍归发起草稿且不可重复投递`() {
+        val picker = com.yudatoux.yan.mobile.ui.ImageDestination()
+        picker.begin("a|s1|")
+        assertEquals("a|s1|", picker.take("a|s1|question"))
+        assertNull(picker.take("a|s1|question"))
+        picker.begin("a|s1|")
+        assertNull(picker.take("b|s2|"))
+        picker.begin("a|s1|")
+        assertEquals("a|s1|", picker.take("a|s2|"))
+    }
+
     @Test fun `首发等待建会话时继续输入不覆盖新草稿`() {
         val sent = Draft("first")
         val drafts = mutableMapOf("before" to Draft("second", sending = true))
