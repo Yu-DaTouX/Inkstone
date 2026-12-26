@@ -9,6 +9,18 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.CoroutineContext
 
 class TunnelLifecycleTest {
+    @Test fun denialBeforeTimeout() = runBlocking {
+        val denied = RelayException("fixture", denied = true, upgrade = true)
+        val result = runCatching { handshakeDeadline(100) { report ->
+            report(denied)
+            awaitCancellation()
+        } }
+        assertSame(denied, result.exceptionOrNull())
+        handshakeDeadline(1000) { report -> report(denied) }
+        val offline = runCatching { handshakeDeadline(100) { awaitCancellation() } }
+        assertTrue(offline.exceptionOrNull() is TimeoutCancellationException)
+    }
+
     @Test fun cancelAtRegistration() = runBlocking {
         for (stream in listOf(false, true)) {
             val tunnel = Tunnel(RelayConfig(hostKey = "", clientKey = ""), "fixture")
