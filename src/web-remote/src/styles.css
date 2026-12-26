@@ -748,12 +748,13 @@ button.rw-set-row:focus-visible { outline: 2px solid var(--accent); outline-offs
 
 /* 横屏触屏（高度小于宽度）：顶栏右侧按钮收进右侧竖栏，顶部只浮着菜单按钮和标题，不占高度；竖屏保留顶栏 */
 .v3w-rail { display: none; }
-.v3w-shell[data-rail] .v3w-main { padding-right: calc(60px + env(safe-area-inset-right)); }
+/* 左右安全区外壳已经让开，这里不再加 */
+.v3w-shell[data-rail] .v3w-main { padding-right: 60px; }
 .v3w-shell[data-rail] .v3w-main > .v3w-head {
   position: absolute;
   top: 0;
   left: 0;
-  right: calc(60px + env(safe-area-inset-right));
+  right: 60px;
   height: auto;
   padding: calc(env(safe-area-inset-top) + 6px) 8px 10px;
   /* 上面实底、下沿渐隐：往上滚的消息从这里淡出，不和标题、按钮叠在一起 */
@@ -781,7 +782,7 @@ button.rw-set-row:focus-visible { outline: 2px solid var(--accent); outline-offs
 .v3w-shell[data-rail] .rw-stream-scroll { padding-top: 60px; }
 .v3w-shell[data-rail] .v3w-rail {
   position: absolute;
-  right: calc(8px + env(safe-area-inset-right));
+  right: 8px;
   bottom: calc(12px + env(safe-area-inset-bottom));
   z-index: 6;
   width: 52px;
