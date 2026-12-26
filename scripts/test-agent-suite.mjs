@@ -125,6 +125,34 @@ await runSuite(import.meta.url, async (ok, _compile, { tempDir, withEnv, compile
     }
     {
       const outcomes = []
+      for (const kind of ['input', 'form', 'approve', 'permission']) {
+        const { ctl } = makeCtl()
+        const delayed = deferred()
+        const logged = []
+        ctl.pushQuestionLog = () => logged.push(ctl.state.sessionId)
+        ctl.getPermissionMode = () => delayed.promise
+        const task = kind === 'approve' || kind === 'permission'
+          ? ctl.requestApprovalChoice({ title: 'fixture', options: ['Allow', 'Deny'], placeholder: '', message: 'approve?', timeout: 5000, ...(kind === 'permission' ? { autoAccept: 'Allow' } : {}) })
+          : ctl.runQuestionCommand({ question: 'fixture', ...(kind === 'form' ? { fields: [{ name: 'note', label: 'Note', kind: 'text' }] } : {}) })
+        if (kind !== 'permission') {
+          const req = ctl.pendingUiRequests()[0]
+          assert.ok(req)
+          void ctl.respondUiResult({ id: req.id, value: kind === 'form' ? '{"note":"sample"}' : 'Allow' })
+        }
+        ctl.state = stateData({ sessionId: 'other' })
+        ctl.capabilityOpts.runnerGeneration++
+        delayed.release('open')
+        const result = await task.catch(error => {
+          assert.equal(error.code, 'session_changed')
+          return null
+        })
+        if (kind === 'approve' || kind === 'permission') assert.equal(result?.cancelled, true)
+        outcomes.push([kind, logged, result?.value ?? result?.data?.answer ?? null])
+      }
+      assert.deepEqual(outcomes, ['input', 'form', 'approve', 'permission'].map(kind => [kind, [], null]), '旧问题不得向新会话记日志、交付答案或自动同意')
+    }
+    {
+      const outcomes = []
       for (const mode of ['list', 'running', 'between', 'thinking']) {
         const entered = deferred(), resume = deferred()
         const calls = []

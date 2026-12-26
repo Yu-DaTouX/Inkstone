@@ -684,23 +684,30 @@ export class AgentController extends EventEmitter {
   })
 
   private async requestApprovalChoice({ autoAccept, ...request }: { title: string; message: string; options: string[]; packageConsentIds?: string[]; placeholder: string; timeout: number; autoAccept?: string }): Promise<HostUiResponse> {
-    if (autoAccept !== undefined && (await this.getPermissionMode?.()) === 'open') return { value: autoAccept, confirmed: true }
+    const current = this.sessionReadCurrent()
+    const sessionId = this.state?.sessionId
+    if (autoAccept !== undefined) {
+      const mode = await this.getPermissionMode?.()
+      if (!current()) return { cancelled: true }
+      if (mode === 'open') return { value: autoAccept, confirmed: true }
+    }
     let response: HostUiResponse | undefined
     try {
       response = await this.ui.requestHostUi({ method: 'select', purpose: 'approval', ...request })
+      if (!current()) response = { cancelled: true }
       return response
     } finally {
       const answer = request.packageConsentIds
         ? (response?.confirmed === true && !response.cancelled ? request.options[request.packageConsentIds.indexOf(response.value ?? '')] ?? null : null)
         : typeof response?.value === 'string' && response.value.trim() ? response.value.trim() : null
-      const entries = questionLog.append(this.state?.sessionId, {
+      const entries = questionLog.append(sessionId, {
         question: request.title,
         options: request.options,
         answer,
         cancelled: answer === null,
         at: Date.now()
       })
-      if (entries) this.pushQuestionLog()
+      if (entries && current()) this.pushQuestionLog()
     }
   }
 
@@ -1765,9 +1772,11 @@ export class AgentController extends EventEmitter {
       throw error
     }
     const toolCallId = questionToolCallId(params)
+    const current = this.sessionReadCurrent()
     const asksSecret = fields.some((field) => field.kind === 'secret')
     if (asksSecret && !toolCallId) throw new CapabilityCommandError('question_secret_needs_tool', 'secret fields only work through the question tool')
     const response = await this.ui.requestHostUi({ method: 'input', message: question, form: fields, timeout: requestedTimeout(params.timeout), signal, ...(asksSecret ? { sensitive: true } : {}), ...(toolCallId ? { toolCallId } : {}) })
+    if (!current()) throw new CapabilityCommandError('session_changed', GENERATION_MISMATCH_ERROR)
     const raw = typeof response.value === 'string' ? response.value : null
     const parsed = raw !== null ? parseQuestionAnswers(fields, raw) : null
     const separated = parsed && raw !== null ? separateSecrets(fields, parsed, raw) : null
@@ -1796,6 +1805,7 @@ export class AgentController extends EventEmitter {
 
     if (params.fields !== undefined) return this.runQuestionForm(question, params, signal)
 
+    const current = this.sessionReadCurrent()
     const rawOptions = params.options
     if (Array.isArray(rawOptions) && rawOptions.length > 3) throw new CapabilityCommandError('question_options_too_many', '问题最多提供 3 个选项')
     let details: QuestionFieldOption[]
@@ -1837,6 +1847,7 @@ export class AgentController extends EventEmitter {
       })
     }
 
+    if (!current()) throw new CapabilityCommandError('session_changed', GENERATION_MISMATCH_ERROR)
     const answer = typeof response.value === 'string' && response.value.trim()
       ? response.value.trim()
       : null
