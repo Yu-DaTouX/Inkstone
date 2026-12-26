@@ -256,6 +256,14 @@ await runSuite(import.meta.url, async (ok, compile) => {
 
     {
       const model = modelHost(() => ({ error: 'You have hit your usage limit.' }))
+      model.quotaPlan = () => ({ ready: false, nextCheckAt: Date.now() + 60_000 })
+      const { outcome } = await start({ model, body: `return await model('q')` })
+      const result = await outcome
+      ok(result.status === 'failed' && /查不到重置时间/.test(result.error) && !/30 分钟/.test(result.error) && model.calls.length === 1, '未知重置时间不虚报超过 30 分钟', JSON.stringify(result))
+    }
+
+    {
+      const model = modelHost(() => ({ error: 'You have hit your usage limit.' }))
       model.quotaPlan = () => ({ ready: false, resetAt: Date.now() + 3 * 60 * 60_000, nextCheckAt: Date.now() + 60_000 })
       const { outcome } = await start({ model, body: `return await model('q')` })
       const result = await outcome
