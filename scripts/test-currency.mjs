@@ -1,9 +1,20 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { runInNewContext } from 'node:vm'
 import { runSuite } from './lib/test-suite.mjs'
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const c = await compile('src/shared/currency.ts')
+  const view = await readFile('src/renderer/src/features/usage/UsageCurrency.tsx', 'utf8')
+  const validate = view.slice(view.indexOf('  const nameError ='), view.indexOf('  const valueError ='))
+  const invalidName = (nameDraft, touched = false) => runInNewContext(validate + '\nnameError', {
+    nameDraft, touched, name: c.customCurrencyName(nameDraft)
+  })
+  assert.equal(invalidName('a'.repeat(13)), true, '超长时即时提示')
+  assert.equal(invalidName('😀'.repeat(12)), false, '12 个双码元字符仍合法')
+  assert.equal(invalidName(''), false)
+  assert.equal(invalidName('', true), true)
 
   const boba = { currency: 'CUSTOM', custom: { name: '奶茶', unitValue: 15, base: 'CNY' }, rates: { CNY: 7.5 } }
   assert.deepEqual(c.normalizeUsageCurrency(boba), boba)

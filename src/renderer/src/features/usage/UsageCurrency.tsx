@@ -103,7 +103,7 @@ export function UsageCurrency({ text }: { text: SettingsText }): ReactElement | 
   const name = customCurrencyName(nameDraft)
   const unitValue = parseUnitValue(valueDraft)
   const customDraft: CustomCurrency | null = name && unitValue !== null ? { name, unitValue, base } : null
-  const nameError = touched && !name
+  const nameError = !name && (touched || nameDraft.trim() !== '')
   const valueError = touched && unitValue === null
 
   const save = (next: { currency?: Currency; rate?: number | null; custom?: CustomCurrency }): void => {
