@@ -169,7 +169,7 @@ function EditPanel({ context }: CanvasToolPanelProps): ReactElement {
   const textDirty = leaf && textEdit !== null && textEdit !== initialText
   const mismatch = Boolean(source) && !tagMatches
   const sourceReady = Boolean(source) && tagMatches
-  const previewText = leaf ? textValue : null
+  const previewText = textDirty ? textValue : null
   const styleOverrides: Record<string, string> = edits
   const styleKey = JSON.stringify(styleOverrides)
   const previewRef = useRef<{ styles: Record<string, string>; text: string | null }>({ styles: styleOverrides, text: previewText })

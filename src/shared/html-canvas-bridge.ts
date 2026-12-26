@@ -385,6 +385,9 @@ function apply(payload){
   if(typeof payload.text==="string"&&!el.children.length){
     if(active.html===null)active.html=el.innerHTML;
     el.textContent=payload.text;
+  }else if(active.html!==null){
+    el.innerHTML=active.html;
+    active.html=null;
   }
   postSelect(el);
 }
