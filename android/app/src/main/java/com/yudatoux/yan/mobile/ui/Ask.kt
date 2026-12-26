@@ -180,15 +180,13 @@ private fun Form(q: Question, busy: Boolean, onSubmit: (String) -> Unit) {
         }
     }
     Btn("提交", Modifier.fillMaxWidth(), Kind.Primary, !busy) {
-        missing = fields.filter { f ->
-            val own = text[f.name].orEmpty().trim()
-            if (f.kind == "number" && own.isNotEmpty()) own.toDoubleOrNull() == null else !f.optional && own.isEmpty() && picked[f.name].isNullOrEmpty()
-        }.map { it.name }.toSet()
+        missing = invalidAnswers(fields, text, picked)
         if (missing.isEmpty()) onSubmit(buildJsonObject {
             fields.forEach { f ->
                 val own = text[f.name].orEmpty()
                 when (f.kind) {
                     "multi" -> putJsonArray(f.name) { picked[f.name].orEmpty().forEach { add(JsonPrimitive(it)) }; if (own.isNotBlank()) add(JsonPrimitive(own.trim())) }
+                    "date" -> put(f.name, own.trim())
                     "choice" -> put(f.name, own.trim().ifEmpty { picked[f.name]?.firstOrNull().orEmpty() })
                     "number", "range" -> put(f.name, own.trim().toDoubleOrNull()?.let { if (it % 1.0 == 0.0) JsonPrimitive(it.toLong()) else JsonPrimitive(it) } ?: JsonNull)
                     else -> put(f.name, own)
@@ -198,5 +196,16 @@ private fun Form(q: Question, busy: Boolean, onSubmit: (String) -> Unit) {
         }.toString())
     }
 }
+
+internal fun invalidAnswers(fields: List<Field>, text: Map<String, String>, picked: Map<String, List<String>>): Set<String> =
+    fields.filter { f ->
+        val own = text[f.name].orEmpty().trim()
+        when {
+            own.isEmpty() -> !f.optional && picked[f.name].isNullOrEmpty()
+            f.kind == "date" -> own.length != 10 || runCatching { java.time.LocalDate.parse(own) }.isFailure
+            f.kind == "number" -> own.toDoubleOrNull() == null
+            else -> false
+        }
+    }.map { it.name }.toSet()
 
 private fun num(v: Double) = java.math.BigDecimal(v).setScale(6, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()

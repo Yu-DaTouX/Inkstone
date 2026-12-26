@@ -2,6 +2,7 @@ package com.yudatoux.yan.mobile
 
 import com.yudatoux.yan.mobile.core.*
 import com.yudatoux.yan.mobile.ui.splitPatch
+import com.yudatoux.yan.mobile.ui.invalidAnswers
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -9,6 +10,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CoreTest {
+    @Test fun `表单只接受真实日历日期且允许留空选填项`() {
+        val date = Field("day", kind = "date")
+        fun valid(value: String, optional: Boolean = false) =
+            invalidAnswers(listOf(date.copy(optional = optional)), mapOf("day" to value), emptyMap()).isEmpty()
+        assertFalse(valid("2026-02-30"))
+        assertFalse(valid("2023-02-29", true))
+        assertFalse(valid("2024-2-9"))
+        assertFalse(valid(""))
+        assertTrue(valid("", true))
+        assertTrue(valid("2024-02-29"))
+    }
+
     private val v = AppJson.parseToJsonElement(javaClass.getResource("/relay-vector.json")!!.readText()).jsonObject
     private fun frames(key: String) = (v[key] as JsonArray).map { (it as JsonPrimitive).content }
     private fun channel() = SealedChannel(Crypto.clientKeys(v.str("clientSecret")!!.fromB64u(), v.str("ephSecret")!!.fromB64u(), v.str("host")!!.fromB64u(), v.str("hostEph")!!.fromB64u()))
