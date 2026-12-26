@@ -88,6 +88,9 @@ fun Root(model: AppModel) {
     }
 }
 
+@Composable
+internal fun rememberSessionMenu(client: Any?) = remember(client) { mutableStateOf<SessionItem?>(null) }
+
 /** 会话列表和页面怎么摆：宽屏（折叠屏内屏、平板、横屏）列表常驻，页面只换右边；窄屏列表收进抽屉 */
 @Composable
 private fun Shell(model: AppModel, onChat: Boolean, push: (Page) -> Unit, home: () -> Unit, content: @Composable (left: @Composable () -> Unit, onNew: () -> Unit) -> Unit) {
@@ -97,8 +100,8 @@ private fun Shell(model: AppModel, onChat: Boolean, push: (Page) -> Unit, home: 
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
-    var menu by remember { mutableStateOf<SessionItem?>(null) }
-    var newMenu by remember { mutableStateOf(false) }
+    var menu by rememberSessionMenu(model.client.takeUnless { model.unauthorized })
+    var newMenu by remember(model.client, model.unauthorized) { mutableStateOf(false) }
     var computers by remember { mutableStateOf(false) }
     val close = { scope.launch { drawer.close() }; Unit }
     val create = { if (model.projects.size > 1) newMenu = true else { model.newSession(model.projects.firstOrNull()?.id); home(); close() } }
@@ -153,7 +156,7 @@ private fun Splitter(modifier: Modifier, onDrag: (Float) -> Unit, onReset: () ->
 @Composable
 private fun Chat(model: AppModel, scroll: ChatScroll, push: (Page) -> Unit, keepAlive: (Boolean) -> Unit, left: @Composable () -> Unit, onNew: () -> Unit) {
     val focus = LocalFocusManager.current
-    var menu by remember { mutableStateOf<SessionItem?>(null) }
+    var menu by rememberSessionMenu(model.client.takeUnless { model.unauthorized })
     Column(Modifier.fillMaxSize().background(c.bg)) {
         TopBar(model.session?.label ?: "新会话", listOf(model.projectName(model.session), model.connection?.computerName.orEmpty()).filter { it.isNotEmpty() }.joinToString(" · "), left = left, right = {
             IconBtn(Icons.Plus, "新建会话") { onNew() }

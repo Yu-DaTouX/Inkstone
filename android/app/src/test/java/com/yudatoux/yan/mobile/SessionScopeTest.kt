@@ -4,6 +4,8 @@ import androidx.compose.runtime.AbstractApplier
 import androidx.compose.runtime.Composition
 import androidx.compose.runtime.Recomposer
 import com.yudatoux.yan.mobile.core.SearchHit
+import com.yudatoux.yan.mobile.core.SessionItem
+import com.yudatoux.yan.mobile.ui.rememberSessionMenu
 import com.yudatoux.yan.mobile.ui.SessionSearch
 import com.yudatoux.yan.mobile.ui.rememberSessionSearch
 import kotlinx.coroutines.runBlocking
@@ -21,9 +23,13 @@ class SessionScopeTest {
             override fun onClear() {}
         }, recomposer)
         try {
+            lateinit var menu: androidx.compose.runtime.MutableState<SessionItem?>
             lateinit var search: SessionSearch
             fun show(client: Any?) {
-                composition.setContent { search = rememberSessionSearch(client) }
+                composition.setContent {
+                    search = rememberSessionSearch(client)
+                    menu = rememberSessionMenu(client)
+                }
             }
             val a = Any()
             show(a)
@@ -31,7 +37,11 @@ class SessionScopeTest {
             search.hits = listOf(SearchHit("a", "private"))
             show(a)
             assertEquals("first computer", search.query)
+            menu.value = SessionItem("old")
+            show(a)
+            assertEquals("old", menu.value?.id)
             show(Any())
+            assertNull(menu.value)
             assertEquals("", search.query)
             assertNull(search.hits)
             search.query = "second computer"
