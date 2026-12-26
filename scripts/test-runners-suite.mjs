@@ -273,6 +273,19 @@ await runSuite(import.meta.url, async (ok, compile) => {
   }
   {
     const { registry, agents } = harness({ limit: 3 })
+    const file = 'C:/s/pending.jsonl'
+    const first = await registry.select({ cwd: 'C:/p/a', sessionFile: file })
+    const gate = deferred()
+    const error = new Error('final queue flush failed')
+    agents[0].stop = async () => { await gate.promise; throw error }
+    const stopping = registry.stopOne(first.id).catch(e => e)
+    const deleting = registry.stopBySessionFile(file).catch(e => e)
+    gate.release()
+    ok(await stopping === error && await deleting === error, '删除等待并发停止时必须收到同一失败，不可继续移走会话')
+    await registry.stopAll()
+  }
+  {
+    const { registry, agents } = harness({ limit: 3 })
     const a = await registry.select({ cwd: 'C:/p/a', sessionFile: 'C:/s/a.jsonl' })
     const b = await registry.select({ cwd: 'C:/p/b', sessionFile: 'C:/s/b.jsonl' })
     agents[0].switchGate = deferred()

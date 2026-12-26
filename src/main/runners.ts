@@ -1038,6 +1038,7 @@ export class RunnerRegistry {
       const pending = this.findStoppingBySessionFile(sessionFile)
       if (!pending) return false
       await pending.done
+      if (pending.error) throw pending.error
       return true
     }
     return this.stopOne(hit.id)
