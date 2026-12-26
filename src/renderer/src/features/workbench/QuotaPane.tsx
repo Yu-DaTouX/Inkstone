@@ -131,7 +131,8 @@ export function QuotaPane({ visible = true }: QuotaPaneProps): ReactElement {
     } catch (cause) {
       if (alive.current) setNotice(t('acct.failed', { msg: cause instanceof Error ? cause.message : String(cause) }))
     } finally {
-      if (alive.current) setBusyKey(null)
+      // 隐藏只暂停轮询，保留挂载的面板仍要结束操作锁。
+      setBusyKey(null)
     }
   }
 
@@ -147,7 +148,7 @@ export function QuotaPane({ visible = true }: QuotaPaneProps): ReactElement {
     } catch (cause) {
       if (alive.current) setNotice(t('acct.failed', { msg: cause instanceof Error ? cause.message : String(cause) }))
     } finally {
-      if (alive.current) setBusyKey(null)
+      setBusyKey(null)
     }
   }
 
