@@ -80,6 +80,14 @@ final class ShellViewController: CAPBridgeViewController, WKScriptMessageHandler
         applyTheme()
     }
 
+    // 带主屏键的机型在 App 开着时切换深浅色，状态栏文字不会自己跟着变
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        if traitCollection.userInterfaceStyle != previous?.userInterfaceStyle {
+            view.window?.rootViewController?.setNeedsStatusBarAppearanceUpdate()
+        }
+    }
+
     #if targetEnvironment(simulator)
     // 只用命令行开的模拟器总当自己接着硬件键盘，软键盘一弹就收；系统没有公开开关，Appium 也是调的这个
     private static func allowSoftwareKeyboard() {
