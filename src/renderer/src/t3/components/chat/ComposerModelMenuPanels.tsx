@@ -106,6 +106,7 @@ export function ComposerReasoningPanel({ traits }: { traits: ComposerTraitsAdapt
 export type ComposerSpeed = {
   value: SpeedMode
   ultrafastSupported: boolean
+  cacheResetHint?: string
   onChange: (value: SpeedMode) => void
 }
 
@@ -116,44 +117,47 @@ export function ComposerAccessFooter(props: {
 }) {
   const t = useT()
   return (
-    <div className="composer-model-menu__access-row" data-composer-permissions data-permission-mode={props.mode}>
-        {props.speed ? (
-          <SegmentedControl<SpeedMode>
-            className="composer-model-menu__speed"
-            label={t('picker.speed.label')}
-            value={props.speed.value}
-            onChange={(value) => props.speed?.onChange(value)}
-            options={[
-              { value: 'standard', label: t('picker.speed.standard'), testId: 'speed-standard' },
-              {
-                value: 'fast',
-                label: t('picker.speed.fast'),
-                testId: 'speed-fast',
-                icon: <FastBolt inactive={props.speed.value !== 'fast'} />
-              },
-              {
-                value: 'ultrafast',
-                label: t('picker.speed.ultrafast'),
-                testId: 'speed-ultrafast',
-                disabled: !props.speed.ultrafastSupported,
-                title: t(props.speed.ultrafastSupported ? 'picker.speed.ultraCost' : 'picker.speed.ultraUnavailable'),
-                icon: <FastBolt ultra inactive={props.speed.value !== 'ultrafast'} />
-              }
-            ]}
+    <>
+      <div className="composer-model-menu__access-row" data-composer-permissions data-permission-mode={props.mode}>
+          {props.speed ? (
+            <SegmentedControl<SpeedMode>
+              className="composer-model-menu__speed"
+              label={t('picker.speed.label')}
+              value={props.speed.value}
+              onChange={(value) => props.speed?.onChange(value)}
+              options={[
+                { value: 'standard', label: t('picker.speed.standard'), testId: 'speed-standard' },
+                {
+                  value: 'fast',
+                  label: t('picker.speed.fast'),
+                  testId: 'speed-fast',
+                  icon: <FastBolt inactive={props.speed.value !== 'fast'} />
+                },
+                {
+                  value: 'ultrafast',
+                  label: t('picker.speed.ultrafast'),
+                  testId: 'speed-ultrafast',
+                  disabled: !props.speed.ultrafastSupported,
+                  title: t(props.speed.ultrafastSupported ? 'picker.speed.ultraCost' : 'picker.speed.ultraUnavailable'),
+                  icon: <FastBolt ultra inactive={props.speed.value !== 'ultrafast'} />
+                }
+              ]}
+            />
+          ) : (
+            <span />
+          )}
+          <SegmentedControl<PermissionMode>
+            className="composer-model-menu__permission"
+            label={t('permission.title')}
+            value={props.mode}
+            onChange={props.onModeChange}
+            options={runtimeModeOrder.map((mode) => {
+              const ModeIcon = runtimeModeIcons[mode]
+              return { value: mode, label: t(`permission.label.${mode}`), title: t(`permission.hint.${mode}`), testId: `permission-${mode}`, icon: <ModeIcon data-mode={mode} /> }
+            })}
           />
-        ) : (
-          <span />
-        )}
-        <SegmentedControl<PermissionMode>
-          className="composer-model-menu__permission"
-          label={t('permission.title')}
-          value={props.mode}
-          onChange={props.onModeChange}
-          options={runtimeModeOrder.map((mode) => {
-            const ModeIcon = runtimeModeIcons[mode]
-            return { value: mode, label: t(`permission.label.${mode}`), title: t(`permission.hint.${mode}`), testId: `permission-${mode}`, icon: <ModeIcon data-mode={mode} /> }
-          })}
-        />
-    </div>
+      </div>
+      {props.speed?.cacheResetHint ? <p className="composer-model-menu__note">{props.speed.cacheResetHint}</p> : null}
+    </>
   )
 }

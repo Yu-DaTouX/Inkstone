@@ -666,6 +666,10 @@
     color: var(--fg3);
   }
 
+  .composer-model-menu__access-row + .composer-model-menu__note {
+    margin-top: var(--s-6);
+  }
+
   .composer-model-menu__permission .ui-seg__item {
     flex: none;
     min-width: 30px;

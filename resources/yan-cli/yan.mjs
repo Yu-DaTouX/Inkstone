@@ -372,7 +372,7 @@ image() 会保存临时文件；要自动挂到助手消息上用 yan image gene
   · --title：界面上的 2–8 字短标题，并行派多个时互相区分
   · --model：写完整「供应商/模型」（例 commandcode/deepseek/deepseek-v4.1-flash）；只写模型名时按已登录模型匹配，有歧义会列出候选
   · --thinking：off / minimal / low / medium / high / xhigh / max；不传时 DeepSeek V4.1 Flash 用 high，其余用 pi 的 defaultThinkingLevel
-  · --fast / --no-fast（请求文件 "fastMode"）：只影响该子代理；start 默认跟随全局，send 默认保持上次值；运行中不能切换，模型不支持时报错
+  · --fast / --no-fast（请求文件 "fastMode"）：只影响该子代理；start 默认标准速度（需显式指定 --fast），send 默认保持上次值；运行中不能切换，模型不支持时报错
   · 目录与隔离：默认在当前目录；同目录已有写入型子代理在跑时，新的写入型自动进 worktree（从 HEAD 开始，看不到未提交改动；需 Git）；
     --isolation none 强制同目录。--read-only 只给读文件、git 查看和联网搜索工具（搜索可能用付费来源）
   · --fork：继承当前对话上下文、模型和思考档，只在当前目录运行；不能与 --read-only、--isolation worktree、--thinking、其他 --model、--fast 同用；

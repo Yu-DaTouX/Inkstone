@@ -70,7 +70,15 @@ try {
   await assert.rejects(start({ fastMode: 'false' }), /fastMode/)
   for (const fastMode of [true, false]) await assert.rejects(start({ fastMode, fork: true }), /fork/)
   await assert.rejects(start({ model: 'other/model', fastMode: true }), /--fast/)
-  for (const [global, override, expected] of [[false, undefined, false], [false, on.fastMode, true], [true, undefined, true], ['ultrafast', undefined, 'ultrafast'], ['ultrafast', on.fastMode, true], ['ultrafast', off.fastMode, false], [true, off.fastMode, false]]) {
+  for (const [global, override, expected] of [
+    [false, undefined, false],
+    [false, on.fastMode, true],
+    [true, undefined, false],
+    ['ultrafast', undefined, false],
+    ['ultrafast', on.fastMode, true],
+    ['ultrafast', off.fastMode, false],
+    [true, off.fastMode, false]
+  ]) {
     globalFast = global
     const receipt = await start({ fastMode: override })
     check(receipt, expected)

@@ -190,7 +190,8 @@ function savedFastMode(record?: SubagentHistoryRecord): FastMode | undefined {
 
 async function providerEnv(ctx: SubagentOptions, fork?: SubagentForkSource): Promise<Record<string, string>> {
   const env = fork ? {} : await ctx.providerProtocolEnv?.(ctx.parentSessionId) ?? {}
-  const fastMode = ctx.fastMode ?? fastModeFromEnv((fork?.env ?? env).PI_PROVIDER_FAST_MODE)
+  // 普通子代理默认标准速度，须显式传 --fast 才开启；fork 子代理沿用父会话前缀速度以保缓存。
+  const fastMode = fork ? fastModeFromEnv(fork.env?.PI_PROVIDER_FAST_MODE) : (ctx.fastMode ?? false)
   return { ...env, PI_PROVIDER_FAST_MODE: fastModeEnv(fastMode) }
 }
 

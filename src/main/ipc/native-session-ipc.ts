@@ -11,6 +11,7 @@ import type { NativeSessionHostRequest, NativeSessionHostResult } from '../../sh
 import { validateNativeSessionRequest } from '../native-session-guard'
 import { exportSessionJsonl, importSessionJsonl, shareViaGist } from '../native-session-io'
 import { pick } from '../../shared/ui-lang'
+import { applyDefaultSessionSpeed } from '../session-speed'
 
 interface NativeSessionPorts {
   win(): BrowserWindow | null
@@ -49,7 +50,11 @@ export function registerNativeSessionIpc(ipc: IpcRegistrar, host: SessionHost, p
     }
     operations.add(agent)
     try {
-      if (request.action === 'new-session') return await agent.newSession(request.parentSession ?? argumentPath(request.args, cwd))
+      if (request.action === 'new-session') {
+        const created = await agent.newSession(request.parentSession ?? argumentPath(request.args, cwd))
+        if (created.ok) await applyDefaultSessionSpeed(agent, host.push).catch(() => undefined)
+        return created
+      }
       if (request.action === 'import') {
         let path = argumentPath(request.args, cwd)
         if (!path) {

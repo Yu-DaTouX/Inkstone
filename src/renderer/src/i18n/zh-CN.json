@@ -531,6 +531,7 @@
   "picker.effortHint.high": "深入思考，适合难题。",
   "picker.effortHint.xhigh": "更长的思考，更慢、更耗 token。",
   "picker.effortHint.max": "用满思考预算，最慢也最贵。",
+  "picker.speed.cacheResetHint": "当前上下文较长，切换速度会重置本会话前缀缓存",
   "picker.speed.fast": "快速",
   "picker.speed.label": "速度",
   "picker.speed.standard": "标准",

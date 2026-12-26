@@ -531,6 +531,7 @@
   "picker.effortHint.high": "Deep reasoning for hard problems.",
   "picker.effortHint.xhigh": "Extended reasoning. Slower and uses more tokens.",
   "picker.effortHint.max": "The full reasoning budget. Slowest and most expensive.",
+  "picker.speed.cacheResetHint": "Switching speed resets this session’s prompt cache",
   "picker.speed.fast": "Fast",
   "picker.speed.label": "Speed",
   "picker.speed.standard": "Standard",

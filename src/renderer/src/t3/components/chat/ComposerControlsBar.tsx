@@ -26,6 +26,7 @@ export type ComposerModelMenu = {
 }
 
 const REOPEN_GUARD_MS = 250
+const SPEED_CACHE_WARN_TOKENS = 30_000
 
 export function ComposerControlsBar(props: {
   modelPicker: (menu: ComposerModelMenu) => ReactNode
@@ -90,17 +91,30 @@ export function ComposerControlsBar(props: {
   const approvalLabel = acpMode
     ? formatAcpMode(acpMode, activeAcpOption?.name)
     : (lang === 'en-US' ? 'CLI approval' : 'CLI 审批')
+  const peekedPath = useStore((s) => s.peekedPath)
   const sessionId = useStore((s) => s.peekedSessionId ?? (s.peekedPath ? undefined : s.session?.sessionId))
   const supportsSpeed = useStore((s) => fastModeSupported(s.session?.model))
-  const fastSupported = supportsSpeed && !!sessionId && !sessionId.startsWith('pending:')
+  const isPendingSession = !sessionId || sessionId.startsWith('pending:')
+  const fastSupported = supportsSpeed && (!peekedPath || !!sessionId)
   const ultrafastSupported = useStore((s) => s.session?.model?.ultrafastSupported === true)
-  const speed = useStore((s) => activeSpeed(sessionSpeed(s.settings?.sessionSpeeds, sessionId), ultrafastSupported))
+  const speed = useStore((s) => activeSpeed(
+    isPendingSession ? s.settings?.defaultSessionSpeed : sessionSpeed(s.settings?.sessionSpeeds, sessionId),
+    ultrafastSupported
+  ))
+  const contextTokens = useStore((s) => s.stats?.contextUsage?.tokens ?? s.stats?.contextUsage?.compactedEstimate ?? 0)
+  const cacheResetHint = !isPendingSession && !peekedPath && contextTokens >= SPEED_CACHE_WARN_TOKENS
+    ? t('picker.speed.cacheResetHint')
+    : undefined
   const patchSettings = useStore((s) => s.patchSettings)
   const notify = useStore((s) => s.notify)
   const setFast = useCallback(
     (value: SpeedMode) => {
-      if (!sessionId || (value === 'ultrafast' && !ultrafastSupported)) return
+      if (value === 'ultrafast' && !ultrafastSupported) return
       const mode = value === 'ultrafast' ? value : value === 'fast'
+      if (!sessionId || sessionId.startsWith('pending:')) {
+        void patchSettings({ defaultSessionSpeed: mode }).catch((error) => notify('error', String(error)))
+        return
+      }
       void trackSessionSetting(useStore.getState().activeRunnerId, patchSettings({ sessionSpeeds: { [sessionId]: mode } }))
         .catch((error) => notify('error', String(error)))
     },
@@ -127,7 +141,7 @@ export function ComposerControlsBar(props: {
       </div>
     ) : (
       <ComposerAccessFooter
-        speed={fastSupported ? { value: speed, ultrafastSupported, onChange: setFast } : null}
+        speed={fastSupported ? { value: speed, ultrafastSupported, cacheResetHint, onChange: setFast } : null}
         mode={permissions.mode}
         onModeChange={permissions.requestMode}
       />

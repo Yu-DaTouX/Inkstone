@@ -739,6 +739,7 @@ export interface AppSettings {
   browserZoom?: number
   linkOpenTarget?: 'builtin' | 'external'
   nativeWebSearch?: boolean
+  defaultSessionSpeed?: import('./fast-mode').FastMode
   sessionSpeeds?: import('./fast-mode').SessionSpeeds
   compressArchivedSessions?: boolean
   thinkingDisplay?: 'summarized' | 'updates'

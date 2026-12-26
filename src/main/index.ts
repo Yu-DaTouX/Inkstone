@@ -28,6 +28,7 @@ import { randomUUID } from 'node:crypto'
 import { loadModelPricing } from './model-pricing'
 import { AgentController, type CapabilityAuthorizationChoice, type CapabilityAuthorizationPrompt, type ExternalApiConfirmationRequest, type ToolConsentPrompt } from './agent'
 import { applyRememberedModel, restoreUnsavedSelection } from './model-default'
+import { applyDefaultSessionSpeed } from './session-speed'
 import { applyTurnTimings, readTurnTimings, timingKey, turnTimingFile } from './turn-timing-store'
 import { RunnerRegistry } from './runners'
 import { createRunsHost, type RunsHost } from './runs-host'
@@ -1988,7 +1989,10 @@ async function doStartAgent(restore?: { sessionFile?: string }): Promise<{ ok: b
       void isolation.discardUnused()
     },
     prepareNewSession: async agent => {
-      return applyRememberedModel(agent, (await getSettings()).lastMainModel)
+      const remembered = await applyRememberedModel(agent, (await getSettings()).lastMainModel)
+      if (!remembered.ok) return remembered
+      await applyDefaultSessionSpeed(agent, push).catch(() => undefined)
+      return remembered
     },
     // 刷新时的 switch_session 在会话作用域里，状态推送被压住；补推一次，界面才拿到新实例的状态（空会话这时已换了 id）
     afterReload: async (agent, before) => {
