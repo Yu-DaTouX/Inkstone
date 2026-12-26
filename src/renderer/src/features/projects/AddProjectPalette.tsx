@@ -62,12 +62,11 @@ function AddProjectBody({ isOpen }: { isOpen: boolean }): ReactElement {
   const [account, setAccount] = useState<GithubAccountStatus | null>(null)
   const [defaultDir, setDefaultDir] = useState('')
   const [parentDir, setParentDir] = useState<string | null>(null)
-  const [repos, setRepos] = useState<GithubRepoSummary[]>([])
+  const [personal, setPersonal] = useState<{ query: string; owner: string; items: GithubRepoSummary[]; hasMore: boolean } | null>(null)
   const [owners, setOwners] = useState<string[]>([])
   const [owner, setOwner] = useState('')
   const [reposState, setReposState] = useState<'idle' | 'loading' | 'done'>('idle')
-  const [hasMore, setHasMore] = useState(false)
-  const [globalRepos, setGlobalRepos] = useState<GithubRepoSummary[]>([])
+  const [remote, setRemote] = useState<{ query: string; items: GithubRepoSummary[] } | null>(null)
   const [globalState, setGlobalState] = useState<'idle' | 'loading' | 'done'>('idle')
   const globalSeq = useRef(0)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -104,10 +103,14 @@ function AddProjectBody({ isOpen }: { isOpen: boolean }): ReactElement {
 
   const sources = useMemo(() => filterSources(ADD_PROJECT_SOURCES, view === 'root' ? query : '', t), [query, view, t])
   const listed = useMemo(() => {
+    const term = query.trim()
+    const current = personal?.query === term && personal.owner === owner ? personal : null
+    const repos = current?.items ?? []
+    const globalRepos = remote?.query === term ? remote.items : []
     const mine = new Set(repos.map((repo) => repo.nameWithOwner.toLowerCase()))
     const global = owner ? [] : globalRepos.filter((repo) => !mine.has(repo.nameWithOwner.toLowerCase()))
-    return { items: [...repos, ...global], mineCount: repos.length }
-  }, [repos, globalRepos, owner])
+    return { items: [...repos, ...global], mineCount: repos.length, hasMore: current?.hasMore }
+  }, [personal, remote, owner, query])
   const count = view === 'root' ? sources.length : view === 'github' ? listed.items.length : 0
   const safeActive = count ? Math.min(active, count - 1) : -1
 
@@ -137,12 +140,11 @@ function AddProjectBody({ isOpen }: { isOpen: boolean }): ReactElement {
               return
             }
             setError(t('project.add.failed', { error: result.error ?? '' }))
-            setRepos([])
+            setPersonal(null)
           } else {
             setError(null)
-            setRepos(result.items)
+            setPersonal({ query: query.trim(), owner, items: result.items, hasMore: result.hasMore === true })
             setOwners(result.owners)
-            setHasMore(result.hasMore === true)
           }
           setReposState('done')
         })
@@ -157,7 +159,7 @@ function AddProjectBody({ isOpen }: { isOpen: boolean }): ReactElement {
     const term = query.trim()
     if (view !== 'github' || term.length < SEARCH_MIN_LENGTH) {
       globalSeq.current++
-      setGlobalRepos([])
+      setRemote(null)
       setGlobalState('idle')
       return
     }
@@ -168,7 +170,7 @@ function AddProjectBody({ isOpen }: { isOpen: boolean }): ReactElement {
         .searchRepos(term)
         .then((result) => {
           if (seq !== globalSeq.current) return
-          setGlobalRepos(result.ok ? result.items : [])
+          setRemote(result.ok ? { query: term, items: result.items } : null)
           setGlobalState('done')
         })
         .catch(() => {
@@ -456,7 +458,7 @@ function AddProjectBody({ isOpen }: { isOpen: boolean }): ReactElement {
 
           {view === 'github' && globalState === 'loading' && listed.items.length > 0 ? <p className="apm-hint">{t('project.add.globalSearching')}</p> : null}
 
-          {view === 'github' && hasMore ? <p className="apm-hint">{t('project.add.reposMore')}</p> : null}
+          {view === 'github' && listed.hasMore ? <p className="apm-hint">{t('project.add.reposMore')}</p> : null}
 
           {view === 'setup' ? (
             <div className="apm-setup" data-testid="v3-add-project-setup">
