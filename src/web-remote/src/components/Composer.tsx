@@ -263,7 +263,8 @@ export function Composer({
     const input = textareaRef.current
     if (!input) return
     const collapse = (): void => {
-      if (input.matches(':focus')) return
+      // 不用 :focus：WebKit 在窗口暂时失去活动状态时不认它，输入框会在键盘还开着时收起
+      if (document.activeElement === input) return
       delete input.dataset.expanded
       fitInput()
     }

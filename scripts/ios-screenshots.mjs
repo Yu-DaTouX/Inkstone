@@ -2,14 +2,17 @@
 // 只在 macOS 上跑（.github/workflows/ios.yml）：node scripts/ios-screenshots.mjs <App.app> <输出目录>
 // 只要假电脑：node scripts/ios-screenshots.mjs --host（打印能粘进 App 的配对码后常驻）
 import { execFile, spawn } from 'node:child_process'
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { promisify } from 'node:util'
+import { inflateSync } from 'node:zlib'
 import { build } from 'esbuild'
 
 const PORT = 37871
+const REPORT_PORT = 37872
 const BUNDLE_ID = 'com.yudatoux.yan.mobile'
 // 每行一台：型号、文件名前缀、是否截横屏。带主屏键的 SE 是最矮的一档
 const DEVICES = [['iPhone 17', 'iphone', true], ['iPhone SE (3rd generation)', 'se', false], ['iPad mini (A17 Pro)', 'ipad', false]]
@@ -85,9 +88,75 @@ export { generateKeyPair, toB64u } from './src/main/relay-bridge/crypto'`,
 const run = promisify(execFile)
 const simctl = async (...args) => (await run('xcrun', ['simctl', ...args], { maxBuffer: 1 << 26 })).stdout
 const goto = (url) => `history.replaceState(null, '', ${JSON.stringify(url)});`
-const whenShown = (testId, action) => `var timer = setInterval(function () { var el = document.querySelector('[data-testid="${testId}"]'); if (el) { clearInterval(timer); ${action} } }, 300);`
+const shown = (testId) => `document.querySelector('[data-testid="${testId}"]')`
+const whenShown = (testId, action) => `var timer = setInterval(function () { var el = ${shown(testId)}; if (el) { clearInterval(timer); ${action} } }, 300);`
 
-async function shootDevice([type, prefix, landscape], app, out, pairLink) {
+// 托管机器快慢能差十倍，不按时间猜：页面画好了自己连一下这个端口报信，路径是「第几次启动/深浅色」。
+// 用 WebSocket 是因为配对已经证明它在 App 里连得通；握手不用完成
+const reports = new Set()
+let state = ''
+function listenReports() {
+  const server = createServer((_req, res) => res.end())
+  server.on('upgrade', (req, socket) => {
+    const [path, query] = req.url.split('?')
+    if (!query) reports.add(path)
+    else if (path === `/${turn}`) state = decodeURIComponent(query)
+    socket.destroy()
+  })
+  return new Promise((done) => server.listen(REPORT_PORT, '127.0.0.1', done))
+}
+// 不在前台的页面不跑动画帧，等到两帧说明画面真的出来了
+const reportWhen = (turn, condition) => `(function () {
+  var said = '';
+  setInterval(function () {
+    if (!(${condition})) return;
+    var mode = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    if (mode === said) return;
+    said = mode;
+    requestAnimationFrame(function () { requestAnimationFrame(function () { new WebSocket('ws://127.0.0.1:${REPORT_PORT}/${turn}/' + mode); }); });
+  }, 300);
+  // 命令行看不到页面里的情况，隔几秒报一次，截图时打进日志。滚动记的是「位置/内容高/可视高」
+  var scrolls = [];
+  document.addEventListener('scroll', function (e) {
+    var t = e.target;
+    if (t === ${shown('remote-message-list')}) scrolls = scrolls.concat([t.scrollTop, t.scrollHeight, t.clientHeight].map(Math.round).join('/')).slice(-8);
+  }, true);
+  setInterval(function () {
+    var el = document.activeElement, list = ${shown('remote-message-list')};
+    new WebSocket('ws://127.0.0.1:${REPORT_PORT}/${turn}?' + encodeURIComponent([
+      '窗口 ' + innerWidth + 'x' + innerHeight, '可视高 ' + Math.round(visualViewport.height), '页面焦点 ' + document.hasFocus(),
+      '焦点在 ' + (el && (el.dataset.testid || el.tagName)), '离底 ' + (list ? Math.round(list.scrollHeight - list.scrollTop - list.clientHeight) : '-'),
+      '滚动 ' + scrolls.join(' ')
+    ].join('，')));
+  }, 3000);
+})();`
+// 白屏：中间六成的像素行几乎全一样。文件大小分不出来，SE 的正常画面也很小
+function isBlank(png) {
+  const width = png.readUInt32BE(16), height = png.readUInt32BE(20)
+  const channels = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[png[25]]
+  const stride = 1 + Math.ceil((width * channels * png[24]) / 8)
+  const parts = []
+  for (let at = 8; at < png.length;) {
+    const length = png.readUInt32BE(at)
+    if (png.toString('latin1', at + 4, at + 8) === 'IDAT') parts.push(png.subarray(at + 8, at + 8 + length))
+    at += length + 12
+  }
+  const raw = inflateSync(Buffer.concat(parts))
+  const rows = new Set()
+  for (let y = Math.floor(height * .2); y < height * .8; y++) rows.add(raw.toString('latin1', y * stride, (y + 1) * stride))
+  return rows.size < 12
+}
+async function reported(turn, mode, limit) {
+  const start = Date.now()
+  while (!reports.has(`/${turn}/${mode}`)) {
+    if (Date.now() - start > limit) return false
+    await sleep(200)
+  }
+  return true
+}
+let turn = 0
+
+async function shootDevice([type, prefix, landscape], app, out, pairLink, missing) {
   const list = JSON.parse(await simctl('list', 'devices', 'available', '-j')).devices
   // 同一型号可能装了几个系统版本，取最新的 iOS
   const runtime = Object.keys(list).filter((key) => key.includes('.iOS-') && list[key].some((d) => d.name === type))
@@ -97,62 +166,95 @@ async function shootDevice([type, prefix, landscape], app, out, pairLink) {
   console.log(prefix, type, runtime.split('.').at(-1))
   await simctl('bootstatus', id, '-b')
   await simctl('status_bar', id, 'override', '--time', '9:41', '--batteryState', 'charged', '--batteryLevel', '100')
+  // 开机后第一次切深色，状态栏文字偶尔不跟着变（每轮只有一台中招，之后都正常），先空切一次
+  for (const mode of ['dark', 'light']) {
+    await simctl('ui', id, 'appearance', mode)
+    await sleep(5_000)
+  }
   await simctl('install', id, app)
 
-  const shoot = (name) => simctl('io', id, 'screenshot', join(out, `${prefix}-${name}.png`))
+  let launchedAt = 0
+  // 没等到也照样截一张，方便看停在哪
+  const shoot = async (name, mode = 'light') => {
+    const ready = await reported(turn, mode, 120_000)
+    console.log(`${prefix}-${name}`, ready ? '画好' : '没等到', `${Math.round((Date.now() - launchedAt) / 1000)}s`)
+    if (!ready) missing.push(`${prefix}-${name}`)
+    // 页面说画好了，屏幕上可能还是旧画面（刚开机时能差十几秒）：连着两张一样、又不是白屏才算数
+    const file = join(out, `${prefix}-${name}.png`)
+    let last = null
+    for (let tries = 1; tries <= 12; tries++) {
+      await sleep(2_000)
+      await simctl('io', id, 'screenshot', file)
+      const png = await readFile(file)
+      const blank = isBlank(png)
+      if (!blank && (last?.equals(png) || tries >= 4)) break
+      if (blank && tries === 12) missing.push(`${prefix}-${name}（白屏）`)
+      last = png
+    }
+    console.log('  ', state)
+  }
   const look = async (name) => {
     for (const mode of ['light', 'dark']) {
       await simctl('ui', id, 'appearance', mode)
-      await sleep(3_000)
-      await shoot(`${name}-${mode}`)
+      await shoot(`${name}-${mode}`, mode)
     }
     await simctl('ui', id, 'appearance', 'light')
   }
-  const launch = async (script, extra = {}) => {
-    const env = { ...process.env, SIMCTL_CHILD_INKSTONE_DEMO_SCRIPT: script, ...extra }
+  const launch = async (script, condition, extra = {}) => {
+    const env = { ...process.env, SIMCTL_CHILD_INKSTONE_DEMO_SCRIPT: script + reportWhen(++turn, condition), ...extra }
+    launchedAt = Date.now()
+    state = ''
     await run('xcrun', ['simctl', 'launch', '--terminate-running-process', id, BUNDLE_ID], { env })
-    await sleep(12_000)
   }
 
   // 冷启动录像：看启动画面到首屏之间闪不闪
-  const video = spawn('xcrun', ['simctl', 'io', id, 'recordVideo', '--codec=h264', join(out, `${prefix}-0-launch.mp4`)], { stdio: 'ignore' })
-  await sleep(3_000)
-  await launch('')
+  const pairPage = shown('remote-pair-submit')
+  const video = spawn('xcrun', ['simctl', 'io', id, 'recordVideo', '--codec=h264', join(out, `${prefix}-0-launch.mp4`)], { stdio: ['ignore', 'pipe', 'pipe'] })
   const saved = new Promise((done) => video.once('exit', done))
+  // 打出 Recording started 才真正开录
+  await Promise.race([new Promise((done) => [video.stdout, video.stderr].forEach((pipe) => pipe.on('data', (text) => String(text).includes('started') && done()))), saved, sleep(60_000)])
+  await launch('', pairPage)
+  await reported(turn, 'light', 150_000)
+  await sleep(2_000)
   video.kill('SIGINT')
-  await Promise.race([saved, sleep(30_000)])
+  await Promise.race([saved, sleep(60_000)])
 
   await look('1-pair')
-  await launch(goto('/' + pairLink()) + whenShown('remote-pair-confirm', 'el.click();'))
+  // 宽屏没有单独的首页，直接就是侧栏加会话
+  const turnShown = shown('remote-turn-meta')
+  await launch(goto('/' + pairLink()) + whenShown('remote-pair-confirm', 'el.click();'), `${shown('remote-home-row')} || ${turnShown}`)
   await look('2-home')
   const chat = goto('/?session=s-1')
-  await launch(chat)
+  await launch(chat, turnShown)
   await look('3-chat')
-  await launch(chat + whenShown('remote-composer-input', 'el.focus();'))
+  // 刚启动时窗口可能还没拿到焦点，没弹起就重新聚焦
+  const keyboardUp = 'innerHeight < screen.height * .8'
+  const focus = `el.focus(); setInterval(function () { var box = ${shown('remote-composer-input')}; if (box && !(${keyboardUp})) { box.blur(); box.focus(); } }, 5000);`
+  await launch(chat + whenShown('remote-composer-input', focus), `${turnShown} && ${keyboardUp}`)
   await shoot('4-keyboard')
   if (landscape) {
     // 系统浅色、App 里选深色：状态栏文字要变白
     const theme = (pref) => `localStorage.setItem('inkstone.remote.theme', '${pref}');`
-    await launch(theme('dark') + chat)
-    await shoot('5-app-dark')
+    await launch(theme('dark') + chat, turnShown)
+    await shoot('5-app-dark', 'dark')
     // 截图按竖屏的像素方向存，看的时候要自己转 90 度
-    await launch(theme('system') + chat, { SIMCTL_CHILD_INKSTONE_DEMO_LANDSCAPE: '1' })
+    const atEnd = `(function (el) { return el.scrollHeight - el.scrollTop - el.clientHeight < 2; })(${shown('remote-message-list')})`
+    await launch(theme('system') + chat, `${turnShown} && innerWidth > innerHeight && ${atEnd}`, { SIMCTL_CHILD_INKSTONE_DEMO_LANDSCAPE: '1' })
     await shoot('6-landscape')
   }
   await simctl('shutdown', id)
 }
 
 const [app, out] = process.argv.slice(2)
-const pairLink = await startHost()
 if (app === '--host') {
-  console.log(pairLink())
+  console.log((await startHost())())
 } else {
   if (!app || !out) throw new Error('用法：node scripts/ios-screenshots.mjs <App.app> <输出目录>')
   await mkdir(out, { recursive: true })
-  // 不关掉硬件键盘，软键盘不会弹出来
-  await run('defaults', ['write', 'com.apple.iphonesimulator', 'ConnectHardwareKeyboard', '-bool', 'false'])
-  const failed = []
-  for (const device of DEVICES) await shootDevice(device, app, out, pairLink).catch((error) => { failed.push(device[0]); console.error(device[0], error) })
-  await writeFile(join(out, '说明.txt'), `假数据截图，生成于 ${new Date(now).toISOString()}${failed.length ? `\n没截全：${failed.join('、')}` : ''}\n`)
-  process.exit(failed.length ? 1 : 0)
+  const pairLink = await startHost()
+  await listenReports()
+  const missing = []
+  for (const device of DEVICES) await shootDevice(device, app, out, pairLink, missing).catch((error) => { missing.push(device[0]); console.error(device[0], error) })
+  await writeFile(join(out, '说明.txt'), `假数据截图，生成于 ${new Date(now).toISOString()}${missing.length ? `\n没拍到想要的画面：${missing.join('、')}` : ''}\n`)
+  process.exit(missing.length ? 1 : 0)
 }

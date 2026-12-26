@@ -70,6 +70,7 @@ final class ShellViewController: CAPBridgeViewController, WKScriptMessageHandler
         // 模拟器命令行点不了屏幕，截图流程（.github/workflows/ios.yml）靠它走到各个画面；真机包里没有这段
         if let script = ProcessInfo.processInfo.environment["INKSTONE_DEMO_SCRIPT"] {
             content.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            Self.allowSoftwareKeyboard()
         }
         #endif
     }
@@ -80,6 +81,19 @@ final class ShellViewController: CAPBridgeViewController, WKScriptMessageHandler
     }
 
     #if targetEnvironment(simulator)
+    // 只用命令行开的模拟器总当自己接着硬件键盘，软键盘一弹就收；系统没有公开开关，Appium 也是调的这个
+    private static func allowSoftwareKeyboard() {
+        let shared = NSSelectorFromString("sharedInstance")
+        let minimize = NSSelectorFromString("setAutomaticMinimizationEnabled:")
+        guard let keyboard = NSClassFromString("UIKeyboardImpl") as? NSObject.Type, keyboard.responds(to: shared),
+              let instance = keyboard.perform(shared)?.takeUnretainedValue() as? NSObject, instance.responds(to: minimize) else {
+            print("没有软键盘开关")
+            return
+        }
+        // 参数是 BOOL，传空指针就是 NO
+        _ = instance.perform(minimize, with: nil)
+    }
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         if ProcessInfo.processInfo.environment["INKSTONE_DEMO_LANDSCAPE"] != nil {
