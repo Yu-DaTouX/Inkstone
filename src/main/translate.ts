@@ -167,7 +167,9 @@ export function parseBatchModelOutput(raw: string, count: number, marker: string
     if (start < 0) return null
     const end = raw.indexOf(close, start + open.length)
     if (end < 0) return null
-    out.push(raw.slice(start + open.length, end).trim())
+    const body = raw.slice(start + open.length, end).trim()
+    if (!body) return null
+    out.push(body)
   }
   return out
 }
