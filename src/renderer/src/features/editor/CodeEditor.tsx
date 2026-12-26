@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { bracketMatching, foldGutter, foldKeymap, foldService, HighlightStyle, indentOnInput, syntaxHighlighting } from '@codemirror/language'
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search'
-import { Compartment, EditorState, RangeSetBuilder, StateEffect, StateField, type Extension } from '@codemirror/state'
+import { changedText } from './editor-text'
+import { Annotation, Compartment, EditorState, RangeSetBuilder, StateEffect, StateField, type Extension } from '@codemirror/state'
 import {
   crosshairCursor,
   Decoration,
@@ -47,6 +48,7 @@ interface CommentSpan {
   to: number
 }
 
+const externalText = Annotation.define<string>()
 const setCommentSpan = StateEffect.define<CommentSpan | null>()
 
 class CommentHost extends WidgetType {
@@ -304,7 +306,7 @@ export function CodeEditor({ value, name, readOnly, settings = DEFAULT_FILE_VIEW
       ]),
       EditorView.updateListener.of((update) => {
         if (!update.docChanged) return
-        const next = update.state.doc.toString()
+        const next = update.transactions[0]?.annotation(externalText) ?? changedText(editorText.current, update)
         editorText.current = next
         onChangeRef.current(next)
       }),
@@ -322,7 +324,7 @@ export function CodeEditor({ value, name, readOnly, settings = DEFAULT_FILE_VIEW
     const view = viewRef.current
     if (!view) return
     if (editorText.current === value) return
-    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: value } })
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: value }, annotations: externalText.of(value) })
   }, [value])
 
   useEffect(() => {
