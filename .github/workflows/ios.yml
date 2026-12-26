@@ -1,0 +1,129 @@
+name: iOS package
+
+# 网页版（src/web-remote）用 Capacitor（mobile/）套成 iOS App。产物在本次运行的 Artifacts 里下载：
+#   yan-ios              没签名的 ipa
+#   yan-ios-screenshots  模拟器里的真实画面（假数据）：冷启动录像、配对页、首页、会话、键盘弹起，深浅色和横屏
+#
+# 安装：用 Sideloadly 或 AltStore 拿自己的 Apple ID 签名装到手机。免费 ID 签的 7 天到期，要重签；
+#   同一台手机最多同时装 3 个这样的 App。手机要开「设置 → 隐私与安全性 → 开发者模式」。
+# 限制：App 里没有后台提醒，也不能扫码，只能粘贴配对链接。
+#
+# 本地构建要 Mac：仓库根目录 npm ci && npm run build:remote-web，再到 mobile/ 下
+#   npm ci && npx cap sync ios && npx cap open ios（Node 24、Xcode 26）。
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'mobile/ios/**'
+      - 'mobile/package*.json'
+      - 'mobile/capacitor.config.json'
+      - 'src/web-remote/**'
+      - 'vite.remote-web.config.ts'
+      - 'scripts/ios-screenshots.mjs'
+      - '.github/workflows/ios.yml'
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+
+jobs:
+  # 两边步骤几乎一样，用矩阵并行：截图慢或失败时，ipa 照样能下载
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [ipa, screenshots]
+    name: ${{ matrix.kind }}
+    # arm64 的 Mac 机器排队太久（GitHub 提示容量紧张，曾等 15 分钟后被取消），
+    # 先用 Intel 版 macOS 15 镜像；它同样带 Xcode 26，打出的包照样能装到 iPhone。
+    runs-on: macos-15-intel
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile/package-lock.json
+
+      - name: Build web
+        run: |
+          npm ci
+          npm run build:remote-web
+
+      - name: Sync Capacitor
+        working-directory: mobile
+        run: |
+          npm ci
+          npx cap sync ios
+
+      - name: Select Xcode
+        run: |
+          # Capacitor 9 要 Xcode 26；镜像上有多个 Xcode，默认的那个不够新，挑最新的 26.x
+          xcode=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$xcode" ]; then sudo xcode-select -s "$xcode"; fi
+          xcodebuild -version
+          echo "VERSION=$(node -p "require('./package.json').version")" >> "$GITHUB_ENV"
+
+      - name: Build unsigned ipa
+        if: matrix.kind == 'ipa'
+        working-directory: mobile/ios/App
+        run: |
+          xcodebuild \
+            -project App.xcodeproj -scheme App -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            MARKETING_VERSION="$VERSION" \
+            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$RUNNER_TEMP/dd/Build/Products/Release-iphoneos/App.app" "$RUNNER_TEMP/ipa/Payload/"
+          cd "$RUNNER_TEMP/ipa" && zip -qry "yan-$VERSION-unsigned.ipa" Payload
+          ls -l "$RUNNER_TEMP/ipa"
+
+      - uses: actions/upload-artifact@v7
+        if: matrix.kind == 'ipa'
+        with:
+          name: yan-ios
+          path: ${{ runner.temp }}/ipa/*.ipa
+          if-no-files-found: error
+
+      - name: Build for simulator
+        if: matrix.kind == 'screenshots'
+        working-directory: mobile/ios/App
+        run: |
+          xcodebuild \
+            -project App.xcodeproj -scheme App -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=NO \
+            MARKETING_VERSION="$VERSION" \
+            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Take screenshots
+        if: matrix.kind == 'screenshots'
+        timeout-minutes: 60
+        run: node scripts/ios-screenshots.mjs "$RUNNER_TEMP/dd/Build/Products/Release-iphonesimulator/App.app" "$RUNNER_TEMP/shots"
+
+      - uses: actions/upload-artifact@v7
+        if: always() && matrix.kind == 'screenshots'
+        with:
+          name: yan-ios-screenshots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: warn

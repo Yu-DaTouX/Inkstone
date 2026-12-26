@@ -3916,6 +3916,11 @@ export class AgentController extends EventEmitter {
     this.nativeBranchView = false
   }
 
+  statusText(key: string): string | undefined {
+    const msg = this.extUi.get(`status:${key}`)
+    return msg?.ch === 'status' ? msg.payload.text : undefined
+  }
+
   private recordExtUi(msg: ExtUiPush): void {
     if (extUiCleared(msg)) this.extUi.delete(extUiKey(msg))
     else this.extUi.set(extUiKey(msg), msg)

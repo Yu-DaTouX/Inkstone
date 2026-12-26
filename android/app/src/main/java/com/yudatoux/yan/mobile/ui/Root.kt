@@ -3,16 +3,21 @@ package com.yudatoux.yan.mobile.ui
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.SeekableTransitionState
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -22,17 +27,24 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
+import androidx.window.layout.WindowInfoTracker
 import com.yudatoux.yan.mobile.AppModel
 import com.yudatoux.yan.mobile.Notifier
 import com.yudatoux.yan.mobile.core.Artifact
@@ -40,14 +52,32 @@ import com.yudatoux.yan.mobile.core.Link
 import com.yudatoux.yan.mobile.core.SessionItem
 import com.yudatoux.yan.mobile.core.Subagent
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private sealed interface Page {
+    data object Home : Page
+    data object New : Page
     data object Chat : Page
     data object Settings : Page
+    data object Changes : Page
     data class Bench(val tab: String) : Page
     data class Diff(val run: Subagent) : Page
     data class View(val artifact: Artifact) : Page
+}
+
+private class Nav {
+    var pages by mutableStateOf(listOf<Page>(Page.Home)); private set
+    fun push(page: Page) { if (pages.last() != page) pages = pages + page }
+    fun pop() { if (pages.size > 1) pages = pages.dropLast(1) }
+    fun open(vararg page: Page) { pages = listOf(Page.Home) + page }
+}
+
+/** 双栏时首页常驻左边，右边那一栏从会话（没有会话就是新任务）起算 */
+private fun shown(pages: List<Page>, wide: Boolean, hasSession: Boolean): List<Page> {
+    if (!wide) return pages
+    val rest = pages.drop(1)
+    return if (rest.firstOrNull().let { it == Page.Chat || it == Page.New }) rest else listOf(if (hasSession) Page.Chat else Page.New) + rest
 }
 
 @Composable
@@ -58,83 +88,126 @@ fun Root(model: AppModel) {
             PairScreen(model, if (model.pairing) ({ model.pairing = false }) else null)
             return@Surface
         }
-        var pages by remember(model.connection?.id) { mutableStateOf(listOf<Page>(Page.Chat)) }
-        val scroll = remember(model.connection?.id, model.sessionId) { ChatScroll() }
-        val push = { page: Page -> pages = pages + page }
-        val pop = { if (pages.size > 1) pages = pages.dropLast(1) }
-        LaunchedEffect(model.noticeOpened) { if (model.noticeOpened > 0) pages = listOf(Page.Chat) }
-        val context = LocalContext.current
-        val permit = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { model.changeKeepAlive(it) }
-        val keepAlive = { on: Boolean -> if (on && Build.VERSION.SDK_INT >= 33 && !Notifier.allowed(context)) permit.launch(Manifest.permission.POST_NOTIFICATIONS) else model.changeKeepAlive(on) }
+        val nav = remember(model.connection?.id) { Nav() }
+        val home = remember(model.connection?.id) { HomeState() }
+        LaunchedEffect(model.noticeOpened) { if (model.noticeOpened > 0) { if (model.sessionId != null) nav.open(Page.Chat) else nav.open() } }
+        // 新任务发出去、会话建好以后换到会话页
+        LaunchedEffect(model.sessionId) {
+            if (model.sessionId != null) { if (nav.pages.last() == Page.New) nav.open(Page.Chat) }
+            // 双栏里栈上没有 Chat，只查它的话，会话没了以后改动页、成果页会剩一片空白
+            else if (nav.pages.last().let { it != Page.Home && it != Page.New && it != Page.Settings }) nav.open()
+        }
 
-        val home = { pages = listOf(Page.Chat) }
-        Shell(model, pages.last() is Page.Chat, push, home) { left, onNew ->
-            BackHandler(pages.size > 1) { pop() }
-            AnimatedContent(pages, transitionSpec = {
-                val dir = if (targetState.size >= initialState.size) 1 else -1
-                (slideInHorizontally(tween(220)) { it / 6 * dir } + fadeIn(tween(180))) togetherWith (slideOutHorizontally(tween(220)) { -it / 6 * dir } + fadeOut(tween(120)))
-            }, contentKey = { it.last() }, label = "page") { stack ->
-                Box(Modifier.fillMaxSize().background(c.bg)) {
-                    when (val page = stack.last()) {
-                        is Page.Chat -> Chat(model, scroll, push, keepAlive, left, onNew)
-                        is Page.Settings -> SettingsScreen(model, pop, keepAlive)
-                        is Page.Bench -> Workbench(model, page.tab, pop) { push(Page.Diff(it)) }
-                        is Page.Diff -> PatchScreen(model, page.run, pop)
-                        is Page.View -> ArtifactScreen(model, page.artifact, pop)
-                    }
-                }
+        val screen = LocalConfiguration.current.screenWidthDp
+        val context = LocalContext.current
+        var crease by remember { mutableStateOf<IntRect?>(null) }
+        // 660 让 Fold 内屏竖持（约 707dp）也进双栏；再窄聊天区就比普通手机还挤了。半折时上下分，不再左右分
+        val roomy by rememberUpdatedState(screen >= 660)
+        val wide = roomy && crease == null
+        LaunchedEffect(context, nav) {
+            WindowInfoTracker.getOrCreate(context).windowLayoutInfo(context).collect { info ->
+                val now = tabletopCrease(info)
+                // 双栏里右边本来就开着会话，折起来变单栏时接着看它，不退回列表。和 crease 同一次提交，中间不会闪一下首页
+                if (now != null && crease == null && roomy && nav.pages.last() == Page.Home && model.sessionId != null) nav.open(Page.Chat)
+                crease = now
+            }
+        }
+        var menu by remember { mutableStateOf<SessionItem?>(null) }
+        var computers by remember { mutableStateOf(false) }
+        val list = @Composable {
+            Home(model, home, wide, onOpen = { model.openSession(it); nav.open(Page.Chat) }, onNew = { model.startNew(it); nav.open(Page.New) },
+                onMenu = { menu = it }, onSettings = { nav.open(Page.Settings) }, onComputers = { computers = true })
+        }
+        val latestList by rememberUpdatedState(list)
+        val latestWide by rememberUpdatedState(wide)
+        val latestCrease by rememberUpdatedState(crease)
+        // 折叠、展开、转屏会在两种摆法之间切换，页面整体搬过去而不是重建
+        val stage = remember(nav) { movableContentOf { Stage(model, nav, latestWide, latestCrease, { menu = it }, { computers = true }) { latestList() } } }
+        if (wide) {
+            val side = paneWidth(model.sideWidth, screen)
+            Box {
+                Row { Box(Modifier.width(side.dp)) { list() }; VerticalDivider(color = c.line); Box(Modifier.weight(1f)) { stage() } }
+                Splitter(Modifier.offset(x = (side - 14).dp), { model.dragSide(paneWidth(side + it, screen)) }, { model.saveSide(null) }) { model.saveSide(model.sideWidth) }
+            }
+        } else stage()
+
+        menu?.let { s -> SessionMenu(model, s, nav, wide) { menu = null } }
+        if (computers) Sheet("电脑", { computers = false }) {
+            model.connections.forEach { conn ->
+                val on = conn.id == model.connection?.id
+                Row2(conn.computerName, if (on) linkText(model) else null, Icons.Monitor, trailing = { if (on) Ic(Icons.Check, 18.dp, c.accentText) }) { computers = false; if (!on) model.switchTo(conn.id) }
+            }
+            Row2("添加电脑", icon = Icons.Plus) { computers = false; model.pairing = true }
+        }
+    }
+}
+
+private fun linkText(model: AppModel) = when {
+    model.unauthorized -> "配对已失效"
+    model.stalled -> "连不上"
+    model.link == Link.Open -> if (model.client?.tunnel?.via == "relay") "已连接 · 公网中继" else "已连接 · 内网直连"
+    model.link == Link.Connecting -> "正在连接…"
+    else -> "正在重连…"
+}
+
+/** 页面栈。返回手势拖到哪页面就跟到哪，松手才真的退；写法和官方 Navigation 的 NavHost 一致 */
+@Composable
+private fun Stage(model: AppModel, nav: Nav, wide: Boolean, crease: IntRect?, onMenu: (SessionItem) -> Unit, onComputers: () -> Unit, home: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val focus = LocalFocusManager.current
+    val permit = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { model.changeKeepAlive(it) }
+    val keepAlive = { on: Boolean -> if (on && Build.VERSION.SDK_INT >= 33 && !Notifier.allowed(context)) permit.launch(Manifest.permission.POST_NOTIFICATIONS) else model.changeKeepAlive(on) }
+    val scroll = remember(model.connection?.id, model.sessionId) { ChatScroll() }
+
+    val stack = shown(nav.pages, wide, model.sessionId != null)
+    val pop = { if (nav.pages.last() == Page.New) model.cancelNew(); nav.pop() }
+    val state = remember { SeekableTransitionState(stack) }
+    var progress by remember { mutableFloatStateOf(0f) }
+    var dragging by remember { mutableStateOf(false) }
+    PredictiveBackHandler(stack.size > 1) { events ->
+        progress = 0f
+        try { events.collect { dragging = true; progress = it.progress }; pop() } finally { dragging = false }
+    }
+    val leaveNew = if (wide && nav.pages.last() == Page.New && model.beforeNew != null) ({ model.cancelNew(back = true); if (model.sessionId != null) nav.open(Page.Chat) else nav.open() }) else null
+    BackHandler(leaveNew != null) { leaveNew?.invoke() }
+    val transition = rememberTransition(state, "page")
+    if (dragging && stack.size > 1) LaunchedEffect(progress) { state.seekTo(progress, stack.dropLast(1)) }
+    else LaunchedEffect(stack) {
+        if (state.currentState != stack) { focus.clearFocus(); state.animateTo(stack) }
+        else if (state.fraction > 0f) {
+            // 手势中途取消：从停下的地方退回去
+            animate(state.fraction, 0f, animationSpec = Motion.mid()) { value, _ -> launch { if (value > 0f) state.seekTo(value) else state.snapTo(stack) } }
+        }
+    }
+    val line = c.line2
+    transition.AnimatedContent(Modifier.fillMaxSize(), transitionSpec = {
+        val from = initialState.size
+        val to = targetState.size
+        when {
+            to > from -> ContentTransform(slideInHorizontally(Motion.slide()) { it }, slideOutHorizontally(Motion.slide()) { -it / 4 }, to.toFloat(), null)
+            to < from -> ContentTransform(slideInHorizontally(Motion.slide()) { -it / 4 }, slideOutHorizontally(Motion.slide()) { it }, to.toFloat(), null)
+            else -> ContentTransform(fadeIn(Motion.mid()), fadeOut(Motion.mid()), to.toFloat(), null)
+        }
+    }, contentKey = { it.last() }) { pages ->
+        val moving = this.transition.isRunning
+        // 上下两页底色一样，滑动时靠左缘一条细线分出层次
+        Box(Modifier.fillMaxSize().background(c.bg).drawWithContent { drawContent(); if (moving) drawRect(line, Offset.Zero, Size(1.dp.toPx(), size.height)) }) {
+            when (val page = pages.last()) {
+                Page.Home -> home()
+                Page.New -> NewTask(model, Page.New in nav.pages, if (pages.size > 1) pop else leaveNew, onComputers)
+                Page.Chat -> Chat(model, scroll, nav, wide, crease, if (pages.size > 1) pop else null, onMenu, keepAlive)
+                Page.Settings -> SettingsScreen(model, pop, keepAlive)
+                Page.Changes -> ChangesScreen(model, pop)
+                is Page.Bench -> Workbench(model, page.tab, pop, { nav.push(Page.Changes) }) { nav.push(Page.Diff(it)) }
+                is Page.Diff -> PatchScreen(model, page.run, pop)
+                is Page.View -> ArtifactScreen(model, page.artifact, pop)
             }
         }
     }
 }
 
-/** 会话列表和页面怎么摆：宽屏（折叠屏内屏、平板、横屏）列表常驻，页面只换右边；窄屏列表收进抽屉 */
-@Composable
-private fun Shell(model: AppModel, onChat: Boolean, push: (Page) -> Unit, home: () -> Unit, content: @Composable (left: @Composable () -> Unit, onNew: () -> Unit) -> Unit) {
-    val width = LocalConfiguration.current.screenWidthDp
-    // 660 让 Fold 内屏竖持（约 707dp）也进双栏；再窄聊天区就比普通手机还挤了
-    val wide = width >= 660
-    val drawer = rememberDrawerState(DrawerValue.Closed)
-    val scope = rememberCoroutineScope()
-    val focus = LocalFocusManager.current
-    var menu by remember { mutableStateOf<SessionItem?>(null) }
-    var newMenu by remember { mutableStateOf(false) }
-    var computers by remember { mutableStateOf(false) }
-    val close = { scope.launch { drawer.close() }; Unit }
-    val create = { if (model.projects.size > 1) newMenu = true else { model.newSession(model.projects.firstOrNull()?.id); home(); close() } }
-    val sessions = @Composable {
-        SessionList(model, onOpen = { model.openSession(it); home(); close() }, onNew = create, onMenu = { menu = it }, onSettings = { home(); push(Page.Settings); close() }, onComputers = { computers = true })
-    }
-    // 折叠、展开、转屏会在两种摆法之间切换，页面整体搬过去而不是重建
-    val latest by rememberUpdatedState(content)
-    val newSession by rememberUpdatedState(create)
-    val isWide by rememberUpdatedState(wide)
-    val page = remember { movableContentOf {
-        latest({ if (isWide) Spacer(Modifier.width(10.dp)) else IconBtn(Icons.Menu, "会话列表") { focus.clearFocus(); scope.launch { drawer.open() } } }) { newSession() }
-    } }
-    LaunchedEffect(wide) { if (wide) drawer.snapTo(DrawerValue.Closed) }
-    if (wide) {
-        val side = paneWidth(model.sideWidth, width)
-        Box {
-            Row { Box(Modifier.width(side.dp)) { sessions() }; VerticalDivider(color = c.line); Box(Modifier.weight(1f)) { page() } }
-            Splitter(Modifier.offset(x = (side - 14).dp), { model.dragSide(paneWidth(side + it, width)) }, { model.saveSide(null) }) { model.saveSide(model.sideWidth) }
-        }
-    }
-    else {
-        ModalNavigationDrawer({ ModalDrawerSheet(Modifier.widthIn(max = 340.dp), drawerContainerColor = c.side, windowInsets = WindowInsets(0)) { sessions() } }, drawerState = drawer, gesturesEnabled = onChat || drawer.isOpen, content = page)
-        BackHandler(drawer.isOpen) { close() }
-    }
-
-    menu?.let { SessionMenu(model, it, push) { menu = null } }
-    if (newMenu) Sheet("在哪个项目里新建", { newMenu = false }) { model.projects.forEach { p -> Row2(p.name.ifBlank { "未命名项目" }, icon = Icons.Folder) { newMenu = false; model.newSession(p.id); home(); close() } } }
-    if (computers) Sheet("电脑", { computers = false }) {
-        model.connections.forEach { conn -> Row2(conn.computerName, icon = Icons.Monitor, trailing = { if (conn.id == model.connection?.id) Ic(Icons.Check, 18.dp, c.accentText) }) { computers = false; if (conn.id != model.connection?.id) model.switchTo(conn.id) } }
-        Row2("添加电脑", icon = Icons.Scan) { computers = false; model.pairing = true }
-    }
-}
-
 /** 没拖过时按屏宽取 38%；聊天区至少留 320dp，和一台窄手机一样宽 */
-private fun paneWidth(wanted: Float?, screen: Int): Float = (wanted ?: (screen * .38f).coerceIn(264f, 320f)).coerceIn(200f, screen - 320f)
+private fun paneWidth(wanted: Float?, screen: Int): Float = (wanted ?: (screen * .38f).coerceIn(280f, 340f)).coerceIn(240f, screen - 320f)
 
 /** 分隔条：看得见的线只有 1dp，可拖的范围 28dp。双击恢复默认宽度 */
 @Composable
@@ -151,62 +224,91 @@ private fun Splitter(modifier: Modifier, onDrag: (Float) -> Unit, onReset: () ->
 }
 
 @Composable
-private fun Chat(model: AppModel, scroll: ChatScroll, push: (Page) -> Unit, keepAlive: (Boolean) -> Unit, left: @Composable () -> Unit, onNew: () -> Unit) {
+private fun Chat(model: AppModel, scroll: ChatScroll, nav: Nav, wide: Boolean, crease: IntRect?, onBack: (() -> Unit)?, onMenu: (SessionItem) -> Unit, keepAlive: (Boolean) -> Unit) {
     val focus = LocalFocusManager.current
-    var menu by remember { mutableStateOf<SessionItem?>(null) }
-    Column(Modifier.fillMaxSize().background(c.bg)) {
-        TopBar(model.session?.label ?: "新会话", listOf(model.projectName(model.session), model.connection?.computerName.orEmpty()).filter { it.isNotEmpty() }.joinToString(" · "), left = left, right = {
-            IconBtn(Icons.Plus, "新建会话") { onNew() }
-            IconBtn(Icons.More, "更多", model.session != null) { focus.clearFocus(); menu = model.session }
-        })
-        Banner(model)
-        MessageList(model, scroll, Modifier.weight(1f).fillMaxWidth()) { push(Page.View(it)) }
-        Column(Modifier.widthIn(max = 800.dp).align(Alignment.CenterHorizontally).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal).union(bottomBar()))) {
-            if (model.keepAlive == null && model.link == Link.Open && model.here.isEmpty()) KeepAliveAsk(keepAlive, model)
-            AskDock(model)
-            Composer(model)
+    val where = listOfNotNull(model.projectName(model.session).ifEmpty { null }, model.connection?.computerName?.takeIf { model.connections.size > 1 }).joinToString(" · ")
+    val edge = Modifier.widthIn(max = 800.dp).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+    val asking = model.here.isNotEmpty()
+    // 半折时状态栏压在消息流上，顶栏在屏幕中间，不用再让一次
+    val status = WindowInsets.safeDrawing.only(WindowInsetsSides.Top)
+    ChatFrame(crease, bar = {
+        Column(if (crease != null) Modifier.consumeWindowInsets(status) else Modifier) {
+            TopBar(model.session?.label ?: "新任务", where, left = { if (onBack != null) BackBtn(onBack) else Spacer(Modifier.width(6.dp)) }, right = {
+                model.changes?.takeIf { it.total > 0 }?.let { ch ->
+                    Row(Modifier.heightIn(min = 48.dp).clip(R.box).clickable(role = Role.Button) { nav.push(Page.Changes) }.padding(horizontal = 4.dp).clearAndSetSemantics { contentDescription = "查看改动，增加 ${ch.added} 行，删除 ${ch.removed} 行" }, verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.clip(R.ctl).border(1.dp, c.line2, R.ctl).padding(horizontal = 9.dp, vertical = 6.dp)) { if (ch.added + ch.removed > 0) Counts(ch.added, ch.removed) else Note("${ch.total} 个文件") }
+                    }
+                }
+                RoundBtn(Icons.More, "更多", model.session != null) { focus.clearFocus(); model.session?.let(onMenu) }
+            })
+            Banner(model, wide) { model.openSession(it); nav.open(Page.Chat) }
         }
-    }
-    menu?.let { SessionMenu(model, it, push) { menu = null } }
+    }, messages = {
+        MessageList(model, scroll, Modifier.fillMaxSize(), if (crease != null) status.asPaddingValues().calculateTopPadding() else 0.dp) { nav.push(Page.View(it)) }
+    }, dock = {
+        Box(Modifier.fillMaxWidth(), Alignment.TopCenter) { Column(edge) {
+            if (model.keepAlive == null && model.link == Link.Open && model.running && !asking) KeepAliveAsk(model, keepAlive)
+            if (asking) AskDock(model, model.here) else StatusStrip(model) { nav.push(Page.Bench("activity")) }
+        } }
+    }, foot = {
+        Box(Modifier.fillMaxWidth(), Alignment.TopCenter) { Column(edge.windowInsetsPadding(bottomBar())) {
+            val tall = LocalConfiguration.current.screenHeightDp
+            // 半折时只有折痕以下能放：大折叠屏横放剩不到 400，竖着折的小折叠屏够放
+            if ((if (crease != null) tall / 2 >= 400 else tall >= SHORT) || model.here.none { it.isApproval }) Composer(model)
+            else Spacer(Modifier.height(bottomGap()))
+        } }
+    })
 }
 
 @Composable
-private fun KeepAliveAsk(onChoose: (Boolean) -> Unit, model: AppModel) = Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).clip(R.box).background(c.muted).padding(16.dp)) {
-    Text("锁屏时也提醒你？"); Note("有操作等你确认、任务做完时发通知。会有一条常驻通知保持连接。", Modifier.padding(top = 2.dp, bottom = 12.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Btn("不用", Modifier.weight(1f)) { model.changeKeepAlive(false) }; Btn("开启提醒", Modifier.weight(1.4f), Kind.Primary) { onChoose(true) } }
+private fun KeepAliveAsk(model: AppModel, onChoose: (Boolean) -> Unit) = Row(
+    Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp).fillMaxWidth().clip(R.pill).background(c.muted).padding(start = 18.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically
+) {
+    Text("做完后通知你？", Modifier.weight(1f).padding(vertical = 14.dp), style = T.small)
+    TextBtn("不用", style = T.small) { model.changeKeepAlive(false) }
+    TextBtn("开启", c.accentText, T.small) { onChoose(true) }
 }
 
+/** wide 时左栏已经把等你处理的会话排在最前，不再重复提示。onOpen 为空表示就在首页，同样不用提示 */
 @Composable
-private fun Banner(model: AppModel) {
-    val away = model.elsewhere
-    @Composable fun Line(text: String, action: String?, warn: Boolean, onClick: () -> Unit) = Row(Modifier.fillMaxWidth().background(if (warn) c.failBg else c.askBg).padding(start = 18.dp, end = 6.dp).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+fun Banner(model: AppModel, wide: Boolean = false, onOpen: ((String) -> Unit)? = null) {
+    @Composable fun Line(text: String, action: String?, warn: Boolean, onClick: () -> Unit) = Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().clip(R.box).background(if (warn) c.failBg else c.askBg).padding(start = 14.dp, end = 4.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(text, Modifier.weight(1f).padding(vertical = 8.dp), if (warn) c.fail else c.askText, style = T.small)
-        if (action != null) TextButton(onClick) { Text(action, color = if (warn) c.fail else c.askText, style = T.small) }
+        if (action != null) TextBtn(action, if (warn) c.fail else c.askText, T.small, onClick = onClick)
     }
+    // 打开应用和网络抖动时会有一两秒不同步，马上就好的不提示，免得页面跳一下
+    val lagging = model.cached || model.link == Link.Reconnecting
+    val late by produceState(false, lagging) { value = false; if (lagging) { delay(1_500); value = true } }
     when {
         model.unauthorized -> Line("配对已失效，请在电脑上重新生成二维码", "重新配对", true) { model.pairing = true }
-        model.stalled -> Line("一直连不上电脑。请确认电脑开机、砚在运行", "重试", true) { model.retry() }
-        model.cached -> Line("正在显示本机缓存，等待电脑同步", "刷新", false) { model.retry() }
-        model.link == Link.Reconnecting -> Line("正在重连…", null, false) {}
+        model.stalled -> Line("连不上电脑，请确认电脑开机、砚在运行", "重试", true) { model.retry() }
+        late && model.cached -> Line("还没和电脑同步，先看本机缓存", "刷新", false) { model.retry() }
+        late && onOpen != null -> Line("正在重连…", null, false) {}
         model.error.isNotEmpty() -> Line(model.error, "知道了", true) { model.error = "" }
     }
-    if (away.isNotEmpty()) Line("另一个会话在等你操作" + if (away.size > 1) "（${away.size}）" else "", "去看看", false) { model.openSession(away.first().sessionId!!) }
+    val away = model.elsewhere
+    if (away.isNotEmpty() && !wide && onOpen != null) Line("另一个会话在等你" + if (away.size > 1) "（${away.size}）" else "", "去看看", false) { onOpen(away.first().sessionId!!) }
 }
 
 @Composable
-private fun SessionMenu(model: AppModel, s: SessionItem, push: (Page) -> Unit, onClose: () -> Unit) {
+private fun SessionMenu(model: AppModel, s: SessionItem, nav: Nav, wide: Boolean, onClose: () -> Unit) {
     var renaming by remember { mutableStateOf(false) }
     var ask by remember { mutableStateOf<Confirm?>(null) }
+    var picking by remember { mutableStateOf(false) }
     val running = model.runners.any { it.sessionId == s.id && it.running }
     ask?.let { ConfirmDialog(it, onClose); return }
     if (renaming) { Rename(model, s, onClose); return }
+    if (picking) { ModelSheet(model, onClose); return }
     Sheet(s.label, onClose) {
         if (s.archivedAt == null) {
-            if (s.id == model.sessionId) { Row2("工作台", "概览、活动、分支与配额", Icons.Panel) { onClose(); push(Page.Bench("overview")) } }
+            if (s.id == model.sessionId && shown(nav.pages, wide, true).last() == Page.Chat) {
+                if (model.models.models.isNotEmpty()) Row2("模型与思考", modelLine(model), Icons.Brain) { picking = true }
+                Row2("工作台", icon = Icons.Panel) { onClose(); nav.push(Page.Bench("overview")) }
+            }
             Row2("重命名", icon = Icons.Edit) { renaming = true }
             Row2(if (s.pinned) "取消置顶" else "置顶", icon = Icons.Pin) { onClose(); model.pin(s.id, !s.pinned) }
-            Row2("压缩上下文", if (model.compacting != null) "正在压缩…" else if (running) "任务完成后可用" else "把较早的对话整理成摘要，腾出上下文", Icons.Compress, enabled = !running && model.compacting == null) { onClose(); model.compact(s.id) }
-            Row2("归档", if (running) "运行中的会话不能归档" else null, Icons.Archive, enabled = !running) { onClose(); model.archive(s.id, true) }
+            Row2("压缩上下文", if (model.compacting != null) "正在压缩…" else if (running) "任务完成后可用" else null, Icons.Compress, enabled = !running && model.compacting == null) { onClose(); model.compact(s.id) }
+            Row2("归档", if (running) "任务完成后可用" else null, Icons.Archive, enabled = !running) { onClose(); model.archive(s.id, true) }
         } else {
             Row2("取消归档", icon = Icons.Restore) { onClose(); model.archive(s.id, false) }
             Row2("删除会话", icon = Icons.Trash, danger = true) { ask = Confirm("删除会话", "确定删除「${s.label}」吗？", "删除") { model.delete(s.id) } }
@@ -225,9 +327,9 @@ private fun Rename(model: AppModel, s: SessionItem, onClose: () -> Unit) {
     AlertDialog(onClose, shape = R.xl, title = { Text("重命名", style = T.title) }, text = {
         Column { OutlinedTextField(value, { value = it }, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true, shape = R.ctl); if (error.isNotEmpty()) Text(error, Modifier.padding(top = 6.dp), c.fail, style = T.small) }
     }, confirmButton = {
-        TextButton({
+        TextBtn("保存", c.accentText, enabled = !busy && value.text.isNotBlank() && value.text.trim() != s.label) {
             busy = true; error = ""
             scope.launch { try { model.rename(s.id, value.text.trim()); onClose() } catch (cause: CancellationException) { throw cause } catch (cause: Exception) { error = cause.message ?: "没有保存"; busy = false } }
-        }, enabled = !busy && value.text.isNotBlank() && value.text.trim() != s.label) { Text("保存") }
-    }, dismissButton = { TextButton(onClose) { Text("取消", color = c.fg2) } })
+        }
+    }, dismissButton = { TextBtn("取消", onClick = onClose) })
 }

@@ -42,14 +42,16 @@ fun PairScreen(model: AppModel, onBack: (() -> Unit)?) {
     val local = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { connect() }
 
     Column(Modifier.fillMaxSize()) {
-        if (onBack != null) TopBar("添加电脑", left = { IconBtn(Icons.Back, "返回", onClick = onBack) }) else Spacer(Modifier.windowInsetsTopHeight(WindowInsets.safeDrawing).padding(top = 40.dp))
+        if (onBack != null) TopBar("添加电脑", left = { BackBtn(onBack) }) else Spacer(Modifier.windowInsetsTopHeight(WindowInsets.safeDrawing).padding(top = 40.dp))
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().windowInsetsPadding(bottomBar()).padding(horizontal = 24.dp, vertical = 24.dp).widthIn(max = 520.dp).align(Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             val t = target
             if (t == null) {
-                Text("连接你的电脑", fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold)
+                Logo(44.dp)
+                Spacer(Modifier.height(10.dp))
+                Text("连接你的电脑", style = T.hero)
                 Text("在电脑上打开砚，进入「设置 → 手机与远程」，生成二维码后用这台手机扫一扫。", color = c.fg2)
                 Spacer(Modifier.height(8.dp))
                 Btn("扫描二维码", Modifier.fillMaxWidth(), Kind.Primary) {
@@ -60,7 +62,7 @@ fun PairScreen(model: AppModel, onBack: (() -> Unit)?) {
                 OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), placeholder = { Text("或者粘贴配对链接", color = c.fg3) }, shape = R.ctl, maxLines = 4)
                 if (text.isNotBlank()) Btn("下一步", Modifier.fillMaxWidth()) { read(text) }
             } else {
-                Text("连接到 ${t.computerName}", fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold)
+                Text("连接到 ${t.computerName}", style = T.hero)
                 Text("请核对下面的指纹和电脑上显示的一致，再继续。", color = c.fg2)
                 Card {
                     Note("电脑指纹")

@@ -16,11 +16,18 @@ private fun icon(path: String): Lazy<ImageVector> = lazy(LazyThreadSafetyMode.NO
 private fun circle(x: Double, y: Double, r: Double) = "M${x - r} ${y}a$r $r 0 1 0 ${2 * r} 0a$r $r 0 1 0 ${-2 * r} 0Z"
 
 object Icons {
+    val Logo: ImageVector by lazy(LazyThreadSafetyMode.NONE) {
+        ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 316f, viewportHeight = 316f)
+            .addPath(addPathNodes("M32 70L144 158L32 246M176 246H284"), stroke = SolidColor(Color.Black), strokeLineWidth = 44f, strokeLineCap = StrokeCap.Square, strokeLineJoin = StrokeJoin.Miter).build()
+    }
+    val Filter by icon("M4 7h16M7 12h10M10 17h4")
+    val Code by icon("M8.500 7L3.500 12l5 5M15.500 7l5 5-5 5")
     val Menu by icon("M4 7h16M4 12h16M4 17h10")
     val More by icon(circle(12.0, 5.0, .6) + circle(12.0, 12.0, .6) + circle(12.0, 19.0, .6))
     val Plus by icon("M12 5v14M5 12h14")
     val Search by icon(circle(11.0, 11.0, 6.5) + "M20 20l-4.2-4.2")
     val Send by icon("M12 19V5M6 11l6-6 6 6")
+    val Fill by icon("M17.500 17.500L7 7M7 16V7h9")
     val Image by icon("M5 4h14a1.5 1.5 0 0 1 1.5 1.5v13A1.5 1.5 0 0 1 19 20H5a1.5 1.5 0 0 1-1.5-1.5v-13A1.5 1.5 0 0 1 5 4ZM4 17l5-5 4 4 3-3 4.500 4.500" + circle(15.5, 8.5, 1.3))
     val Close by icon("M6 6l12 12M18 6L6 18")
     val Back by icon("M20 12H5M11 5.500l-6.500 6.500 6.500 6.500")

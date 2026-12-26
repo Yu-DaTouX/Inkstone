@@ -9,25 +9,28 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.yudatoux.yan.mobile.AppModel
 import com.yudatoux.yan.mobile.core.*
 import kotlinx.coroutines.CancellationException
@@ -39,18 +42,23 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
+/** 手机横过来只剩这么高：审批时先收起输入框，不然「允许」会被挤出屏幕 */
+const val SHORT = 480
+
 @Composable
-fun AskDock(model: AppModel) {
-    val list = model.here
-    if (list.isEmpty()) return
-    val max = (LocalConfiguration.current.screenHeightDp * .55f).dp
+fun AskDock(model: AppModel, list: List<Question>, hasComposer: Boolean = true) {
+    val max = LocalConfiguration.current.screenHeightDp.let { it * if (it < SHORT) .74f else .55f }.dp
     Column(Modifier.fillMaxWidth().heightIn(max = max).padding(horizontal = 12.dp).padding(bottom = 8.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-        list.forEach { q -> key(q.id, q.runId, q.approvalDigest) { AskCard(model, q) } }
+        list.forEach { q -> key(q.id, q.runId, q.approvalDigest) { AskCard(model, q, hasComposer) } }
     }
 }
 
+/** 审批标题要从 JSON 里取，取不出来就用电脑给的标题 */
+fun approvalOf(q: Question): ApprovalInfo? = if (q.isApproval) runCatching { AppJson.decodeFromString<ApprovalInfo>(q.message) }.getOrNull() else null
+fun askTitle(q: Question): String = approvalOf(q)?.headline(q.heading) ?: q.heading
+
 @Composable
-private fun AskCard(model: AppModel, q: Question) {
+private fun AskCard(model: AppModel, q: Question, hasComposer: Boolean) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
@@ -60,38 +68,59 @@ private fun AskCard(model: AppModel, q: Question) {
         scope.launch { try { model.reply(q, block) } catch (cause: CancellationException) { throw cause } catch (cause: Exception) { error = cause.message ?: "没有提交成功"; busy = false } }
     }
     val left by produceState(0L, q.deadline) { while (q.deadline > 0) { value = ((q.deadline - System.currentTimeMillis()) / 1000).toLong().coerceAtLeast(0); delay(1000) } }
-    val shape = R.box
+    val shape = R.pill
     Column(Modifier.fillMaxWidth().clip(shape).background(c.surface).border(1.dp, c.ask.copy(alpha = .6f), shape).padding(16.dp), Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Ic(if (q.isApproval) Icons.Shield else Icons.Ask, 17.dp, c.askText)
             Text(if (q.isApproval) "等你确认" else "等你回答", Modifier.weight(1f).padding(start = 8.dp), c.askText, style = T.small, fontWeight = FontWeight.Medium)
             if (left > 0) Note("%d:%02d 后超时".format(left / 60, left % 60))
-            if (!q.isApproval && (q.method != "confirm" || q.sensitive)) Text("跳过", Modifier.offset(x = 8.dp).clip(R.sm).clickable(enabled = !busy, role = Role.Button) { run { it.answer(q, buildJsonObject { put("cancelled", true) }) } }.padding(horizontal = 8.dp), c.fg2, style = T.small, fontWeight = FontWeight.Medium)
+            if (!q.isApproval && (q.method != "confirm" || q.sensitive)) Box(Modifier.offset(x = 10.dp).height(18.dp).wrapContentHeight(unbounded = true)) {
+                Text("跳过", Modifier.clip(R.ctl).clickable(enabled = !busy, role = Role.Button) { run { it.answer(q, buildJsonObject { put("cancelled", true) }) } }.padding(horizontal = 10.dp, vertical = 8.dp), c.fg2, style = T.small, fontWeight = FontWeight.Medium)
+            }
         }
-        val info = remember(q.message, q.isApproval) { if (q.isApproval) runCatching { AppJson.decodeFromString<ApprovalInfo>(q.message) }.getOrNull() else null }
+        val info = remember(q.message, q.isApproval) { approvalOf(q) }
         Text(info?.headline(q.heading) ?: q.heading, fontWeight = FontWeight.SemiBold)
-        if (q.isApproval) Approval(q, info, busy, ::run) else Ask(q, busy, ::run)
+        if (q.isApproval) Approval(q, info, busy, ::run) else Ask(q, busy, hasComposer, ::run)
         if (error.isNotEmpty()) Text(error, color = c.fail, style = T.small)
     }
 }
 
 @Composable
 private fun Approval(q: Question, info: ApprovalInfo?, busy: Boolean, run: (suspend (RemoteClient) -> Unit) -> Unit) {
-    info?.shownReasons(q.heading)?.forEach { Text("• $it", color = c.fg2, style = T.small) }
+    info?.shownReasons(q.heading)?.let { all -> all.forEach { Text(if (all.size > 1) "• $it" else it, color = c.fg2, style = T.small) } }
     info?.cwd?.let { cwd -> Row(Modifier, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) { Ic(Icons.Folder, 14.dp, c.fg3, "工作目录"); Note(cwd.split('/', '\\').filter { it.isNotEmpty() }.let { if (it.size > 2) "…/" + it.takeLast(2).joinToString("/") else cwd }) } }
     // 内容可能是别人写好等着骗人点「允许」的：原样整段显示，自动换行，不截断
     (if (info == null) q.message else info.detail)?.takeIf { it.isNotBlank() }?.let {
-        SelectionContainer { Text(it, Modifier.fillMaxWidth().clip(R.ctl).background(c.muted).padding(12.dp), style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 19.sp)) }
+        SelectionContainer { Text(it, Modifier.fillMaxWidth().clip(R.ctl).background(c.muted).padding(12.dp), style = T.mono) }
     }
+    val haptic = LocalHapticFeedback.current
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Btn("拒绝", Modifier.weight(1f), enabled = !busy) { run { it.approve(q, yes = false, wholeSession = false) } }
-        Btn("允许这一次", Modifier.weight(1.4f), Kind.Primary, !busy) { run { it.approve(q, yes = true, wholeSession = false) } }
+        Btn("拒绝", Modifier.weight(1f).heightIn(min = 48.dp), enabled = !busy) { haptic.performHapticFeedback(HapticFeedbackType.Reject); run { it.approve(q, yes = false, wholeSession = false) } }
+        AllowBtn(Modifier.weight(1.6f), info?.sessionGrant == true, !busy) { whole -> haptic.performHapticFeedback(HapticFeedbackType.Confirm); run { it.approve(q, yes = true, wholeSession = whole) } }
     }
-    if (info?.sessionGrant == true) Btn("在此会话中允许", Modifier.fillMaxWidth(), enabled = !busy) { run { it.approve(q, yes = true, wholeSession = true) } }
+}
+
+/** 主按钮只放行这一次；放行整个会话收在右边的箭头里，要多点一下才选得到 */
+@Composable
+private fun AllowBtn(modifier: Modifier, canGrant: Boolean, enabled: Boolean, onAllow: (Boolean) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val tint = c.onPrimary.copy(alpha = if (enabled) 1f else .5f)
+    Row(modifier.height(IntrinsicSize.Min).heightIn(min = 48.dp).clip(R.ctl).background(c.primary.copy(alpha = if (enabled) 1f else .5f))) {
+        Box(Modifier.weight(1f).fillMaxHeight().clickable(enabled = enabled, role = Role.Button) { onAllow(false) }.padding(horizontal = 8.dp, vertical = 8.dp), Alignment.Center) { Text("允许这一次", color = tint, fontWeight = FontWeight.Medium) }
+        if (canGrant) {
+            Box(Modifier.width(1.dp).fillMaxHeight().padding(vertical = 10.dp).background(c.onPrimary.copy(alpha = .25f)))
+            Box {
+                Box(Modifier.width(48.dp).fillMaxHeight().clickable(enabled = enabled, role = Role.DropdownList) { open = true }, Alignment.Center) { Ic(Icons.Down, 16.dp, tint, "更多允许方式") }
+                DropdownMenu(open, { open = false }, shape = R.box, containerColor = c.surface) {
+                    DropdownMenuItem({ Text("在此会话中允许") }, { open = false; onAllow(true) })
+                }
+            }
+        }
+    }
 }
 
 @Composable
-private fun Ask(q: Question, busy: Boolean, run: (suspend (RemoteClient) -> Unit) -> Unit) {
+private fun Ask(q: Question, busy: Boolean, hasComposer: Boolean, run: (suspend (RemoteClient) -> Unit) -> Unit) {
     if (q.message.isNotBlank() && q.message != q.heading) Text(q.message, color = c.fg2)
     when {
         q.sensitive && (q.approvalDigest == null || q.protectedKind == null) -> Note("请在电脑上处理，或更新电脑端后重试。")
@@ -109,7 +138,13 @@ private fun Ask(q: Question, busy: Boolean, run: (suspend (RemoteClient) -> Unit
             q.options.orEmpty().forEachIndexed { i, option ->
                 Choice(option, null, false, !busy, if (q.protectedKind == null) Mark.One else Mark.None) { run { client -> if (q.protectedKind == "package") client.protectedAnswer(q) { put("kind", "package"); put("index", i); put("confirmed", true) } else client.answer(q, buildJsonObject { put("value", option) }) } }
             }
-            if (q.answersInComposer) Note(if (q.options.isNullOrEmpty()) "在下方输入框回答" else "都不合适就在下方输入框写")
+            if (q.answersInComposer && q.options.isNullOrEmpty()) {
+                if (hasComposer) Note("在下方输入框回答") else {
+                    var value by rememberSaveable { mutableStateOf("") }
+                    Input(value, { value = it }, q.placeholder)
+                    Btn("提交", Modifier.fillMaxWidth(), Kind.Primary, !busy && value.isNotBlank()) { run { it.answer(q, buildJsonObject { put("value", value) }) } }
+                }
+            }
         }
     }
 }
@@ -128,7 +163,7 @@ private fun Tick(mark: Mark, on: Boolean) {
 @Composable
 private fun Choice(text: String, detail: String?, on: Boolean, enabled: Boolean, mark: Mark, onClick: () -> Unit) {
     val shape = R.ctl
-    Row(Modifier.fillMaxWidth().clip(shape).background(if (on) c.muted else Color.Transparent).border(1.dp, if (on) c.accent else c.line2, shape).clickable(enabled = enabled, onClick = onClick).heightIn(min = 46.dp).padding(14.dp, 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clip(shape).background(if (on) c.muted else Color.Transparent).border(1.dp, if (on) c.accent else c.line2, shape).clickable(enabled = enabled, onClick = onClick).semantics { if (on) selected = true }.heightIn(min = 46.dp).padding(14.dp, 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         if (mark != Mark.None) Tick(mark, on)
         Column(Modifier.weight(1f)) { Text(text); if (!detail.isNullOrBlank()) Note(detail) }
     }
@@ -172,7 +207,7 @@ private fun Form(q: Question, busy: Boolean, onSubmit: (String) -> Unit) {
                     Input(value, { text[f.name] = it; missing = missing - f.name }, f.placeholder ?: if (f.kind == "date") "例如 2026-12-23" else null, secret, f.kind == "number")
                     if (f.kind == "secret") Row(verticalAlignment = Alignment.CenterVertically) {
                         Note(if (secret) "不会显示在聊天里" else "会按普通文字提交", Modifier.weight(1f))
-                        if (f.detected && secret) TextButton({ plain += f.name }) { Text("这不是密码", color = c.fg2) }
+                        if (f.detected && secret) TextBtn("这不是密码") { plain += f.name }
                     }
                 }
             }

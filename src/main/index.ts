@@ -160,7 +160,7 @@ import { activeAccountKey, switchToSpareAccount, type SpareAccountOptions } from
 import { botIconDirs, botIconFile, notificationBotMood, type NotificationBotKind } from './bot-icon'
 import type { ModelRef } from '../shared/model-brand'
 import { APPROVAL_DETAIL_MAX, DANGER_CONFIRM_TIMEOUT_MS, withDenyFeedback, type ApprovalDecision, type ApprovalRequest } from '../shared/approval'
-import { configureRemoteHost, remoteSnapshot, remoteHistory, remoteModels, remoteSubagents, remoteInsight, remoteStopSubagent, remoteReviewSubagent, remoteSendSubagent, remoteQueueEdit, remoteSessionKeys, remoteSetSessionFlag, remoteDeleteSession, remoteCompact, remoteBranches, remoteSwitchBranch, remoteSearch, executeRemoteCommand, remoteQuestions, remoteAnswer, remoteHumanApproval, remoteProtectedAnswer, remoteArtifact, remoteMessageImage } from './remote-host'
+import { configureRemoteHost, remoteSnapshot, remoteHistory, remoteModels, remoteSubagents, remoteInsight, remoteSessionDiff, remoteUnreadSessions, remoteStopSubagent, remoteReviewSubagent, remoteSendSubagent, remoteQueueEdit, remoteSessionKeys, remoteSetSessionFlag, remoteDeleteSession, remoteCompact, remoteBranches, remoteSwitchBranch, remoteSearch, executeRemoteCommand, remoteQuestions, remoteAnswer, remoteHumanApproval, remoteProtectedAnswer, remoteArtifact, remoteMessageImage } from './remote-host'
 import { registerVoiceIpc, voiceTranscriber } from './ipc/voice-ipc'
 import { registerAndroidIpc } from './ipc/android-ipc'
 import { registerAppUpdate, registerReadonlyAppUpdate } from './app-update'
@@ -1382,7 +1382,10 @@ async function startRemoteServer(): Promise<void> {
         desktop: (id, request) => desktop.call(id, request, async () =>
           !!(await remoteAccess?.devices.list())?.some(device => device.id === id && device.revokedAt === null && device.ssh && device.desktop)),
         stopDesktop: id => desktop.stop(id),
-        snapshot: remoteSnapshot,
+        snapshot: async () => ({
+          ...(await remoteSnapshot()),
+          unreadSessions: remoteUnreadSessions(runsHost?.snapshot().runs ?? [])
+        }),
         history: remoteHistory,
         unreadRuns: sessionId => (runsHost?.snapshot().runs ?? [])
           .filter(run => run.sessionId === sessionId && (run.phase.kind === 'done' || run.phase.kind === 'failed') && !run.phase.seen)
@@ -1391,6 +1394,7 @@ async function startRemoteServer(): Promise<void> {
         models: remoteModels,
         subagents: async (sessionId) => remoteSubagents(sessionId, (await subagentService.get()).list()),
         insight: remoteInsight,
+        diff: remoteSessionDiff,
         sessionFlags: remoteSetSessionFlag,
         deleteSession: remoteDeleteSession,
         compact: remoteCompact,
@@ -1828,6 +1832,12 @@ async function resolveFileContext(
   }
 
   return { ok: true, context: { ...provisional, cwd: checked.cwd } }
+}
+
+async function authorizeReadCwd(cwd: string): Promise<{ ok: true; cwd: string } | { ok: false; error: string }> {
+  const settings = await getSettings()
+  const resolved = await resolveFileContext(settings, settings.cwd, { cwd })
+  return resolved.ok ? { ok: true, cwd: resolved.context.cwd } : { ok: false, error: resolved.error }
 }
 
 async function isolatedSessionOwner(cwd: string, sessionId: string): Promise<{ projectId?: string; scope: 'global' | 'project' | 'pending' } | undefined> {
@@ -2679,24 +2689,12 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
 
   registerGitIpc(ipc, {
     diffIgnoreWhitespace: async () => (await getSettings()).diffIgnoreWhitespace === true,
-    authorizeReadCwd: async (cwd: string) => {
-      const st = await getSettings()
-      const resolved = await resolveFileContext(st, st.cwd, { cwd })
-      return resolved.ok
-        ? { ok: true as const, cwd: resolved.context.cwd }
-        : { ok: false as const, error: resolved.error }
-    }
+    authorizeReadCwd
   })
 
   registerGithubIpc(ipc, {
     pushCloneProgress: (payload) => push({ ch: 'github-clone', payload }),
-    authorizeReadCwd: async (cwd: string) => {
-      const st = await getSettings()
-      const resolved = await resolveFileContext(st, st.cwd, { cwd })
-      return resolved.ok
-        ? { ok: true as const, cwd: resolved.context.cwd }
-        : { ok: false as const, error: resolved.error }
-    }
+    authorizeReadCwd
   })
 
   registerPackagesIpc(ipc, { hasBusyCwd: (cwd: string) => runners?.hasBusyCwd(cwd) === true, hasAnyBusy: () => runners?.hasBusyAnywhere() === true, isKnownProject: isKnownPackageProject })
@@ -3201,7 +3199,8 @@ configureRemoteHost({
   ...sessionHost,
   approvals,
   win: () => win,
-  remoteAccess: () => remoteAccess
+  remoteAccess: () => remoteAccess,
+  authorizeReadCwd
 })
 
 function rendererPageOrigin(): string {

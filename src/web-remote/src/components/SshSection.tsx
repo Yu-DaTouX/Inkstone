@@ -3,6 +3,7 @@ import type { RemoteComputerSsh } from '@shared/remote-control'
 import type { RemoteClient } from '../api/client'
 import { desktopBridge } from '../api/desktop'
 import { pick } from '@shared/ui-lang'
+import { SetSection } from './SettingRows'
 
 // 只在砚主窗口的面板里出现：看被控端有没有给这台设备打开 SSH 完全控制、打开 SSH 终端。
 // 交公钥、登记别名、中继上的隧道入口都由砚主进程做；开关只能在被控电脑上打开，这里什么都改不了
@@ -84,8 +85,7 @@ export function SshSection({ client }: { client: RemoteClient }): ReactElement |
   }
 
   return (
-    <div className="v3w-section" data-testid="remote-ssh">
-      <div className="v3w-section-head">SSH 完全控制</div>
+    <SetSection title="SSH 完全控制" testId="remote-ssh"><div className="rw-set-text">
       {ssh === undefined ? <div className="v3w-muted">正在查询…</div> : null}
       {ssh === null ? (
         <div className="v3w-muted">
@@ -122,6 +122,6 @@ export function SshSection({ client }: { client: RemoteClient }): ReactElement |
           <button type="button" className="v3w-btn sm" onClick={() => void navigator.clipboard.writeText(command).catch(() => undefined)}>复制</button>
         </div>
       ) : null}
-    </div>
+    </div></SetSection>
   )
 }

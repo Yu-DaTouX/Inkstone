@@ -1,10 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ReactElement, type ReactNode } from 'react'
 import type { RemoteImageInput, RemoteModel, RemoteSpeed, RemoteQueue, RemoteQueueOp } from '@shared/remote-protocol'
-import { changeDraft, draftKey, emptyDraft, finishSend, moveDraft, type Draft } from '../api/composer-drafts'
+import { changeDraft, draftKey, emptyDraft, finishSend, moveDraft, unsentTexts, type Draft } from '../api/composer-drafts'
 import { attachmentDigest } from '../api/send-outbox'
 import { useOverlayBack } from '../useOverlayBack'
+import type { ReplyPair } from '@shared/prompt-suggestion'
+import type { SuggestionInk } from '@shared/suggestion-ink'
 import { ModelPicker } from './ModelPicker'
-import { CheckIcon, ZapIcon, CornerUpRight, PaperclipIcon, Trash2, X } from '@icons'
+import { SuggestedReplies } from './Suggestions'
+import { ArrowUpRight, CheckIcon, ZapIcon, CornerUpRight, Plus, Trash2, X } from '@icons'
 import { Btn } from './DesktopUi'
 
 // 有提问在等时，输入框改成回答框：和桌面端一样，自由回答走主输入框
@@ -21,6 +24,8 @@ export interface ComposerAnswerTarget {
 
 interface ComposerProps {
   recoverSend?: (sessionId: string) => Promise<{ text: string; attachments?: string } | undefined>
+  savedDraft?: (sessionId: string | null) => string | undefined
+  onSaveDraft?: (sessionId: string | null, text?: string) => void
   sessionId: string | null
   disabled: boolean
   running: boolean
@@ -33,8 +38,13 @@ interface ComposerProps {
   thinkingLevel: string
   thinkingLevels: readonly string[]
   queue: RemoteQueue | null
+  /** 输入框上方的状态条；有审批或提问在等时让位给它们 */
+  strip?: ReactNode
   dock?: ReactNode
   answer?: ComposerAnswerTarget | null
+  /** 猜的下一句，空输入框里显示成灰字 */
+  suggestion?: string
+  pair?: ReplyPair & { ink: SuggestionInk }
   onSend: (text: string, images: RemoteImageInput[], mode: 'steer' | 'followUp' | undefined, onCreated: (id: string) => void) => Promise<boolean>
   onAbort: () => Promise<void>
   onSelectModel: (model: RemoteModel) => Promise<void>
@@ -133,6 +143,8 @@ function TextSelect({ className, title, onChange, value, children, options, disa
 
 export function Composer({
   recoverSend,
+  savedDraft,
+  onSaveDraft,
   sessionId,
   disabled,
   running,
@@ -145,8 +157,11 @@ export function Composer({
   thinkingLevel,
   thinkingLevels,
   queue,
+  strip,
   dock,
   answer,
+  suggestion,
+  pair,
   onSend,
   onAbort,
   onSelectModel,
@@ -174,6 +189,38 @@ export function Composer({
     })
     return () => { active = false }
   }, [recoverSend, sessionId, answer, key, drafts])
+  const kept = useRef(new Map<string | null, string>())
+  const answering = !!answer
+  useEffect(() => {
+    if (!onSaveDraft) return
+    const texts = unsentTexts(drafts)
+    // 删除不能等：切走再切回来时会把刚清空的又读出来
+    for (const id of [...kept.current.keys()]) {
+      if (texts.has(id)) continue
+      kept.current.delete(id)
+      onSaveDraft(id)
+    }
+    const save = (): void => {
+      for (const [id, value] of texts) if (kept.current.get(id) !== value) onSaveDraft(id, value)
+      kept.current = new Map(texts)
+    }
+    const timer = setTimeout(save, 300)
+    window.addEventListener('pagehide', save)
+    document.addEventListener('visibilitychange', save)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('pagehide', save)
+      document.removeEventListener('visibilitychange', save)
+    }
+  }, [drafts, onSaveDraft])
+  // 放在保存之后：读回来的那一轮 drafts 还没更新，反过来保存会当成已清空给删掉
+  useEffect(() => {
+    if (answering || kept.current.has(sessionId)) return
+    const saved = savedDraft?.(sessionId)
+    if (!saved) return
+    kept.current.set(sessionId, saved)
+    setDrafts(previous => previous.has(key) ? previous : changeDraft(previous, key, d => ({ ...d, text: saved })))
+  }, [savedDraft, sessionId, answering, key])
   const seed = answer?.seed
   useEffect(() => {
     if (seed) setDrafts(previous => previous.has(key) ? previous : changeDraft(previous, key, d => ({ ...d, text: seed })))
@@ -216,7 +263,8 @@ export function Composer({
     const input = textareaRef.current
     if (!input) return
     const collapse = (): void => {
-      if (input.matches(':focus')) return
+      // 不用 :focus：WebKit 在窗口暂时失去活动状态时不认它，输入框会在键盘还开着时收起
+      if (document.activeElement === input) return
       delete input.dataset.expanded
       fitInput()
     }
@@ -235,6 +283,27 @@ export function Composer({
 
   const hasContent = text.trim().length > 0 || images.length > 0
   const canSend = !disabled && !changing && !sending && !converting && !missingImages && (hasContent || !!answer?.ready)
+
+  const fill = (value: string): void => {
+    updateDraft(d => ({ ...d, text: value, warning: undefined }))
+    const input = textareaRef.current
+    if (!input) return
+    input.focus({ preventScroll: true })
+    requestAnimationFrame(() => input.setSelectionRange(value.length, value.length))
+  }
+  const idle = !disabled && !answer && !running && !hasContent && !sending && !missingImages
+  const hint = idle && !pair ? suggestion : undefined
+  const replyWith = async (value: string): Promise<void> => {
+    if (!idle || changing) return
+    const sent = { ...emptyDraft, text: value }
+    setDrafts(previous => changeDraft(previous, key, () => ({ ...sent, sending: true })))
+    let accepted = false
+    try {
+      accepted = await onSend(value, [], undefined, () => undefined)
+    } finally {
+      setDrafts(previous => changeDraft(previous, key, current => finishSend(current, sent, accepted)))
+    }
+  }
 
   const submit = async (): Promise<void> => {
     if (!canSend) return
@@ -274,7 +343,7 @@ export function Composer({
     ...(queue?.items?.followUp ?? []).map((item) => ({ ...item, kind: 'followUp' as const }))
   ]
 
-  const placeholder = answer?.placeholder ?? (running ? (sendMode === 'steer' ? '插话，读到后接着做' : '排队，本轮结束后发送') : '问点什么')
+  const placeholder = answer?.placeholder ?? (running ? (sendMode === 'steer' ? '插话，读到后接着做' : '排队，本轮结束后发送') : sessionId ? '接着说' : '交代一件事')
   const showStop = running && !hasContent && !answer
 
   const queueDock = queuedItems.length ? (
@@ -300,6 +369,8 @@ export function Composer({
 
   return (
     <div className="v3-composer rw-composer">
+      {strip}
+      {pair && idle ? <SuggestedReplies pair={pair} ink={pair.ink} disabled={changing} onSend={value => void replyWith(value)} onEdit={fill} /> : null}
       <div className="composer-v3">
         <div data-slot="composer-shell" className="t3-composer-shell">
           <div data-slot="composer-host" className="t3-composer-host">
@@ -347,7 +418,8 @@ export function Composer({
                               onBlur={collapseInput}
                               aria-label={answer ? '回答' : '给模型的消息'}
                               disabled={disabled}
-                              placeholder={placeholder}
+                              placeholder={hint ?? placeholder}
+                              data-hint={hint ? '' : undefined}
                               value={text}
                               onChange={(e) => {
                                 const value = e.target.value
@@ -372,7 +444,7 @@ export function Composer({
                             disabled={disabled || sending || converting || images.length >= 4 || !!answer}
                             onClick={() => fileInputRef.current?.click()}
                           >
-                            <PaperclipIcon className="t3-attach-icon" size={16} />
+                            <Plus className="t3-attach-icon" size={20} />
                           </Btn>
                         </div>
                         <div data-chat-composer-actions="right" className="t3-frame__actions">
@@ -434,6 +506,12 @@ export function Composer({
                                 <rect x="2" y="2" width="8" height="8" rx="1.5" />
                               </svg>
                             </button>
+                          ) : hint ? (
+                            <span className="t3-send-slot">
+                              <button type="button" className="t3-send rw-fill" aria-label={`填入建议：${hint}`} onClick={() => fill(hint)} data-testid="remote-suggestion-fill">
+                                <ArrowUpRight size={18} />
+                              </button>
+                            </span>
                           ) : (
                             <span className="t3-send-slot">
                               <button

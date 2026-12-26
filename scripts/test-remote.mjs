@@ -32,6 +32,10 @@ export async function runRemoteServerTests(ok, { RemoteServer }) {
         calls.push({ action: 'insight', sessionId })
         return { ok: true, data: { stats: { tokens: 3, cost: 0, toolCalls: 1, messages: 2 }, changes: null } }
       },
+      async diff(sessionId) {
+        calls.push({ action: 'diff', sessionId })
+        return { ok: true, data: { branch: 'main', added: 1, removed: 0, total: 1, files: [], truncated: false } }
+      },
       async stopSubagent(sessionId, runId) {
         calls.push({ action: 'stop-subagent', sessionId, runId })
         return { ok: true, data: { id: runId } }
@@ -104,6 +108,9 @@ export async function runRemoteServerTests(ok, { RemoteServer }) {
     ok(insight.response.status === 200 && insight.body.data.stats.tokens === 3 && calls.at(-1).action === 'insight', '远程 insight 返回统计与更改')
     const badInsight = await act('session.insight', { sessionId: 'a\nb' })
     ok(badInsight.response.status === 400, '远程 insight 拒绝无效会话 id')
+    const diff = await act('session.diff', { sessionId: 's-1' })
+    ok(diff.response.status === 200 && diff.body.data.branch === 'main' && calls.at(-1).action === 'diff', '远程 diff 返回会话改动')
+    ok((await act('session.diff', { sessionId: 'a\nb' })).response.status === 400, '远程 diff 拒绝无效会话 id')
 
     const stopSub = await act('subagent.stop', { sessionId: 's-1', runId: 'sub-ab12' })
     ok(stopSub.response.status === 200 && calls.at(-1).action === 'stop-subagent' && calls.at(-1).runId === 'sub-ab12', '远程子代理停止路由')

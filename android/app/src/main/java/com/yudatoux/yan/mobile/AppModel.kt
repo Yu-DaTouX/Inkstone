@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import com.yudatoux.yan.mobile.core.*
 import com.yudatoux.yan.mobile.data.LegacyPairing
 import com.yudatoux.yan.mobile.data.Store
@@ -19,6 +20,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -34,6 +36,15 @@ import kotlinx.serialization.json.put
 data class Draft(val text: String = "", val images: List<ImageInput> = emptyList(), val sending: Boolean = false,
     val unconfirmed: String? = null, val needsImage: Boolean = false)
 
+/**
+ * 要存到本机的草稿文字，键和传入的一样。
+ * 发出去的归发件记录管，这里再存一份会在重启后冒出来，看着像没发过；新任务还没建好会话时例外，那时什么都没发出去。
+ * 回答提问的内容可能是密钥，不存。
+ */
+fun unsentTexts(drafts: Map<String, Draft>): Map<String, String> = drafts.filter { (key, d) ->
+    key.endsWith("|") && d.text.isNotBlank() && d.unconfirmed == null && (!d.sending || key.endsWith("|null|"))
+}.mapValues { it.value.text }
+
 /** 整个 App 的状态，进程内只有一份：界面和后台保持连接的服务看的是同一个。全部在主线程读写 */
 class AppModel(private val app: Application) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -41,9 +52,11 @@ class AppModel(private val app: Application) {
     private val journal = SendJournal(store)
     private val cache = ReadingCache(store)
     private var selection = 0
-    private var liveIndex = false
+    /** 会话列表已经是电脑刚给的，不是本机缓存 */
+    var liveIndex by mutableStateOf(false); private set
     private var disconnected = false
-    private var livePage = false
+    var livePage by mutableStateOf(false)
+        private set
     private var recovery: Job? = null
     var cached by mutableStateOf(false); private set
     var point by mutableStateOf<ReadingPoint?>(null); private set
@@ -72,6 +85,7 @@ class AppModel(private val app: Application) {
     var changing by mutableStateOf(false); private set
     var compacting by mutableStateOf<String?>(null); private set
     val drafts = mutableStateMapOf<String, Draft>()
+    private var savedDrafts = emptyMap<String, String>()
 
     var theme by mutableStateOf(store.theme); private set
     var grouped by mutableStateOf(store.grouped); private set
@@ -82,10 +96,33 @@ class AppModel(private val app: Application) {
     fun saveSide(value: Float?) { sideWidth = value; store.sideWidth = value }
     var foreground by mutableStateOf(false); private set
     var unreadRuns by mutableStateOf(emptyList<String>()); private set
+    var unread by mutableStateOf(emptySet<String>()); private set
+    private var tracksUnread = false
+
+    /** 正在写新任务：发出去才建会话，这期间刷新列表不能替用户选中别的会话 */
+    var composing by mutableStateOf(false); private set
+    var newProject by mutableStateOf<String?>(null)
+
+    var todos by mutableStateOf(emptyList<Todo>()); private set
+    /** 电脑猜的下一句，原样存着；给界面用的是下面两个 */
+    private var suggestion by mutableStateOf<String?>(null)
+    var suggestionInk by mutableStateOf("green")
+    private val suggested get() = visibleSuggestion(suggestion, history.messages.lastOrNull { it.role == "user" }?.text, !cached && !composing && !unauthorized && history.messages.isNotEmpty(), running, here.isNotEmpty())
+    val hint get() = suggested?.takeIf { !isPair(it) }
+    val pair get() = suggested?.let { replyPair(it, history.messages.last().takeIf { m -> m.role == "assistant" }?.text) }
+    var changes by mutableStateOf<Changes?>(null); private set
+    /** 正在跑的子 Agent 和后台命令数 */
+    var helpers by mutableStateOf(0 to 0); private set
+    private var changesRead: Job? = null
+    private var helpersRead: Job? = null
+    private var helpersDirty = false
 
     private var stream: EventStream? = null
     private val refresh = Refresh()
     private var questionVersion = 0
+    // 重连会把错过的事件一口气补发，每条都触发重读；上一次没读完就作废，不然同时在途的请求超过电脑端上限会被拒
+    private var questionsRead: Job? = null
+    private var historyRead: Job? = null
     private var pendingRead: Job? = null
     private var stallTimer: Job? = null
     private var known: Set<String>? = null
@@ -96,6 +133,13 @@ class AppModel(private val app: Application) {
     val running get() = runner != null || sessionState?.isStreaming == true || sessionState?.isAgentRunning == true
     val here get() = questions.filter { it.sessionId == null || it.sessionId == sessionId }
     val elsewhere get() = questions.filter { it.sessionId != null && it.sessionId != sessionId }
+
+    fun mark(s: SessionItem): Mark = when {
+        questions.any { it.sessionId == s.id } -> Mark.Ask
+        runners.any { it.sessionId == s.id && it.running } -> Mark.Running
+        s.id in unread -> Mark.Unread
+        else -> Mark.None
+    }
 
     fun projectName(s: SessionItem?): String = s?.projectId?.let { id -> projects.find { it.id == id }?.name?.ifBlank { null } } ?: s?.cwdName.orEmpty()
 
@@ -117,6 +161,7 @@ class AppModel(private val app: Application) {
             }
             open(connections.find { it.id == store.activeId } ?: connections.firstOrNull())
             booting = false
+            launch { snapshotFlow { unsentTexts(drafts) }.collectLatest { delay(300); saveDrafts() } }
             wanted?.let { (owner, sid) -> openFromNotice(owner, sid) }
             wanted = null
         }
@@ -133,11 +178,13 @@ class AppModel(private val app: Application) {
         val old = client?.connection
         if (old != null && old.id != next?.id) Tunnel.drop(old.relay)
         sessions = emptyList(); projects = emptyList(); runners = emptyList(); questions = emptyList(); known = null
+        unread = emptySet(); composing = false; newProject = null; beforeNew = null
         unauthorized = false; error = ""; link = Link.Connecting
         client = next?.let(::RemoteClient)
         setSession(null)
         val c = client ?: return KeepAliveService.sync(app, this)
         val initial = selection
+        restoreDraft(c, null)
         scope.launch {
             val (index, last) = cache.directory(c.connection.id) ?: return@launch
             if (!current(c) || liveIndex || unauthorized) return@launch
@@ -176,7 +223,7 @@ class AppModel(private val app: Application) {
 
     fun onForeground(on: Boolean) {
         foreground = on
-        if (!on) return
+        if (!on) return saveDrafts()
         if (livePage) clearVisibleNotices()
         stream?.wake()
         if (client != null) loadSnapshot()
@@ -201,6 +248,8 @@ class AppModel(private val app: Application) {
         withContext(Dispatchers.IO) { store.saveConnections(next) }
         forget(c.connection.id)
         connections = next
+        // 等电脑答复的几秒里可能已经换到另一台，别把人拉回来
+        if (client !== c) return
         store.activeId = next.firstOrNull()?.id
         open(next.firstOrNull())
     }
@@ -257,13 +306,15 @@ class AppModel(private val app: Application) {
                 if (!current(c)) return@launch
                 liveIndex = true
                 sessions = snap.sessions; projects = snap.projects; runners = snap.agent?.runners.orEmpty()
+                tracksUnread = snap.unreadSessions != null
+                unread = snap.unreadSessions.orEmpty().toSet()
                 events.forEach(::apply)
                 scope.launch { cache.saveIndex(c.connection.id, sessions, projects) }
                 if (version == questionVersion) { if (snap.questions != null) updateQuestions(snap.questions) else loadQuestions() }
                 error = ""
                 if (selected != sessionId && sessionId != null && !cached) return@launch
                 val target = prefer ?: sessionId?.takeIf { id -> sessions.any { it.id == id } }
-                    ?: snap.agent?.activeSessionId ?: snap.sessions.firstOrNull { it.archivedAt == null }?.id
+                    ?: if (composing) null else snap.agent?.activeSessionId ?: snap.sessions.firstOrNull { it.archivedAt == null }?.id
                 if (target == null && sessionId != null) setSession(null)
                 if (target != null && target != sessionId) setSession(target) else if (target != null) loadHistory(target)
             } catch (cause: Exception) {
@@ -275,7 +326,8 @@ class AppModel(private val app: Application) {
     fun loadQuestions() {
         val c = client ?: return
         val version = ++questionVersion
-        scope.launch {
+        questionsRead?.cancel()
+        questionsRead = scope.launch {
             val next = try { c.questions().questions } catch (_: RemoteException) { return@launch }
             if (current(c) && version == questionVersion) updateQuestions(next)
         }
@@ -304,6 +356,9 @@ class AppModel(private val app: Application) {
         val mine = ++selection
         cached = false; livePage = false; point = null; pointReady = false
         unreadRuns = emptyList()
+        todos = emptyList(); changes = null; helpers = 0 to 0; suggestion = null
+        changesRead?.cancel(); helpersRead?.cancel()
+        if (id != null) composing = false
         recovery?.cancel()
         pendingRead?.cancel()
         history = HistoryPage(); sessionState = null; queue = null; models = ModelsInfo(); changing = false; loadingMore = false; loadingHistory = false
@@ -319,14 +374,36 @@ class AppModel(private val app: Application) {
                 history = HistoryPage(saved.messages)
             }
         }
+        restoreDraft(c, id)
         recover(c, id)
         loadHistory(id)
+    }
+
+    private fun restoreDraft(c: RemoteClient, sid: String?) {
+        val key = "${c.connection.id}|$sid|"
+        if (key in drafts || key in savedDrafts) return
+        scope.launch {
+            val text = cache.draft(c.connection.id, "$sid") ?: return@launch
+            if (client !== c || unauthorized || key in drafts) return@launch
+            savedDrafts = savedDrafts + (key to text)
+            drafts[key] = Draft(text)
+        }
+    }
+
+    private fun saveDrafts() {
+        val old = savedDrafts
+        val now = unsentTexts(drafts)
+        savedDrafts = now
+        (old.keys + now.keys).filter { old[it] != now[it] }.forEach { key ->
+            scope.launch { cache.saveDraft(key.substringBefore('|'), key.substringAfter('|').dropLast(1), now[key]) }
+        }
     }
 
     fun readVisible(owner: String, sid: String) {
         val c = client ?: return
         if (!foreground || !livePage || !current(c, sid) || c.connection.id != owner) return
         Notifier.read(app, owner, sid)
+        unread = unread - sid
         val ids = unreadRuns
         if (ids.isEmpty()) return
         scope.launch {
@@ -341,6 +418,19 @@ class AppModel(private val app: Application) {
         if (connection?.id != owner || sid != sessionId || !pointReady || value == point) return
         point = value
         scope.launch { cache.remember(owner, sid, value) }
+    }
+
+    fun startNew(projectId: String?) {
+        newProject = projectId ?: newProject ?: session?.projectId ?: projects.firstOrNull()?.id
+        composing = true
+        if (sessionId != null) beforeNew = sessionId
+        setSession(null)
+    }
+    /** 点「新任务」之前开着的会话。双栏里右边不能空着，取消时要回到它 */
+    var beforeNew by mutableStateOf<String?>(null); private set
+    fun cancelNew(back: Boolean = false) {
+        composing = false
+        if (back) beforeNew?.takeIf { id -> sessions.any { it.id == id } }?.let(::openSession)
     }
 
     fun openSession(id: String) {
@@ -360,31 +450,63 @@ class AppModel(private val app: Application) {
         if (id != null) setSession(id)
     }
     private var wanted: Pair<String, String?>? = null
+    // 完整历史还没读成的会话：读失败后再来的尾部刷新要改读完整的，不然只剩最后几条
+    private var fullDue: String? = null
 
-    private fun loadHistory(sid: String, tailOnly: Boolean = false) {
+    private fun loadHistory(sid: String, refreshTail: Boolean = false) {
         val c = client ?: return
+        if (!refreshTail) fullDue = sid
+        val tailOnly = refreshTail && fullDue != sid
         val requestedAt = refresh.ledger.tick()
         val finish = refresh.beginHistory(sid)
         if (history.messages.isEmpty()) loadingHistory = true
-        scope.launch {
+        historyRead?.cancel()
+        historyRead = scope.launch {
             try {
                 val page = readTwice(c) { c.history(sid, if (tailOnly) 8 else 150) }
                 val events = finish(page.messageSeq) ?: return@launch
                 if (!current(c, sid)) return@launch
                 history = if (cached && !tailOnly) page else mergeTail(history, page, refresh.ledger, requestedAt)
+                if (!tailOnly) fullDue = null
                 livePage = true
                 unreadRuns = page.unreadRunIds
                 cached = false
                 clearVisibleNotices()
                 sessionState = page.state
                 queue = page.queue
+                todos = page.plan?.takeIf { !it.stale }?.todos.orEmpty()
+                suggestion = page.suggestion; suggestionInk = page.suggestionInk ?: "green"
                 loadingHistory = false
                 events.forEach(::apply)
                 val saved = history.messages
                 scope.launch { cache.save(c.connection.id, sid, saved) }
-                if (!tailOnly) { loadModels(sid); recover(c, sid) }
+                if (!tailOnly) { loadModels(sid); recover(c, sid); loadChanges(c, sid); loadHelpers(c, sid, 0) }
             } catch (cause: Exception) {
                 if (finish(null) != null && current(c, sid)) { loadingHistory = false; fail(c, cause) }
+            }
+        }
+    }
+
+    // 顶栏和输入框上方的小标记，读不到就不显示，不打扰用户
+    private fun loadChanges(c: RemoteClient, sid: String) {
+        changesRead?.cancel()
+        changesRead = scope.launch {
+            val next = try { c.insight(sid).changes } catch (_: RemoteException) { return@launch }
+            if (current(c, sid)) changes = next
+        }
+    }
+
+    /** 子 Agent 每动一步都有事件：合并成最多 1.5 秒读一次，读的途中又有变化就再读一遍 */
+    private fun loadHelpers(c: RemoteClient, sid: String, wait: Long) {
+        helpersDirty = true
+        if (helpersRead?.isActive == true) return
+        helpersRead = scope.launch {
+            while (helpersDirty) {
+                delay(wait)
+                helpersDirty = false
+                val next = try { c.subagents(sid).runs.count { it.status == "running" || it.status == "starting" } to c.jobs(sid).jobs.count { it.live } } catch (_: RemoteException) { return@launch }
+                if (current(c, sid)) helpers = next
+                delay(1_500)
             }
         }
     }
@@ -419,7 +541,7 @@ class AppModel(private val app: Application) {
             if (sid != null && sid == sessionId && pendingRead?.isActive != true) pendingRead = scope.launch {
                 delay(500)
                 while (refresh.reading(sid)) delay(500)
-                if (sid == sessionId) loadHistory(sid, tailOnly = true)
+                if (sid == sessionId) loadHistory(sid, refreshTail = true)
             }
         }
         if (!accepted) return
@@ -429,15 +551,18 @@ class AppModel(private val app: Application) {
                 val read = event.sessionId ?: return
                 connection?.let { Notifier.read(app, it.id, read) }
                 if (sessionId == read) unreadRuns = emptyList()
+                unread = unread - read
             }
             "turn-settled", "agent-error" -> {
                 if (sid != null && sid == sessionId) loadHistory(sid)
                 val reason = event.body?.str("reason")
+                if (tracksUnread && isTurnCompletionEvent(reason) && event.body?.str("outcome") != "stopped") event.sessionId?.let { unread = unread + it }
                 if (isTurnCompletionEvent(reason) && !foreground && stream?.replaying != true && event.sessionId != null) {
                     val owner = connection?.id ?: return
                     Notifier.done(app, owner, event.sessionId ?: return, sessions.find { it.id == sid }?.label, failed = event.channel == "agent-error")
                 }
             }
+            "subagent", "terminal-jobs" -> { val c = client; if (c != null && sid != null && sid == sessionId) loadHelpers(c, sid, 0) }
             else -> apply(event)
         }
     }
@@ -500,6 +625,9 @@ class AppModel(private val app: Application) {
                 if (changed) sessionId?.let(::loadModels)
             }
             "queue" -> if (here) queue = decode<Queue>(p)
+            // 别的扩展也用这个频道，只认自己的 key；没写明是哪个会话的不猜
+            "status" -> if (p?.str("key") == SUGGESTION_KEY && event.owner != null && event.owner == sessionId) suggestion = p.str("text")
+            "todos" -> if (here) decode<List<Todo>>(event.payload)?.let { todos = it }
             "runners" -> decode<List<Runner>>(event.payload as? JsonArray ?: p?.get("runners"))?.let { runners = it }
             "session-title" -> {
                 val id = event.sessionId ?: return
@@ -518,11 +646,11 @@ class AppModel(private val app: Application) {
         scope.launch { try { run(c); if (current(c)) then?.invoke() } catch (cause: Exception) { fail(c, cause) } }
     }
 
-    fun newSession(projectId: String?) = act { c -> val id = c.newSession(projectId); if (current(c)) loadSnapshot(id) }
     fun pin(id: String, on: Boolean) = act(::loadSnapshot0) { it.pin(id, on) }
     fun archive(id: String, on: Boolean) = act(::loadSnapshot0) { it.archive(id, on) }
     fun delete(id: String) = act({ if (sessionId == id) setSession(null); loadSnapshot() }) {
         it.delete(id)
+        drafts.remove("${it.connection.id}|$id|")
         cache.delete(it.connection.id, id)
     }
     private fun loadSnapshot0() = loadSnapshot()
@@ -551,7 +679,7 @@ class AppModel(private val app: Application) {
         }
     }
 
-    val answerTarget get() = here.firstOrNull { it.answersInComposer }
+    val answerTarget get() = if (composing) null else here.firstOrNull { it.answersInComposer }
     fun draftKey(sid: String? = sessionId) = "${connection?.id}|$sid|${if (sid == sessionId) answerTarget?.id.orEmpty() else ""}"
 
     private fun recover(c: RemoteClient, sid: String) {
@@ -596,6 +724,7 @@ class AppModel(private val app: Application) {
         if (cached) { error = "正在显示缓存，连接电脑并同步后才能发送"; return }
         if (target == null) recovery?.cancel()
         drafts[key] = sent.copy(sending = true)
+        saveDrafts()
         error = ""
         scope.launch {
             var ok = false
@@ -605,10 +734,10 @@ class AppModel(private val app: Application) {
                     settle(c, target)
                 } else {
                     val from = sessionId
-                    val sid = from ?: c.newSession(null)?.also { id ->
-                        // 会话先建好了：草稿搬过去，这样发送失败时原文和图片还在
+                    val sid = from ?: c.newSession(newProject)?.also { id ->
+                        // 会话先建好了：草稿（含等待时又写的字）搬过去，这样发送失败时原文和图片还在
                         if (!current(c)) return@launch
-                        drafts.remove(key); key = "${c.connection.id}|$id|"; drafts[key] = sent.copy(sending = true)
+                        val now = drafts.remove(key) ?: sent; key = "${c.connection.id}|$id|"; drafts[key] = now.copy(sending = true)
                         if (current(c) && sessionId == null) setSession(id)
                     } ?: throw RemoteException(409, "没有可用的会话")
                     journal.send(c, sid, sent.text, sent.images, mode, runners.find { it.sessionId == sid && it.running }?.taskId) { item ->
@@ -622,6 +751,13 @@ class AppModel(private val app: Application) {
                 if (now != null) drafts[key] = if (ok) Draft(if (now.text == sent.text) "" else now.text, now.images - sent.images.toSet()) else now.copy(sending = false)
             }
         }
+    }
+
+    /** 点了现成的回答。双击、建议刚好被撤掉都不能再发；发送失败时文字留在输入框里 */
+    fun replyWith(text: String) {
+        if (changing || pair?.choices?.contains(text) != true || (drafts[draftKey()] ?: Draft()) != Draft()) return
+        drafts[draftKey()] = Draft(text)
+        send(null)
     }
 
     private fun settle(c: RemoteClient, q: Question) {

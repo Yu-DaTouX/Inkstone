@@ -172,6 +172,8 @@ class EventStream(
 }
 
 private val MESSAGE_CHANNELS = setOf("msg-add", "msg-update", "tool")
+// 历史页里已经带着结果的频道：重连、重开时电脑会整段重放旧事件，序号不比历史新的都不能再用
+private val PAGED_CHANNELS = MESSAGE_CHANNELS + "status"
 
 /** 电脑端 api/refresh.ts 的对应：读历史期间到的实时事件先存着，历史回来后只补它没包含的那几条 */
 class Refresh {
@@ -196,7 +198,7 @@ class Refresh {
             if (history !== mine) null else {
                 history = null
                 if (seq != null) cursor = sid to seq
-                mine.second.filter { seq == null || it.channel !in MESSAGE_CHANNELS || it.seq > seq }
+                mine.second.filter { seq == null || it.channel !in PAGED_CHANNELS || it.seq > seq }
             }
         }
     }
@@ -217,12 +219,12 @@ class Refresh {
         if (needsRead(e)) { invalidate(); return false }
         if (e.channel == "session-title" || e.channel == "runners") snapshot?.add(e)
         val message = e.channel in MESSAGE_CHANNELS
-        cursor?.let { (id, seq) -> if (message && id == sid && e.seq <= seq) return false }
+        cursor?.let { (id, seq) -> if (e.channel in PAGED_CHANNELS && id == sid && e.seq <= seq) return false }
         if (message) {
             val id = e.body?.str("id") ?: e.body?.str("msgId")
             if (!id.isNullOrBlank()) ledger.markLiveWrite(id)
         }
-        history?.let { (id, events) -> if (id == sid && (message || e.channel == "state" || e.channel == "queue")) events += e }
+        history?.let { (id, events) -> if (id == sid && (e.channel in PAGED_CHANNELS || e.channel == "state" || e.channel == "queue" || e.channel == "todos")) events += e }
         return true
     }
 }

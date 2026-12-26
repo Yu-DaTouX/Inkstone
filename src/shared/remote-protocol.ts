@@ -276,6 +276,16 @@ export interface RemoteInsight {
   changes: RemoteSessionChanges | null
 }
 
+/** 没有 patch 时 omitted 说明原因；不带 omitted 就是没有文字改动（改名、改权限） */
+export interface RemoteDiffFile extends RemoteChangedFile {
+  patch?: string
+  omitted?: 'binary' | 'large' | 'sensitive' | 'unavailable'
+}
+
+export interface RemoteSessionDiff extends Omit<RemoteSessionChanges, 'files'> {
+  files: RemoteDiffFile[]
+}
+
 export const REMOTE_INSIGHT_MAX_FILES = 40
 
 export interface RemoteQueueItem {
@@ -422,6 +432,7 @@ export interface RemoteActionArgs {
   'session.workflows': SessionArgs
   'session.branches': SessionArgs
   'session.insight': SessionArgs
+  'session.diff': SessionArgs
   'session.models': SessionArgs
   'session.new': { projectId?: string; worktree?: boolean }
   'session.select': SessionArgs

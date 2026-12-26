@@ -9,37 +9,56 @@ import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yudatoux.yan.mobile.AppModel
 import com.yudatoux.yan.mobile.Draft
 import com.yudatoux.yan.mobile.core.ImageInput
-import com.yudatoux.yan.mobile.core.Model
 import com.yudatoux.yan.mobile.core.QueueItem
 import com.yudatoux.yan.mobile.core.b64
 import com.yudatoux.yan.mobile.core.fromB64
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -62,18 +81,21 @@ private fun shrink(context: Context, uri: Uri): ImageInput? = runCatching {
     ImageInput(if (alpha) "image/png" else "image/jpeg", out.toByteArray().b64())
 }.getOrNull()
 
+/** 闲着时是一行胶囊；点进去或有内容才展开成两行，露出模型等选项。fresh 是新任务页：一直展开，左下角放 tools；asked 是用户自己点进来的，才弹键盘 */
 @Composable
-fun Composer(model: AppModel) {
+fun Composer(model: AppModel, fresh: Boolean = false, asked: Boolean = false, tools: @Composable RowScope.() -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val key = model.draftKey()
     val draft = model.drafts[key] ?: Draft()
     val answer = model.answerTarget
-    val running = model.running
+    val running = model.running && !fresh
     var mode by remember { mutableStateOf("steer") }
     var picker by remember { mutableStateOf(false) }
-    var effort by remember { mutableStateOf(false) }
     var converting by remember { mutableStateOf(false) }
+    var focused by remember { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    val haptic = LocalHapticFeedback.current
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_IMAGES)) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         converting = true
@@ -86,108 +108,154 @@ fun Composer(model: AppModel) {
             model.drafts[key] = now.copy(images = (now.images + made.filterNotNull()).take(MAX_IMAGES))
         }
     }
-    val info = model.models
-    val current = info.current ?: model.sessionState?.model
-    val shape = R.box
+    val blank = draft.text.isBlank() && draft.images.isEmpty()
+    val open = fresh || focused || !blank || converting
+    val idle = answer == null && !running && !converting && draft == Draft()
+    val hint = if (idle) model.hint else null
+    val fill = { text: String -> model.drafts[key] = (model.drafts[key] ?: Draft()).copy(text = text); focus.requestFocus() }
+    // 等页面滑到位再弹键盘，两个动画叠在一起会卡
+    if (asked) LaunchedEffect(Unit) { delay(320); focus.requestFocus() }
 
-    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
-        if (draft.unconfirmed != null && !draft.sending) Row(verticalAlignment = Alignment.CenterVertically) {
+    val add = @Composable { if (answer == null) IconBtn(Icons.Plus, "添加图片", !draft.sending && draft.images.size < MAX_IMAGES) { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } }
+    val go = @Composable {
+        val empty = blank || model.cached || model.unauthorized || (draft.needsImage && draft.images.isEmpty())
+        val stop = running && blank && answer == null && !model.cached && !model.unauthorized
+        val dim = empty && !stop
+        val cover by animateFloatAsState(if (stop) 1f else 0f, Motion.mid(), label = "stop")
+        val touch = remember { MutableInteractionSource() }
+        Box(
+            Modifier.size(48.dp).clickable(touch, null, enabled = stop || hint != null || (!empty && !draft.sending && !converting), role = Role.Button) { if (hint != null) { fill(hint); return@clickable }; haptic.performHapticFeedback(HapticFeedbackType.Confirm); if (stop) model.abort() else model.send(if (running) mode else null) }.semantics { contentDescription = if (hint != null) "填入建议：$hint" else if (stop) "停止" else "发送" }, Alignment.Center
+        ) {
+            Box(Modifier.size(38.dp).clip(R.pill).background(if (dim) c.muted else c.accent), Alignment.Center) {
+                if (draft.sending) Spinner(16.dp, if (dim) c.fg3 else c.onAccent) else if (hint != null) Ic(Icons.Fill, 19.dp, c.fg) else Ic(Icons.Send, 19.dp, if (dim) c.fg3 else c.onAccent)
+                // 停止是整面盖上来的，底下一直是能发送的样子：分开换颜色和图标，中间会闪过红底箭头或灰块
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = cover }.background(c.stop), Alignment.Center) { Box(Modifier.size(13.dp).clip(R.sm).background(Color.White)) }
+                Box(Modifier.fillMaxSize().indication(touch, ripple()))
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = bottomGap())) {
+        if (draft.unconfirmed != null && !draft.sending) Row(Modifier.padding(start = 6.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Note(if (draft.needsImage && draft.images.isEmpty()) "上次发送未确认，请核对会话并重新添加图片" else "上次发送未确认，请先核对会话", Modifier.weight(1f))
             Btn("清空草稿") { model.clearRecovered() }
         }
         val queue = model.queue?.items
         queue?.steering?.forEach { QueueRow(model, it, false) }
         queue?.followUp?.forEach { QueueRow(model, it, true) }
-        Column(Modifier.fillMaxWidth().clip(shape).background(c.surface).border(1.dp, c.line2, shape)) {
-            if (draft.images.isNotEmpty() || converting) Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 12.dp, top = 12.dp, end = 12.dp), Arrangement.spacedBy(8.dp)) {
+        val pair = if (idle) model.pair else null
+        // 收起的动画里还要画着刚才那两个
+        val kept = remember { arrayOf(pair) }.also { if (pair != null) it[0] = pair }[0]
+        AnimatedVisibility(pair != null, enter = expandVertically(Motion.mid()) + fadeIn(Motion.mid()), exit = shrinkVertically(Motion.mid()) + fadeOut(Motion.mid())) {
+            if (kept != null) Box(Modifier.padding(bottom = 8.dp)) { SuggestedReplies(kept, inkColor(model.suggestionInk), !model.changing, { haptic.performHapticFeedback(HapticFeedbackType.Confirm); model.replyWith(it) }) { if (idle) fill(it) } }
+        }
+        Column(Modifier.fillMaxWidth().clip(R.pill).background(c.surface).border(1.dp, c.line2, R.pill).animateContentSize(Motion.mid())) {
+            if (draft.images.isNotEmpty() || converting) Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 14.dp, top = 14.dp, end = 14.dp), Arrangement.spacedBy(8.dp)) {
                 draft.images.forEach { img ->
                     Box {
                         val bitmap = remember(img) { decodeImage(img.data.fromB64(), 256) }
                         if (bitmap != null) Image(bitmap, null, Modifier.size(64.dp).clip(R.ctl), contentScale = ContentScale.Crop)
-                        Box(Modifier.align(Alignment.TopEnd).size(28.dp).clickable(enabled = !draft.sending) { model.drafts[key] = draft.copy(images = draft.images - img) }, Alignment.Center) {
+                        Box(Modifier.align(Alignment.TopEnd).size(28.dp).clip(R.ctl).clickable(enabled = !draft.sending) { model.drafts[key] = draft.copy(images = draft.images - img) }, Alignment.Center) {
                             Box(Modifier.size(20.dp).clip(CircleShape).background(Color(0xB3000000)), Alignment.Center) { Ic(Icons.Close, 12.dp, Color.White, "移除图片") }
                         }
                     }
                 }
                 if (converting) Box(Modifier.size(64.dp), Alignment.Center) { Spinner() }
             }
-            Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 13.dp, bottom = 4.dp)) {
-                Plain(
-                    draft.text, { model.drafts[key] = draft.copy(text = it) }, answer?.let { it.placeholder?.ifBlank { null } ?: "回答上面的问题" } ?: if (running) (if (mode == "steer") "插话，读到后接着做" else "排队，本轮结束后发送") else "问点什么",
-                    Modifier.heightIn(max = 160.dp), T.body, singleLine = false
-                )
-            }
-            Row(Modifier.padding(start = 4.dp, end = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (answer == null) {
-                    IconBtn(Icons.Image, "添加图片", !draft.sending && draft.images.size < MAX_IMAGES) { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-                    Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                        if (running && draft.text.isNotEmpty()) Segmented(listOf("steer" to "插话", "followUp" to "排队"), mode, Modifier.width(132.dp)) { mode = it }
-                        else if (model.sessionId != null) {
-                            Chip(current?.label ?: "模型", info.models.isNotEmpty() && !model.changing) { picker = true }
-                            info.thinking?.takeIf { it.levels.size > 1 }?.let { Chip(levelName(it.level), !model.changing) { effort = true } }
-                        }
-                    }
-                } else Spacer(Modifier.weight(1f))
-                val blank = draft.text.isBlank() && draft.images.isEmpty()
-                val empty = blank || model.cached || model.unauthorized || (draft.needsImage && draft.images.isEmpty())
-                val stop = running && blank && answer == null && !model.cached && !model.unauthorized
-                Box(
-                    Modifier.size(48.dp).clip(CircleShape).clickable(enabled = stop || (!empty && !draft.sending && !converting)) { if (stop) model.abort() else model.send(if (running) mode else null) }, Alignment.Center
-                ) {
-                    Box(Modifier.size(38.dp).clip(CircleShape).background(if (stop) c.stop else if (empty) c.muted else c.accent), Alignment.Center) {
-                        if (draft.sending) Spinner(16.dp, c.onAccent) else if (stop) Box(Modifier.size(13.dp).clip(RoundedCornerShape(3.dp)).background(Color.White).semantics { contentDescription = "停止" }) else Ic(Icons.Send, 19.dp, if (empty) c.fg3 else c.onAccent, "发送")
-                    }
+            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = if (open || answer != null) 18.dp else 4.dp, end = if (open) 18.dp else 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (!open) add()
+                Box(Modifier.weight(1f).padding(top = if (open) 14.dp else 12.dp, bottom = if (open) 4.dp else 14.dp)) {
+                    Plain(
+                        draft.text, { model.drafts[key] = draft.copy(text = it) },
+                        answer?.let { it.placeholder?.ifBlank { null } ?: "回答上面的问题" } ?: if (fresh) "交代一件事" else if (running) (if (mode == "steer") "插话，读到后接着做" else "排队，本轮结束后发送") else hint ?: "接着说",
+                        Modifier.heightIn(max = 160.dp).focusRequester(focus).onFocusChanged { focused = it.isFocused }, T.body, singleLine = false, hintLines = if (open) 3 else 1
+                    )
                 }
+                if (!open && (running || hint != null)) go()
+            }
+            if (open) Row(Modifier.padding(start = 4.dp, end = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                add()
+                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                    if (fresh) tools()
+                    else if (answer != null) Unit
+                    else if (running && draft.text.isNotEmpty()) Segmented(listOf("steer" to "插话", "followUp" to "排队"), mode, Modifier.width(140.dp), low = true) { mode = it }
+                    else if (model.sessionId != null) Chip(modelLine(model), model.models.models.isNotEmpty() && !model.changing) { picker = true }
+                }
+                go()
             }
         }
     }
-    if (picker) ModelSheet(model, current) { picker = false }
-    if (effort) Sheet("思考强度", { effort = false }) {
-        info.thinking?.levels.orEmpty().forEach { level ->
-            Row2(levelName(level), trailing = { if (level == info.thinking?.level) Ic(Icons.Check, 18.dp, c.accentText) }) { effort = false; if (level != info.thinking?.level) model.change { cl, sid -> cl.setThinking(sid, level) } }
-        }
-        val speed = info.speed
-        if (speed != null && current != null) {
-            Note("速度", Modifier.padding(start = 14.dp, top = 12.dp, bottom = 6.dp))
-            Segmented(listOfNotNull("standard" to "标准", "fast" to "快速", ("ultrafast" to "极速").takeIf { speed.ultrafastSupported }), speed.value, Modifier.padding(horizontal = 12.dp), !model.changing) { value -> model.change { cl, sid -> cl.setSpeed(sid, current, value) } }
-        }
-    }
+    if (picker) ModelSheet(model) { picker = false }
 }
 
 private fun levelName(level: String) = when (level) { "" -> "思考"; "off" -> "不思考"; "xhigh" -> "XHigh"; else -> level.replaceFirstChar(Char::uppercase) }
 
-@Composable
-private fun Chip(text: String, enabled: Boolean, onClick: () -> Unit) = Row(
-    Modifier.clip(R.ctl).clickable(enabled = enabled, onClick = onClick).height(44.dp).padding(horizontal = 9.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically
-) { Text(text, Modifier.widthIn(max = 170.dp), c.fg2.copy(alpha = if (enabled) 1f else .5f), style = T.small, maxLines = 1, overflow = TextOverflow.Ellipsis); Ic(Icons.Down, 12.dp, c.fg3) }
+/** 例如「Claude Opus · High」 */
+fun modelLine(model: AppModel): String {
+    val info = model.models
+    val current = info.current ?: model.sessionState?.model
+    return listOfNotNull(current?.label ?: "模型", info.thinking?.takeIf { it.levels.size > 1 && it.level.isNotEmpty() }?.let { levelName(it.level) }).joinToString(" · ")
+}
 
 @Composable
-private fun QueueRow(model: AppModel, item: QueueItem, later: Boolean) = Row(Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(R.ctl).background(c.muted).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+fun Chip(text: String, enabled: Boolean, icon: ImageVector? = null, onClick: () -> Unit) = Row(
+    Modifier.clip(R.ctl).clickable(enabled = enabled, role = Role.Button, onClick = onClick).height(48.dp).padding(horizontal = 9.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically
+) {
+    if (icon != null) Ic(icon, 16.dp, c.fg3)
+    Text(text, Modifier.widthIn(max = 210.dp), c.fg2, style = T.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    if (enabled) Ic(Icons.Down, 12.dp, c.fg3)
+}
+
+@Composable
+private fun QueueRow(model: AppModel, item: QueueItem, later: Boolean) = Row(Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(R.pill).background(c.muted).padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
     Text(if (later) "排队" else "插话", color = c.accentText, style = T.tiny)
     Text(item.text, Modifier.weight(1f).padding(horizontal = 10.dp), c.fg2, style = T.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
     if (item.digest != null) { if (later) IconBtn(Icons.Send, "改成插话", size = 16.dp) { model.queueOp("steer", item) }; IconBtn(Icons.Close, "撤回", size = 16.dp) { model.queueOp("remove", item) } } else Spacer(Modifier.height(44.dp))
 }
 
+/** 一排可横向滑动的选项，选中的填色 */
 @Composable
-private fun ModelSheet(model: AppModel, current: Model?, onClose: () -> Unit) {
+private fun <V> Options(options: List<Pair<V, String>>, value: V?, enabled: Boolean, onChange: (V) -> Unit) = Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp), Arrangement.spacedBy(8.dp)) {
+    options.forEach { (key, label) ->
+        val on = key == value
+        Box(Modifier.heightIn(min = 44.dp).clip(R.box).background(if (on) c.primary else c.muted).clickable(enabled = enabled, role = Role.RadioButton) { if (!on) onChange(key) }.semantics { selected = on }.padding(horizontal = 15.dp), Alignment.Center) {
+            Text(label, color = (if (on) c.onPrimary else c.fg2).copy(alpha = if (enabled) 1f else .5f), style = T.small, fontWeight = FontWeight.Medium)
+        }
+    }
+}
+
+@Composable
+fun ModelSheet(model: AppModel, onClose: () -> Unit) {
     var query by remember { mutableStateOf("") }
     val info = model.models
+    val current = info.current ?: model.sessionState?.model
     val stars = remember(info.favorites) { info.favorites.map { "${it.provider}/${it.id}" }.toSet() }
     val shown = info.models.filter { query.isBlank() || it.label.contains(query.trim(), true) || it.key.contains(query.trim(), true) }
     val order = info.providerOrder.withIndex().associate { it.value to it.index }
     val groups = listOf("收藏" to shown.filter { it.key in stars }) + shown.filter { it.key !in stars }.groupBy { it.provider }.toList().sortedBy { order[it.first] ?: Int.MAX_VALUE }
-    Sheet("选择模型", onClose, scroll = false) {
-        Row(Modifier.padding(horizontal = 8.dp).clip(R.ctl).background(c.muted).height(44.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Ic(Icons.Search, 17.dp, c.fg3)
-            Box(Modifier.weight(1f).padding(start = 10.dp)) {
-                Plain(query, { query = it }, "搜索模型")
-            }
-        }
+    Sheet(null, onClose, scroll = false) {
+        val thinking = info.thinking?.takeIf { it.levels.size > 1 }
+        val speed = info.speed?.takeIf { current != null }
         LazyColumn(Modifier.fillMaxWidth().weight(1f, false)) {
+            if (thinking != null) item(key = "thinking") {
+                Note("思考强度", Modifier.padding(start = 14.dp, bottom = 8.dp))
+                Options(thinking.levels.map { it to levelName(it) }, thinking.level, !model.changing) { level -> model.change { cl, sid -> cl.setThinking(sid, level) } }
+            }
+            if (speed != null) item(key = "speed") {
+                Note("速度", Modifier.padding(start = 14.dp, top = 16.dp, bottom = 8.dp))
+                Options(listOfNotNull("standard" to "标准", "fast" to "快速", ("ultrafast" to "极速").takeIf { speed.ultrafastSupported }), speed.value, !model.changing) { value -> model.change { cl, sid -> cl.setSpeed(sid, current!!, value) } }
+            }
+            item(key = "search") {
+                Note("模型", Modifier.padding(start = 14.dp, top = 18.dp, bottom = 8.dp))
+                Row(Modifier.padding(horizontal = 14.dp).clip(R.box).background(c.muted).height(46.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Ic(Icons.Search, 17.dp, c.fg3)
+                    Box(Modifier.weight(1f).padding(start = 10.dp)) { Plain(query, { query = it }, "搜索模型") }
+                }
+            }
             groups.forEach { (name, list) ->
                 if (list.isNotEmpty()) item(key = "g:$name") { Note(name, Modifier.padding(start = 14.dp, top = 14.dp, bottom = 2.dp)) }
                 items(list, key = { it.key }) { m ->
-                    Row2(m.label, listOfNotNull(m.provider.takeIf { name == "收藏" }, m.contextWindow?.let { "${count(it)} 上下文" }, "支持推理".takeIf { m.reasoning }).joinToString(" · "), trailing = { if (m.key == current?.key) Ic(Icons.Check, 18.dp, c.accentText) }) {
+                    Row2(m.label, listOfNotNull(m.provider.takeIf { name == "收藏" }, m.contextWindow?.let { "${count(it)} 上下文" }).joinToString(" · "), trailing = { if (m.key == current?.key) Ic(Icons.Check, 18.dp, c.accentText) }) {
                         onClose(); if (m.key != current?.key) model.change { cl, sid -> cl.setModel(sid, m) }
                     }
                 }

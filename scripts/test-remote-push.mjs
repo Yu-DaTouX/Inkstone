@@ -30,12 +30,13 @@ try {
 
   disposeSessionSearch = host.disposeSessionSearch
   const runner = { id: 'run-1', runId: 'r1', sessionId: 's-branch', projectId: 'p1', generation: 1, cwd: 'C:\\Users\\someone\\private-project', running: true, waiting: false, failed: false, conn: 'connected', createdAt: 1, lastActiveAt: 2, isActive: true, sessionFile: 'C:\\Users\\someone\\sessions\\s-branch.jsonl' }
+  let agent = null
   const state = { sessionId: 's-branch', cwd: 'C:\\Users\\someone\\private-project', sessionFile: 'C:\\Users\\someone\\sessions\\s-branch.jsonl', thinkingLevel: 'off', availableThinkingLevels: ['off'], isStreaming: false, isCompacting: false, messageCount: 2, pendingMessageCount: 0 }
 
   host.configureRemoteHost({
     win: () => null,
     remoteAccess: () => null,
-    runners: () => ({ agentOf: () => null, statuses: () => [runner] }),
+    runners: () => ({ agentOf: () => agent, statuses: () => [runner] }),
     ac: () => null,
     readHistoryWithArtifacts: async () => ({
       messages: [{ id: 'm1', role: 'user', text: '第一句话' }],
@@ -52,6 +53,16 @@ try {
     { sessionId: 's2', phase: { kind: 'done', seen: false } },
     { sessionId: 's3', phase: { kind: 'running', seen: true } }
   ] }), ['s1'], '已读投影只包含去重后的终态会话标识，不能转发任务详情、路径或运行中状态')
+  const suggestionKey = 'inkstone_prompt_suggestion'
+  assert.deepEqual(host.remotePushPayload('status', { key: suggestionKey, text: '跑一下测试', cwd: 'C:/x' }), { key: suggestionKey, text: '跑一下测试' }, '预测的下一句发给手机，不带别的字段')
+  assert.deepEqual(host.remotePushPayload('status', { key: suggestionKey }), { key: suggestionKey }, '清掉预测也要通知手机')
+  assert.deepEqual(host.remotePushPayload('status', { key: 'other_extension', text: '扩展状态' }), {}, '其他扩展的状态文字不外发')
+  const asked = []
+  agent = { getState: () => state, statusText: (key) => (asked.push(key), '跑一下测试') }
+  const live = await host.remoteHistory('s-branch', 10)
+  agent = null
+  assert.deepEqual([live.data.suggestion, live.data.suggestionInk, asked], ['跑一下测试', 'green', [suggestionKey]], '打开会话时带上当前的预测和荧光笔颜色')
+  assert.equal((await host.remoteHistory('s-branch', 10)).data.suggestion, undefined, '会话没在运行时没有预测')
   const projectedRunner = host.remotePushPayload('runners', [{ ...runner, taskId: 'task-A' }])
   assert.equal(projectedRunner[0].taskId, 'task-A')
   assert.equal(host.remotePushPayload('state', { ...state, taskId: 'task-A' }).taskId, 'task-A')

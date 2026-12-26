@@ -1,13 +1,17 @@
 package com.yudatoux.yan.mobile.ui
 
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -15,16 +19,28 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -59,19 +75,22 @@ object R {
     val ctl = Squircle(8.dp)
     val box = Squircle(12.dp)
     val xl = Squircle(16.dp)
+    val pill = Squircle(24.dp)
     val sheet = Squircle(20.dp, bottom = false)
 }
 
 /** 角上用 |x|⁴+|y|⁴=1 的曲线，比同半径的圆弧更方 */
-class Squircle(private val radius: Dp, private val bottom: Boolean = true) : Shape {
+class Squircle(private val radius: Dp, private val bottom: Boolean = true, private val top: Boolean = true) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
         val r = minOf(with(density) { radius.toPx() }, size.minDimension / 2)
         val w = size.width
         val h = size.height
         val path = Path().apply {
-            moveTo(0f, r)
-            corner { (x, y) -> r - r * y to r - r * x }
-            corner { (x, y) -> w - r + r * x to r - r * y }
+            if (top) {
+                moveTo(0f, r)
+                corner { (x, y) -> r - r * y to r - r * x }
+                corner { (x, y) -> w - r + r * x to r - r * y }
+            } else { moveTo(0f, 0f); lineTo(w, 0f) }
             if (bottom) {
                 corner { (x, y) -> w - r + r * y to h - r + r * x }
                 corner { (x, y) -> r - r * x to h - r + r * y }
@@ -88,16 +107,44 @@ class Squircle(private val radius: Dp, private val bottom: Boolean = true) : Sha
     }
 }
 
+/** 贴底的输入框、按钮离屏幕边的距离：手势条盖在内容上，但不能压住按钮；键盘弹出时收紧 */
+@Composable
+fun bottomGap(): Dp = if (WindowInsets.ime.getBottom(LocalDensity.current) > 0) 8.dp else 22.dp
+
+/** 和电脑端 --dur-* 一致：小变化匀速、进出对称；整页滑动用 300ms 缓入缓出 */
+object Motion {
+    fun <V> quick() = tween<V>(100, easing = LinearEasing)
+    fun <V> mid() = tween<V>(160, easing = LinearEasing)
+    fun <V> slide() = tween<V>(300, easing = CubicBezierEasing(.42f, 0f, .58f, 1f))
+}
+
 /** 手势导航的小白条直接盖在内容上，不留空；三键导航的按键区不让开就点不到，仍然避让 */
 @Composable
 fun bottomBar(): WindowInsets = WindowInsets.tappableElement.union(WindowInsets.ime).only(WindowInsetsSides.Bottom)
 
+/** 页面顶栏的高度，每页都一样，推页面时才不会跳 */
+val BAR = 60.dp
+
+/**
+ * 行高写多少就占多少：默认会裁掉首末行的行距，中文回退字体又比西文高，同一个字号的行会忽高忽低。
+ * CENTER 给单行的界面文字；READ 给成段的正文和代码——中西文字体的升部降部不同，按 0.84 分配行距时两者基线恰好重合（行高要不小于 1.45 倍字号）
+ */
+private val CENTER = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
+private val READ = LineHeightStyle(LineHeightStyle.Alignment(.84f), LineHeightStyle.Trim.None)
+private fun type(size: Int, line: Int, weight: FontWeight? = null, family: FontFamily? = null, fit: LineHeightStyle = CENTER) =
+    TextStyle(fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, fontFamily = family, lineHeightStyle = fit, platformStyle = PlatformTextStyle(includeFontPadding = false))
+
 object T {
-    val title = TextStyle(fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold)
-    val body = TextStyle(fontSize = 16.sp, lineHeight = 25.sp)
-    val item = TextStyle(fontSize = 15.sp, lineHeight = 21.sp)
-    val small = TextStyle(fontSize = 13.sp, lineHeight = 18.sp)
-    val tiny = TextStyle(fontSize = 12.sp, lineHeight = 16.sp)
+    val hero = type(26, 34, FontWeight.SemiBold)
+    val head = type(22, 30, FontWeight.SemiBold)
+    val title = type(17, 23, FontWeight.SemiBold)
+    val body = type(16, 25, fit = READ)
+    val row = type(16, 22)
+    val item = type(15, 21)
+    val small = type(13, 18)
+    val tiny = type(12, 16)
+    val mono = type(13, 19, family = FontFamily.Monospace, fit = READ)
+    val code = type(12, 18, family = FontFamily.Monospace, fit = READ)
 }
 
 @Composable
@@ -120,7 +167,54 @@ fun Ic(icon: ImageVector, size: Dp = 20.dp, tint: Color = LocalContentColor.curr
 
 @Composable
 fun IconBtn(icon: ImageVector, label: String, enabled: Boolean = true, tint: Color = c.fg2, size: Dp = 21.dp, onClick: () -> Unit) =
-    IconButton(onClick, enabled = enabled) { Icon(icon, label, Modifier.size(size), if (enabled) tint else tint.copy(alpha = .35f)) }
+    Press(enabled, Color.Transparent, onClick) { Ic(icon, size, if (enabled) tint else tint.copy(alpha = .35f), label) }
+
+/** 点按范围 48dp，看得见的只有中间 40dp：按压的底色也只铺在这一块，不会冒出一圈 */
+@Composable
+private fun Press(enabled: Boolean, back: Color, onClick: () -> Unit, content: @Composable () -> Unit) {
+    val touch = remember { MutableInteractionSource() }
+    Box(Modifier.size(48.dp).clickable(touch, null, enabled, role = Role.Button, onClick = onClick), Alignment.Center) {
+        Box(Modifier.size(40.dp).clip(R.pill).background(back).indication(touch, ripple()), Alignment.Center) { content() }
+    }
+}
+
+/** 纯文字按钮。系统默认按下去是胶囊形，和别的控件对不上 */
+@Composable
+fun TextBtn(text: String, color: Color = c.fg2, style: TextStyle = T.item, enabled: Boolean = true, onClick: () -> Unit) =
+    TextButton(onClick, enabled = enabled, shape = R.ctl) { Text(text, color = if (enabled) color else color.copy(alpha = .4f), style = style, fontWeight = FontWeight.Medium) }
+
+/** 内容滚到顶栏下面时渐隐，不被一刀切断；停在最上面时没有。inset 是上面被状态栏盖住的一段，整段遮掉 */
+fun Modifier.topFade(color: Color, scrolled: () -> Float, inset: Dp = 0.dp) = drawWithContent {
+    drawContent()
+    val top = inset.toPx()
+    val h = 12.dp.toPx()
+    val part = (scrolled() / h).coerceIn(0f, 1f)
+    if (part > 0f) {
+        drawRect(color, size = Size(size.width, top), alpha = part)
+        drawRect(Brush.verticalGradient(listOf(color, color.copy(alpha = 0f)), startY = top, endY = top + h), Offset(0f, top), Size(size.width, h), alpha = part)
+    }
+}
+fun LazyListState.scrolled() = if (firstVisibleItemIndex > 0) Float.MAX_VALUE else firstVisibleItemScrollOffset.toFloat()
+
+/** 右边还有内容时渐隐，看得出可以横着滑 */
+fun Modifier.endFade(color: Color, left: () -> Float) = drawWithContent {
+    drawContent()
+    val w = 28.dp.toPx()
+    val part = (left() / w).coerceIn(0f, 1f)
+    if (part > 0f) drawRect(Brush.horizontalGradient(listOf(color.copy(alpha = 0f), color), startX = size.width - w, endX = size.width), Offset(size.width - w, 0f), Size(w, size.height), alpha = part)
+}
+
+/** 页面角上的按钮，带底色 */
+@Composable
+fun RoundBtn(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) =
+    Press(enabled, c.muted, onClick) { Ic(icon, 20.dp, if (enabled) c.fg else c.fg3, label) }
+
+@Composable
+fun BackBtn(onBack: () -> Unit) = RoundBtn(Icons.Back, "返回", onClick = onBack)
+
+/** 砚的标识，和应用图标同一个形 */
+@Composable
+fun Logo(size: Dp, color: Color = c.fg) = Icon(Icons.Logo, null, Modifier.size(size), color)
 
 enum class Kind { Primary, Plain, Danger }
 
@@ -174,16 +268,16 @@ fun ToggleRow(text: String, detail: String? = null, on: Boolean, enabled: Boolea
 ) { onChange(!on) }
 
 @Composable
-fun <V> Segmented(options: List<Pair<V, String>>, value: V?, modifier: Modifier = Modifier, enabled: Boolean = true, onChange: (V) -> Unit) = Row(
-    modifier.clip(R.ctl).background(c.muted).padding(3.dp)
+fun <V> Segmented(options: List<Pair<V, String>>, value: V?, modifier: Modifier = Modifier, enabled: Boolean = true, low: Boolean = false, onChange: (V) -> Unit) = Row(
+    modifier.clip(R.ctl).background(c.muted).padding(3.dp).height(IntrinsicSize.Min)
 ) {
     options.forEach { (key, label) ->
         val on = key == value
         Box(
-            Modifier.weight(1f).clip(R.sm).background(if (on) (if (c.dark) Color(0xFF3A3A3A) else c.surface) else Color.Transparent)
-                .clickable(enabled = enabled, role = Role.RadioButton) { if (!on) onChange(key) }.heightIn(min = 38.dp).padding(horizontal = 6.dp, vertical = 8.dp),
+            Modifier.weight(1f).fillMaxHeight().clip(R.sm).background(if (on) (if (c.dark) Color(0xFF3A3A3A) else c.surface) else Color.Transparent)
+                .clickable(enabled = enabled, role = Role.RadioButton) { if (!on) onChange(key) }.semantics { selected = on }.heightIn(min = if (low) 32.dp else 42.dp).padding(horizontal = 4.dp, vertical = if (low) 4.dp else 8.dp),
             contentAlignment = Alignment.Center
-        ) { Text(label, color = (if (on) c.fg else c.fg2).copy(alpha = if (enabled) 1f else .5f), style = T.small, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1) }
+        ) { Text(label, color = (if (on) c.fg else c.fg2).copy(alpha = if (enabled) 1f else .5f), style = T.small, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, textAlign = TextAlign.Center, maxLines = 2) }
     }
 }
 
@@ -203,17 +297,17 @@ class Confirm(val title: String, val text: String, val action: String, val dange
 @Composable
 fun ConfirmDialog(ask: Confirm, onClose: () -> Unit) = AlertDialog(
     onDismissRequest = onClose, shape = R.xl, title = { Text(ask.title, style = T.title) }, text = { Text(ask.text, style = T.item, color = c.fg2) },
-    confirmButton = { TextButton({ onClose(); ask.run() }) { Text(ask.action, color = if (ask.danger) c.fail else c.accentText) } },
-    dismissButton = { TextButton(onClose) { Text("取消", color = c.fg2) } }
+    confirmButton = { TextBtn(ask.action, if (ask.danger) c.fail else c.accentText) { onClose(); ask.run() } },
+    dismissButton = { TextBtn("取消", onClick = onClose) }
 )
 
 @Composable
 fun TopBar(title: String, subtitle: String? = null, left: @Composable () -> Unit, right: @Composable RowScope.() -> Unit = {}) = Row(
-    Modifier.fillMaxWidth().background(c.bg).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).height(56.dp).padding(horizontal = 4.dp),
+    Modifier.fillMaxWidth().background(c.bg).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).height(BAR).padding(horizontal = 10.dp),
     verticalAlignment = Alignment.CenterVertically
 ) {
     left()
-    Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
+    Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
         Text(title, style = T.item, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (!subtitle.isNullOrBlank()) Text(subtitle, style = T.tiny, color = c.fg3, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -232,7 +326,21 @@ fun count(n: Double): String = when { n >= 1e6 -> "%.1fM".format(n / 1e6); n >= 
 
 /** 无边框输入框。提示文字放在输入框自己的语义里，读屏才念得出空输入框是干什么的 */
 @Composable
-fun Plain(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier, style: TextStyle = T.item, singleLine: Boolean = true) = BasicTextField(
-    value, onChange, modifier.fillMaxWidth(), singleLine = singleLine, textStyle = style.copy(color = c.fg), cursorBrush = SolidColor(c.accent),
-    decorationBox = { field -> Box { if (value.isEmpty()) Text(hint, color = c.fg3, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis); field() } }
-)
+fun Plain(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier, style: TextStyle = T.item, singleLine: Boolean = true, hintLines: Int = 1) {
+    // 字符串版本的输入框每次重建都把光标放到开头，回到没写完的草稿时应该接着往后写
+    var edit by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    // 失焦、选词也会回调；只在文字真的变了时上报，免得把刚发出去已清空的草稿写回来
+    var last by remember(value) { mutableStateOf(value) }
+    BasicTextField(
+        if (edit.text == value) edit else TextFieldValue(value, TextRange(value.length)), { edit = it; val changed = it.text != last; last = it.text; if (changed) onChange(it.text) },
+        modifier.fillMaxWidth(), singleLine = singleLine, textStyle = style.copy(color = c.fg), cursorBrush = SolidColor(c.accent),
+        decorationBox = { field -> Box { if (value.isEmpty()) Hint(hint, style, hintLines); field() } }
+    )
+}
+
+/** 只有一行时右缘渐隐，不加省略号：灰字可能是电脑猜的一整句话，点进来会展开 */
+@Composable
+private fun Hint(text: String, style: TextStyle, lines: Int) {
+    var cut by remember { mutableStateOf(false) }
+    Text(text, Modifier.endFade(c.surface) { if (cut && lines == 1) Float.MAX_VALUE else 0f }, c.fg3, style = style, maxLines = lines, softWrap = lines > 1, overflow = if (lines == 1) TextOverflow.Clip else TextOverflow.Ellipsis, onTextLayout = { cut = it.hasVisualOverflow })
+}
