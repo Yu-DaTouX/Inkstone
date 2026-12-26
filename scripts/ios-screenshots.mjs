@@ -115,12 +115,18 @@ const reportWhen = (turn, condition) => `(function () {
     said = mode;
     requestAnimationFrame(function () { requestAnimationFrame(function () { new WebSocket('ws://127.0.0.1:${REPORT_PORT}/${turn}/' + mode); }); });
   }, 300);
-  // 命令行看不到页面里的情况，隔几秒报一次，截图时打进日志
+  // 命令行看不到页面里的情况，隔几秒报一次，截图时打进日志。滚动记的是「位置/内容高/可视高」
+  var scrolls = [];
+  document.addEventListener('scroll', function (e) {
+    var t = e.target;
+    if (t === ${shown('remote-message-list')}) scrolls = scrolls.concat([t.scrollTop, t.scrollHeight, t.clientHeight].map(Math.round).join('/')).slice(-8);
+  }, true);
   setInterval(function () {
     var el = document.activeElement, list = ${shown('remote-message-list')};
     new WebSocket('ws://127.0.0.1:${REPORT_PORT}/${turn}?' + encodeURIComponent([
       '窗口 ' + innerWidth + 'x' + innerHeight, '可视高 ' + Math.round(visualViewport.height), '页面焦点 ' + document.hasFocus(),
-      '焦点在 ' + (el && (el.dataset.testid || el.tagName)), '离底 ' + (list ? Math.round(list.scrollHeight - list.scrollTop - list.clientHeight) : '-')
+      '焦点在 ' + (el && (el.dataset.testid || el.tagName)), '离底 ' + (list ? Math.round(list.scrollHeight - list.scrollTop - list.clientHeight) : '-'),
+      '滚动 ' + scrolls.join(' ')
     ].join('，')));
   }, 3000);
 })();`
@@ -227,7 +233,8 @@ async function shootDevice([type, prefix, landscape], app, out, pairLink, missin
     await launch(theme('dark') + chat, turnShown)
     await shoot('5-app-dark', 'dark')
     // 截图按竖屏的像素方向存，看的时候要自己转 90 度
-    await launch(theme('system') + chat, `${turnShown} && innerWidth > innerHeight`, { SIMCTL_CHILD_INKSTONE_DEMO_LANDSCAPE: '1' })
+    const atEnd = `(function (el) { return el.scrollHeight - el.scrollTop - el.clientHeight < 2; })(${shown('remote-message-list')})`
+    await launch(theme('system') + chat, `${turnShown} && innerWidth > innerHeight && ${atEnd}`, { SIMCTL_CHILD_INKSTONE_DEMO_LANDSCAPE: '1' })
     await shoot('6-landscape')
   }
   await simctl('shutdown', id)
