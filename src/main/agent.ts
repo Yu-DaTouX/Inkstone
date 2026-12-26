@@ -4379,24 +4379,26 @@ export class AgentController extends EventEmitter {
     const rpc = this.rpc
     const before = this.state
     if (!rpc || !before?.sessionId) return { ok: false, error: pick('pi 尚未就绪', 'pi is not ready') }
-    const sessionId = before.sessionId
+    const current = this.sessionReadCurrent()
     const previous = before.pendingModelChange ?? { previousModel: before.model, previousThinkingLevel: before.thinkingLevel }
     const apply = async (): Promise<{ ok: boolean; error?: string }> => {
-      if (this.rpc !== rpc || this.state?.sessionId !== sessionId) return { ok: false, error: pick('会话已切换，设置已取消', 'Session changed; settings change cancelled') }
+      if (!current()) return { ok: false, error: GENERATION_MISMATCH_ERROR }
       try {
         if (change.provider && change.modelId) {
           const res = await rpc.command('set_model', { provider: change.provider, modelId: change.modelId })
+          if (!current()) return { ok: false, error: GENERATION_MISMATCH_ERROR }
           if (!res.success) return { ok: false, error: res.error }
         }
         if (change.thinkingLevel) {
           const res = await rpc.command('set_thinking_level', { level: change.thinkingLevel })
+          if (!current()) return { ok: false, error: GENERATION_MISMATCH_ERROR }
           if (!res.success) return { ok: false, error: res.error }
         }
       } catch (error) {
         return { ok: false, error: error instanceof Error ? error.message : String(error) }
       }
       // 只有模型循环在跑时才会有 turn_start / agent_end 来清提示；单独的 ! 命令或手动压缩不标记。
-      if (this.agentRunning && this.state?.sessionId === sessionId) {
+      if (this.agentRunning && this.state) {
         this.state = { ...this.state, pendingModelChange: previous }
         this.push({ ch: 'state', payload: this.state })
       }
@@ -4413,6 +4415,7 @@ export class AgentController extends EventEmitter {
         }).catch((error: unknown) => ({ ok: false, error: error instanceof Error ? error.message : String(error) }))
       : await apply()
     if (!result.ok) return { ok: false, error: result.error }
+    if (!current()) return { ok: false, error: GENERATION_MISMATCH_ERROR }
     await this.refreshStateWithThinkingLevels()
     void this.refreshStats()
     return { ok: true }
@@ -4558,12 +4561,15 @@ export class AgentController extends EventEmitter {
   private async cycleModelNow(dir: 1 | -1): Promise<{ ok: boolean; error?: string; to?: string }> {
     if (!this.rpc) return { ok: false, error: pick('pi 尚未就绪', 'pi is not ready') }
     if (this.executionActive()) return this.cycleModelWhileRunning(dir)
+    const current = this.sessionReadCurrent()
     const steps = dir === 1 ? 1 : (await this.nativeCycleLength()) - 1
+    if (!current()) return { ok: false, error: GENERATION_MISMATCH_ERROR }
     if (steps < 1) return { ok: false, error: pick('只有一个可用模型', 'Only one model is available') }
     this.autoContinue.invalidate()
     let landed: { name?: string; id?: string } | undefined
     for (let i = 0; i < steps; i += 1) {
       const res = await this.requireRpc().command<{ model?: { name?: string; id?: string } } | null>('cycle_model')
+      if (!current()) return { ok: false, error: GENERATION_MISMATCH_ERROR }
       if (!res.success) return { ok: false, error: res.error }
       if (!res.data?.model) return { ok: false, error: pick('只有一个可用模型', 'Only one model is available') }
       landed = res.data.model
@@ -4574,8 +4580,11 @@ export class AgentController extends EventEmitter {
   }
 
   private async cycleModelWhileRunning(dir: 1 | -1): Promise<{ ok: boolean; error?: string; to?: string }> {
+    const current = this.sessionReadCurrent()
     const models = await this.listModels()
+    if (!current()) return { ok: false, error: GENERATION_MISMATCH_ERROR }
     const scoped = this.nativeRuntime ? (await this.nativeRuntime.getScopedModels()).scopedModels : []
+    if (!current()) return { ok: false, error: GENERATION_MISMATCH_ERROR }
     const available = new Map(models.map(model => [`${model.provider}/${model.id}`, model]))
     const cycle = scoped.length
       ? scoped.flatMap(item => {

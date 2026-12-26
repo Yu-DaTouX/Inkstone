@@ -124,6 +124,39 @@ await runSuite(import.meta.url, async (ok, _compile, { tempDir, withEnv, compile
       ok(r6.ok && c6.ctl.messages[0]?.text === '新历史' && channels(c6.pushed, 'sync').length + channels(c6.pushed, 'sync-delta').length > 0, 'hydrate 归属不变正常提交与推送')
     }
     {
+      const outcomes = []
+      for (const mode of ['list', 'running', 'between', 'thinking']) {
+        const entered = deferred(), resume = deferred()
+        const calls = []
+        const models = ['a', 'b', 'c'].map(id => ({ id, provider: 'fixture', name: id }))
+        const pause = async () => { entered.release(); await resume.promise }
+        const { ctl } = makeCtl({ commands: {
+          get_available_models: async () => {
+            if (mode === 'list' || mode === 'running') await pause()
+            return { success: true, data: { models } }
+          },
+          cycle_model: async () => {
+            calls.push('cycle')
+            if (mode === 'between') await pause()
+            return { success: true, data: { model: models[1] } }
+          },
+          set_model: async () => { calls.push('model'); await pause(); return { success: true } },
+          set_thinking_level: async () => { calls.push('thinking'); return { success: true } }
+        } })
+        ctl.agentRunning = mode === 'running' || mode === 'thinking'
+        ctl.state.model = models[0]
+        ctl.nativeRuntime = { getScopedModels: async () => ({ scopedModels: models.map(m => ({ key: 'fixture/' + m.id, thinkingLevel: 'high' })) }) }
+        ctl.refreshStateWithThinkingLevels = ctl.refreshStats = async () => {}
+        const change = ctl.cycleModelBack()
+        await entered.promise
+        ctl.capabilityOpts.runnerGeneration++
+        if (mode !== 'between') ctl.state = stateData({ sessionId: 'next', model: models[0] })
+        resume.release()
+        outcomes.push([(await change).ok, calls])
+      }
+      assert.deepEqual(outcomes, [[false, []], [false, []], [false, ['cycle']], [false, ['model']]], '切换会话或代次后不继续循环模型或补写思考档')
+    }
+    {
       for (const mode of ['gen', 'rpc']) {
         const g = deferred()
         const { ctl, pushed } = makeCtl({ commands: { get_state: async () => { await g.promise; return { success: true, data: stateData({ sessionName: '旧' }) } } } })
