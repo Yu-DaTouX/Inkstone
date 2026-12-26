@@ -86,6 +86,10 @@ const MODIFIER_KEYS: { bit: number; key: string; code: string; windowsVirtualKey
   { bit: MODIFIER_BITS.Shift, key: 'Shift', code: 'ShiftLeft', windowsVirtualKeyCode: 16, location: 1 }
 ]
 
+// 这些标点的字符码与 Windows 导航、编辑等虚拟键冲突；文本仍取原字符。
+const SHIFTED_KEYS: Record<string, string> = {
+  '!': '1', '"': "'", '#': '3', '$': '4', '%': '5', '&': '7', '(': '9', ')': '0', '*': '8', '+': '=', '?': '/'
+}
 const PRINTABLE_CODE_RE = /^[A-Za-z0-9]$/
 const NON_TEXT_MODIFIERS = MODIFIER_BITS.Alt | MODIFIER_BITS.Control | MODIFIER_BITS.Meta
 const INPUT_EVENT_DELAY_MS = 25
@@ -94,6 +98,8 @@ export function keyDefinition(key: string): KeySpec {
   const special = KEYS[key]
   if (special) return special
   if (key.length !== 1) return { vk: 0, key, code: key, text: '' }
+  const base = SHIFTED_KEYS[key]
+  if (base) return { ...keyDefinition(base), key, text: key }
   const vk = key.toUpperCase().codePointAt(0) ?? 0
   const code = PRINTABLE_CODE_RE.test(key) ? `${/[0-9]/.test(key) ? 'Digit' : 'Key'}${key.toUpperCase()}` : key
   return { vk, key, code, text: key }
