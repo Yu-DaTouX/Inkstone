@@ -24,7 +24,12 @@ export function BrowserSiteAskDialog(): ReactElement | null {
   useEffect(
     () =>
       subscribePush('browser-site-ask', (msg) => {
-        setAsks((prev) => (prev.some((item) => item.id === msg.payload.id) ? prev : [...prev, msg.payload]))
+        const request = msg.payload
+        if ('expired' in request) {
+          setAsks((prev) => prev.filter((item) => item.id !== request.id))
+          return
+        }
+        setAsks((prev) => (prev.some((item) => item.id === request.id) ? prev : [...prev, request]))
       }),
     []
   )

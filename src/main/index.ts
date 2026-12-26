@@ -723,7 +723,10 @@ function askBrowserSiteApproval(origin: string, url: string): Promise<boolean> {
       clearTimeout(timer)
       resolve(allowed)
     }
-    const timer = setTimeout(() => settle(false), 120_000)
+    const timer = setTimeout(() => {
+      settle(false)
+      push({ ch: 'browser-site-ask', payload: { id, expired: true } })
+    }, 120_000)
     browserSiteAsks.set(id, settle)
     push({ ch: 'browser-site-ask', payload: { id, origin, url } })
   })

@@ -1178,7 +1178,7 @@ export interface SessionSyncDelta {
 }
 
 export type MainPushBody =
-  | { ch: 'browser-site-ask'; payload: { id: string; origin: string; url: string } }
+  | { ch: 'browser-site-ask'; payload: { id: string; origin: string; url: string } | { id: string; expired: true } }
   | { ch: 'sync'; payload: UIMessage[] }
   | { ch: 'sync-delta'; payload: SessionSyncDelta }
   | { ch: 'msg-add'; payload: UIMessage }
