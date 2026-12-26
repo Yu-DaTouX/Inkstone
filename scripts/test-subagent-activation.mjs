@@ -6,6 +6,41 @@ import assert from 'node:assert/strict'
 
 await runSuite(import.meta.url, async (ok, compile, { tempDir }) => {
   const { SubagentController } = await compile('src/main/subagents.ts')
+  const startup = []
+  for (const mode of ['failure', 'throw', 'success']) {
+    const root = await tempDir('inkstone-sub-launch-')
+    const factory = recordingRpcFactory(), gate = deferred(), entered = deferred()
+    const ctrl = new SubagentController({ cwd: root, archiveDir: root, parentSessionId: 'parent',
+      prepare: async (rootCwd, id, isolation) => ({ isolation, rootCwd, cwd: rootCwd }),
+      createRpc(opts) {
+        const rpc = factory.createRpc(opts), command = rpc.command
+        if (factory.created.length === 1) rpc.command = async (type, ...args) => {
+          if (type !== 'prompt') return command(type, ...args)
+          entered.release()
+          await gate.promise
+          if (mode === 'throw') throw new Error('old process closed')
+          return { success: mode === 'success' }
+        }
+        return rpc
+      }, onChange() {}, onFinished() {} })
+    try {
+      const launch = ctrl.start('old', undefined, 'controlled-cwd')
+      await entered.promise
+      const [id] = ctrl.runs.keys()
+      const session = join(root, 'sessions', id)
+      await mkdir(session, { recursive: true })
+      await writeFile(join(session, 'a.jsonl'), '{}\\n')
+      await ctrl.stop(id)
+      const next = await ctrl.send(id, 'new', 'steer', { from: 'user' })
+      assert.ok(next.ok, next.error)
+      gate.release()
+      startup.push([(await launch).ok, ctrl.get(id).status])
+    } finally {
+      gate.release()
+      await ctrl.stopAll()
+    }
+  }
+  assert.deepEqual(startup, Array.from({ length: 3 }, () => [false, 'running']), '首轮迟到的成功或失败回执都不得落到续派任务')
   const results = []
   const modes = ['send', 'queued', 'resume', 'drain', 'wrap']
   for (const mode of modes) {

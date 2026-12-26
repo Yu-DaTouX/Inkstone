@@ -1194,14 +1194,17 @@ export class SubagentController {
 
     this.runs.set(id, run)
     releasePreparing()
+    const activation = run.activation
+    const current = () => this.runs.get(id) === run && run.rpc === rpc && run.activation === activation
     await this.writeMetadata(run)
+    if (!current()) return this.startupAbort(run)
     this.emit(run)
 
     try {
-      if (run.status !== 'starting') return this.startupAbort(run)
+      if (!current() || run.status !== 'starting') return this.startupAbort(run)
       rpc.spawn()
       const ready = await this.waitReady(rpc, 20_000)
-      if (run.status !== 'starting') return this.startupAbort(run)
+      if (!current() || run.status !== 'starting') return this.startupAbort(run)
       if (!ready.ok) {
         await this.fail(id, pick('子 Agent启动超时', 'Subagent startup timed out'), 'startup')
         return { ok: false, error: this.runs.get(id)?.error ?? pick('子 Agent启动超时', 'Subagent startup timed out') }
@@ -1213,9 +1216,9 @@ export class SubagentController {
       }
       if (model && ready.model) {
         const expectedApi = await ctx.resolveModelApi?.(ready.model, { sessionId: ctx.parentSessionId, runId: ctx.parentRunId })
-        if (run.status !== 'starting') return this.startupAbort(run)
+        if (!current() || run.status !== 'starting') return this.startupAbort(run)
         const selectionError = await confirmRegisteredModel(rpc, ready.model, { readOnly: isolation === 'controlled-cwd', expectedApi })
-        if (run.status !== 'starting') return this.startupAbort(run)
+        if (!current() || run.status !== 'starting') return this.startupAbort(run)
         if (selectionError) {
           await this.fail(id, selectionError, 'startup')
           return { ok: false, error: selectionError }
@@ -1231,12 +1234,13 @@ export class SubagentController {
       run.status = 'running'
       run.latestActivity = pick('已启动', 'Started')
       await this.writeMetadata(run)
-      if (run.status !== 'running') return this.startupAbort(run)
+      if (!current() || run.status !== 'running') return this.startupAbort(run)
       if (invalidated()) { await this.fail(id, pick('派发已取消', 'Delegation was cancelled'), 'startup'); return this.startupAbort(run) }
       this.emit(run)
 
       this.noteQuotaAccount(run)
       const res = await rpc.command('prompt', { message: fork?.sideQuestion ? sideQuestionPrompt(text) : fork ? forkPrompt(briefPrompt(brief, text)) : briefPrompt(brief, text) })
+      if (!current() || this.runs.get(id)?.status === 'cancelled') return this.startupAbort(run)
       if (!res.success) {
         await this.fail(id, res.error ?? pick('启动任务失败', 'Could not start the task'))
         return { ok: false, error: res.error ?? pick('启动任务失败', 'Could not start the task') }
@@ -1244,6 +1248,7 @@ export class SubagentController {
       return { ok: true, run: this.snapshot(run) }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
+      if (!current()) return this.startupAbort(run)
       const realReason = run.status === 'error' && run.endReason === 'exited' ? run.error : undefined
       if (!realReason) await this.fail(id, message)
       return { ok: false, error: realReason ?? message }
