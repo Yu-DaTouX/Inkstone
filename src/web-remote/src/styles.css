@@ -30,6 +30,9 @@
     -webkit-font-smoothing: antialiased;
     overflow: hidden;
     overscroll-behavior: none;
+    /* iPhone 横屏会自己把代码块的字放大近一倍 */
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
   }
 
   button, input, textarea, select {
