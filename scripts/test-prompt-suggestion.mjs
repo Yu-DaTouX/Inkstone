@@ -39,7 +39,18 @@ ok(finalReply([{ role: 'user' }, reply('\u505a\u5b8c\u4e86')]) === '\u505a\u5b8c
 ok(finalReply([reply('x', 'error')]) === '' && finalReply([reply('x', 'aborted')]) === '', '\u51fa\u9519\u6216\u4e2d\u6b62\u7684\u4e00\u8f6e\u4e0d\u9884\u6d4b')
 ok(finalReply([reply('x', 'stop', [{ type: 'toolCall' }])]) === '', '\u5e26\u5de5\u5177\u8c03\u7528\u7684\u4e0d\u7b97\u6700\u7ec8\u56de\u590d')
 ok(suggestionInstruction('\u56de\u590d\u6b63\u6587').includes(SUGGESTION_MARKER) && suggestionInstruction('\u56de\u590d\u6b63\u6587').includes('<assistant-reply>\n\u56de\u590d\u6b63\u6587'), '\u6307\u4ee4\u5e26\u6807\u8bb0\u548c\u672c\u8f6e\u56de\u590d')
-ok(suggestionInstruction('a'.repeat(5000)).includes('a'.repeat(4000)) && !suggestionInstruction('a'.repeat(5000)).includes('a'.repeat(4001)), '\u56de\u590d\u53ea\u5e26\u6700\u540e 4000 \u5b57')
+{
+  const excerpt = reply => suggestionInstruction(reply).split('<assistant-reply>\n')[1].split('\n</assistant-reply>')[0]
+  const full = '开头' + '甲'.repeat(3996) + '结论'
+  ok(excerpt(full) === full, '4000 字以内完整保留原回答')
+  const start = '应用仍然无法启动。'
+  const end = '改动已保存，尚未在桌面版验证。'
+  const long = excerpt(start + '甲'.repeat(3000) + '中间的细节' + '乙'.repeat(3000) + end)
+  ok(long.startsWith(start) && long.endsWith(end) && long.length <= 4000 && !long.includes('中间的细节') && long.includes('middle omitted'), '长回复同时保留结果和未满足的需求，省略处不拼接原句')
+  ok([0, 1].every(offset => excerpt('甲'.repeat(offset) + '🧑'.repeat(3000) + '乙'.repeat(offset)).isWellFormed()), '首尾截取不会留下半个代理对')
+  const instruction = suggestionInstruction('只做了排查。', [{ phrase: '发布吧', count: 9 }])
+  ok(instruction.indexOf('发布吧') > 0 && instruction.indexOf('发布吧') < instruction.indexOf('A prediction is never authorization'), '历史短句放在预测规则之前，不能在末尾覆盖任务约束')
+}
 
 {
   const update = effort => ({ type: 'configuration_update', reasoning: { effort } })
@@ -463,14 +474,15 @@ try {
     await settle()
     ok(h.statuses.at(-1)?.[1] === '保持现状', '同侧的标签和解释不能拆成两个不同选择')
   }
-  for (const [source, expected] of [['保存为 `JPEG` 还是 `PNG`？', true], ['保存为 `JPEG` 还是 `PNG`？\n保存为 **JPEG** 还是 **PNG**？', false]]) {
+  const question = '保存为 `JPEG` 还是 `PNG`？'
+  for (const [source, expected] of [[question, true], [question + '\n' + '甲'.repeat(5000), true], [question + '\n保存为 **JPEG** 还是 **PNG**？', false]]) {
     const raw = `保存 PNG | 60\n${JSON.stringify({ choices: ['保存 JPEG', '保存 PNG'], quote: '保存为 JPEG 还是 PNG？', target: null })}`
     const h = harness({ completeImpl: () => ({ stopReason: 'stop', content: [{ type: 'text', text: raw }] }) })
     h.request()
     h.end(source)
     await settle()
     const result = ui.replyPair(h.statuses.at(-1)?.[1], source)
-    ok(expected ? result?.quote === source : !result, '省略 Markdown 的整句引用只接受唯一匹配')
+    ok(expected ? result?.quote === question : !result, '省略 Markdown 的整句引用只接受唯一匹配，长回复开头的问题也能定位')
   }
   ok(ui.PROMPT_SUGGESTION_STATUS_KEY === SUGGESTION_STATUS_KEY, '\u8f93\u5165\u6846\u548c\u6269\u5c55\u7528\u540c\u4e00\u4e2a\u72b6\u6001\u952e')
   const view = { suggestion: '\u63d0\u4ea4\u5427', dismissed: null, enabled: true, running: false, answering: false, value: '', attachmentCount: 0 }

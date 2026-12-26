@@ -111,7 +111,7 @@ for (const [api, id, payload] of providers) {
   assert.equal(calls.length, 1)
   const predictionPayload = JSON.stringify(calls[0].payload)
   assert.match(predictionPayload, /合入主线吧/)
-  const instruction = suggestionInstruction(assistant.content[0].text)
+  const instruction = suggestionInstruction(assistant.content[0].text, [{ phrase: '合入主线吧', count: 3 }])
   assert.ok(predictionPayload.includes(JSON.stringify(instruction).slice(1, -1)), `${api}: 预测请求应带完整回复和决策规则`)
   assert.match(predictionPayload, /A prediction is never authorization/)
   assert.ok(!JSON.stringify(payload).includes(SUGGESTION_MARKER), '原请求不携带预测指令')
