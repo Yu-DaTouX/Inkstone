@@ -3,6 +3,7 @@
 // 只要假电脑：node scripts/ios-screenshots.mjs --host（打印能粘进 App 的配对码后常驻）
 import { execFile, spawn } from 'node:child_process'
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -10,6 +11,7 @@ import { promisify } from 'node:util'
 import { build } from 'esbuild'
 
 const PORT = 37871
+const REPORT_PORT = 37872
 const BUNDLE_ID = 'com.yudatoux.yan.mobile'
 // 每行一台：型号、文件名前缀、是否截横屏。带主屏键的 SE 是最矮的一档
 const DEVICES = [['iPhone 17', 'iphone', true], ['iPhone SE (3rd generation)', 'se', false], ['iPad mini (A17 Pro)', 'ipad', false]]
@@ -85,9 +87,39 @@ export { generateKeyPair, toB64u } from './src/main/relay-bridge/crypto'`,
 const run = promisify(execFile)
 const simctl = async (...args) => (await run('xcrun', ['simctl', ...args], { maxBuffer: 1 << 26 })).stdout
 const goto = (url) => `history.replaceState(null, '', ${JSON.stringify(url)});`
-const whenShown = (testId, action) => `var timer = setInterval(function () { var el = document.querySelector('[data-testid="${testId}"]'); if (el) { clearInterval(timer); ${action} } }, 300);`
+const shown = (testId) => `document.querySelector('[data-testid="${testId}"]')`
+const whenShown = (testId, action) => `var timer = setInterval(function () { var el = ${shown(testId)}; if (el) { clearInterval(timer); ${action} } }, 300);`
 
-async function shootDevice([type, prefix, landscape], app, out, pairLink) {
+// 托管机器快慢能差十倍，不按时间猜：页面画好了自己连一下这个端口报信，路径是「第几次启动/深浅色」。
+// 用 WebSocket 是因为配对已经证明它在 App 里连得通；握手不用完成
+const reports = new Set()
+function listenReports() {
+  const server = createServer((_req, res) => res.end())
+  server.on('upgrade', (req, socket) => { reports.add(req.url); socket.destroy() })
+  return new Promise((done) => server.listen(REPORT_PORT, '127.0.0.1', done))
+}
+// 不在前台的页面不跑动画帧，等到两帧说明画面真的出来了
+const reportWhen = (turn, condition) => `(function () {
+  var said = '';
+  setInterval(function () {
+    if (!(${condition})) return;
+    var mode = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    if (mode === said) return;
+    said = mode;
+    requestAnimationFrame(function () { requestAnimationFrame(function () { new WebSocket('ws://127.0.0.1:${REPORT_PORT}/${turn}/' + mode); }); });
+  }, 300);
+})();`
+async function reported(turn, mode, limit) {
+  const start = Date.now()
+  while (!reports.has(`/${turn}/${mode}`)) {
+    if (Date.now() - start > limit) return false
+    await sleep(200)
+  }
+  return true
+}
+let turn = 0
+
+async function shootDevice([type, prefix, landscape], app, out, pairLink, missing) {
   const list = JSON.parse(await simctl('list', 'devices', 'available', '-j')).devices
   // 同一型号可能装了几个系统版本，取最新的 iOS
   const runtime = Object.keys(list).filter((key) => key.includes('.iOS-') && list[key].some((d) => d.name === type))
@@ -99,60 +131,74 @@ async function shootDevice([type, prefix, landscape], app, out, pairLink) {
   await simctl('status_bar', id, 'override', '--time', '9:41', '--batteryState', 'charged', '--batteryLevel', '100')
   await simctl('install', id, app)
 
-  const shoot = (name) => simctl('io', id, 'screenshot', join(out, `${prefix}-${name}.png`))
+  let launchedAt = 0
+  // 没等到也照样截一张，方便看停在哪
+  const shoot = async (name, mode = 'light') => {
+    const ready = await reported(turn, mode, 150_000)
+    console.log(`${prefix}-${name}`, ready ? '画好' : '没等到', `${Math.round((Date.now() - launchedAt) / 1000)}s`)
+    if (!ready) missing.push(`${prefix}-${name}`)
+    await sleep(3_000)
+    await simctl('io', id, 'screenshot', join(out, `${prefix}-${name}.png`))
+  }
   const look = async (name) => {
     for (const mode of ['light', 'dark']) {
       await simctl('ui', id, 'appearance', mode)
-      await sleep(3_000)
-      await shoot(`${name}-${mode}`)
+      await shoot(`${name}-${mode}`, mode)
     }
     await simctl('ui', id, 'appearance', 'light')
   }
-  const launch = async (script, extra = {}) => {
-    const env = { ...process.env, SIMCTL_CHILD_INKSTONE_DEMO_SCRIPT: script, ...extra }
+  const launch = async (script, condition, extra = {}) => {
+    const env = { ...process.env, SIMCTL_CHILD_INKSTONE_DEMO_SCRIPT: script + reportWhen(++turn, condition), ...extra }
+    launchedAt = Date.now()
     await run('xcrun', ['simctl', 'launch', '--terminate-running-process', id, BUNDLE_ID], { env })
-    await sleep(12_000)
   }
 
   // 冷启动录像：看启动画面到首屏之间闪不闪
-  const video = spawn('xcrun', ['simctl', 'io', id, 'recordVideo', '--codec=h264', join(out, `${prefix}-0-launch.mp4`)], { stdio: 'ignore' })
-  await sleep(3_000)
-  await launch('')
+  const pairPage = shown('remote-pair-submit')
+  const video = spawn('xcrun', ['simctl', 'io', id, 'recordVideo', '--codec=h264', join(out, `${prefix}-0-launch.mp4`)], { stdio: ['ignore', 'pipe', 'pipe'] })
   const saved = new Promise((done) => video.once('exit', done))
+  // 打出 Recording started 才真正开录
+  await Promise.race([new Promise((done) => [video.stdout, video.stderr].forEach((pipe) => pipe.on('data', (text) => String(text).includes('started') && done()))), saved, sleep(60_000)])
+  await launch('', pairPage)
+  await reported(turn, 'light', 150_000)
+  await sleep(2_000)
   video.kill('SIGINT')
-  await Promise.race([saved, sleep(30_000)])
+  await Promise.race([saved, sleep(60_000)])
 
   await look('1-pair')
-  await launch(goto('/' + pairLink()) + whenShown('remote-pair-confirm', 'el.click();'))
+  // 宽屏没有单独的首页，直接就是侧栏加会话
+  const turnShown = shown('remote-turn-meta')
+  await launch(goto('/' + pairLink()) + whenShown('remote-pair-confirm', 'el.click();'), `${shown('remote-home-row')} || ${turnShown}`)
   await look('2-home')
   const chat = goto('/?session=s-1')
-  await launch(chat)
+  await launch(chat, turnShown)
   await look('3-chat')
-  await launch(chat + whenShown('remote-composer-input', 'el.focus();'))
+  await launch(chat + whenShown('remote-composer-input', 'el.focus();'), `${turnShown} && innerHeight < screen.height * .8`)
   await shoot('4-keyboard')
   if (landscape) {
     // 系统浅色、App 里选深色：状态栏文字要变白
     const theme = (pref) => `localStorage.setItem('inkstone.remote.theme', '${pref}');`
-    await launch(theme('dark') + chat)
-    await shoot('5-app-dark')
+    await launch(theme('dark') + chat, turnShown)
+    await shoot('5-app-dark', 'dark')
     // 截图按竖屏的像素方向存，看的时候要自己转 90 度
-    await launch(theme('system') + chat, { SIMCTL_CHILD_INKSTONE_DEMO_LANDSCAPE: '1' })
+    await launch(theme('system') + chat, `${turnShown} && innerWidth > innerHeight`, { SIMCTL_CHILD_INKSTONE_DEMO_LANDSCAPE: '1' })
     await shoot('6-landscape')
   }
   await simctl('shutdown', id)
 }
 
 const [app, out] = process.argv.slice(2)
-const pairLink = await startHost()
 if (app === '--host') {
-  console.log(pairLink())
+  console.log((await startHost())())
 } else {
   if (!app || !out) throw new Error('用法：node scripts/ios-screenshots.mjs <App.app> <输出目录>')
   await mkdir(out, { recursive: true })
+  const pairLink = await startHost()
+  await listenReports()
   // 不关掉硬件键盘，软键盘不会弹出来
   await run('defaults', ['write', 'com.apple.iphonesimulator', 'ConnectHardwareKeyboard', '-bool', 'false'])
-  const failed = []
-  for (const device of DEVICES) await shootDevice(device, app, out, pairLink).catch((error) => { failed.push(device[0]); console.error(device[0], error) })
-  await writeFile(join(out, '说明.txt'), `假数据截图，生成于 ${new Date(now).toISOString()}${failed.length ? `\n没截全：${failed.join('、')}` : ''}\n`)
-  process.exit(failed.length ? 1 : 0)
+  const missing = []
+  for (const device of DEVICES) await shootDevice(device, app, out, pairLink, missing).catch((error) => { missing.push(device[0]); console.error(device[0], error) })
+  await writeFile(join(out, '说明.txt'), `假数据截图，生成于 ${new Date(now).toISOString()}${missing.length ? `\n没拍到想要的画面：${missing.join('、')}` : ''}\n`)
+  process.exit(missing.length ? 1 : 0)
 }

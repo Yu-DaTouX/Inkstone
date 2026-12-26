@@ -118,7 +118,7 @@ jobs:
 
       - name: Take screenshots
         if: matrix.kind == 'screenshots'
-        timeout-minutes: 35
+        timeout-minutes: 45
         run: node scripts/ios-screenshots.mjs "$RUNNER_TEMP/dd/Build/Products/Release-iphonesimulator/App.app" "$RUNNER_TEMP/shots"
 
       - uses: actions/upload-artifact@v7
