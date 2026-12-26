@@ -21,13 +21,23 @@ import com.yudatoux.yan.mobile.core.SearchHit
 import com.yudatoux.yan.mobile.core.SessionItem
 import kotlinx.coroutines.delay
 
+internal class SessionSearch {
+    var query by mutableStateOf("")
+    var hits by mutableStateOf<List<SearchHit>?>(null)
+    var searching by mutableStateOf(false)
+}
+
+@Composable
+internal fun rememberSessionSearch(client: Any?) = remember(client) { SessionSearch() }
+
 @Composable
 fun SessionList(model: AppModel, onOpen: (String) -> Unit, onNew: () -> Unit, onMenu: (SessionItem) -> Unit, onSettings: () -> Unit, onComputers: () -> Unit) {
-    var query by remember { mutableStateOf("") }
-    var hits by remember { mutableStateOf<List<SearchHit>?>(null) }
-    var searching by remember { mutableStateOf(false) }
-    var archived by remember { mutableStateOf(false) }
-    val client = model.client
+    val client = model.client.takeUnless { model.unauthorized }
+    val search = rememberSessionSearch(client)
+    var query by search::query
+    var hits by search::hits
+    var searching by search::searching
+    var archived by remember(client) { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
     LaunchedEffect(query, client) {
         hits = null
