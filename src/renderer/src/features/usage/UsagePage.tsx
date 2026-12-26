@@ -9,6 +9,7 @@ import { useStore } from '../../state/store'
 import { useUiV3 } from '../../state/ui-v3'
 import { refreshGithubAccount, useGithubAccount } from '../../state/github-account'
 import { Avatar, Button, Notice } from '../../ui'
+import { SwitchField } from '../../ui-coss/form-dialogs'
 import { settingsText } from '../settings/settings-text'
 import { peakHourText, usageModelName, type UsageDimension } from '../settings/usage/usage-model'
 import { providerOf, tokenMillions, usageDayRows, usageModelRows } from './usage-page-data'
@@ -75,10 +76,15 @@ export function UsagePage() {
   const [recapOpen, setRecapOpen] = useState(false)
   const closeRecap = useCallback(() => setRecapOpen(false), [])
   const [magpie, setMagpie] = useState<MagpieResult | 'busy'>()
-  const launchMagpie = async () => {
+  const magpieOn = useStore((s) => s.settings?.magpieSync === true)
+  const toggleMagpie = async (on: boolean) => {
     setMagpie('busy')
-    try { setMagpie(await window.yan.launchMagpie()) }
-    catch { setMagpie('failed') }
+    let result: MagpieResult = 'failed'
+    try { result = await window.yan.setMagpieSync(on) } catch { result = 'failed' }
+    // 开没开成以主进程写下的为准
+    const saved = await window.yan.getSettings().catch(() => null)
+    useStore.setState((s) => saved && s.settings ? { settings: { ...s.settings, magpieSync: saved.magpieSync } } : {})
+    setMagpie(result)
   }
   const [range, setRange] = useState<UsageRange>('all')
   // 分享弹窗里的范围只管弹窗，关掉回来主页不变
@@ -203,7 +209,9 @@ export function UsagePage() {
             )}
           </div>
           <div className="usage-page-head">
-            <Button variant="ghost" className="usage-share-open" isDisabled={magpie === 'busy'} onPress={launchMagpie} title={own.magpieHint} data-testid="usage-magpie">{magpie === 'busy' ? own.magpieBusy : own.magpie}</Button>
+            <span title={own.magpieHint}>
+              <SwitchField checked={magpieOn} onChange={(on) => void toggleMagpie(on)} disabled={magpie === 'busy'} testId="usage-magpie">{own.magpie}</SwitchField>
+            </span>
             {renderUsageToggle({ kind: 'range', value: range, label: t('usage.range'), options: rangeOptions, onChange: (value) => setRange(value as UsageRange) })}
             <Button variant="ghost" className="usage-share-open" onPress={() => setRecapOpen(true)} data-testid="usage-recap-open">{recapText(lang).open}</Button>
             <Button variant="ghost" className="usage-share-open" icon={<Upload />} isDisabled={!stats || neverUsed} onPress={() => { setShareRange(range); setShareOpen(true) }} data-testid="usage-share-open">{own.share}</Button>
@@ -212,7 +220,7 @@ export function UsagePage() {
 
       </header>
 
-      {magpie && magpie !== 'busy' ? (
+      {magpie && magpie !== 'busy' && magpie !== 'off' ? (
         <Notice tone={magpie === 'failed' || magpie === 'missing' ? 'fail' : 'info'} data-testid="usage-magpie-status">
           {magpie === 'missing' ? own.magpieMissing : magpie === 'running' ? own.magpieRunning : magpie === 'failed' ? own.magpieFailed : own.magpieStarted}
         </Notice>

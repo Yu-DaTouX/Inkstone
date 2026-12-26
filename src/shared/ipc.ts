@@ -61,7 +61,7 @@ export type { LocalServerInfo, LocalServerSnapshot, LocalServerStopResult } from
 import type { UsageRange, UsageStatsView } from './usage-stats'
 import type { YearLetterRequest, YearLetterResult, YearMaterial, YearRecap } from './year-recap'
 export type UsageStatsResult = UsageStatsView & { userName: string }
-export type MagpieResult = 'started' | 'active' | 'running' | 'missing' | 'failed'
+export type MagpieResult = 'started' | 'active' | 'running' | 'missing' | 'failed' | 'off'
 import type { SearchBackendStatus, SearchApiConfigView, SearchProviderId } from './search'
 import type { TranslateResult } from './translate'
 import type { ImageConfigPatch, ImageConfigView, ImageKeyService } from './image-config'
@@ -742,6 +742,7 @@ export interface AppSettings {
   defaultSessionSpeed?: import('./fast-mode').FastMode
   sessionSpeeds?: import('./fast-mode').SessionSpeeds
   compressArchivedSessions?: boolean
+  magpieSync?: boolean
   thinkingDisplay?: 'summarized' | 'updates'
   translateService?: 'bing' | 'google' | 'model'
   translateTarget?: 'auto' | 'zh-Hans' | 'zh-Hant' | 'en' | 'ja' | 'ko'
@@ -1732,7 +1733,7 @@ export interface YanBridge {
   searchSessions(query: string, limit?: number): Promise<SessionSearchResult>
   sessionTimeClues(days?: number): Promise<import('./time-clues').SessionCluesResult>
   usageStats(range: UsageRange): Promise<UsageStatsResult>
-  launchMagpie(): Promise<MagpieResult>
+  setMagpieSync(on: boolean): Promise<MagpieResult>
   yearRecap(year: number): Promise<YearRecap | null>
   yearMaterial(year: number): Promise<YearMaterial | null>
   writeYearLetter(request: YearLetterRequest): Promise<YearLetterResult>

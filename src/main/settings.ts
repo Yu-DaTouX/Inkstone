@@ -268,6 +268,7 @@ function sanitizeSettings(parsed: Partial<AppSettings>): AppSettings {
   settings.defaultSessionSpeed = savedSpeed(settings.defaultSessionSpeed)
   settings.sessionSpeeds = cleanSessionSpeeds(settings.sessionSpeeds)
   settings.compressArchivedSessions = settings.compressArchivedSessions === false ? false : undefined
+  settings.magpieSync = settings.magpieSync === true ? true : undefined
   settings.thinkingDisplay = settings.thinkingDisplay === 'updates' ? 'updates' : undefined
   settings.translateService = settings.translateService === 'google' || settings.translateService === 'model' ? settings.translateService : undefined
   settings.translateTarget = settings.translateTarget !== 'auto' && isTranslateTarget(settings.translateTarget) ? settings.translateTarget : undefined
@@ -516,6 +517,7 @@ async function applyPatch(patch: Partial<AppSettings>): Promise<AppSettings> {
   next.sessionSpeeds = cleanSessionSpeeds(next.sessionSpeeds)
   next.quotaAutoResume = next.quotaAutoResume === true ? true : undefined
   next.compressArchivedSessions = next.compressArchivedSessions === false ? false : undefined
+  next.magpieSync = next.magpieSync === true ? true : undefined
   next.thinkingDisplay = next.thinkingDisplay === 'updates' ? 'updates' : undefined
   next.translateService = next.translateService === 'google' || next.translateService === 'model' ? next.translateService : undefined
   next.translateTarget = next.translateTarget !== 'auto' && isTranslateTarget(next.translateTarget) ? next.translateTarget : undefined

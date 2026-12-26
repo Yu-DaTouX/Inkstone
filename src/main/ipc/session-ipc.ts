@@ -28,7 +28,7 @@ import { effectiveAutoArchiveDays } from '../../shared/session-archive'
 import { translateText } from '../translate'
 import { archivedCompressionStatus, compressArchivedSessions, COMPRESS_SWEEP_INTERVAL_MS } from '../session-compress'
 import { readUsageStatsOffThread } from '../usage-stats-host'
-import { launchMagpie, startMagpieAutoSync } from '../magpie'
+import { resumeMagpieSync, setMagpieSync } from '../magpie'
 import { deleteSessionChain } from '../session-delete'
 import { closeBrowserForSessions } from '../session-browser-cleanup'
 import { isolationCwdKey } from '../session-isolation'
@@ -103,7 +103,7 @@ export async function selectSessionWithHost(host: SessionHost, target: SelectedS
 export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
   const { handle } = ipc
   handle('yan:usageStats', async (range: 'all' | '30d' | '7d') => readUsageStatsOffThread(range))
-  handle('yan:launchMagpie', launchMagpie)
+  handle('yan:setMagpieSync', (on: boolean) => setMagpieSync(on === true))
   handle('yan:yearRecap', async (year) => yearRecap(Number(year)))
   handle('yan:yearMaterial', async (year) => {
     const settings = await getSettings()
@@ -445,7 +445,7 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
     timer.unref?.()
   }
   scheduleCompressionSweep()
-  startMagpieAutoSync()
+  void resumeMagpieSync().catch(() => console.warn('Magpie session sync failed'))
   handle('yan:archivedCompression', async (run: boolean) => (run === true ? compressArchivedSessions({ busyFiles: busySessionFiles() }) : archivedCompressionStatus()))
 
   async function setFlags(sessionId: string, flags: { archived?: boolean; pinned?: boolean; snoozedUntil?: number | null; markedUnread?: boolean }): Promise<{ ok: boolean; error?: string }> {

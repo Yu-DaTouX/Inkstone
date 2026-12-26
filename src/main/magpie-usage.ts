@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { copyFile, link, lstat, mkdir, readFile, readdir, rename, stat, unlink, utimes } from 'node:fs/promises'
+import { copyFile, link, lstat, mkdir, readFile, readdir, rename, rmdir, stat, unlink, utimes } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { atomicWriteFile } from './atomic-write'
 
@@ -105,6 +105,25 @@ async function mirrorFile(src: string, target: string, mtime: Date): Promise<'li
   }
 }
 
+async function readIndex(out: string): Promise<Record<string, string> | null> {
+  try {
+    const value: unknown = JSON.parse(await readFile(join(out, 'index.json'), 'utf8'))
+    return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, string> : null
+  } catch { return null }
+}
+
+// Undo a sync: drop only the files the index says we put there. Unlinking a
+// hardlink leaves the original session untouched.
+export async function removeMagpieUsage(out: string): Promise<void> {
+  const listed = await readIndex(out)
+  if (!listed || (await lstat(out)).isSymbolicLink()) return
+  for (const name of Object.keys(listed)) {
+    if (basename(name) === name && name.endsWith('.jsonl')) await safeUnlink(join(out, name))
+  }
+  await safeUnlink(join(out, 'index.json'))
+  await rmdir(out).catch(() => {})
+}
+
 export async function syncMagpieUsage(roots: string[], out: string, options: MagpieSyncOptions = {}): Promise<void> {
   await mkdir(out, { recursive: true })
   if ((await lstat(out)).isSymbolicLink()) throw new Error('Unexpected Magpie cache link')
@@ -115,15 +134,16 @@ export async function syncMagpieUsage(roots: string[], out: string, options: Mag
   const siblings = options.dedupeSiblings ? await collectSiblingSessions(parent, basename(resolve(out))) : null
 
   const index = join(out, 'index.json')
-  const previous = await readFile(index, 'utf8').then(text => JSON.parse(text) as Record<string, string>).catch(() => null)
+  const previous = await readIndex(out)
   const next: Record<string, string> = {}
   const existingEntries = await entries(out)
+  // Users may keep their own Pi sessions in this folder; only files we indexed are ours to delete.
   const stale = new Set<string>()
   for (const e of existingEntries) {
     if (!e.isFile()) continue
     if (e.name.startsWith(TMP_PREFIX)) {
       await safeUnlink(join(out, e.name)).catch(() => {})
-    } else if (e.name.endsWith('.jsonl')) {
+    } else if (e.name.endsWith('.jsonl') && previous && Object.hasOwn(previous, e.name)) {
       stale.add(e.name)
     }
   }
@@ -173,13 +193,19 @@ export async function syncMagpieUsage(roots: string[], out: string, options: Mag
         const mode = await mirrorFile(path, target, new Date(Number(srcStat.mtimeMs)))
         next[targetName] = mode === 'linked' ? 'link' : `copy:${version}`
       } catch (error) {
-        if ((error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') continue
-        throw error
+        if ((error as NodeJS.ErrnoException | undefined)?.code !== 'ENOENT') throw error
+        if (previous && Object.hasOwn(previous, targetName)) stale.add(targetName)
       }
     }
   }
 
-  for (const root of roots) await scan(root, 1)
+  try {
+    for (const root of roots) await scan(root, 1)
+  } catch (error) {
+    // Keep already mirrored files on record so they can still be cleaned up later.
+    await atomicWriteFile(index, JSON.stringify({ ...previous, ...next }), { mode: 0o600, strictReplace: true }).catch(() => {})
+    throw error
+  }
   for (const name of stale) await safeUnlink(join(out, name))
   const encoded = JSON.stringify(next)
   if (encoded !== JSON.stringify(previous)) await atomicWriteFile(index, encoded, { mode: 0o600, strictReplace: true })

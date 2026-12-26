@@ -5,7 +5,7 @@ import { runSuite } from './lib/test-suite.mjs'
 import { withTestDir } from './lib/test-env.mjs'
 
 await runSuite(import.meta.url, async (ok, compile) => {
-  const { syncMagpieUsage, magpieSessionFileName } = await compile('src/main/magpie-usage.ts')
+  const { syncMagpieUsage, removeMagpieUsage, magpieSessionFileName } = await compile('src/main/magpie-usage.ts')
 
   ok(magpieSessionFileName('2026-12-26T01-00-00Z_uuid-1.jsonl') === '2026-12-26T01-00-00Z_uuid-1.jsonl', '标准 Pi 文件名原样保留，确保 Magpie 会话 ID 对齐')
   ok(magpieSessionFileName('plain.jsonl') === 'inkstone_plain.jsonl', '无下划线文件名自动补前缀以被 Magpie 识别')
@@ -86,6 +86,18 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(updatedFiles.length === 2 && !updatedFiles.includes('2026-12-26T02-00-00Z_bbb.jsonl'), '移除已删除的会话链接')
     const updatedContent = await readFile(join(out, '2026-12-26T01-00-00Z_aaa.jsonl'), 'utf8')
     ok(updatedContent.includes('second turn'), '追加的新回合同步可见')
+
+    const own = join(out, '2026-12-26T09-00-00Z_mine.jsonl')
+    await writeFile(own, mkSession('mine', 'E:\\demo', 'Pi Title', 10))
+    await sync(moved, { dedupeSiblings: true })
+    ok((await listJsonl()).includes('2026-12-26T09-00-00Z_mine.jsonl'), '不删除用户自己放在同一目录的会话')
+    await removeMagpieUsage(out)
+    ok(JSON.stringify(await readdir(out)) === JSON.stringify(['2026-12-26T09-00-00Z_mine.jsonl']), '关闭同步只移除砚放进去的副本')
+    ok((await readFile(join(moved, 'pi-agent', 'sessions', '--E--demo--', '2026-12-26T01-00-00Z_aaa.jsonl'), 'utf8')).includes('second turn'), '移除副本后原会话完好')
+    await removeMagpieUsage(out)
+    await unlink(own)
+    await sync(moved, { dedupeSiblings: true })
+    ok((await listJsonl()).length === 2, '重新开启后恢复同步')
 
     // Passing dirname(out) as a root must not self-loop or wipe unrelated files
     await syncMagpieUsage([piSessions], out, { dedupeSiblings: true })

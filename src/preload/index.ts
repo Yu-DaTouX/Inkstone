@@ -71,7 +71,7 @@ const api: YanBridge = {
     'cycleModel', 'cycleModelBack', 'cycleThinking', 'lastAssistantText', 'piInfo', 'redetectPi',
     'getState', 'agentStatus', 'getMessages', 'getStats', 'cachedTitles', 'manualTitles',
     'setManualTitle', 'regenerateTitle', 'refreshTodos', 'listSessions', 'listAllSessionRefs',
-    'searchSessions', 'sessionTimeClues', 'usageStats', 'launchMagpie', 'yearRecap', 'yearMaterial', 'writeYearLetter', 'cancelYearLetter',
+    'searchSessions', 'sessionTimeClues', 'usageStats', 'setMagpieSync', 'yearRecap', 'yearMaterial', 'writeYearLetter', 'cancelYearLetter',
     'usageRates', 'peekSession', 'authProviders', 'codexLogin', 'codexLoginCancel',
     'oauthAccounts', 'oauthAccountSwitch', 'oauthAccountRemove', 'oauthAccountRename',
     'oauthLogin', 'oauthLoginAnswer', 'oauthLoginCancel', 'setApiKey', 'clearAuth',

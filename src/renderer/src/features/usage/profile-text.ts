@@ -3,12 +3,11 @@ export type ProfileText = typeof zh
 
 const [zh, en] = defineLabels({
   magpie: ['同步到 Magpie', 'Sync to Magpie'],
-  magpieHint: ['将砚的主会话和子 Agent 会话同步到本机 Magpie（Pi 会话目录），查看完整用量与会话详情。', 'Sync Inkstone main and subagent sessions to local Magpie (Pi sessions folder) for full usage and session details.'],
-  magpieBusy: ['正在同步会话…', 'Syncing sessions…'],
-  magpieStarted: ['已同步会话到 Magpie。请在 Magpie 允许读取 Pi 会话，并在用量页刷新查看详情；砚运行期间会自动增量同步，无需从这里重启 Magpie。', 'Sessions synced to Magpie. Allow Pi session reads in Magpie and refresh Usage for details. Inkstone keeps syncing automatically while running—no need to relaunch Magpie from here.'],
-  magpieRunning: ['请从系统托盘完全退出 Magpie，再从这里启动，以便加载砚的用量。', 'Quit Magpie from the system tray, then launch it here to include Inkstone usage.'],
+  magpieHint: ['把完整会话（含子 Agent）同步到本机 ~/.pi/agent/sessions，供 Magpie 查看；其他能读取该目录的程序也能看到。关闭后移除副本，砚里的会话不受影响。', 'Copies full sessions, including subagents, to ~/.pi/agent/sessions on this computer for Magpie. Other programs that can read that folder can see them too. Turning this off removes the copies; your Inkstone sessions are unaffected.'],
+  magpieStarted: ['已同步。请在 Magpie 中允许读取 Pi 会话，再刷新用量页。', 'Synced. Allow Pi session reads in Magpie, then refresh its Usage page.'],
+  magpieRunning: ['请先从系统托盘完全退出 Magpie，再打开这个开关。', 'Quit Magpie from the system tray first, then turn this on.'],
   magpieMissing: ['未在当前用户的默认安装目录找到 Magpie。', 'Magpie was not found in the default per-user installation folder.'],
-  magpieFailed: ['无法整理用量或启动 Magpie，请检查目录权限后重试。', 'Could not prepare usage or launch Magpie. Check folder permissions and try again.'],
+  magpieFailed: ['Magpie 同步设置未完成，请检查目录权限后重试。', 'Could not update Magpie sync. Check folder permissions and try again.'],
   identity: ['身份', 'Identity'],
   localUser: ['本机', 'This computer'],
   systemUser: ['系统账户', 'System account'],
