@@ -10,6 +10,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CoreTest {
+    @Test fun `独立正文和错误不共用回执与复制文本`() {
+        val a = Message("a", "assistant", "first", model = "one")
+        val b = Message("b", "assistant", "second", model = "two")
+        fun ends(vararg messages: Message) = com.yudatoux.yan.mobile.ui.arrange(messages.toList(), false, emptyList())
+            .filterIsInstance<com.yudatoux.yan.mobile.ui.Item.End>()
+        assertEquals(listOf("first", "second"), ends(a, b).map { it.text })
+        assertEquals(listOf("one", "two"), ends(a, b).map { it.model })
+        assertEquals(2, ends(a.copy(text = null, isError = true), b).size)
+        assertEquals(1, ends(a.copy(text = null, thinking = "thinking"), b).size)
+        assertEquals(1, ends(a.copy(role = "toolResult"), b).size)
+    }
+
     @Test fun `同一会话切分支后相同位置的新条目替换旧长消息`() {
         fun message(entry: String, value: String) = AppJson.decodeFromString<Message>(
             """{"id":"m2","entryId":"$entry","text":"$value"}""")
