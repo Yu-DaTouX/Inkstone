@@ -129,7 +129,7 @@ export const SUBAGENT_SUMMARY_MAX = 1200
 const SOURCE_MAX = 12
 const ARTIFACT_MAX = 20
 
-const SOURCE_TOOLS = new Set(['read', 'grep', 'find', 'ls', 'glob', 'web_search', 'fetch', 'browser'])
+const SOURCE_TOOLS = new Set(['read', 'grep', 'find', 'ls', 'glob', 'web_search', 'web_fetch', 'fetch', 'browser'])
 const SOURCE_KEYS = ['path', 'file', 'filePath', 'filepath', 'dir', 'cwd', 'url']
 const WRITE_TOOLS = new Set(['write', 'edit'])
 

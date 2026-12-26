@@ -141,6 +141,8 @@ export function runSubagentBriefTests(ok, mod) {
             text: '看完了。',
             toolCalls: [
               { name: 'fetch', args: { url: 'https://example.com/a' } },
+              { name: 'web_fetch', args: { url: 'https://example.com/b' } },
+              { name: 'web_fetch', args: { url: 'https://example.com/b', action: 'find' } },
               { name: 'grep', args: { pattern: 'TODO' } }
             ]
           }
@@ -150,7 +152,7 @@ export function runSubagentBriefTests(ok, mod) {
       7
     )
     ok(
-      readOnly.artifacts.length === 0 && readOnly.sources.join(',') === 'https://example.com/a',
+      readOnly.artifacts.length === 0 && readOnly.sources.join(',') === 'https://example.com/a,https://example.com/b',
       '只读任务：成果为空、来源仍取位置（搜索词不算）',
       readOnly.sources.join(',')
     )
