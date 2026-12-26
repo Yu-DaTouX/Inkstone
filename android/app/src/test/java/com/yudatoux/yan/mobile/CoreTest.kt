@@ -71,6 +71,8 @@ class CoreTest {
         assertEquals(emptyList<String>(), shown("D:/other/a.txt\n\n内容", out + "D:\\other\\a.txt"))
         assertEquals("内容里写着真实目标也照样显示", listOf(out + "D:/real.txt"), shown("link/a.txt\n\nD:/real.txt", out + "D:/real.txt"))
         assertEquals(listOf(out + "D:/a.txt（删除）"), shown("D:/a.txt", out + "D:/a.txt（删除）"))
+        assertEquals(listOf(out + "D:/a.txt（删除）"), shown("D:/a.txt（删除）", out + "D:/a.txt（删除）"))
+        assertEquals(listOf(out + "D:/a.txt"), shown("D:/a.txt\r其他内容", out + "D:/a.txt"))
         assertEquals(listOf("强推"), shown("git push -f", "强推"))
     }
 
