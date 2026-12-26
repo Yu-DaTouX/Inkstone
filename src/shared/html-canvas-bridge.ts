@@ -154,7 +154,10 @@ function uniqueFor(selector,el){
 }
 function selectorFor(el){
   if(el===document.body)return "body";
-  if(el.id&&uniqueFor("#"+escapeIdent(el.id),el))return "#"+el.id;
+  if(el.id){
+    var byId="#"+escapeIdent(el.id);
+    if(uniqueFor(byId,el))return byId;
+  }
   var tag=el.tagName.toLowerCase();
   var simple=tag+classTokens(el).map(function(token){return "."+escapeIdent(token)}).join("");
   if(uniqueFor(simple,el))return simple;

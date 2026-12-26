@@ -46,6 +46,16 @@ try {
     assert.equal(node.textContent, '实时数据', '改回源码时恢复编辑前的实时文字')
   }
 
+  {
+    const { document } = parseHTML('<html><body><div id="card.title"></div><div id="card" class="title"></div></body></html>')
+    const node = document.getElementById('card.title')
+    const part = bridge.CANVAS_BRIDGE_PARTS.find(value => value.includes('function selectorFor('))
+    const selector = runInNewContext(part.slice(part.indexOf('function escapeIdent('), part.indexOf('function truncate(')) + '\nselectorFor(node)', {
+      document, node, window: { CSS: { escape: value => value.replaceAll('.', '\\.') } }
+    })
+    assert.equal(document.querySelector(selector) === node, true, '唯一性检查与回传选择器一致，含点 ID 不能选到同名类')
+  }
+
   const runtime = bridge.canvasBridgeRuntime()
   const open = `<script ${bridge.HTML_CANVAS_BRIDGE_MARKER}>`
   assert.ok(runtime.startsWith(open) && runtime.endsWith('</script>'), '运行时包在带标记的 script 里')
