@@ -394,17 +394,18 @@ export function TerminalPane({ owner, visible = true, only }: TerminalPaneProps)
   useEffect(
     () =>
       onActivateTerminal((key, id) => {
-        if (key !== ownerRef.current.key || onlyRef.current) return
+        if (key !== ownerRef.current.key || onlyRef.current) return false
         if (detachedRef.current.has(id)) {
           useRightPanel.getState().activate(terminalTabSurface(id).id)
-          return
+          return true
         }
         const tabKey = findTerminalTabKey(tabs, statesRef.current, id)
-        if (!tabKey) return
+        if (!tabKey) return false
         setActive(tabKey)
         focusTerminal(tabKey)
+        return true
       }),
-    [tabs, focusTerminal]
+    [tabs, focusTerminal, owner.key, only, detachedKey]
   )
 
   useEffect(
