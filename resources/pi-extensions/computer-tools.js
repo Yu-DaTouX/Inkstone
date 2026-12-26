@@ -14,7 +14,14 @@ export function computerUseEnabled(env = process.env) {
     const file = env.YAN_MCP_SERVERS_FILE?.trim() || join(dir, 'mcp-servers.json')
     const raw = JSON.parse(readFileSync(file, 'utf8'))
     const list = Array.isArray(raw) ? raw : Array.isArray(raw?.servers) ? raw.servers : []
-    return list.some((server) => server?.id === COMPUTER_USE_SERVER && server.enabled !== false)
+    const projectId = env.YAN_PROJECT_ID
+    return list.some((server) => {
+      if (server?.id !== COMPUTER_USE_SERVER) return false
+      const scope = typeof server.projectScope === 'string' ? server.projectScope.trim() : ''
+      if (scope) return scope === projectId && server.enabled !== false
+      const override = projectId && server.projectEnabled?.[projectId]
+      return typeof override === 'boolean' ? override : server.enabled !== false
+    })
   } catch {
     return false
   }
