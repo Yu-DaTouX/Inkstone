@@ -69,6 +69,8 @@ function fakeModel() {
 }
 
 await runSuite(import.meta.url, async (ok) => {
+  const sensitive = extractFidelitySignals([user(`必须保留 \`${SECRET}\` 和 \`foo/bar.ts\``)])
+  ok(!JSON.stringify(sensitive).includes(SECRET) && sensitive.identifiers.some(({ token }) => token === 'foo/bar.ts'), '保真补丁不从约束和标识符带回已省略的敏感值，仍保留普通路径')
   const signals = extractFidelitySignals([user('必须保留 `foo/bar.ts`'), user(NOTICE)])
   ok(signals.constraints.length === 1 && signals.constraints[0].includes('必须保留'), '子代理通知里的句子不会冒充用户约束', JSON.stringify(signals.constraints))
   ok(auditCompactionGaps('already has `foo/bar.ts`', { identifiers: [{ token: 'foo/bar.ts', line: '' }], constraints: [] }).missingIdentifiers.length === 0, '摘要已有的标识符不重复补回')

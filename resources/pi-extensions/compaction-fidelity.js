@@ -69,7 +69,7 @@ export function extractFidelitySignals(messages) {
     if (!msg || typeof msg !== 'object') continue
     const role = msg.role
     if (role === 'toolResult') continue
-    const text = textOfContent(msg.content)
+    const text = redactSecrets(textOfContent(msg.content))
     if (!text) continue
     const fromUser = role === 'user' && hostMessageKind(text) === null
 
