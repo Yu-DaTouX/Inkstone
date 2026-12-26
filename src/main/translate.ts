@@ -221,7 +221,9 @@ async function runPiPromptOnSession(rpc: PiRpc, prompt: string): Promise<string>
     const timer = setTimeout(() => finish(new TranslateError(pick('模型翻译超时，请重试', 'The model took too long to translate. Try again.'))), MODEL_TIMEOUT_MS)
     rpc.on('event', onEvent)
     rpc.on('exit', onExit)
-    void rpc.command('prompt', { message: prompt }).catch((error: unknown) => {
+    void rpc.command('prompt', { message: prompt }).then((response) => {
+      if (!response.success) finish(new TranslateError(pick('模型未接受翻译请求，请检查登录或换一个模型', 'The model rejected the translation request. Check its sign-in or pick another model.')))
+    }).catch((error: unknown) => {
       finish(error instanceof Error ? error : new TranslateError(String(error)))
     })
   })

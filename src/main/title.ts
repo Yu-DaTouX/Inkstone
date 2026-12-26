@@ -326,12 +326,16 @@ export async function generateTitle(opts: {
       }
       try {
         await rpc.command('set_thinking_level', { level: 'off' })
-        await rpc.command('prompt', {
+        const sent = await rpc.command('prompt', {
           message: buildPrompt(samples, instructions),
           ...(opts.images?.length
             ? { images: opts.images.map((i) => ({ type: 'image', data: i.data, mimeType: resolveImageMime(i.mimeType, i.data) })) }
             : {})
         })
+        if (!sent.success) {
+          clearTimeout(timer)
+          done(null)
+        }
       } catch (e) {
         clearTimeout(timer)
         console.error('[title] 发送失败:', e)
