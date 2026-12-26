@@ -100,8 +100,8 @@ export function useCompletion({
   const { lang } = useI18n()
 
   const [menu, setMenu] = useState<{ open: boolean; index: number }>({ open: false, index: 0 })
-  const [paths, setPaths] = useState<string[]>([])
-  const [atLoading, setAtLoading] = useState(false)
+  const [filePaths, setPaths] = useState<string[]>([])
+  const [fileLoading, setAtLoading] = useState(false)
   const [atError, setAtError] = useState(false)
   const [atStatus, setAtStatus] = useState<FileListingStatus>('empty')
   const [atTruncated, setAtTruncated] = useState(false)
@@ -121,17 +121,22 @@ export function useCompletion({
   const slashQuery = typedComposing ? frozen.current.slash : slashRange?.query ?? null
   const atQuery = typedComposing ? frozen.current.at : atRange?.query ?? null
   const parsedMention = useMemo(() => (atQuery !== null && !atRange?.quoted ? parseMentionQuery(atQuery) : null), [atQuery, atRange?.quoted])
-  const [typedRefs, setTypedRefs] = useState<MentionCandidate[]>([])
   const fileAtQuery = parsedMention?.kind === 'file' ? parsedMention.term : parsedMention?.kind ? null : atQuery
+  const request = useMemo(() => parsedMention?.kind && parsedMention.kind !== 'file'
+    ? { kind: parsedMention.kind, term: parsedMention.term, scope }
+    : null, [parsedMention, scope])
+  const [result, setResult] = useState<{ request: NonNullable<typeof request>; refs: MentionCandidate[] }>()
+  const typedPending = !!request && result?.request !== request
+  const atLoading = request ? typedPending : fileLoading
+  const paths = request ? [] : filePaths
 
   useEffect(() => {
-    if (!parsedMention?.kind || parsedMention.kind === 'file') {
-      setTypedRefs([])
-      return
-    }
+    if (!request) return
     let alive = true
-    const kind = parsedMention.kind
-    const term = parsedMention.term
+    const { kind, term } = request
+    const setTypedRefs = (refs: MentionCandidate[]): void => {
+      if (alive) setResult({ request, refs })
+    }
     if (kind === 'session') {
       const sessions = useStore.getState().sessions
       const list: MentionCandidate[] = sessions.map((item) => ({
@@ -147,7 +152,8 @@ export function useCompletion({
     if (kind === 'memory') {
       void Promise.resolve(window.yan?.projectMemory?.())
         .then((view) => {
-          if (!alive || !view) return
+          if (!view) return setTypedRefs([])
+          if (!alive) return
           const list: MentionCandidate[] = view.items.map((item) => ({
             id: `memory:${item.id}`,
             kind: 'memory',
@@ -162,7 +168,8 @@ export function useCompletion({
     }
     void Promise.resolve(window.yan?.listArtifactLibrary?.())
       .then((res) => {
-        if (!alive || !res) return
+        if (!res) return setTypedRefs([])
+        if (!alive) return
         const list: MentionCandidate[] = res.items.map((item) => ({
           id: `artifact:${item.artifact.id}`,
           kind: 'artifact',
@@ -174,11 +181,11 @@ export function useCompletion({
       })
       .catch(() => { if (alive) setTypedRefs([]) })
     return () => { alive = false }
-  }, [parsedMention?.kind, parsedMention?.term])
+  }, [request])
 
   const atKindRefs = useMemo<MentionCandidate[]>(() => {
     if (atQuery === null || atRange?.quoted) return []
-    if (parsedMention?.kind && parsedMention.kind !== 'file') return typedRefs
+    if (request) return result?.request === request ? result.refs : []
     if (parsedMention?.kind === 'file') return []
     const isEn = lang === 'en-US'
     return matchingKindHints(atQuery).map((hint) => ({
@@ -188,7 +195,7 @@ export function useCompletion({
       description: isEn ? hint.hintEn : hint.hintZh,
       insertValue: hint.prefix
     }))
-  }, [atQuery, atRange?.quoted, lang, parsedMention?.kind, typedRefs])
+  }, [atQuery, atRange?.quoted, lang, parsedMention?.kind, request, result])
 
   const atImages = useMemo<ImageRefOption[]>(() => {
     if (atQuery === null || atRange?.quoted) return []
@@ -433,6 +440,10 @@ export function useCompletion({
     const extra = computerRows + atSsh.length
     const kindOffset = extra + atImages.length
     const count = slashMatches.length > 0 ? slashMatches.length : kindOffset + atKindRefs.length + paths.length
+    if (typedPending && !atDismissed && swallowsPendingCompletionKey(event.key)) {
+      event.preventDefault()
+      return true
+    }
     if (!menu.open) return false
     if (event.key === 'Escape') {
       event.preventDefault()
