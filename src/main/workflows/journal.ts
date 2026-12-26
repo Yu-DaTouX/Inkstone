@@ -98,7 +98,14 @@ export function readJournal(input: string | unknown[]): Map<number, JournalEntry
 export function readModelJournal(input: string | unknown[]): Map<number, JournalEntry> {
   const entries = new Map<number, JournalEntry>()
   for (const line of typeof input === 'string' ? parseLines(input) : input) {
-    if (isEntry(line) && line.kind === 'model') entries.set(line.seq, line)
+    if (!isEntry(line) || line.kind !== 'model' || line.cached) continue
+    const previous = entries.get(line.seq)
+    // 命中重放只写轨迹，不是新的结果。新调用占用旧序号时，保留被挤出的成功结果供按哈希匹配。
+    if (previous?.status === 'done') {
+      if (line.status !== 'done') continue
+      entries.set(-entries.size, previous)
+    }
+    entries.set(line.seq, line)
   }
   return entries
 }
@@ -195,10 +202,10 @@ export class ModelReplay {
   private readonly byHash = new Map<string, number[]>()
 
   constructor(private readonly previous: Map<number, JournalEntry>) {
-    for (const entry of [...previous.values()].sort((a, b) => a.seq - b.seq)) {
+    for (const [key, entry] of [...previous].sort((a, b) => a[1].seq - b[1].seq)) {
       if (entry.status !== 'done') continue
       const list = this.byHash.get(entry.hash) ?? []
-      list.push(entry.seq)
+      list.push(key)
       this.byHash.set(entry.hash, list)
     }
   }
