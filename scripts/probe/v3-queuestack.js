@@ -154,6 +154,15 @@
     check(await until(() => opCalls.some((op) => op.op === 'edit' && op.id === 's1' && op.images?.length === 0)), '回车保存移除图片后的插话，不新增排队消息')
 
     out.push('')
+    await until(() => !q('queue-edit-save') && readInput() === '原来的草稿')
+    qa('queue-edit-start')[1]?.click()
+    check(await until(() => q('queue-edit-save') && readInput() === F1), '再次进入排队编辑')
+    store.setState({ queueRestore: '后台退回的文字' })
+    await wait(150)
+    check(readInput() === F1, '退回内容不进入正在编辑的排队项')
+    q('queue-edit-cancel')?.click()
+    check(await until(() => !q('queue-edit-save') && readInput() === '后台退回的文字\n原来的草稿'), '取消编辑后退回文字和原草稿都保留')
+
     out.push('--- 7. 显示位置 ---')
     const laneEl = document.querySelector('.v3-queue-lane')
     const inLane = () => !!laneEl?.contains(q('queue-stack'))

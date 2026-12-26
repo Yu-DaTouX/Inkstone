@@ -314,7 +314,7 @@ export function ComposerV3(): JSX.Element {
     setValue(text)
     placeCursor(text.length)
   })
-  const editing = queueEditor.edit
+  const { edit: editing, draftText: ordinaryDraft } = queueEditor
   const setSessionDraft = useStore((s) => s.setSessionDraft)
   const [hydratedDraftKey, setHydratedDraftKey] = useState<string | null>(null)
   const hydratedConversation = useRef<string | null>(null)
@@ -382,12 +382,22 @@ export function ComposerV3(): JSX.Element {
   }, [editorInject, armStrayEnter])
 
   useEffect(() => {
-    if (queueRestore === null) return
+    if (queueRestore === null || (editing && editing.key !== draftKey)) return
     useStore.getState().consumeQueueRestore()
+    if (editing) {
+      const text = prependBlock(ordinaryDraft.current, queueRestore)
+      ordinaryDraft.current = text
+      if (draftKey) {
+        setSessionDraft(text, draftKey)
+        pendingDraft.current = { key: draftKey, text, attachments: editing.attachments }
+        flushDraft()
+      }
+      return
+    }
     setValue((draft) => prependBlock(draft, queueRestore))
     armStrayEnter()
     requestAnimationFrame(() => editorRef.current?.focus({ preventScroll: true }))
-  }, [queueRestore, armStrayEnter])
+  }, [queueRestore, armStrayEnter, editing, draftKey, ordinaryDraft, setSessionDraft, flushDraft])
 
   const placeCursor = useCallback((position: number): void => {
     setCursor(position)

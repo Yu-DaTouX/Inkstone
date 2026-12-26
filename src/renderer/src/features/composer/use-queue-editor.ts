@@ -13,7 +13,6 @@ type Edit = {
   id: string
   key: string
   identity: ReturnType<typeof composerSubmitIdentity>
-  text: string
   attachments: Attachment[]
 }
 
@@ -28,6 +27,7 @@ export function useQueueEditor(key: string, value: string, replace: (text: strin
   const t = useT()
   const { lang } = useI18n()
   const active = useRef<Edit | null>(null)
+  const draftText = useRef('')
   const [edit, setEdit] = useState<Edit | null>(null)
   const [saving, setSaving] = useState(false)
   const latest = useRef(value)
@@ -44,7 +44,8 @@ export function useQueueEditor(key: string, value: string, replace: (text: strin
   function start(row: QueueRow): void {
     if (active.current || row.kind === 'pending') return
     const state = useStore.getState()
-    const original = { id: row.id, key, identity: composerSubmitIdentity(state), text: value, attachments: state.attachments }
+    draftText.current = value
+    const original = { id: row.id, key, identity: composerSubmitIdentity(state), attachments: state.attachments }
     active.current = original
     setEdit(original)
     useStore.setState({ attachments: queueImagesToAttachments([...row.images], { maxCount: MAX_ATTACHMENTS, maxImageBytes: MAX_IMAGE_BYTES }, 'queue-edit') })
@@ -56,7 +57,7 @@ export function useQueueEditor(key: string, value: string, replace: (text: strin
     active.current = null
     setEdit(null)
     restoreAttachments(edit)
-    replace(edit.text)
+    replace(draftText.current)
   }
 
   async function save(): Promise<void> {
@@ -74,5 +75,5 @@ export function useQueueEditor(key: string, value: string, replace: (text: strin
     }
   }
 
-  return { edit, start, cancel, save, saving }
+  return { edit, start, cancel, save, saving, draftText }
 }
