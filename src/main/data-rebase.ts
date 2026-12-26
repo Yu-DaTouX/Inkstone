@@ -1,6 +1,7 @@
 import { createReadStream, existsSync, realpathSync } from 'node:fs'
-import { lstat, readdir, readFile } from 'node:fs/promises'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { lstat, readdir, readFile, rename } from 'node:fs/promises'
+import { legacySessionKey } from './artifacts'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileUrl } from '../shared/file-url'
 import { pick } from '../shared/ui-lang'
 import { atomicWriteFile } from './atomic-write'
@@ -290,6 +291,35 @@ async function walkFiles(dir: string, predicate: (file: string) => boolean, out:
   return out
 }
 
+async function rebindLegacyArtifacts(input: RebaseDataRootInput, sessions: string[]): Promise<void> {
+  if (!input.oldRoots.sessions?.length) return
+  const root = join(input.newRoots.yan, 'artifacts')
+  const info = await lstat(root).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error
+    return null
+  })
+  if (!info?.isDirectory()) return
+  const legacy = new Set((await readdir(root, { withFileTypes: true }))
+    .filter((entry) => entry.isDirectory() && /^[a-f0-9]{32}$/.test(entry.name))
+    .map((entry) => entry.name))
+  if (!legacy.size) return
+  const sources = collectRealVariants(input.oldRoots.sessions)
+  for (const session of sessions) {
+    const suffix = relative(input.newRoots.sessions, session)
+    const target = legacySessionKey(session)
+    for (const source of sources) {
+      const key = legacySessionKey(join(source, suffix))
+      if (key === target || !legacy.has(key)) continue
+      const dest = join(root, target)
+      try { await lstat(dest); throw new Error('Rebased artifact paths conflict') }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
+      await rename(join(root, key), dest)
+      legacy.delete(key)
+    }
+    if (!legacy.size) return
+  }
+}
+
 export async function rebaseDataRoot(input: RebaseDataRootInput): Promise<{ updatedFiles: number }> {
   const pairs = buildRebasePairs(input)
   let updatedFiles = 0
@@ -324,12 +354,14 @@ export async function rebaseDataRoot(input: RebaseDataRootInput): Promise<{ upda
     if (await rewriteJsonFile(file, pairs)) updatedFiles++
   }
 
+  const sessions = await walkFiles(input.newRoots.sessions, (p) => p.endsWith('.jsonl'))
+  await rebindLegacyArtifacts(input, sessions)
   for (const file of await walkFiles(join(input.newRoots.yan, 'artifacts'), (p) => p.endsWith('manifest.json'))) {
     if (await rewriteJsonFile(file, pairs)) updatedFiles++
   }
 
   const needles = rebaseNeedles(pairs)
-  for (const file of await walkFiles(input.newRoots.sessions, (p) => p.endsWith('.jsonl'))) {
+  for (const file of sessions) {
     if (await rewriteJsonlFile(file, pairs, needles, input.checkInterruptedSessionTail === true)) updatedFiles++
   }
 
