@@ -104,6 +104,7 @@ export class BrowserSessionControl {
   }
 
   clearAgent(sessionId: string): void {
+    this.graceOwners.delete(sessionId)
     this.agentSessions.delete(sessionId)
   }
 

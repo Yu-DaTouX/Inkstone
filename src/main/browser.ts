@@ -823,9 +823,10 @@ export class BrowserController {
   async openFromUser(url?: string, sessionId = 'workspace'): Promise<BrowserState> {
     const key = this.focusSessionId
     const open = async (): Promise<BrowserState> => {
-      await this.open(url, false)
+      // 导航本身就可能开始下载，不能等页面打开后才清除上次自动化的归属。
       this.control.clearAgent(key)
       if (this.lastAgentSessionId === key) this.lastAgentSessionId = undefined
+      await this.open(url, false)
       this.updateState()
       return this.getState()
     }
