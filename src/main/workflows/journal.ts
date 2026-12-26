@@ -62,13 +62,15 @@ function parseLines(text: string, strict = false): unknown[] {
   const out: unknown[] = []
   for (const raw of text.split(/\r?\n/)) {
     if (!raw.trim()) continue
+    let line: unknown
     try {
-      const line = JSON.parse(raw)
-      if (strict && !isReplayLine(line)) throw new Error(pick('未知记录', 'Unknown journal entry'))
-      out.push(line)
+      line = JSON.parse(raw)
     } catch {
       if (strict) throw new Error(pick(`运行日志格式损坏（第 ${out.length + 1} 条记录）`, `Malformed run journal (entry ${out.length + 1})`))
+      continue
     }
+    if (strict && !isReplayLine(line)) throw new Error(pick(`运行日志含未知记录（第 ${out.length + 1} 条）`, `Unknown journal entry (${out.length + 1})`))
+    out.push(line)
   }
   return out
 }
