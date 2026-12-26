@@ -1,6 +1,6 @@
 import type { Attachment } from '../../../../../shared/ipc'
 import { canvasDeviceName } from '../preview-text'
-import { captureElementRegion, composeAnnotatedImage, sendToChat } from '../canvas-share'
+import { captureElementRegion, composeAnnotatedImage, canvasChatTarget, sendToChat } from '../canvas-share'
 import {
   DRAW_FOCUS_PADDING,
   DRAW_REGION_MARGIN,
@@ -40,6 +40,7 @@ export async function sendDrawings(
     .filter((frame) => frameIds.includes(frame.viewport.id))
     .map((frame) => ({ frame, shapes: drawFrameShapes(context.abs, frame.viewport.id) as DrawShape[] }))
     .filter((entry) => entry.shapes.length > 0)
+  const chat = canvasChatTarget()
   const images: Attachment[] = []
   if (!entries.length) return { ok: false, images: 0, reason: 'empty' }
   const text = drawText(context.labels.lang)
@@ -89,7 +90,7 @@ export async function sendDrawings(
     }
     if (!images.length) return { ok: false, images: 0, reason: 'failed' }
     const body = prompts.map((entry) => text.prompt(entry)).join('\n\n')
-    const ok = sendToChat({ text: body, images })
+    const ok = sendToChat({ text: body, images }, chat)
     return { ok, images: images.length, reason: ok ? 'sent' : 'chat' }
   } catch {
     return { ok: false, images: images.length, reason: 'failed' }

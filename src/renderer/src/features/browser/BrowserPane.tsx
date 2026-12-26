@@ -22,7 +22,7 @@ import {
 import { Button as CossButton } from '../../ui-coss/button'
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from '../../ui-coss/menu'
 import { Popover, PopoverPopup, useAnchoredPopover } from '../../ui-coss/popover'
-import { imageAttachmentFromDataUrl, sendToChat } from '../preview/canvas-share'
+import { imageAttachmentFromDataUrl, canvasChatTarget, sendToChat } from '../preview/canvas-share'
 import { claimResource, releaseResource, resourceOwner } from '../../state/resource-owners'
 import { addressField, addressTarget, isBlankAddress, nextAddressMemory, type AddressMemory } from '../../../../shared/browser-navigation'
 import type { BrowserPaneProps } from '../workbench/types'
@@ -106,12 +106,13 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
   const [shooting, setShooting] = useState(false)
   const shotToChat = async (): Promise<void> => {
     if (!controlRef.current) return
+    const target = canvasChatTarget()
     setShooting(true)
     try {
       const dataUrl = await window.yan.browser.snapshot().catch(() => null)
       const image = dataUrl ? imageAttachmentFromDataUrl(dataUrl, 'browser') : null
       if (!image) showToast(text.shotFailed, { tone: 'danger' })
-      else if (!sendToChat({ images: [image] })) showToast(text.shotNoComposer, { tone: 'danger' })
+      else if (!sendToChat({ images: [image] }, target)) showToast(text.shotNoComposer, { tone: 'danger' })
     } finally {
       setShooting(false)
     }

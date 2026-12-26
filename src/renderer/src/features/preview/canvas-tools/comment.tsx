@@ -14,7 +14,7 @@ import { Badge, Button, Checkbox, EmptyState, IconButton, TextArea } from '../..
 import { HTML_PREVIEW_CHANNEL } from '../../../../../shared/html-artifact-preview'
 import { stageRect, type CanvasFrameBox, type CanvasView } from '../html-canvas-model'
 import { elementVisibleRegion } from '../canvas-region'
-import { captureElementRegion, formatElementReference, sendToChat } from '../canvas-share'
+import { captureElementRegion, formatElementReference, canvasChatTarget, sendToChat } from '../canvas-share'
 import type { CanvasElementInfo, CanvasTool, CanvasToolContext, CanvasToolOverlayProps, CanvasToolPanelProps } from './types'
 import {
   COMMENT_IMAGE_LIMIT,
@@ -468,6 +468,7 @@ function CommentPanel({ context }: CanvasToolPanelProps): ReactElement {
     if (sending) return
     setSending(true)
     store.setStatus({ tone: 'info', text: text.sending })
+    const target = canvasChatTarget()
     const images: CapturedImage[] = []
     for (const comment of chosen) {
       if (images.length >= COMMENT_IMAGE_LIMIT) break
@@ -488,7 +489,7 @@ function CommentPanel({ context }: CanvasToolPanelProps): ReactElement {
         content: comment.content
       }))
     })
-    const handled = sendToChat({ text: body, images })
+    const handled = sendToChat({ text: body, images }, target)
     setSending(false)
     if (!handled) {
       store.setStatus({ tone: 'error', text: text.sendFailed })
