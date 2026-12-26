@@ -199,7 +199,7 @@ export function HtmlPreviewFrame({
         metaRef.current.set(result.url, { hash: result.hash, nonce: result.nonce })
         setState((value) => {
           release(value.pending)
-          return { ...value, pending: result.url }
+          return { ...value, pending: result.url, status: value.shown ? 'ready' : 'loading' }
         })
       },
       () => {
