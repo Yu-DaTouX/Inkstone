@@ -6,8 +6,10 @@ import type {
   PackageEntryView,
   PackageListingView
 } from '../../../../../shared/ipc'
-import { ChevronDown, CloudDownload, Download, Trash2 } from '../../../ui/icons'
+import { ChevronDown, CloudDownload, Download, SlidersHorizontal, Trash2 } from '../../../ui/icons'
 import { Button, Input, SettingsLine, SettingsSwitch } from '../coss/kit'
+import { useI18n } from '../../../i18n'
+import { PiPackageTrimmer } from './PiPackageTrimmer'
 import { useCapsText } from './text'
 import { useConfirm } from './confirm'
 import { createOperationTracker, runGuardedOperation, type OperationTracker } from './operation-state'
@@ -220,8 +222,10 @@ export function PackagesPanel({
             <PackageItem
               key={`${entry.scope}:${entry.source}`}
               entry={entry}
+              cwd={cwd}
               busy={!!busy}
               onRun={(kind) => void run(kind, entry.source, entry.scope === 'project')}
+              onRefresh={load}
             />
           ))}
         </div>
@@ -233,15 +237,21 @@ export function PackagesPanel({
 
 function PackageItem({
   entry,
+  cwd,
   busy,
-  onRun
+  onRun,
+  onRefresh
 }: {
   entry: PackageEntryView
+  cwd: string
   busy: boolean
   onRun: (kind: 'update' | 'remove') => void
+  onRefresh: () => Promise<void>
 }): ReactElement {
   const t = useT()
+  const { lang } = useI18n()
   const text = useCapsText()
+  const [trimming, setTrimming] = useState(false)
   const repo = entry.repository?.replace(/^git\+/, '').replace(/\.git$/, '')
   return (
     <Entry
@@ -264,10 +274,30 @@ function PackageItem({
       ].filter(Boolean).join('\n')}
       actions={
         <>
+          {entry.installed ? (
+            <IconAction
+              label={lang === 'en-US' ? 'Trim components' : '组件级裁剪'}
+              icon={SlidersHorizontal}
+              disabled={busy}
+              onClick={() => setTrimming((v) => !v)}
+              testId={`caps-pkg-trim-${entry.name}`}
+            />
+          ) : null}
           <IconAction label={t('pkg.update')} icon={CloudDownload} disabled={busy} onClick={() => onRun('update')} testId="caps-pkg-update" />
           <IconAction label={t('pkg.remove')} icon={Trash2} danger disabled={busy} onClick={() => onRun('remove')} testId="caps-pkg-remove" />
         </>
       }
-    />
+    >
+      {trimming && entry.installed ? (
+        <div className="pt-2">
+          <PiPackageTrimmer
+            source={entry.source}
+            scope={entry.scope}
+            cwd={cwd}
+            onSaved={onRefresh}
+          />
+        </div>
+      ) : null}
+    </Entry>
   )
 }

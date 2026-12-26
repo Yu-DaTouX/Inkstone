@@ -1,6 +1,7 @@
 @layer features {
   .settings-reveal {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 0fr);
     transition: grid-template-rows var(--dur-2) var(--ease-linear);
   }
@@ -14,6 +15,7 @@
   }
 
   .settings-reveal > div {
+    min-width: 0;
     overflow: hidden;
     opacity: 0;
     transition: opacity var(--dur-2);

@@ -12,6 +12,7 @@ import { ProjectDeleteDialog } from '../../sidebar/ProjectDeleteDialog'
 import { shortProject } from '../../sidebar/sidebar-model'
 import { Button, Input, SettingsCard, SettingsLine, SettingsSelect, SettingsSwitch } from '../coss/kit'
 import { projectsText, type ProjectsText } from './projects-text'
+import { ProjectPiSettingsCard } from './ProjectPiSettingsCard'
 
 const AUTO = 'auto'
 
@@ -243,6 +244,7 @@ function ProjectDetail({ project, label, text }: { project: ProjectRecord; label
           )}
         />
       </SettingsCard>
+      <ProjectPiSettingsCard cwd={project.cwd} />
       <SettingsCard>
         <SettingsLine label={text.memory} control={
           <Button variant="outline" size="sm" data-testid="project-open-memory" onClick={() => useStore.getState().openSettings('memory')}>{text.manageMemory}</Button>

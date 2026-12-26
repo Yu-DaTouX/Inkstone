@@ -13,6 +13,7 @@ import { canRemoveCredential, credentialFromEnv, entryState, type ServiceState }
 import { Badge, Button, Input, SettingsAlert, SettingsCard, SettingsEmpty, SettingsFold, SettingsLine, SettingsPath, SettingsReveal, SettingsSwitch } from '../coss/kit'
 import { settingsText } from '../settings-text'
 import { PiThinkingLevelsGroup } from '../general/PiNativeSettings'
+import { PiModelsJsonEditor } from './PiModelsJsonEditor'
 import { AntigravitySettingsRow } from './AntigravitySettingsRow'
 import { ApiKeyList } from './ApiKeyList'
 import { SubscriptionAccountList } from './SubscriptionAccountList'
@@ -600,6 +601,8 @@ export function ModelsSettings(): ReactElement {
         <ModelVisibilityGroup />
 
         <PiThinkingLevelsGroup />
+
+        <PiModelsJsonEditor />
       </SettingsFold>
 
       {confirmBackups ? (
