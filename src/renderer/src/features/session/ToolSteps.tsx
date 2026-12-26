@@ -52,7 +52,7 @@ export function detailKind(name: string, details?: unknown): 'command' | 'code' 
   if (isCodemodeTool(name)) return 'code'
   const category = stepCategory(name, details)
   if (category === 'bash') return 'command'
-  if (category === 'edit' || category === 'write') return 'change'
+  if (category === 'edit' || category === 'delete' || category === 'write') return 'change'
   return 'result'
 }
 
