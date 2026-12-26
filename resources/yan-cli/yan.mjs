@@ -34,7 +34,7 @@ const USAGE = `yan — 砚宿主能力 CLI
   yan artifact style --kind <成果类型>                随机抽风格牌，用户没点名风格时开工前用
   yan artifact style --remote list [--query <词>]       远端设计系统清单（按需下载，不随包）
   yan artifact style --remote <id>                      拉取一套设计系统到本机后照它做
-  yan image generate --request-file image.json
+  yan image generate --prompt "<画面描述>" | --request-file -
   yan question ask --request-file question.json      兼容入口：会话里有 question 工具时优先用工具
   yan office read --path <文件.docx|xlsx|pptx|pdf>
   yan file trash --path <文件或目录>     删除改为移到回收站（可恢复）
@@ -113,12 +113,13 @@ const GROUP_USAGE = {
             yan skill read --id skill:probe-skill
           技能来自 pi 的发现结果，id 形如 skill:<名称>（先用 capabilities search 找）。
   save    保存一个用户技能（用户自己的做法，例如办事模板）：
-            yan skill save --request-file skill.json
-          skill.json：{ "name": "weekly-report", "description": "什么时候用",
-                        "body": "# 标题\\n步骤…", "replace": false }
+            yan skill save --request-file - <<'EOF'
+            { "name": "weekly-report", "description": "什么时候用",
+              "body": "# 标题\\n步骤…", "replace": false }
+            EOF
           name 只能用小写字母、数字和连字符；不能与随包技能重名；已存在时需 replace: true。
           写到砚数据目录的 skills/<name>/SKILL.md，下一次启动会话时加载。
-          先展示待保存内容并征得同意，再提交面板批准；覆盖也一样（见 playbook 技能）。
+          先展示待保存内容并征得同意，再提交面板批准；覆盖也一样。
 
 `,
   mcp: `yan mcp <动作> [选项]
@@ -235,7 +236,7 @@ pi 插件（pi-package：扩展、技能、提示词模板的合集）。
 `,
   tasks: `yan tasks apply --request-file task-update.json
 
-维护会话栏里的待办清单（用户靠它看进度）。任务有至少 3 步、需要委派或用户要求计划时先建清单，其他情况直接做。
+维护会话栏里的待办清单（用户靠它看进度）。任务有至少 5 步、需要委派或用户要求计划时先建清单，其他情况直接做。
 会话提供 todos 工具时直接用工具，命令仅作兼容入口。
 不想写文件时：yan tasks apply --request-file - <<'EOF' ... EOF
 一次列全计划，之后只在清单项完成或计划变化时更新。
@@ -303,10 +304,12 @@ task-update.json：
 
 生成或编辑图片，并在对话中直接显示受控产物：
   yan image generate --prompt "深色圆角方形的砚应用图标"
-  请求文件示例：
+  直接经 stdin 传复杂参数（无需建临时文件）：
+    yan image generate --request-file - <<'EOF'
     {"prompt":"…","provider":"auto|codex|openai|compatible|google|doubao|local",
      "size":"1024x1024","quality":"auto",
      "background":"auto|transparent|opaque","format":"png"}
+    EOF
   编辑已有图片：加 "mode":"edit","sourcePaths":["项目内的图片.png"]（最多 4 张，
   只能是当前项目或砚产物目录里的 PNG/JPEG/WebP）。
   GPT 订阅直连：{"prompt":"…","provider":"codex","transport":"images"}，支持 PNG 生成和编辑。
@@ -336,11 +339,11 @@ image() 会保存临时文件；要自动挂到助手消息上用 yan image gene
   ask     在砚的当前会话里向用户提出一个问题；会话提供 question 工具时直接用工具，命令仅作兼容入口。
           yan question ask --request-file question.json
           question.json: {"question":"…","options":["选项 A","选项 B"],"timeout":180000}
-          options 为空或省略时显示文本输入；否则最多 3 个，面板另有一行「或自行撰写回复」直接回填。
+          options 为空或省略时显示文本输入；否则最多 6 个，面板另有一行「或自行撰写回复」直接回填。
           一次问清几项时改用 fields（1–5 项，与 options 二选一）：
           {"question":"…","fields":[{"name":"side","label":"你是哪一方？","kind":"choice","options":[{"label":"甲方","description":"…"},"乙方"]},
             {"name":"deadline","label":"什么时候要？","kind":"date"},{"name":"budget","label":"预算（元）","kind":"range","min":0,"max":5000,"step":100}]}
-          kind：choice（单选，2–3 项）/ multi（多选，2–6 项）/ text / date / number / range（需 min、max）；optional:true 可不填。
+          kind：choice（单选，2–6 项）/ multi（多选，2–6 项）/ text / date / number / range（需 min、max）；optional:true 可不填。
           结果 data.answers 是按 name 的对象，data.answer 是一行摘要。
           用 resultFile 读答案。关闭或空答时等用户说明；超时不代表同意，仅继续已授权的工作并说明假设。
           CLI 不支持 secret；私密输入只能通过 question 工具的 secret 字段收集。

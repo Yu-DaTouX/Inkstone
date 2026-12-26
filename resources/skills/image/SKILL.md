@@ -5,7 +5,14 @@ description: Generate/edit images or remove backgrounds. Read before prompts or 
 
 # 生图
 
-写 JSON 请求文件到项目内后执行 `yan image generate --request-file image.json`，生成图片会自动作为产物挂到回复。
+直接传 `--prompt` 或通过 `--request-file -`（stdin）传入 JSON，无需在项目内建临时文件；生成的图片会自动作为产物挂到回复：
+
+```bash
+yan image generate --prompt "深色圆角方形的砚应用图标"
+yan image generate --request-file - <<'EOF'
+{"prompt":"...","size":"1024x1024"}
+EOF
+```
 
 ## 请求字段
 

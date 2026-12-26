@@ -28,7 +28,8 @@ export function capabilityGuide(tools = false, { codemode = true, phoneTools = f
     tools && phoneTools ? '- phone: Android phone (`tool_search` "phone")' : '- phone: Android phone over adb',
     tools ? '- search: library docs (`yan search docs --library <name> --query-text "..."`)' : '- search: web search, page text, library docs',
     '- workflow: batch agents/model() (subagent skill, workflow.md). model: one tool-free call.',
-    '- office, image, artifact, capabilities, subagent: follow their skills.',
+    '- office: read docx/xlsx/pptx/pdf. Before modifying one, copy it to a new backup path unless its current version is committed to Git.',
+    '- image, artifact, capabilities, subagent: follow their skills.',
     '- file: recoverable delete. session: move or suggest new. operations: results.',
     'For local tasks with no method specified, prefer local tools/scripts, then skills, publisher CLI/API, then MCP.'
   ].filter(Boolean).join('\n')
@@ -147,24 +148,23 @@ export function environmentGuide(now = new Date(), platform = process.platform, 
     : shell === 'powershell'
       ? 'Windows PowerShell. Use edit/write (Python text writes turn \\n into \\r\\n).'
       : 'Windows Git Bash. Pass C:/ paths (`cygpath -m`) to native programs. Use edit/write (Python text writes turn \\n into \\r\\n).' +
-        (pwsh ? ' Use `pwsh` for PowerShell 7 (5.1 blocked).' : '')
+        (pwsh ? ' Prefer `pwsh` for PowerShell 7.' : '')
   return [
     `Today: ${day} (local date).`,
     shellLine + (platform === 'win32' && !pwsh ? ' PowerShell 5.1 reads BOM-less .ps1 with the system code page; for non-ASCII use UTF-8 with BOM or inline -Command.' : ''),
-    `Global AGENTS.md (all projects): ${join(process.env.PI_CODING_AGENT_DIR?.trim() || join(homedir(), '.inkstone', 'pi-agent'), 'AGENTS.md')}. Only on explicit user request, edit or create it with normal file tools and approvals.`,
+    options.includeGlobalAgents !== false && `Global AGENTS.md (all projects): ${join(process.env.PI_CODING_AGENT_DIR?.trim() || join(homedir(), '.inkstone', 'pi-agent'), 'AGENTS.md')}. Only on explicit user request, edit or create it with normal file tools and approvals.`,
     'Each command starts in <cwd>. Use relative paths for workspace files, no initial cd. Use absolute paths for skill files.'
-  ].join('\n')
+  ].filter(Boolean).join('\n')
 }
 const ENVIRONMENT_SECTION = 'inkstone_environment'
 
 const TODO_ACTIONS = ['set', 'add', 'complete', 'uncomplete', 'remove', 'clear']
-const TODO_TITLE_LIMIT = 80
 const TODO_EXAMPLE = 'Example (replaces the list): {"items":[{"text":"A"}]}'
 
 const TODOS_TOOL = {
   name: 'todos',
   label: 'To-dos',
-  description: `Update the user's to-do panel. action: "set" (default with items) replaces, "add" appends, "complete"/"uncomplete"/"remove" take 1-based index, "clear" empties. status: pending/running/done/blocked (done: true = "done"). text: <= ${TODO_TITLE_LIMIT} characters.`,
+  description: `Update the user's to-do panel. action: "set" (default with items) replaces, "add" appends, "complete"/"uncomplete"/"remove" take 1-based index, "clear" empties. status: pending/running/done/blocked (done: true = "done").`,
   parameters: {
     type: 'object',
     properties: {
@@ -219,8 +219,6 @@ export function createTodosTool(call = callHostTool) {
       const input = params ?? {}
       const action = input.action ?? (input.items?.length ? 'set' : undefined)
       if (action === undefined) return toolText(`Provide an action (${TODO_ACTIONS.join(', ')}) or a nonempty items array. ${TODO_EXAMPLE}`, {}, true)
-      const tooLong = input.items?.findIndex((item) => [...item.text].length > TODO_TITLE_LIMIT) ?? -1
-      if (tooLong !== -1) return toolText(`Shorten items[${tooLong}].text to at most ${TODO_TITLE_LIMIT} characters. ${TODO_EXAMPLE}`, {}, true)
       const request = { action, ...(input.items !== undefined ? { items: input.items } : {}), ...(input.index !== undefined ? { index: input.index } : {}), operationId: toolCallId }
       return todosResult(await call({ command: 'tasks.apply', params: request, toolCallId, cwd: ctx?.cwd, signal }))
     }

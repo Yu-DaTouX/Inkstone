@@ -114,7 +114,7 @@ export function parseQuestionFields(raw: unknown): QuestionField[] {
     if (!KINDS.includes(kind)) throw new QuestionFormError(`fields[${i}].kind 只能是 ${KINDS.join(' / ')}`)
     const out: QuestionField = { name, kind, label: text(field.label, `fields[${i}].label`, 200)! }
     if (kind === 'choice' || kind === 'multi') {
-      const limit = kind === 'choice' ? 3 : 6
+      const limit = 6
       if (!Array.isArray(field.options) || field.options.length < 2 || field.options.length > limit) {
         throw new QuestionFormError(`fields[${i}].options 应有 2–${limit} 项`)
       }

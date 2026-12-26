@@ -41,11 +41,131 @@ export function codemodeWanted(model, mode = codemodeMode()) {
 }
 
 const PIGGYBACK_TOOLS = /^phone_/
-const SCRIPT_CALLS_TOOL_SEARCH = /\btools\s*(?:\.\s*tool_search\b|\[\s*(['"`])tool_search\1\s*\])/
 export const TOOL_SEARCH_IN_SCRIPT_REASON = 'tool_search cannot be called from a codemode script, and this script did not run. In a script, find tools with `await api({ query })`; call tool_search itself outside codemode.'
 
+function skipWsAndComments(code, start) {
+  let i = start
+  while (i < code.length) {
+    const ch = code[i]
+    if (/\s/.test(ch)) { i++; continue }
+    if (ch === '/' && code[i + 1] === '/') {
+      i += 2
+      while (i < code.length && code[i] !== '\n') i++
+      continue
+    }
+    if (ch === '/' && code[i + 1] === '*') {
+      const end = code.indexOf('*/', i + 2)
+      i = end < 0 ? code.length : end + 2
+      continue
+    }
+    break
+  }
+  return i
+}
+
+function readIdent(code, start) {
+  if (!/[A-Za-z_$]/.test(code[start] ?? '')) return null
+  let i = start + 1
+  while (i < code.length && /[\w$]/.test(code[i])) i++
+  return { name: code.slice(start, i), end: i }
+}
+
+function readSimpleString(code, start) {
+  const quote = code[start]
+  if (quote !== "'" && quote !== '"' && quote !== '`') return null
+  let i = start + 1
+  let value = ''
+  while (i < code.length) {
+    const ch = code[i]
+    if (ch === '\\') { value += code[i + 1] ?? ''; i += 2; continue }
+    if (quote === '`' && ch === '$' && code[i + 1] === '{') return null
+    if (ch === quote) return { value, end: i + 1 }
+    value += ch
+    i++
+  }
+  return null
+}
+
+// 词法扫描 JS 代码：跳过注释与字符串字面量，仅检测真实可执行代码里的 tools.tool_search / tools['tool_search']
 export function scriptCallsToolSearch(input) {
-  return typeof input?.code === 'string' && SCRIPT_CALLS_TOOL_SEARCH.test(input.code)
+  const code = input?.code
+  if (typeof code !== 'string' || !code.includes('tool_search')) return false
+  const templateDepths = []
+  let braceDepth = 0
+  for (let i = 0; i < code.length; ) {
+    const ch = code[i]
+    if (ch === '/' && code[i + 1] === '/') {
+      i += 2
+      while (i < code.length && code[i] !== '\n') i++
+      continue
+    }
+    if (ch === '/' && code[i + 1] === '*') {
+      const end = code.indexOf('*/', i + 2)
+      i = end < 0 ? code.length : end + 2
+      continue
+    }
+    if (ch === "'" || ch === '"') {
+      i++
+      while (i < code.length) {
+        if (code[i] === '\\') { i += 2; continue }
+        if (code[i] === ch) { i++; break }
+        i++
+      }
+      continue
+    }
+    if (ch === '`') {
+      i++
+      while (i < code.length) {
+        if (code[i] === '\\') { i += 2; continue }
+        if (code[i] === '$' && code[i + 1] === '{') {
+          templateDepths.push(braceDepth)
+          braceDepth++
+          i += 2
+          break
+        }
+        if (code[i] === '`') { i++; break }
+        i++
+      }
+      continue
+    }
+    if (ch === '{') { braceDepth++; i++; continue }
+    if (ch === '}') {
+      braceDepth = Math.max(0, braceDepth - 1)
+      i++
+      if (templateDepths.length && templateDepths[templateDepths.length - 1] === braceDepth) {
+        templateDepths.pop()
+        while (i < code.length) {
+          if (code[i] === '\\') { i += 2; continue }
+          if (code[i] === '$' && code[i + 1] === '{') {
+            templateDepths.push(braceDepth)
+            braceDepth++
+            i += 2
+            break
+          }
+          if (code[i] === '`') { i++; break }
+          i++
+        }
+      }
+      continue
+    }
+    if (/[A-Za-z_$]/.test(ch)) {
+      const ident = readIdent(code, i)
+      if (ident.name === 'tools') {
+        const afterTools = skipWsAndComments(code, ident.end)
+        if (code[afterTools] === '.') {
+          const prop = readIdent(code, skipWsAndComments(code, afterTools + 1))
+          if (prop?.name === 'tool_search') return true
+        } else if (code[afterTools] === '[') {
+          const str = readSimpleString(code, skipWsAndComments(code, afterTools + 1))
+          if (str?.value === 'tool_search' && code[skipWsAndComments(code, str.end)] === ']') return true
+        }
+      }
+      i = ident.end
+      continue
+    }
+    i++
+  }
+  return false
 }
 
 function applyCodemodePreference(pi, names, model, cwd) {

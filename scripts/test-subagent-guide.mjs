@@ -33,6 +33,15 @@ try {
   assert.equal(handlers.before_agent_start({ systemPrompt: 'base', systemPromptOptions: { sections } }), undefined, '有分段时写入分段')
   assert.match(sections.inkstone_capabilities, /yan search/, '分段里有命令指南')
   assert.match(sections.inkstone_environment, /Today: \d{4}-\d{2}-\d{2}/, '分段里有环境说明')
+  assert.doesNotMatch(sections.inkstone_environment, /Global AGENTS\.md/, '可写子代理不再看到修改全局 AGENTS.md 的说明')
+  const old = new Date()
+  old.setDate(old.getDate() - 2)
+  const crossSections = {}
+  const crossCtx = { sessionManager: { getBranch: () => [{ type: 'message', message: { role: 'user', timestamp: old.getTime() } }] } }
+  const crossResult = handlers.before_agent_start({ systemPrompt: 'base', systemPromptOptions: { sections: crossSections } }, crossCtx)
+  const expectedAnchor = `${old.getFullYear()}-${String(old.getMonth() + 1).padStart(2, '0')}-${String(old.getDate()).padStart(2, '0')}`
+  assert.ok(crossSections.inkstone_environment.includes(`Today: ${expectedAnchor}`), '子代理系统提示日期锚定在会话首日，与主会话一致')
+  assert.ok(crossResult?.message?.customType === 'yan-date-update' && crossResult.message.display === false, '子代理跨日时在末尾追加隐藏日期提醒')
   const appended = handlers.before_agent_start({ systemPrompt: 'base' })
   assert.ok(appended.systemPrompt.startsWith('base\n\n') && /yan search/.test(appended.systemPrompt) && /Today:/.test(appended.systemPrompt), '没有分段时追加到系统提示末尾')
 } finally {

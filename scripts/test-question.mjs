@@ -49,8 +49,8 @@ async function runWithoutHost(ok) {
     '系统提示指引模型调用 yan question ask'
   )
   ok(
-    /at most 3 concrete options/.test(std?.systemPrompt ?? ''),
-    '提示词把选项上限写成 3（与宿主硬校验同口径）'
+    /at most 6 concrete options/.test(std?.systemPrompt ?? '') && schema.options.maxItems === 6,
+    '提示词和参数把选项上限写成 6（与宿主硬校验同口径）'
   )
   ok(/material ambiguity unresolved by context or files/.test(std?.systemPrompt ?? '') && !/frequency/i.test(std?.systemPrompt ?? ''), '只问上下文和文件无法解决的关键歧义')
 

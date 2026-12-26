@@ -94,7 +94,6 @@ export async function runTaskPlanTests(ok, TP) {
       [{ action: 'set', items: [{ text: '甲', status: 'in_progress' }] }, 'bad_status', 'status 不接受历史别名'],
       [{ action: 'set', items: [{ text: '甲', status: 1 }] }, 'bad_status', 'status 不是字符串'],
       [{ action: 'set', items: [{ text: '甲', status: null }] }, 'bad_status', 'status 显式传 null 也拒绝'],
-      [{ action: 'set', items: [{ text: 'x'.repeat(TASK_PLAN_LIMITS.maxTextLength + 1) }] }, 'text_too_long', '单项超长'],
       [{ action: 'complete', index: 0 }, 'bad_index', 'index 0'],
       [{ action: 'complete', index: -1 }, 'bad_index', 'index 负数'],
       [{ action: 'complete', index: 1.5 }, 'bad_index', 'index 小数'],
@@ -159,7 +158,7 @@ export async function runTaskPlanTests(ok, TP) {
       items: [{ text: '👍'.repeat(TASK_PLAN_LIMITS.maxTextLength + 1) }],
       operationId: 'm6'
     })
-    ok(!emojiOver.ok && emojiOver.code === 'text_too_long', '2001 个 emoji：拒绝')
+    ok(emojiOver.ok && [...emojiOver.state.todos[0].text].length === TASK_PLAN_LIMITS.maxTextLength && emojiOver.state.todos[0].text.endsWith('…'), '超长标题按 code point 自动截断并加省略号，不再报错拒收')
   }
 
   {

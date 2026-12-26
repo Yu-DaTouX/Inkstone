@@ -1,4 +1,4 @@
-import { environmentGuide } from './capability-guide.js'
+import { environmentGuide, resolveSessionDate } from './capability-guide.js'
 import { registerImageLimit } from './image-limit.js'
 
 const GROUPS = [
@@ -50,16 +50,23 @@ export default function subagentGuideExtension(pi) {
   const commands = allowedCommands()
   const readOnly = isReadOnlySubagent()
   const guide = subagentCapabilityGuide(commands, { readOnly })
-  pi.on('before_agent_start', (event) => {
-    const environment = environmentGuide(new Date(), process.platform, process.env.YAN_SHELL, undefined, { readOnly })
+  pi.on('before_agent_start', (event, ctx) => {
+    let branch
+    try {
+      branch = ctx?.sessionManager?.getBranch?.()
+    } catch {
+    }
+    const { anchorDay, reminder } = resolveSessionDate(branch)
+    const environment = environmentGuide(anchorDay, process.platform, process.env.YAN_SHELL, undefined, { readOnly, includeGlobalAgents: false })
+    const dateMessage = reminder ? { message: reminder } : undefined
     const sections = event?.systemPromptOptions?.sections
     if (sections && typeof sections === 'object') {
       if (guide) sections.inkstone_capabilities = guide
       sections.inkstone_environment = environment
-      return
+      return dateMessage
     }
     const base = String(event?.systemPrompt ?? '')
     const extra = [guide, environment].filter(Boolean).join('\n\n')
-    return { systemPrompt: base ? `${base}\n\n${extra}` : extra }
+    return { systemPrompt: base ? `${base}\n\n${extra}` : extra, ...(dateMessage ?? {}) }
   })
 }

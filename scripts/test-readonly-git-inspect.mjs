@@ -21,9 +21,10 @@ const ok = (condition, label, detail) => {
 
 const built = gitInspectArgs('show', ['HEAD'])
 ok(!built.error && built.argv.includes('--no-textconv') && built.argv.includes('--no-ext-diff'), '只读 git 检查禁用 textconv 与外部 diff', JSON.stringify(built.argv))
-for (const blocked of ['--output=x', '--ext-diff', '--textconv', '--config-env=A=B', '--git-dir', '--work-tree', '--upload-pack=x', '-p']) {
+for (const blocked of ['--output=x', '--ext-diff', '--textconv', '--config-env=A=B', '--git-dir', '--work-tree', '--upload-pack=x', '--paginate']) {
   ok(!!gitInspectArgs('show', [blocked]).error, `拒绝会执行外部程序的参数：${blocked}`)
 }
+ok(!gitInspectArgs('log', ['-p', '-n', '1']).error && !gitInspectArgs('show', ['-p', 'HEAD']).error, '允许子命令 patch 参数 -p')
 ok(!gitInspectArgs('diff', ['HEAD~1', '--', 'src/a.ts']).error, '路径参数仍可用', JSON.stringify(gitInspectArgs('diff', ['HEAD~1', '--', 'src/a.ts'])))
 ok(!gitInspectArgs('blame', ['--', 'a.ts']).error, 'blame 允许路径参数')
 

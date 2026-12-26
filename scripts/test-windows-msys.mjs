@@ -32,6 +32,8 @@ const allowed = [
   'echo "taskkill /F /PID 1"',
   'grep -r "cmd /c" src',
   'tasklist',
+  'findstr foo /tmp',
+  'where node > /dev',
   "cat <<'EOF'\ncmd /c dir\nEOF"
 ]
 for (const command of allowed) assert.equal(find(command), null, command)

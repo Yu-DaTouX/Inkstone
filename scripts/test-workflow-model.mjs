@@ -133,7 +133,8 @@ await runSuite(import.meta.url, async (ok, compile) => {
         [['x', { timeoutMinutes: 0 }], /1–30/],
         [['x', { retries: 6 }], /0–5/],
         [['x', { thinking: 'ultra' }], /thinking/],
-        [['x', { schema: { minItems: 1 } }], /schema/],
+        [['x', { schema: { type: 'bogus' } }], /schema/],
+        [['x', { schema: { pattern: '^a' } }], /pattern 不支持/],
         [['x', { readOnly: true }], /不认识的选项/],
         [['x', []], /选项对象/]
       ]

@@ -7,7 +7,7 @@ import { fileTransportOperations } from './shell-transport.js'
 import { autoBackgroundOperations, backgroundSeconds, createHostChannel } from './shell-background.js'
 import { createPythonEnvFixer } from './windows-python.js'
 import { findMsysSwitchConversion, msysSwitchReason } from './windows-msys.js'
-import { findLegacyPowerShell, findPowerShellInBash, hasPwsh, legacyPowerShellReason, findPowerShellQuotingConflict, powerShellConflictReason, powerShellInBashReason } from './windows-powershell.js'
+import { findPowerShellQuotingConflict, powerShellConflictReason } from './windows-powershell.js'
 
 const UTF8_CONSOLE ='chcp.com 65001 >/dev/null 2>&1'
 
@@ -160,8 +160,12 @@ function firstWord(stage) {
   return stage.split(/\s+/).find((word) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(word))
 }
 
+function programBasename(word) {
+  return String(word ?? '').split(/[\\/]/).pop()?.toLowerCase().replace(/\.exe$/, '')
+}
+
 function reportsStatusThroughExitCode(stage) {
-  const program = wrappedPrograms(stage)[0]
+  const program = programBasename(wrappedPrograms(stage)[0])
   if (STATUS_PRODUCERS.has(program)) return true
   return program === 'git' && /\s(grep|--exit-code|--quiet)\b/.test(stage)
 }
@@ -318,10 +322,8 @@ export default async function shellFallback(pi) {
     const command = event.input?.command
     const token = findPowerShellQuotingConflict(command)
     if (token) return { block: true, reason: powerShellConflictReason(token) }
-    const cmdlet = findPowerShellInBash(command)
-    if (cmdlet) return { block: true, reason: powerShellInBashReason(cmdlet, hasPwsh() ? 'pwsh' : 'powershell') }
     const converted = findMsysSwitchConversion(command)
     if (converted) return { block: true, reason: msysSwitchReason(converted) }
-    return findLegacyPowerShell(command) && hasPwsh() && hasPwsh(process.env, { fresh: true }) ? { block: true, reason: legacyPowerShellReason() } : undefined
+    return undefined
   })
 }

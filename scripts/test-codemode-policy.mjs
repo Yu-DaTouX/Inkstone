@@ -202,7 +202,11 @@ deferred = []
     'return await searchTools("mcp", { limit: 3 })',
     'const r = await tools.read({ path: "a.txt" }); return r',
     'return ALL_TOOLS.filter(tool => tool.name === "tool_search")',
-    'return await tools.tool_search_helper({})'
+    'return await tools.tool_search_helper({})',
+    '// do not call tools.tool_search here\nreturn 1',
+    '/* tools["tool_search"]({}) */ return 1',
+    'const note = "tools.tool_search is outside codemode"; return note',
+    'return `see tools.tool_search()`'
   ]) assert.equal(call('codemode', { code }), undefined, `other scripts run untouched: ${code}`)
   assert.equal(call('bash', { code: 'tools.tool_search({})' }), undefined, 'only codemode calls are inspected')
   assert.equal(call('codemode', undefined), undefined)

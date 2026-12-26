@@ -81,6 +81,7 @@ await withTestDir('inkstone-host-tools-', async (dir) => {
 
   assert.equal(question.asksForSecret('请提供数据库密码'), true)
   assert.equal(question.asksForSecret('What is your API key?'), true)
+  for (const text of ['请提供 API key 变量的值', '请粘贴 token header', 'Please enter your API key env value', '请粘贴连接串地址']) assert.equal(question.asksForSecret(text), true, `带变量、请求头等字样仍按密文收集：${text}`)
   assert.equal(question.asksForSecret('密码策略放在哪个文件？'), false, '只提到密码、没有索要时不切密文')
   assert.equal(question.asksForSecret('要继续吗？'), false)
   const detected = question.protectSecretRequest({ question: '请输入 GitHub token 和密码' })
@@ -186,7 +187,7 @@ await withTestDir('inkstone-host-tools-', async (dir) => {
   const statusFail = guide.todosResult({ ok: false, error: 'index out of range', data: { todos: [{ text: 'run', done: false, status: 'running' }] } })
   assert.match(statusFail.content[0].text, /\[>\] 1\. run \(in progress\)/, '失败回执也保留 running')
   const todoFail = guide.todosResult({ ok: false, error: 'index out of range', data: { todos: [{ text: 'x', done: false }] } })
-  assert.match(todos.description, /"set".*default with items.*replaces.*"add" appends.*"complete"\/"uncomplete"\/"remove".*1-based index.*"clear" empties.*<= 80 characters/)
+  assert.match(todos.description, /"set".*default with items.*replaces.*"add" appends.*"complete"\/"uncomplete"\/"remove".*1-based index.*"clear" empties/)
   assert.equal(todos.parameters.properties.items.maxItems, 20)
   assert.equal(todos.parameters.properties.items.items.properties.text.maxLength, undefined)
   assert.equal(todoFail.isError, true)
@@ -248,6 +249,43 @@ await withTestDir('inkstone-host-tools-', async (dir) => {
   assert.deepEqual([phoneCalls[0].command, phoneCalls[0].params, phoneCalls[0].toolCallId], ['phone.tap', { ref: 'e12', quiet: true }, 'tc-p'], '工具直接走主进程现有的 phone.* 命令')
   assert.match(tapped.content[0].text, /"action":"tap"/)
   assert.equal(phone.phoneResult({ ok: false, error: 'adb 没找到设备' }).isError, true)
+  {
+    const { writeFileSync } = await import('node:fs')
+    const { resolve } = await import('node:path')
+    const { selectedPiRuntime } = await import('./lib/pi-runtime-location.mjs')
+    const prevArgv = process.argv[1]
+    const pngPath = join(dir, 'phone-screen.png')
+    const tinyPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
+    writeFileSync(pngPath, tinyPng)
+    try {
+      process.argv[1] = join(selectedPiRuntime(resolve('resources/pi-runtime')), 'dist', 'bundle', 'cli.js')
+      const phoneScreen = phone.createPhoneTools(async () => ({
+        ok: true,
+        summary: { kind: 'phone', action: 'screen', path: pngPath, width: 1, height: 1, hint: 'old hint' },
+        data: { path: pngPath, width: 1, height: 1 }
+      })).find((definition) => definition.name === 'phone_screen')
+      const visionShot = await phoneScreen.execute('tc-ps1', {}, signal, undefined, { cwd: dir, model: { input: ['text', 'image'] } })
+      assert.ok(visionShot.content.some((part) => part.type === 'image' && part.mimeType === 'image/png' && typeof part.data === 'string' && part.data.length > 0), 'phone_screen 对支持视觉的模型直接附图')
+      assert.match(visionShot.content[0].text, /同一像素系/, '没有缩小时坐标可直接使用')
+      const { deflateSync, crc32 } = await import('node:zlib')
+      const chunk = (type, data) => {
+        const body = Buffer.concat([Buffer.from(type), data])
+        const size = Buffer.alloc(4), crc = Buffer.alloc(4)
+        size.writeUInt32BE(data.length)
+        crc.writeUInt32BE(crc32(body))
+        return Buffer.concat([size, body, crc])
+      }
+      const ihdr = Buffer.from([0, 0, 4, 176, 0, 0, 9, 96, 8, 0, 0, 0, 0]) // 1200x2400 灰度
+      writeFileSync(pngPath, Buffer.concat([tinyPng.subarray(0, 8), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(Buffer.alloc(1201 * 2400))), chunk('IEND', Buffer.alloc(0))]))
+      const scaledShot = await phoneScreen.execute('tc-ps3', {}, signal, undefined, { cwd: dir, model: { input: ['text', 'image'] } })
+      assert.match(scaledShot.content[0].text, /附图已缩小.*Multiply coordinates by 1\.20/s, '高屏截图缩小后提示先换算坐标')
+      assert.doesNotMatch(scaledShot.content[0].text, /同一像素系/, '缩小后不再说坐标一致')
+      const textOnlyShot = await phoneScreen.execute('tc-ps2', {}, signal, undefined, { cwd: dir, model: { input: ['text'] } })
+      assert.ok(!textOnlyShot.content.some((part) => part.type === 'image'), 'phone_screen 对纯文本模型不附图，保留路径')
+    } finally {
+      process.argv[1] = prevArgv
+    }
+  }
   const withPhoneTools = guide.capabilityGuide(true, { phoneTools: true })
   assert.match(withPhoneTools, /^- phone: Android phone .*`tool_search` "phone"/m)
   assert.doesNotMatch(withPhoneTools, /over adb/)

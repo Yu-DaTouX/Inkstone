@@ -8,7 +8,7 @@ const KEEP_SHORT = 'Write the question as one short plain sentence without backg
 
 export const TOOL_GUIDANCE = `${WHEN_TO_ASK} ${OWN_THE_HARD_PART} Use the \`question\` tool for one decision at a time; group related fields in one form, which shows one per page, and leave out any you can default. ${KEEP_SHORT} Say what an option leads to in its description (one line) and mark the one you would pick as recommended. When layouts or snippets must be compared, draw them in the option previews, not in your reply; otherwise leave previews out.`
 
-export const CLI_GUIDANCE = `${WHEN_TO_ASK} ${OWN_THE_HARD_PART} Ask with \`yan question ask\` (at most 3 concrete options), one focused question at a time, and wait for the answer. ${KEEP_SHORT}`
+export const CLI_GUIDANCE = `${WHEN_TO_ASK} ${OWN_THE_HARD_PART} Ask with \`yan question ask\` (at most 6 concrete options), one focused question at a time, and wait for the answer. ${KEEP_SHORT}`
 
 const FIELD_KINDS = ['choice', 'multi', 'text', 'date', 'number', 'range', 'secret']
 
@@ -95,12 +95,12 @@ export function prepareQuestionArguments(args) {
 const QUESTION_TOOL = {
   name: 'question',
   label: 'Question',
-  description: 'Ask the user and wait. Use options (up to 3 choices), fields (1–5 related inputs), or neither (free text). Use only secret fields for private values.',
+  description: 'Ask the user and wait. Use options (up to 6 choices), fields (1–5 related inputs), or neither (free text). Use only secret fields for private values.',
   parameters: {
     type: 'object',
     properties: {
       question: { type: 'string', maxLength: 4000, description: 'One short sentence.' },
-      options: { type: 'array', items: OPTION, maxItems: 3 },
+      options: { type: 'array', items: OPTION, maxItems: 6 },
       fields: {
         type: 'array',
         description: 'kind "secret" hides value and sets shell env $YAN_SECRET_<NAME>.',
@@ -111,7 +111,7 @@ const QUESTION_TOOL = {
             name: { type: 'string', maxLength: 40, description: 'Id: [A-Za-z][A-Za-z0-9_-]*' },
             label: { type: 'string', maxLength: 200 },
             kind: { type: 'string', enum: FIELD_KINDS },
-            options: { type: 'array', items: OPTION, description: 'Required for choice(2-3)/multi(2-6), ignored for other kinds.' },
+            options: { type: 'array', items: OPTION, description: 'Required for choice(2-6)/multi(2-6), ignored for other kinds.' },
             min: { type: 'number', description: 'Required for range, optional for number (min/max).' },
             max: { type: 'number' },
             step: { type: 'number' },

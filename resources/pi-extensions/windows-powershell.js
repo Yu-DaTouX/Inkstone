@@ -15,7 +15,10 @@ export function hasPwsh(env = process.env, { fresh = false, now = Date.now, ttlM
   return found
 }
 
-const POWERSHELL = /\b(?:powershell|pwsh)(?:\.exe)?\b/gi
+const POWERSHELL = /(?<![\w-])(?:powershell|pwsh)(?:\.exe)?(?=\s|$)/gi
+// 这些命令只把 pwsh 当搜索词或文字，不会执行它；其余位置（timeout、env、if、for 之后等）都可能真的启动 PowerShell
+const TEXT_COMMANDS = new Set(['rg', 'grep', 'egrep', 'fgrep', 'ag', 'ack', 'findstr', 'echo', 'printf'])
+const SHELL_LEADS = new Set(['if', 'then', 'elif', 'else', 'while', 'until', 'do', '!', '{', 'time'])
 const PS_VARIABLE = /^\$(?:_(?![A-Za-z0-9_])|PSItem\b|PSVersionTable\b|PSScriptRoot\b|LASTEXITCODE\b|env:[A-Za-z_]|true\b|false\b|null\b|args\b|input\b|Matches\b|Error\b|host\b|[A-Za-z_][A-Za-z0-9_]*\s*=(?!=))/
 
 function doubleQuotedScript(command, from) {
@@ -32,30 +35,6 @@ function doubleQuotedScript(command, from) {
   }
   return null
 }
-
-export function findPowerShellQuotingConflict(command) {
-  if (typeof command !== 'string') return null
-  const plain = unquoted(command)
-  for (const match of command.matchAll(POWERSHELL)) {
-    if (plain !== null && plain.slice(match.index, match.index + match[0].length) !== match[0]) continue
-    const range = doubleQuotedScript(command, match.index + match[0].length)
-    if (!range) continue
-    const [start, end] = range
-    for (let i = start; i < end; i++) {
-      const ch = command[i]
-      if (ch === '\\') { i++; continue }
-      if (ch === '`') return '`'
-      if (ch === '$') {
-        const hit = PS_VARIABLE.exec(command.slice(i, end))
-        if (hit) return hit[0].replace(/\s*=$/, '')
-      }
-    }
-  }
-  return null
-}
-
-const CMDLET = /^(?:Get|Set|New|Remove|Select|Where|ForEach|Measure|Write|Out|Test|Invoke|Join|Split|Sort|Format|Import|Export|Start|Stop|Copy|Move|Add|Clear|ConvertTo|ConvertFrom)-[A-Z][A-Za-z]+$/
-const COMMAND_POSITION = /(?:^|[;&|(\n])[ \t]*([A-Za-z]+-[A-Za-z]+)(?![\w-])/g
 
 function unquoted(command) {
   if (/<<-?\s*['"\\]?\w/.test(command)) return null
@@ -75,33 +54,34 @@ function unquoted(command) {
   return out
 }
 
-export function findPowerShellInBash(command) {
-  if (typeof command !== 'string' || /\b(?:powershell|pwsh)(?:\.exe)?\b/i.test(command)) return null
-  const text = unquoted(command)
-  if (text === null) return null
-  for (const match of text.matchAll(COMMAND_POSITION)) {
-    if (CMDLET.test(match[1])) return match[1]
-  }
-  return null
+function segmentProgram(text, end) {
+  const words = text.slice(0, end).split(/[;&|(\n]/).pop().trim().split(/\s+/)
+  const first = words.find((word) => !SHELL_LEADS.has(word) && !/^[A-Za-z_]\w*=/.test(word)) ?? ''
+  return first.replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase()
 }
 
-export function powerShellInBashReason(name, exe = 'pwsh') {
-  return `Not run: this is the bash tool and \`${name}\` is a PowerShell command that bash does not have. Use the read tool to inspect files or a bash equivalent such as \`wc -l\` or \`rg\` for counts or searches; if you really need PowerShell, run \`${exe} -NoProfile -Command '...'\` from bash with the script in single quotes.`
+export function findPowerShellQuotingConflict(command) {
+  if (typeof command !== 'string') return null
+  const source = unquoted(command) ?? command
+  for (const match of source.matchAll(POWERSHELL)) {
+    if (TEXT_COMMANDS.has(segmentProgram(source, match.index))) continue
+    const range = doubleQuotedScript(command, match.index + match[0].length)
+    if (!range) continue
+    const [start, end] = range
+    for (let i = start; i < end; i++) {
+      const ch = command[i]
+      if (ch === '\\') { i++; continue }
+      if (ch === '`') return '`'
+      if (ch === '$') {
+        const hit = PS_VARIABLE.exec(command.slice(i, end))
+        if (hit) return hit[0].replace(/\s*=$/, '')
+      }
+    }
+  }
+  return null
 }
 
 export function powerShellConflictReason(token) {
   return `Not run: this command passes a double-quoted script from bash to PowerShell, and bash expands ${token === '`' ? 'the backtick (as command substitution)' : `\`${token}\` (as a bash variable)`} first, so PowerShell would not receive the original script. ` +
     'Wrap the -Command script in single quotes (write a single quote inside it as \'\\\'\'), or write the script to a .ps1 file and run it with -File; if it must stay in double quotes, escape PowerShell\'s $ and backtick as \\$ and \\`.'
-}
-
-const LEGACY_POWERSHELL = /(?:^|[;&|(\n])[ \t]*(?:[^\s;&|()]*[\\/])?powershell(?:\.exe)?(?=\s|$)/i
-
-export function findLegacyPowerShell(command) {
-  if (typeof command !== 'string') return false
-  const text = unquoted(command)
-  return text !== null && LEGACY_POWERSHELL.test(text)
-}
-
-export function legacyPowerShellReason() {
-  return 'Not run: PowerShell 7 is installed here, so replace `powershell` / `powershell.exe` with `pwsh` and keep the other arguments. The built-in 5.1 garbles BOM-less scripts with non-ASCII text.'
 }

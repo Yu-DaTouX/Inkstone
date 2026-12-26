@@ -278,7 +278,7 @@ export class PhoneAgentCommands {
     const path = join(dir, `phone-${randomUUID()}.png`)
     mkdirSync(dir, { recursive: true })
     writeFileSync(path, data)
-    return { summary: { kind: 'phone', action: 'screen', device: serial, path, width: size.width, height: size.height, hint: '用 read 工具打开 path 查看；坐标与 tap --x/--y 同一像素系' }, data: { path, ...size } }
+    return { summary: { kind: 'phone', action: 'screen', device: serial, path, width: size.width, height: size.height, hint: '坐标与 tap --x/--y 同一像素系；如未直接附图可用 read 打开 path 查看' }, data: { path, ...size } }
   }
 
   private async apps(serial: string, query: string, signal?: AbortSignal): Promise<CapabilityCommandResult> {

@@ -24,7 +24,7 @@ description: Discover available or missing capabilities. Install or manage skill
 | 加/管 MCP 服务 | `yan mcp add --name <名> --command <命令> [--arg …] [--env LANG=zh_CN]`（远端用 `--url`）；`yan mcp services` / `remove` / `enable` / `disable` |
 | 装/卸砚插件 | `yan plugin list` → `yan plugin install / remove --id <ID>` |
 | 装/卸 pi 包 | `yan package install --source npm:<包>@<版本>` 或 `git:github.com/<用户>/<仓库>`；`yan package list` / `remove` |
-| 存办事模板 | 见 `playbook` 技能（`yan skill save`） |
+| 存办事模板 | `yan skill save --request-file - <<'EOF' … EOF`（先展示内容并征得同意，再提交面板批准） |
 
 - MCP 配置会明文写入 mcp.json，勿为安装索取密钥，勿通过环境变量、命令参数、地址或文件保存凭据。其他需要临时密钥的操作只用 `question` 的 `secret` 字段，绝不进对话或文件。
 - 以回执为准。需要重启加载的改动本轮尚不可用；生效后先做最小验证再继续原任务。

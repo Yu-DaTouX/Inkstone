@@ -6,7 +6,6 @@ export type ScriptCheck =
   | { ok: false; error: string }
 
 const META_HEAD = /^export\s+const\s+meta\s*=/
-const META_KEYS = new Set(['name', 'description', 'phases'])
 const IDENT_START = /[A-Za-z_$]/
 const IDENT_PART = /[\w$]/
 const MAX_SCRIPT_CHARS = 200_000
@@ -161,14 +160,14 @@ function readArray(source: string, at: number): { value: unknown[]; end: number 
 export function validateMeta(raw: unknown): { ok: true; meta: WorkflowMeta } | { ok: false; error: string } {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, error: 'meta 必须是对象' }
   const box = raw as Record<string, unknown>
-  const extra = Object.keys(box).find((key) => !META_KEYS.has(key))
-  if (extra) return { ok: false, error: `meta 只能有 name、description、phases，多了「${extra}」` }
   const name = typeof box.name === 'string' ? box.name.trim() : ''
   if (!name) return { ok: false, error: 'meta.name 必须是非空字符串' }
-  if ([...name].length > 80 || /[\r\n]/.test(name)) return { ok: false, error: 'meta.name 最多 80 字符、不能换行' }
+  if ([...name].length > 120 || /[\r\n]/.test(name)) return { ok: false, error: 'meta.name 最多 120 字符、不能换行' }
+  if (box.description !== undefined && box.description !== null && typeof box.description !== 'string') {
+    return { ok: false, error: 'meta.description 必须是字符串' }
+  }
   const description = typeof box.description === 'string' ? box.description.trim() : ''
-  if (!description) return { ok: false, error: 'meta.description 必须是非空字符串' }
-  if ([...description].length > 1000) return { ok: false, error: 'meta.description 最多 1000 字符' }
+  if ([...description].length > 2000) return { ok: false, error: 'meta.description 最多 2000 字符' }
   if (box.phases === undefined) return { ok: true, meta: { name, description } }
   if (!Array.isArray(box.phases) || box.phases.some((item) => typeof item !== 'string' || !item.trim())) return { ok: false, error: 'meta.phases 必须是非空字符串数组' }
   const phases = (box.phases as string[]).map((item) => item.trim())

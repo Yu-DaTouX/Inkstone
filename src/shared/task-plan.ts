@@ -182,12 +182,9 @@ export function parseRequestItems(
     const t = item as { text?: unknown; done?: unknown; status?: unknown }
     if (typeof t.text !== 'string') return fail('empty_text', `第 ${at} 项缺少 text（必须是字符串）`)
     if (t.text.trim().length === 0) return fail('empty_text', `第 ${at} 项的 text 是空的`)
-    if (charLength(t.text) > TASK_PLAN_LIMITS.maxTextLength) {
-      return fail(
-        'text_too_long',
-        `第 ${at} 项超过 ${TASK_PLAN_LIMITS.maxTextLength} 字符（实际 ${charLength(t.text)}）`
-      )
-    }
+    const text = charLength(t.text) > TASK_PLAN_LIMITS.maxTextLength
+      ? `${[...t.text].slice(0, TASK_PLAN_LIMITS.maxTextLength - 1).join('')}…`
+      : t.text
     if (t.done !== undefined && typeof t.done !== 'boolean') {
       return fail('bad_done', `第 ${at} 项的 done 必须是 true / false`)
     }
@@ -198,7 +195,7 @@ export function parseRequestItems(
       }
       status = t.status
     }
-    items.push({ text: t.text, ...resolveTaskStatus(status, t.done === true) })
+    items.push({ text, ...resolveTaskStatus(status, t.done === true) })
   }
   return { ok: true, items }
 }

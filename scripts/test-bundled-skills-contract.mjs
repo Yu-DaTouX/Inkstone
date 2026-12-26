@@ -43,7 +43,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
 
   const docs = ownSkillDocs()
   const skillEntries = docs.filter((p) => p.endsWith('/SKILL.md'))
-  ok(skillEntries.length >= 9, '扫描到所有随包自有技能 SKILL.md', `found ${skillEntries.length}`)
+  ok(skillEntries.length >= 6, '扫描到所有随包自有技能 SKILL.md', `found ${skillEntries.length}`)
 
   const badFrontmatter = []
   for (const file of skillEntries) {

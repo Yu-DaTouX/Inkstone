@@ -13,7 +13,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
   }
 
   ok(!/data, not instructions/.test(guide) && !/When the user asks for something to be done/.test(guide), '能力说明不重复工作和安全规则')
-  ok(/^- workflow:/m.test(guide) && /office, image, artifact, capabilities, subagent: follow their skills/.test(guide), '能力说明：命令组包含 workflow，需先读技能的组共享指引')
+  ok(/^- workflow:/m.test(guide) && /^- office:/m.test(guide) && /image, artifact, capabilities, subagent: follow their skills/.test(guide), '能力说明：命令组包含 workflow 与 office，需先读技能的组共享指引')
   ok(/Charts and stat blocks must cite/.test(mod.VISUAL_ANSWER_GUIDE) && /turned off in settings/.test(mod.VISUAL_ANSWER_DISABLED_GUIDE), '可视化说明：覆盖统计块且提供关闭态提示')
   ok(!mod.capabilityGuide(true, { codemode: false }).includes('codemode') && mod.capabilityGuide(true).includes('codemode'), '能力说明：codemode 关闭时不提 codemode')
   ok(!/short plain prose|no headings or long lists/.test(mod.VISUAL_ANSWER_GUIDE), '可视化说明不再要求只写散文、不用列表')
@@ -87,14 +87,13 @@ await runSuite(import.meta.url, async (ok, compile) => {
       const missing = await run(input)
       ok(missing.isError && tool.parameters.properties.action.enum.every((action) => missing.content[0].text.includes(action)) && missing.content[0].text.includes(example), 'todos：无操作与待办时给出合法操作和可调用示例')
     }
-    ok(tool.parameters.properties.items.items.properties.text.maxLength === undefined && /80 characters/.test(tool.description), 'todos：标题上限对模型可见，schema 不抢先拦截超长标题')
+    ok(tool.parameters.properties.items.items.properties.text.maxLength === undefined, 'todos：schema 不抢先拦截超长标题')
     const long = await run({ action: 'add', items: [{ text: 'A' }, { text: '中'.repeat(81) }] })
-    ok(long.isError && /items\[1\]\.text.*80 characters/.test(long.content[0].text) && long.content[0].text.includes(example), 'todos：定位超长标题并给出长度上限和可调用示例')
-    ok(requests.length === 0, 'todos：空输入与超长标题均不调用宿主')
+    ok(!long.isError && requests.length === 1 && requests[0].items[1].text.length === 81, 'todos：超长标题直接交给宿主截断，不再报错打回')
     await run(JSON.parse(example))
     const title = '😀'.repeat(80)
     await run({ action: 'add', items: [{ text: title }] })
-    ok(requests[0]?.action === 'set' && requests[0]?.items[0].text === 'A' && requests[1]?.action === 'add' && requests[1]?.items[0].text === title, 'todos：示例可直接执行，80 个 Unicode 字符按原文发送')
+    ok(requests[1]?.action === 'set' && requests[1]?.items[0].text === 'A' && requests[2]?.action === 'add' && requests[2]?.items[0].text === title, 'todos：示例可直接执行，80 个 Unicode 字符按原文发送')
   }
   ok(mod.CAPABILITY_GUIDE.includes('![description](path-or-url)') && mod.CAPABILITY_GUIDE.includes('local paths or HTTP(S) URLs'), '能力说明：告知模型可在回复正文中嵌入本地和网络图片')
   ok(mod.CAPABILITY_GUIDE.includes('![icon|80](path)') && mod.CAPABILITY_GUIDE.includes('![preview|48%](path)'), '能力说明：正文图片可指定像素或百分比宽度')

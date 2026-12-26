@@ -488,7 +488,6 @@ export class AgentController extends EventEmitter {
   private nativeConfigReader?: McpNativeConfigReader
   private imageLabelsExtension?: string
   private repeatGuardExtension?: string
-  private compactionFidelityExtension?: string
   private bundledSkills: string[] = []
   private userSkills?: () => Promise<string[]>
   private readHistory?: (sessionFile: string, liveRunId?: string, fullText?: boolean, leafId?: string | null) => Promise<ReadResult | null>
@@ -892,7 +891,6 @@ export class AgentController extends EventEmitter {
     antigravityMcpScript?: string
     hostToolTokenExtension?: string
     repeatGuardExtension?: string
-    compactionFidelityExtension?: string
     bundledSkills?: string[]
     userSkills?: () => Promise<string[]>
     readHistory?: (sessionFile: string, liveRunId?: string, fullText?: boolean, leafId?: string | null) => Promise<ReadResult | null>
@@ -955,7 +953,6 @@ export class AgentController extends EventEmitter {
     this.antigravityMcpScript = opts.antigravityMcpScript
     this.hostToolTokenExtension = opts.hostToolTokenExtension
     this.repeatGuardExtension = opts.repeatGuardExtension
-    this.compactionFidelityExtension = opts.compactionFidelityExtension
     this.bundledSkills = opts.bundledSkills ?? []
     this.userSkills = opts.userSkills
     this.readHistory = opts.readHistory
@@ -1175,7 +1172,6 @@ export class AgentController extends EventEmitter {
         : []),
       ...(this.imageLabelsExtension ? ['--extension', this.imageLabelsExtension] : []),
       ...(this.repeatGuardExtension ? ['--extension', this.repeatGuardExtension] : []),
-      ...(this.compactionFidelityExtension ? ['--extension', this.compactionFidelityExtension] : []),
       ...(this.phoneToolsExtension ? ['--extension', this.phoneToolsExtension] : []),
       ...(this.computerToolsExtension ? ['--extension', this.computerToolsExtension] : []),
       ...(this.dangerGuardExtension ? ['--extension', this.dangerGuardExtension] : []),
@@ -1794,7 +1790,7 @@ export class AgentController extends EventEmitter {
     if (params.fields !== undefined) return this.runQuestionForm(question, params, signal)
 
     const rawOptions = params.options
-    if (Array.isArray(rawOptions) && rawOptions.length > 3) throw new CapabilityCommandError('question_options_too_many', '问题最多提供 3 个选项')
+    if (Array.isArray(rawOptions) && rawOptions.length > 6) throw new CapabilityCommandError('question_options_too_many', '问题最多提供 6 个选项')
     let details: QuestionFieldOption[]
     try {
       details = parseQuestionOptions(Array.isArray(rawOptions) ? rawOptions.filter((item) => item !== '') : [], 'options', 'choice', 60)

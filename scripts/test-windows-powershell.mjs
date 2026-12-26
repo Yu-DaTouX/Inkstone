@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { hasPwsh, findLegacyPowerShell, findPowerShellInBash, findPowerShellQuotingConflict as find, powerShellConflictReason, powerShellInBashReason } from '../resources/pi-extensions/windows-powershell.js'
+import { hasPwsh, findPowerShellQuotingConflict as find, powerShellConflictReason } from '../resources/pi-extensions/windows-powershell.js'
 
 const blocked = [
   ['powershell -NoProfile -Command "Get-Process | Where-Object { $_.ProcessName -match \'electron\' }"', '$_'],
@@ -12,7 +12,16 @@ const blocked = [
   ['powershell.exe -NoProfile -Command "$s = netstat -s | Out-String; $s"', '$s'],
   ['powershell -Command "Get-Item x | % { $PSItem.Length }"', '$PSItem'],
   ['powershell -NoProfile -Command "Write-Output \\"a`tb\\""', '`'],
-  ['cd /tmp && powershell -NoProfile -Command "Get-Date" ; powershell -Command "if ($true) { 1 }"', '$true']
+  ['cd /tmp && powershell -NoProfile -Command "Get-Date" ; powershell -Command "if ($true) { 1 }"', '$true'],
+  ['FOO=1 /c/PowerShell/7/pwsh.exe -Command "echo $env:PATH"', '$env:P'],
+  ['timeout 30 pwsh -Command "echo $env:PATH"', '$env:P'],
+  ['time pwsh -Command "ls | % { $_.Name }"', '$_'],
+  ['env A=1 pwsh -Command "echo $env:PATH"', '$env:P'],
+  ['if true; then pwsh -Command "echo $env:PATH"; fi', '$env:P'],
+  ['for i in 1 2; do pwsh -c "echo $env:PATH"; done', '$env:P'],
+  ['x=$(pwsh -Command "echo $env:PATH")', '$env:P'],
+  ['rg foo src | xargs pwsh -Command "echo $_"', '$_'],
+  ['rg pwsh src && pwsh -Command "echo $_"', '$_']
 ]
 for (const [command, token] of blocked) assert.equal(find(command), token, command)
 
@@ -25,6 +34,11 @@ const allowed = [
   'powershell -NoProfile -File script.ps1 "$HOME"',
   'echo "$_ is fine here"; ls',
   'git commit -m "mention powershell" && echo "$PWD"',
+  'rg pwsh "pattern $_"',
+  'echo pwsh "$env:PATH"',
+  'if grep -q pwsh "$_"; then ls; fi',
+  'LC_ALL=C /usr/bin/grep -n pwsh "$env:x"',
+  'ls pwsh-notes "$_"',
   'powershell -NoProfile -Command "Get-Date" | grep "$x = 1"',
   'powershell -NoProfile -Command "if (1 -eq 1) { \'ok\' }"',
   'command -v powershell || echo "no powershell"; powershell -NoProfile -Command \'$PSVersionTable.PSVersion.ToString()\' 2>&1 | head -5',
@@ -32,38 +46,6 @@ const allowed = [
 ]
 for (const command of allowed) assert.equal(find(command), null, command)
 assert.equal(find(undefined), null)
-
-const inBash = [
-  ['rg -n "会话" docs/CODE_MAP.md; (Get-Content .local-docs/DECISIONS.md | Measure-Object -Line).Lines', 'Get-Content'],
-  ['Get-ChildItem -Recurse src', 'Get-ChildItem'],
-  ['cat a.txt | Select-String foo', 'Select-String'],
-  ['cd x && Remove-Item -Recurse tmp', 'Remove-Item']
-]
-for (const [command, name] of inBash) assert.equal(findPowerShellInBash(command), name, command)
-
-const notInBash = [
-  'git commit -m "说明 Get-Content 的用法"',
-  "echo 'Get-Content a | Measure-Object'",
-  'rg -n "Get-Content" docs/ | head',
-  'rg Get-Content docs/',
-  'grep -rn Set-Location src',
-  'echo Get-Content',
-  '# Get-Content a',
-  'ls -la # 对应 Get-ChildItem',
-  'cat <<EOF\nGet-Content a\nEOF',
-  'powershell -NoProfile -Command \'Get-Content a | Measure-Object -Line\'',
-  'pwsh -File a.ps1; Get-Date',
-  'npm run test-live; node scripts/foo-bar.mjs',
-  'my-tool --flag; git-lfs pull',
-  'x=1; Get_Foo-Bar',
-  'cd Some-Dir && ls'
-]
-for (const command of notInBash) assert.equal(findPowerShellInBash(command), null, command)
-assert.equal(findPowerShellInBash(undefined), null)
-assert.match(powerShellInBashReason('Get-Content'), /Get-Content.*bash/)
-
-for (const command of ['powershell -NoProfile -File a.ps1', 'cd x && powershell.exe -File a.ps1', 'ls | powershell -Command -', '/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -File a.ps1']) assert.equal(findLegacyPowerShell(command), true, command)
-for (const command of ['pwsh -File a.ps1', 'echo "powershell"', "git commit -m 'powershell.exe'", 'cat <<EOF\npowershell -File a\nEOF', 'ls powershell-notes', undefined]) assert.equal(findLegacyPowerShell(command), false, String(command))
 
 assert.match(powerShellConflictReason('$_'), /`\$_`/)
 assert.match(powerShellConflictReason('`'), /backtick \(as command substitution\)/)

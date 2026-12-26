@@ -1,7 +1,9 @@
 export type JsonSchema = Record<string, unknown>
 
 const TYPES = new Set(['object', 'array', 'string', 'number', 'integer', 'boolean', 'null'])
-const VALIDATING = new Set(['type', 'required', 'properties', 'items', 'enum', 'additionalProperties'])
+const COUNTS = ['minLength', 'maxLength', 'minItems', 'maxItems'] as const
+const BOUNDS = ['minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum'] as const
+const VALIDATING = new Set<string>(['type', 'required', 'properties', 'items', 'enum', 'const', 'additionalProperties', 'nullable', 'anyOf', 'oneOf', 'allOf', ...COUNTS, ...BOUNDS])
 const ANNOTATIONS = new Set(['description', 'title', '$schema', '$comment', 'examples', 'default'])
 const MAX_ERRORS = 8
 
@@ -19,9 +21,16 @@ export function schemaProblem(schema: unknown, path = 'schema'): string | null {
   if (!isObject(schema)) return `${path} 必须是对象`
   for (const key of Object.keys(schema)) {
     if (!VALIDATING.has(key) && !ANNOTATIONS.has(key)) {
-      return `${path}.${key} 不支持：schema 只支持 type / required / properties / items / enum / additionalProperties（description、title 这类说明可以写）`
+      return `${path}.${key} 不支持：schema 只支持 ${[...VALIDATING].join(' / ')}（description、title 这类说明可以写）`
     }
   }
+  for (const key of COUNTS) {
+    if (schema[key] !== undefined && !(Number.isInteger(schema[key]) && (schema[key] as number) >= 0)) return `${path}.${key} 必须是非负整数`
+  }
+  for (const key of BOUNDS) {
+    if (schema[key] !== undefined && !Number.isFinite(schema[key])) return `${path}.${key} 必须是数字`
+  }
+  if (schema.nullable !== undefined && typeof schema.nullable !== 'boolean') return `${path}.nullable 必须是布尔值`
   const types = typesOf(schema)
   if (types) {
     if (!types.length) return `${path}.type 不能是空数组`
@@ -46,6 +55,15 @@ export function schemaProblem(schema: unknown, path = 'schema'): string | null {
   if (schema.additionalProperties !== undefined && typeof schema.additionalProperties !== 'boolean') {
     const problem = schemaProblem(schema.additionalProperties, `${path}.additionalProperties`)
     if (problem) return problem
+  }
+  for (const key of ['anyOf', 'oneOf', 'allOf'] as const) {
+    if (schema[key] !== undefined) {
+      if (!Array.isArray(schema[key]) || schema[key].length === 0) return `${path}.${key} 必须是非空数组`
+      for (let i = 0; i < (schema[key] as unknown[]).length; i += 1) {
+        const problem = schemaProblem((schema[key] as unknown[])[i], `${path}.${key}[${i}]`)
+        if (problem) return problem
+      }
+    }
   }
   if (schema.additionalProperties === false && Array.isArray(schema.required)) {
     const properties = isObject(schema.properties) ? schema.properties : {}
@@ -90,14 +108,50 @@ function describe(value: unknown): string {
 
 function walk(value: unknown, schema: JsonSchema, path: string, errors: string[]): void {
   if (errors.length >= MAX_ERRORS) return
+  if (schema.nullable === true && value === null) return
   const types = typesOf(schema)
   if (types && !types.some((type) => typeMatches(value, type))) {
     errors.push(`${path} 应为 ${types.join(' 或 ')}，实际是 ${describe(value)}`)
     return
   }
+  if (Object.hasOwn(schema, 'const') && !sameJson(schema.const, value)) {
+    errors.push(`${path} 必须等于 ${JSON.stringify(schema.const)}`)
+    return
+  }
   if (Array.isArray(schema.enum) && !schema.enum.some((option) => sameJson(option, value))) {
     errors.push(`${path} 只能取 ${schema.enum.map((option) => JSON.stringify(option)).join(' / ')}`)
     return
+  }
+  if (Array.isArray(schema.allOf)) {
+    for (const sub of schema.allOf) {
+      if (isObject(sub)) walk(value, sub, path, errors)
+      if (errors.length >= MAX_ERRORS) return
+    }
+  }
+  if (Array.isArray(schema.anyOf)) {
+    const matched = schema.anyOf.some((sub) => isObject(sub) && validateJson(value, sub).length === 0)
+    if (!matched) {
+      errors.push(`${path} 不符合 anyOf 中的任意一种结构`)
+      return
+    }
+  }
+  if (Array.isArray(schema.oneOf)) {
+    const count = schema.oneOf.filter((sub) => isObject(sub) && validateJson(value, sub).length === 0).length
+    if (count !== 1) {
+      errors.push(`${path} 须且仅须符合 oneOf 中的一种结构（实际匹配 ${count} 种）`)
+      return
+    }
+  }
+  if (typeof value === 'string') {
+    const len = [...value].length
+    if (typeof schema.minLength === 'number' && len < schema.minLength) errors.push(`${path} 长度不能少于 ${schema.minLength}`)
+    if (typeof schema.maxLength === 'number' && len > schema.maxLength) errors.push(`${path} 长度不能超过 ${schema.maxLength}`)
+  }
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    if (typeof schema.minimum === 'number' && value < schema.minimum) errors.push(`${path} 不能小于 ${schema.minimum}`)
+    if (typeof schema.maximum === 'number' && value > schema.maximum) errors.push(`${path} 不能大于 ${schema.maximum}`)
+    if (typeof schema.exclusiveMinimum === 'number' && value <= schema.exclusiveMinimum) errors.push(`${path} 必须大于 ${schema.exclusiveMinimum}`)
+    if (typeof schema.exclusiveMaximum === 'number' && value >= schema.exclusiveMaximum) errors.push(`${path} 必须小于 ${schema.exclusiveMaximum}`)
   }
   if (isObject(value)) {
     const properties = isObject(schema.properties) ? schema.properties : {}
@@ -114,8 +168,12 @@ function walk(value: unknown, schema: JsonSchema, path: string, errors: string[]
       if (errors.length >= MAX_ERRORS) return
     }
   }
-  if (Array.isArray(value) && isObject(schema.items)) {
-    for (let i = 0; i < value.length && errors.length < MAX_ERRORS; i += 1) walk(value[i], schema.items, `${path}[${i}]`, errors)
+  if (Array.isArray(value)) {
+    if (typeof schema.minItems === 'number' && value.length < schema.minItems) errors.push(`${path} 至少需要 ${schema.minItems} 项`)
+    if (typeof schema.maxItems === 'number' && value.length > schema.maxItems) errors.push(`${path} 最多只能有 ${schema.maxItems} 项`)
+    if (isObject(schema.items)) {
+      for (let i = 0; i < value.length && errors.length < MAX_ERRORS; i += 1) walk(value[i], schema.items, `${path}[${i}]`, errors)
+    }
   }
 }
 
@@ -127,15 +185,34 @@ export function validateJson(value: unknown, schema: JsonSchema): string[] {
 
 const FENCE = /```[ \t]*([A-Za-z0-9_-]*)[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*```/g
 
-export function extractJson(text: string): { ok: true; value: unknown } | { ok: false; error: string } {
-  const blocks = [...text.matchAll(FENCE)].map((match) => ({ lang: match[1].toLowerCase(), body: match[2] }))
-  const candidates = blocks.length ? [...blocks].reverse().filter((block) => !block.lang || block.lang === 'json').map((block) => block.body) : [text]
-  if (!candidates.length) return { ok: false, error: '最后的回复里没有 ```json 代码块' }
+function extractBareJson(text: string): { ok: true; value: unknown } | null {
+  // 只认独占整行的一整段：行内引用（见 [1]）和截断后剩下的内层片段都不能当成答案
+  const start = /^[ \t]*[{[]/m.exec(text)
+  if (!start) return null
+  const body = text.slice(start.index).trim()
+  const end = Math.max(body.lastIndexOf(body[0] === '{' ? '}' : ']'), 0)
+  if (!/^[ \t]*(?:\r?\n|$)/.test(body.slice(end + 1))) return null
   try {
-    return { ok: true, value: JSON.parse(candidates[0].trim()) }
-  } catch (error) {
-    return { ok: false, error: `JSON 代码块解析失败：${error instanceof Error ? error.message : String(error)}` }
+    return { ok: true, value: JSON.parse(body.slice(0, end + 1)) }
+  } catch {
+    return null
   }
+}
+
+export function extractJson(text: string): { ok: true; value: unknown } | { ok: false; error: string } {
+  const matches = [...text.matchAll(FENCE)]
+  const last = matches.filter((match) => !match[1] || match[1].toLowerCase() === 'json').at(-1)
+  if (last) {
+    // 最后一块坏了或没写完就报错让模型重交，不能退回前面的草稿
+    const rest = text.slice(matches.at(-1)!.index + matches.at(-1)![0].length)
+    if (/```[ \t]*json\b/i.test(rest)) return { ok: false, error: '最后的 ```json 代码块没有写完' }
+    try {
+      return { ok: true, value: JSON.parse(last[2].trim()) }
+    } catch (error) {
+      return { ok: false, error: `JSON 代码块解析失败：${error instanceof Error ? error.message : String(error)}` }
+    }
+  }
+  return extractBareJson(text) ?? { ok: false, error: '最后的回复里没有可解析的 JSON 或 ```json 代码块' }
 }
 
 function writtenInChinese(text: string): boolean {

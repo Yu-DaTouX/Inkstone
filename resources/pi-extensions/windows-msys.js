@@ -5,6 +5,9 @@ const WINDOWS_SWITCH_PROGRAMS = new Set(('cmd taskkill tasklist robocopy xcopy r
   'mountvol chkdsk format diskpart sfc dism gpupdate systeminfo logoff').split(' '))
 
 const SLASH_SWITCH = /^\/[A-Za-z?][\w:?.-]*$/
+// 常见单段 POSIX 根目录路径（如 /tmp、/dev），不应误判成 Windows 开关参数
+const POSIX_ROOT_PATHS = new Set(['/tmp', '/dev', '/etc', '/usr', '/var', '/opt', '/home', '/mnt', '/proc', '/bin', '/sbin', '/lib', '/root', '/run', '/sys'])
+const REDIRECT_OP = /^(?:\d*[<>]{1,2}|&>>?)$/
 
 function blankQuoted(command) {
   if (/<<-?\s*['"\\]?\w/.test(command)) return null
@@ -38,8 +41,14 @@ export function findMsysSwitchConversion(command) {
     while (i < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i])) i++
     const program = programName(words[i])
     if (!WINDOWS_SWITCH_PROGRAMS.has(program)) continue
-    const hit = words.slice(i + 1).find((word) => SLASH_SWITCH.test(word))
-    if (hit) return { program, switch: hit }
+    let prev = ''
+    for (const word of words.slice(i + 1)) {
+      const isRedirectTarget = REDIRECT_OP.test(prev)
+      prev = word
+      if (isRedirectTarget || REDIRECT_OP.test(word)) continue
+      if (POSIX_ROOT_PATHS.has(word.toLowerCase())) continue
+      if (SLASH_SWITCH.test(word)) return { program, switch: word }
+    }
   }
   return null
 }

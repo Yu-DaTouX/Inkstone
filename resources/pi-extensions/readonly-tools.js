@@ -9,7 +9,7 @@ const OUTPUT_MAX_CHARS = 60_000
 const ARGS_MAX = 40
 const ARG_MAX_CHARS = 500
 const HOST_TIMEOUT_MS = 90_000
-const FORBIDDEN_GIT_ARG = /^(--output|--ext-diff|--textconv|--ignore-submodules|--submodule|--exec|--upload-pack|--receive-pack|--open-files-in-pager|--config-env|--git-dir|--work-tree|--namespace|--super-prefix|--paginate|-p$|-o|-O)/
+const FORBIDDEN_GIT_ARG = /^(--output|--ext-diff|--textconv|--ignore-submodules|--submodule|--exec|--upload-pack|--receive-pack|--open-files-in-pager|--config-env|--git-dir|--work-tree|--namespace|--super-prefix|--paginate|-o|-O)/
 const FORBIDDEN_LONG_OPTIONS = [
   { name: 'ignore-submodules', min: 7, negated: true },
   { name: 'submodule', min: 3 },

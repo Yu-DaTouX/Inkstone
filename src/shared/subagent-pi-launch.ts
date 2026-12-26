@@ -18,5 +18,5 @@ export function subagentPiArgs(options: { sessionDir: string; sessionFile?: stri
     return options.grantWriteTools ? [...args, '--tools', WRITABLE_TOOLS.map(name => `+${name}`).join(',')] : args
   }
   const tools = options.readOnlyExtension ? [...READ_ONLY_TOOLS, ...READ_ONLY_EXTENSION_TOOLS] : READ_ONLY_TOOLS
-  return [...base, ...(options.readOnlyExtension ? ['--extension', options.readOnlyExtension] : []), '--no-skills', '--no-context-files', '--tools', tools.join(',')]
+  return [...base, ...(options.readOnlyExtension ? ['--extension', options.readOnlyExtension] : []), '--no-skills', '--tools', tools.join(',')]
 }
