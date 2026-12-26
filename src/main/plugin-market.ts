@@ -139,9 +139,10 @@ export async function searchPiPackages(query: string, offset = 0, request: typeo
       const publisher = pkg.publisher as { username?: unknown } | undefined
       const links = (pkg.links ?? {}) as { homepage?: unknown; repository?: unknown }
       const homepage = httpsLink(links.repository) ?? httpsLink(links.homepage)
+      const keywords = pkg.keywords.filter((item): item is string => typeof item === 'string' && item.length <= 40).slice(0, 12)
       return [{ name: pkg.name, source: `npm:${pkg.name}`, version: String(pkg.version ?? '').slice(0, 80),
         description: String(pkg.description ?? '').slice(0, 1000), publisher: String(publisher?.username ?? '').slice(0, 100),
-        npmUrl: `https://www.npmjs.com/package/${pkg.name}`, ...(homepage ? { homepage } : {}) }]
+        npmUrl: `https://www.npmjs.com/package/${pkg.name}`, ...(homepage ? { homepage } : {}), ...(keywords.length ? { keywords } : {}) }]
     })
     const result = { ok: true, entries, total: Math.max(0, body.total) }
     if (request === fetch) {

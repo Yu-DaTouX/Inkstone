@@ -6,6 +6,7 @@ export interface MarketPackage {
   publisher: string
   npmUrl: string
   homepage?: string
+  keywords?: string[]
 }
 export interface MarketSearchResult {
   ok: boolean
