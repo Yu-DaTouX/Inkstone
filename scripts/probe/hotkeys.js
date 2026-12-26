@@ -74,6 +74,15 @@
   } else {
     ok(true, '输入框还在（contenteditable 宿主）')
     ok(ta.isContentEditable, '输入框可编辑（contenteditable）')
+    const settings = store.getState().settings
+    try {
+      store.setState({ settings: { ...settings, shortcutOverrides: { commandPalette: ['Shift', 'A'] } } })
+      const capital = new KeyboardEvent('keydown', { key: 'A', code: 'KeyA', shiftKey: true, bubbles: true, cancelable: true })
+      ta.dispatchEvent(capital)
+      ok(!capital.defaultPrevented, '自定义 Shift+A 不拦截输入框里的大写字母')
+    } finally {
+      store.setState({ settings })
+    }
     if (piReady) {
       ok(document.activeElement === ta, 'focus() 能落到输入框（没被别的元素抢走）')
     } else {
