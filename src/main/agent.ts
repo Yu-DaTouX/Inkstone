@@ -2337,7 +2337,12 @@ export class AgentController extends EventEmitter {
             }
             const added = this.items.commitLive(norm, m)
             this.push({ ch: 'msg-add', payload: added })
-            this.queue.consume(added.text, imagesOf(m.content) ?? [])
+            const images = imagesOf(m.content) ?? []
+            // 入队不等于消费；排队后撤回的消息不能成为当前轮的重试内容。
+            this.lastImagePrompt = images.length
+              ? { text: added.text, sessionId: this.state?.sessionId, provider: this.state?.model?.provider, modelId: this.state?.model?.id }
+              : undefined
+            this.queue.consume(added.text, images)
           }
         } else if (m?.role === 'custom') {
           const added = this.items.liveMessageStart(m, Date.now())
@@ -3421,9 +3426,6 @@ export class AgentController extends EventEmitter {
     }
     if (effectiveImages?.length) {
       payload.images = effectiveImages.map((i) => ({ type: 'image', data: i.data, mimeType: resolveImageMime(i.mimeType, i.data) }))
-      this.lastImagePrompt = { text, sessionId: this.state?.sessionId, provider: modelProvider, modelId }
-    } else if (!autoContinue) {
-      this.lastImagePrompt = undefined
     }
 
     return this.queue.run(async () => {

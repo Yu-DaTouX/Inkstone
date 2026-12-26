@@ -41,6 +41,24 @@ await runSuite(import.meta.url, async (ok, _compile, { tempDir, withEnv, compile
       return { ctl, pushed, releases }
     }
 
+    {
+      const { ctl } = makeCtl()
+      ctl.refreshState = ctl.refreshStats = ctl.attachLiveEntryIds = async () => {}
+      const image = { type: 'image', mimeType: 'image/png', data: 'aGVsbG8=' }
+      const pending = new Map()
+      ctl.queue.submit = async (_command, text) => { pending.set('q', text); return { success: true } }
+      ctl.queue.editItem = async id => ({ ok: pending.delete(id) })
+      ctl.handleEvent({ type: 'agent_start' })
+      ctl.handleEvent({ type: 'message_start', message: { role: 'user', content: [{ type: 'text', text: '当前请求' }, image] } })
+      assert.ok((await ctl.sendAdmitted('已撤回请求', [image], 'followUp')).ok)
+      assert.ok((await ctl.removeQueued('q')).ok)
+      let retry
+      ctl.continueAfterVisionRejection = async (_scope, text) => { retry = text; return false }
+      ctl.pendingModelError = { text: 'HTTP 400: model does not support image input' }
+      ctl.handleEvent({ type: 'agent_settled' })
+      ok(retry === '当前请求', `拒图重试只能使用已消费的图片消息，实际：${retry}`)
+    }
+
     // 1. agent-async-owner: hydrate / refreshState / refreshStats / thinking levels / turn-settled / stop
     {
       const g1 = deferred()
