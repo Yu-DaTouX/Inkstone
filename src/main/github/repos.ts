@@ -15,6 +15,7 @@ import type {
   GithubCloneProgress,
   GithubCloneRequest,
   GithubCloneResult,
+  GithubCreateProjectResult,
   GithubRepoListRequest,
   GithubRepoListResult,
   GithubRepoSummary
@@ -386,8 +387,8 @@ export async function ghBranchesAndPulls(cwd: string, run: GhRunner = runGh): Pr
 export async function createLocalProject(
   name: unknown,
   parentDir: string,
-  deps: { gitInit?: (dir: string) => Promise<void>; addProject: (cwd: string) => Promise<{ projectId?: string }> }
-): Promise<{ ok: boolean; cwd?: string; projectId?: string; error?: string }> {
+  deps: Pick<CloneDeps, 'addProject' | 'trusted'> & { gitInit?: (dir: string) => Promise<void> }
+): Promise<GithubCreateProjectResult> {
   const folder = sanitizeWorkFolderName(name)
   if (!folder) return { ok: false, error: pick('项目名称不合法', 'Invalid project name') }
   const resolved = await resolveCloneTarget(parentDir, folder)
@@ -400,7 +401,8 @@ export async function createLocalProject(
     return { ok: false, error: cause instanceof Error ? cause.message : String(cause) }
   }
   const added = await deps.addProject(resolved.target)
-  return { ok: true, cwd: resolved.target, projectId: added.projectId }
+  const trusted = await deps.trusted(resolved.target).catch(() => undefined)
+  return { ok: true, cwd: resolved.target, projectId: added.projectId, trusted }
 }
 
 function defaultGitInit(dir: string): Promise<void> {

@@ -248,7 +248,7 @@ function AddProjectBody({ isOpen }: { isOpen: boolean }): ReactElement {
     }))
     setBusy(null)
     if (result.ok && result.cwd) {
-      await finish(result.cwd, result.projectId, false)
+      await finish(result.cwd, result.projectId, result.trusted)
       return
     }
     setError(t('project.add.failed', { error: result.error ?? '' }))

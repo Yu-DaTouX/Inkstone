@@ -314,6 +314,7 @@ export interface GithubCloneResult {
 
 export interface GithubCreateProjectResult {
   ok: boolean
+  trusted?: boolean
   cwd?: string
   projectId?: string
   error?: string
