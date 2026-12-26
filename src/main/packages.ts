@@ -202,6 +202,7 @@ export function validatePackageSource(source: string): string | null {
   if (s.startsWith('-')) return pick('来源不能以 - 开头（那会被当成命令行选项）', 'Source cannot start with - (it would be read as a CLI option)')
   if (/\s/.test(s)) return pick('来源里不能有空格', 'Source cannot contain spaces')
   const ok =
+    (process.platform !== 'win32' && /^\/[^/\\]/.test(s)) ||
     /^npm:[^\s]+$/.test(s) ||
     /^git:[^\s]+$/.test(s) ||
     /^https?:\/\/[^\s]+$/.test(s) ||
