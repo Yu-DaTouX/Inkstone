@@ -94,6 +94,7 @@ export function registerAuthIpc(ipc: IpcRegistrar, deps: AuthIpcDeps): void {
   handle('yan:authFileInfo', async () => authFileInfo())
   handle('yan:credentialBackups', async () => credentialBackupProgress())
   handle('yan:removeCredentialBackups', async () => {
+    if (isRestoredReadonly()) return { ok: false, removed: 0, failed: 0, skipped: 0, error: restoredReadonlyMessage() }
     try {
       const { removed, failed, skipped } = await removeCredentialBackups((file) => rm(file))
       return { ok: failed.length === 0, removed: removed.length, failed: failed.length, skipped: skipped.length }
@@ -130,6 +131,7 @@ export function registerAuthIpc(ipc: IpcRegistrar, deps: AuthIpcDeps): void {
   handle('yan:toolchainStatus', async () => detectToolchain())
   handle('yan:customProviders', async () => listCustomProviders())
   handle('yan:saveCustomProvider', async (input: CustomProviderInput) => {
+    if (isRestoredReadonly()) return { ok: false, errors: [restoredReadonlyMessage()] }
     const r = await saveCustomProvider(input)
     if (r.ok) void restartAgent('自定义服务已更新').catch((error) => console.error('[auth] 凭证更新后刷新失败', error))
     return r
@@ -144,6 +146,7 @@ export function registerAuthIpc(ipc: IpcRegistrar, deps: AuthIpcDeps): void {
   handle('yan:detectLocalModels', async () => detectLocalModelServers())
   handle('yan:localLaunchers', async () => listLocalLaunchers())
   handle('yan:saveLocalLauncher', async (provider: string, input: LocalLauncherInput) => {
+    if (isRestoredReadonly()) throw new Error(restoredReadonlyMessage())
     const value = (input && typeof input === 'object' ? input : {}) as Partial<LocalLauncherInput>
     if (typeof value.modelId === 'string' && value.modelId.trim()) {
       return saveLocalLauncher(String(provider ?? ''), {
@@ -158,11 +161,13 @@ export function registerAuthIpc(ipc: IpcRegistrar, deps: AuthIpcDeps): void {
     })
   })
   handle('yan:renameLocalModel', async (provider: string, modelId: string, name: string) => {
+    if (isRestoredReadonly()) throw new Error(restoredReadonlyMessage())
     const next = await renameLocalModel(String(provider ?? ''), String(modelId ?? ''), String(name ?? ''))
     void restartAgent('local model renamed').catch((error) => console.error('[auth] refresh after model rename failed', error))
     return next
   })
   handle('yan:addLocalModel', async (provider: string, input: LocalModelInput) => {
+    if (isRestoredReadonly()) throw new Error(restoredReadonlyMessage())
     const value = (input && typeof input === 'object' ? input : {}) as Partial<LocalModelInput>
     const result = await addLocalModel(String(provider ?? ''), {
       id: String(value.id ?? ''),
@@ -177,6 +182,7 @@ export function registerAuthIpc(ipc: IpcRegistrar, deps: AuthIpcDeps): void {
     return result
   })
   handle('yan:removeLocalModel', async (provider: string, modelId: string) => {
+    if (isRestoredReadonly()) throw new Error(restoredReadonlyMessage())
     const next = await removeLocalModel(String(provider ?? ''), String(modelId ?? ''))
     void restartAgent('local model removed').catch((error) => console.error('[auth] refresh after model remove failed', error))
     return next
@@ -199,6 +205,7 @@ export function registerAuthIpc(ipc: IpcRegistrar, deps: AuthIpcDeps): void {
   })
   handle('yan:detectLocalLauncher', async (provider: string, modelId?: string) => detectLocalLauncher(String(provider ?? ''), typeof modelId === 'string' ? modelId : undefined))
   handle('yan:removeCustomProvider', async (id: string) => {
+    if (isRestoredReadonly()) return { ok: false, errors: [restoredReadonlyMessage()] }
     const r = await removeCustomProvider(id)
     if (r.ok) void restartAgent('自定义服务已移除').catch((error) => console.error('[auth] 凭证更新后刷新失败', error))
     return r
@@ -278,6 +285,7 @@ export function registerAuthIpc(ipc: IpcRegistrar, deps: AuthIpcDeps): void {
     return r
   })
   handle('yan:oauthAccountRemove', async (provider: string, key: string) => {
+    if (isRestoredReadonly()) return { ok: false, wasActive: false, error: restoredReadonlyMessage() }
     const r = await removeOAuthAccount(provider, key)
     if (r.ok) {
       invalidateAccountQuotaReport()
@@ -285,10 +293,14 @@ export function registerAuthIpc(ipc: IpcRegistrar, deps: AuthIpcDeps): void {
     }
     return r
   })
-  handle('yan:oauthAccountRename', async (provider: string, key: string, label: string) => renameOAuthAccount(provider, key, label))
+  handle('yan:oauthAccountRename', async (provider: string, key: string, label: string) =>
+    isRestoredReadonly() ? { ok: false, error: restoredReadonlyMessage() } : renameOAuthAccount(provider, key, label)
+  )
 
   handle('yan:accountQuota', async () => accountQuotaReport())
-  handle('yan:accountResetCredit', async (provider: unknown, key: unknown, creditId: unknown) => consumeResetCredit(String(provider ?? ''), String(key ?? ''), String(creditId ?? '')))
+  handle('yan:accountResetCredit', async (provider: unknown, key: unknown, creditId: unknown) =>
+    isRestoredReadonly() ? { ok: false, error: restoredReadonlyMessage() } : consumeResetCredit(String(provider ?? ''), String(key ?? ''), String(creditId ?? ''))
+  )
   handle('yan:codexAccounts', async () => listCodexAccounts())
   handle('yan:codexAccountSwitch', async (key: unknown) => {
     if (isRestoredReadonly()) return { ok: false, error: restoredReadonlyMessage() }
@@ -300,6 +312,7 @@ export function registerAuthIpc(ipc: IpcRegistrar, deps: AuthIpcDeps): void {
     return r
   })
   handle('yan:codexAccountRemove', async (key: unknown) => {
+    if (isRestoredReadonly()) return { ok: false, wasActive: false, error: restoredReadonlyMessage() }
     const r = await removeCodexAccount(String(key ?? ''))
     if (r.ok) {
       invalidateAccountQuotaReport()
