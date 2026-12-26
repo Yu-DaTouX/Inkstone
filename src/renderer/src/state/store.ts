@@ -530,8 +530,15 @@ export const useStore = create<Store>((rawSet, get) => {
     })
   }
   const sliceCtx: SliceContext = { set, get }
+  let deltaRead: { key: string } | undefined
+  const currentGeneration = (runtime?: RuntimeEnvelope): boolean => {
+    if (!runtime) return true
+    const runner = get().runners.find(r => (r.runId ?? r.id) === runtime.runId)
+    return !runner || runner.generation === runtime.generation
+  }
   // 顶层消息与运行态缓存持有同一个数组，避免两份内容相同、身份不同的历史同时常驻。
   const adoptDeltaHistory = (prior: UIMessage[], next: UIMessage[], runtime: RuntimeEnvelope | undefined): void => {
+    deltaRead = undefined
     const messages = reuseIfSame(prior, next) as UIMessage[]
     set({
       messages,
@@ -542,13 +549,23 @@ export const useStore = create<Store>((rawSet, get) => {
     })
     settleViewResync(runtime, false)
   }
-  const refetchAfterDelta = (runtime: RuntimeEnvelope | undefined, incoming: string | undefined): void => {
+  const refetchAfterDelta = (runtime: RuntimeEnvelope | undefined, delta: Parameters<typeof applySyncDelta>[1]): void => {
+    if (!currentGeneration(runtime)) return
+    const incoming = runtime?.sessionId
     const s = get()
     const requestedFrom = { runnerId: s.activeRunnerId, sessionId: s.session?.sessionId, peeked: s.peekedSessionId }
     const activeSessionId = s.runners.find((runner) => (runner.runId ?? runner.id) === s.activeRunnerId)?.sessionId
     if (requestedFrom.peeked && (requestedFrom.peeked !== incoming || activeSessionId !== incoming)) return
+    // 只有纯锚点通知能按缺口合并；同一锚点后可能跟着不同的新增内容。
+    const key = JSON.stringify([requestedFrom, s.session?.sessionFile, s.peekedPath, incoming, runtime?.runId, runtime?.generation,
+      delta.anchorId, delta.anchorIndex, delta.anchorSignature])
+    if (!delta.messages.length && deltaRead?.key === key) return
+    const ticket = { key: delta.messages.length ? '' : key }
+    deltaRead = ticket
     void window.yan.getMessages().then((list) => {
+      if (deltaRead !== ticket || !currentGeneration(runtime)) return
       const latest = get()
+      if (latest.session?.sessionFile !== s.session?.sessionFile || latest.peekedPath !== s.peekedPath) return
       if (latest.activeRunnerId !== requestedFrom.runnerId) return
       if (latest.session?.sessionId !== requestedFrom.sessionId) return
       if (latest.peekedSessionId !== requestedFrom.peeked) return
@@ -558,6 +575,8 @@ export const useStore = create<Store>((rawSet, get) => {
         sessionRuntimes: seedRuntimeHistory(latest.sessionRuntimes, runtime, messages),
         ...(requestedFrom.peeked ? { peekedPath: null, peekedSessionId: null, peekNote: null } : {})
       })
+    }).catch(error => console.warn('[sync-delta] history refresh failed', error)).finally(() => {
+      if (deltaRead === ticket) deltaRead = undefined
     })
   }
   return {
@@ -893,6 +912,7 @@ export const useStore = create<Store>((rawSet, get) => {
       case 'sync': {
         const incoming = m.runtime?.sessionId
         if (!pushBelongsToView(s, incoming)) break
+        deltaRead = undefined
         set({
           messages: reuseIfSame(s.messages, m.resync ? adoptResyncSnapshot(m.payload, s.messages) : mergeSyncHistory(m.payload, s.messages, syncProtectedTail(s, m.runtime))) as typeof s.messages,
           peekedPath: null,
@@ -918,17 +938,17 @@ export const useStore = create<Store>((rawSet, get) => {
         if (waiting) {
           void waiting.then(() => {
             const latest = get()
-            if (!pushBelongsToView(latest, incoming)) return
+            if (!currentGeneration(m.runtime) || !pushBelongsToView(latest, incoming)) return
             const at = m.payload.anchorIndex
             const older = latest.messages.length < at + 1 + m.payload.messages.length
             const covered = mergeCoveredDelta(latest.messages, m.payload) ??
               (older ? applySyncDelta(latest.messages, m.payload, syncProtectedTail(latest, m.runtime)) : null)
             if (covered) adoptDeltaHistory(latest.messages, covered, m.runtime)
-            else refetchAfterDelta(m.runtime, incoming)
+            else refetchAfterDelta(m.runtime, m.payload)
           })
           break
         }
-        refetchAfterDelta(m.runtime, incoming)
+        refetchAfterDelta(m.runtime, m.payload)
         break
       }
       case 'runners':

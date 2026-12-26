@@ -60,6 +60,26 @@ await runSuite(import.meta.url, async (ok) => {
       assert.equal(reads, Number(mode === 'lost' || mode === 'replaced' || mode === 'file'), '启动仅在缺少同代全量时拉历史：' + mode)
       assert.deepEqual(get().messages.map(m => m.id), mode === 'replaced' ? ['two'] : mode === 'append' ? ['one', 'two'] : ['one'])
     }
+    for (const mode of ['generation', 'full', 'duplicate']) {
+      resetBoot()
+      const runtime = { runId: 'r1', sessionId: 'A', generation: 1 }
+      const target = runner('r1', 'A', 1)
+      const current = { id: 'fresh', role: 'assistant', text: 'live' }
+      useStore.setState({ session: session('A'), activeRunnerId: 'r1', runners: [target] })
+      const wait = deferred()
+      let reads = 0
+      window.yan = fakeApi({ getMessages: () => { reads++; return wait.promise } })
+      const gap = { ch: 'sync-delta', runtime, payload: { anchorId: 'missing', anchorIndex: 1, anchorSignature: 'x', messages: [] } }
+      get().applyPush(gap)
+      assert.equal(reads, 1)
+      if (mode === 'generation') useStore.setState({ runners: [{ ...target, generation: 2 }], messages: [current] })
+      if (mode === 'full') get().applyPush({ ch: 'sync', runtime, payload: [current] })
+      if (mode === 'duplicate') get().applyPush({ ...gap, payload: { ...gap.payload } })
+      wait.resolve([{ id: 'old', role: 'user', text: 'old' }])
+      await sleep(0)
+      assert.equal(reads, 1, '同一缺口只读一次')
+      assert.deepEqual(get().messages.map(m => m.id), [mode === 'duplicate' ? 'old' : 'fresh'], '过期回退不得覆盖更新：' + mode)
+    }
     // 1. bootstrap-guard
     {
       resetBoot()
