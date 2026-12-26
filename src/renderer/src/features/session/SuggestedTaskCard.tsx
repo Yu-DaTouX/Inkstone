@@ -31,7 +31,7 @@ function saveOutcome(key: string, outcome: Outcome): void {
   }
 }
 
-type Origin = { cwd?: string; projectId?: string; steps: InheritStep[] }
+type Origin = { cwd?: string; projectId?: string; resolveMain?: boolean; steps: InheritStep[] }
 
 function sourceState(sessionId: string | null): SessionState | null {
   if (!sessionId) return null
@@ -44,8 +44,11 @@ function originOf(sessionId: string | null, cwd: string | undefined): Origin {
   const state = useStore.getState()
   const runner = sessionId ? state.runners.find((item) => item.sessionId === sessionId) : undefined
   const projectId = runner?.projectId ?? (cwd ? state.settings?.projects.find((project) => project.cwd.toLowerCase() === cwd.toLowerCase())?.id : undefined)
+  if (runner?.isolationBranch && !projectId) {
+    return { cwd: runner.cwd, resolveMain: true, steps: inheritSteps(sourceState(sessionId)) }
+  }
   const home = runner?.isolationBranch
-    ? (projectId ? state.settings?.projects.find((project) => project.id === projectId)?.cwd : state.settings?.cwd)
+    ? state.settings?.projects.find((project) => project.id === projectId)?.cwd
     : runner?.cwd ?? cwd
   return { ...(home ? { cwd: home } : {}), ...(projectId ? { projectId } : {}), steps: inheritSteps(sourceState(sessionId)) }
 }
@@ -60,7 +63,9 @@ async function startInNewSession(task: string, origin: Origin, failed: string): 
   if (!origin.cwd) throw new Error()
   const worktrees = await window.yan.git.worktrees(origin.cwd)
   if (!worktrees.ok && !worktrees.notRepository) throw new Error(worktrees.error)
-  const created = await window.yan.newSession({ cwd: origin.cwd, projectId: origin.projectId, scope: origin.projectId ? 'project' : 'global', activate: false, ...(worktrees.ok ? { worktree: true } : {}) })
+  const cwd = origin.resolveMain ? worktrees.worktrees.find((tree) => tree.main && !tree.bare && !tree.prunable)?.path : origin.cwd
+  if (!cwd || (origin.resolveMain && !worktrees.ok)) throw new Error(worktrees.error)
+  const created = await window.yan.newSession({ cwd, projectId: origin.projectId, scope: origin.projectId ? 'project' : 'global', activate: false, ...(worktrees.ok ? { worktree: true } : {}) })
   const runId = created.runId ?? created.id
   if (!created.ok || !runId) throw new Error(created.error ?? '')
   const expected = { runId, sessionId: created.sessionId, projectId: origin.projectId, generation: created.generation }

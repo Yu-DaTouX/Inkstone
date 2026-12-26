@@ -1,11 +1,11 @@
 import './lib/test-isolate.mjs'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { runSuite } from './lib/test-suite.mjs'
 
-await runSuite(import.meta.url, async (ok, compile) => {
+await runSuite(import.meta.url, async (ok, compile, { compileInline }) => {
   for (const [key, value] of Object.entries({
     GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
     GIT_CONFIG_SYSTEM: process.platform === 'win32' ? 'NUL' : '/dev/null',
@@ -73,6 +73,21 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(opened.ok && existsSync(opened.cwd), '开工作树：返回会话目录且目录已建')
     ok(first.view.of(opened.cwd)?.state === 'waiting' && first.view.of(opened.cwd)?.branch === opened.branch, '新工作树先显示为等待')
     ok(first.changes.includes(undefined) && first.changes.includes('runners'), '视图变化时发布状态并刷新实例列表')
+    const card = readFileSync('src/renderer/src/features/session/SuggestedTaskCard.tsx', 'utf8')
+    const { suggest } = await compileInline(`
+      import { listWorktrees } from './src/main/git-worktree'
+      export async function suggest(runner, fallback) {
+        const useStore = { getState: () => ({ runners: [runner], settings: { projects: [], cwd: fallback }, sessionRuntimes: {}, syncRunners() {}, refreshSessions() {} }) }
+        const inheritSteps = () => []
+        let launched
+        const window = { yan: { git: { worktrees: listWorktrees }, newSession: async input => { launched = input; return { ok: true, id: 'mock' } }, send: async () => ({ ok: true }) } }
+        ${card.slice(card.indexOf('function sourceState('), card.indexOf('function openSession('))}
+        await startInNewSession('task', originOf(runner.sessionId, runner.cwd), 'failed')
+        return launched
+      }
+    `, { external: ['electron'] })
+    const suggestion = await suggest({ cwd: opened.cwd, isolationBranch: first.view.of(opened.cwd).branch, sessionId: 'session-1' }, sessions)
+    ok(resolve(suggestion.cwd) === resolve(repo) && suggestion.worktree === true, '无项目工作树的新任务仍从来源仓库创建', suggestion)
     const listed = await first.view.worktrees()
     ok(listed.length === 1 && listed[0].cwd === opened.cwd && listed[0].branch === opened.branch, '列出已登记的工作树')
     await first.view.bindSession(opened.cwd, 'session-1')
