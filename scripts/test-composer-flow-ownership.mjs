@@ -37,6 +37,44 @@ const reset = (extra = {}) => {
 const tick = () => new Promise(r => setTimeout(r, 5))
 const record = (name, data) => console.log(name, JSON.stringify(data))
 
+const initialYan = window.yan
+for (const old of [null, 'run-A']) {
+  window.yan = {}
+  let activate, setLevel
+  reset({
+    activeRunnerId: old, peekedPath: 'B.jsonl', peekedSessionId: 'B',
+    pendingActivation: { sessionFile: 'B.jsonl', sessionId: 'B', cwd: 'C:/fixture' },
+    reloadModels: async () => {}, reloadCommands: async () => {}, syncRunners: async () => {}
+  })
+  window.yan.selectSession = () => new Promise(resolve => { activate = resolve })
+  window.yan.setThinking = () => new Promise(resolve => { setLevel = resolve })
+  const changing = get().setThinking('high')
+  let finished = false
+  const send = materializeWorktreeIntent().then(result => { finished = true; return result })
+  await tick()
+  assert.equal(finished, false, '预览激活期间发送应等待：' + old)
+  activate({ ok: true, runId: 'run-B', sessionId: 'B' })
+  await tick()
+  assert.equal(finished, false, '改档回执前不能发送')
+  setLevel({ ok: true })
+  await changing
+  assert.equal((await send).kind, 'none', '同一预览正常激活不是切走')
+  assert.equal(get().activeRunnerId, 'run-B')
+}
+{
+  let resolveLevel
+  reset({ peekedPath: 'B.jsonl', peekedSessionId: 'B', syncRunners: async () => {} })
+  window.yan.setThinking = () => new Promise(resolve => { resolveLevel = resolve })
+  const changing = get().setThinking('high')
+  const move = materializeWorktreeIntent()
+  await tick()
+  switchView('A')
+  resolveLevel({ ok: true })
+  await changing
+  assert.equal((await move).kind, 'failed', '旧 runner 未变但用户离开预览时仍须拦截')
+}
+window.yan = initialYan
+
 {
   const file = { id: 'original-file', kind: 'file', path: 'C:/fixture/a.txt' }
   let created

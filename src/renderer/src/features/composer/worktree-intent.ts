@@ -2,8 +2,8 @@ import { create } from 'zustand'
 import { ANTIGRAVITY_PROVIDER } from '../../../../shared/antigravity'
 import type { ExpectedRuntimeOwner, SessionState } from '../../../../shared/ipc'
 import { pick } from '../../../../shared/ui-lang'
-import { composerDraftForView, composerDraftKey, composerSubmitIdentity, type ComposerSubmitIdentity } from '../../state/composer-recovery'
-import { sessionSettingsPending, sessionSettingsSettled } from '../../state/session-setting-changes'
+import { composerDraftForView, composerDraftKey, composerSubmitIdentity, sameComposerView, type ComposerSubmitIdentity } from '../../state/composer-recovery'
+import { sessionSettingKey, sessionSettingsPending, sessionSettingsSettled } from '../../state/session-setting-changes'
 import { expectedRuntimeFor } from '../../state/slices/runtime'
 import { useStore } from '../../state/store'
 import type { SubmittingMessage } from '../../state/submitting-messages'
@@ -131,10 +131,16 @@ async function applySelection(owner: ExpectedRuntimeOwner, selection: InheritedS
 }
 
 export async function materializeWorktreeIntent(launch?: WorktreeLaunchInput): Promise<WorktreeOutcome> {
-  const viewed = useStore.getState().activeRunnerId
-  if (sessionSettingsPending(viewed)) {
-    await sessionSettingsSettled(viewed)
-    if (useStore.getState().activeRunnerId !== viewed) return FAILED
+  const initial = useStore.getState()
+  const settingKey = sessionSettingKey(initial)
+  if (sessionSettingsPending(settingKey)) {
+    await sessionSettingsSettled(settingKey)
+    const current = useStore.getState()
+    if (initial.peekedPath || current.peekedPath) {
+      if (!sameComposerView(current, composerSubmitIdentity(initial))) return FAILED
+    }
+    const activated = initial.peekedPath && initial.pendingActivation && !current.pendingActivation
+    if (!activated && current.activeRunnerId !== initial.activeRunnerId) return FAILED
   }
   const before = useStore.getState()
   const active = before.activeRunnerId

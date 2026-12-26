@@ -5,7 +5,7 @@ import { keepRef } from '../stable-ref'
 import { coalesce } from '../../lib/coalesce'
 import { sessionRuntimeKey, updateSessionRuntime } from '../session-runtime'
 import type { Store } from '../store'
-import { trackSessionSetting } from '../session-setting-changes'
+import { sessionSettingKey, trackSessionSetting } from '../session-setting-changes'
 import { runtimeForState, sessionActionTarget } from './runtime'
 import { piCall, pushNotice, type SliceContext } from './shared'
 
@@ -139,7 +139,7 @@ export function createModelSlice({ set, get }: SliceContext): ModelSlice {
     } catch {
     }
   },
-  setModel: (provider, id, quiet = false) => trackSessionSetting(get().activeRunnerId, (async () => {
+  setModel: (provider, id, quiet = false) => trackSessionSetting(sessionSettingKey(get()), (async () => {
     const target = await sessionActionTarget(get)
     if (!target) return { ok: false, error: uiText('state.error.sessionNotActivated') }
     const res = await piCall(() => window.yan.setModel(provider, id, target.expected))
@@ -154,7 +154,7 @@ export function createModelSlice({ set, get }: SliceContext): ModelSlice {
     catch (error) { return { ok: false, error: uiText('state.error.modelPrefSaveFailed', { error: String(error) }) } }
     return res
   })()),
-  setThinking: (level) => trackSessionSetting(get().activeRunnerId, (async () => {
+  setThinking: (level) => trackSessionSetting(sessionSettingKey(get()), (async () => {
     try {
       const target = await sessionActionTarget(get)
       if (!target) return
