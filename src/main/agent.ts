@@ -44,7 +44,7 @@ import { mergeToolDetails, type ToolResultPayload } from './session-items/tool-e
 import { StreamProjection, streamGenerationTiming, streamSpeed, type StreamingState } from './stream-projection'
 import { GENERATION_MISMATCH_ERROR, SessionOperationGate, generationMatches, type SessionOperation } from './session-operation-gate'
 import { apiKeyLooksUnusable, isOAuthRefreshFailure, isTransientModelError, modelErrorNotice, modelErrorText } from '../shared/model-errors'
-import { isVisionRejectionError, sessionVisionRejections } from '../shared/vision-rejection'
+import { isVisionRejectionError, VisionRejectionMemory } from '../shared/vision-rejection'
 import { recordQuickTrace } from './run-trace-store'
 import { accountLogId, logMainEvent, logModelEvent, modelErrorLogFields } from './main-log'
 import { isAuthBlip, providerUsesOAuth, waitAuthBlip } from './auth-blip'
@@ -799,6 +799,7 @@ export class AgentController extends EventEmitter {
   private retrySeenThisRun = false
   private requestAccount?: { provider: string; key: Promise<string | undefined> }
   private pendingModelError?: { text: string; retried: boolean; failedAccount?: Promise<string | undefined> }
+  private readonly visionRejections = new VisionRejectionMemory()
   private lastImagePrompt?: { text: string; sessionId?: string; provider?: string; modelId?: string }
   private pendingTruncated = false
   private quotaExhausted = false
@@ -1240,6 +1241,8 @@ export class AgentController extends EventEmitter {
           : {})
       }
     })
+    this.visionRejections.clear()
+    this.lastImagePrompt = undefined
     this.rpc = rpc
     this.rpcInstanceId = instanceId
     this.turn.taskId = undefined
@@ -3220,9 +3223,9 @@ export class AgentController extends EventEmitter {
     provider: string | undefined,
     modelId: string | undefined
   ): Promise<boolean> {
-    sessionVisionRejections.remember(provider, modelId)
-    recordQuickTrace([['turn', '✓'], ['provider', '!'], ['vision-strip', '✓']], '✓')
     if (!this.canAutoContinue(scope) || this.autoContinue.spent) return false
+    this.visionRejections.remember(provider, modelId)
+    recordQuickTrace([['turn', '✓'], ['provider', '!'], ['vision-strip', '✓']], '✓')
     const label = [provider, modelId].filter(Boolean).join('/') || pick('当前模型', 'current model')
     this.push({
       ch: 'notify',
@@ -3408,7 +3411,7 @@ export class AgentController extends EventEmitter {
     const modelProvider = this.state?.model?.provider
     const modelId = this.state?.model?.id
     let effectiveImages = images
-    if (effectiveImages?.length && sessionVisionRejections.has(modelProvider, modelId)) {
+    if (effectiveImages?.length && this.visionRejections.has(modelProvider, modelId)) {
       effectiveImages = undefined
       recordQuickTrace([['turn', '✓'], ['vision-strip', '✓']], '✓')
       this.push({
@@ -3897,6 +3900,8 @@ export class AgentController extends EventEmitter {
   }
 
   private resetSessionScope(): void {
+    this.visionRejections.clear()
+    this.lastImagePrompt = undefined
     this.memory?.reset()
     this.installHost.privateInputs.clear()
     this.acp.resetScope()

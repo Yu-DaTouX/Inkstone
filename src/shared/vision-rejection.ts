@@ -27,7 +27,7 @@ export function isVisionRejectionError(errorText: string | undefined): boolean {
  * 当前运行期的模型视觉拒绝记忆：
  * - 某些兼容/中转端点虽在模型表标称支持图片，但实际发图会明确返回不支持图片错误；
  * - 一旦确认拒收，记住 provider:model，本次会话后续请求自动去图重试与降级发送；
- * - 用户修改模型配置或清除 Provider 配置后立即遗忘，恢复正常尝试。
+ * - 会话重置或重建模型 RPC 时遗忘，恢复正常尝试。
  */
 export class VisionRejectionMemory {
   private readonly rejected = new Set<string>()
@@ -69,5 +69,3 @@ export class VisionRejectionMemory {
     return [...this.rejected].sort()
   }
 }
-
-export const sessionVisionRejections = new VisionRejectionMemory()

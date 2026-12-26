@@ -59,6 +59,30 @@ await runSuite(import.meta.url, async (ok, _compile, { tempDir, withEnv, compile
       ok(retry === '当前请求', `拒图重试只能使用已消费的图片消息，实际：${retry}`)
     }
 
+    {
+      const model = { provider: 'fixture', id: 'vision' }
+      const counts = []
+      const makeSession = sessionId => {
+        const { ctl } = makeCtl()
+        ctl.state = stateData({ sessionId, model })
+        ctl.refreshState = async () => {}
+        ctl.queue.submit = async (_cmd, _text, images) => { counts.push(images?.length ?? 0); return { success: true } }
+        ctl.send = async () => ({ ok: true })
+        return ctl
+      }
+      const first = makeSession('first')
+      const second = makeSession('second')
+      const scope = { sessionId: 'first', rpc: first.rpc, generation: 1, version: first.autoContinue.version, runId: first.turn.runId }
+      assert.ok(await first.continueAfterVisionRejection(scope, '当前请求', model.provider, model.id))
+      const send = ctl => ctl.sendAdmitted('下一条', [{ mimeType: 'image/png', data: 'aGVsbG8=' }])
+      await send(first)
+      await send(second)
+      first.resetSessionScope()
+      first.state = stateData({ sessionId: 'third', model })
+      await send(first)
+      assert.deepEqual(counts, [0, 1, 1], '视觉拒绝记忆仅作用于当前会话，不能串到其他控制器或复用后的新会话')
+    }
+
     // 1. agent-async-owner: hydrate / refreshState / refreshStats / thinking levels / turn-settled / stop
     {
       const g1 = deferred()
