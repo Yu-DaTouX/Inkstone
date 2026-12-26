@@ -249,6 +249,24 @@ await runSuite(import.meta.url, async (ok, compile) => {
     }
 
     {
+      const hits = new Set()
+      const model = modelHost((req) => (hits.has(req.prompt) ? { text: 'ok' } : (hits.add(req.prompt), { error: "429 rate_limit_error: This request would exceed your account's rate limit. Please try again later." })))
+      model.quotaPlan = (n) => (n === 1 ? { ready: false, resetAt: Date.now() + 40, nextCheckAt: Date.now() + 40 } : { ready: true, nextCheckAt: Date.now() })
+      const { outcome } = await start({ model, body: `return await model('q', { retries: 0 })` })
+      const result = await outcome
+      ok(result.status === 'done' && JSON.parse(result.json) === 'ok' && model.calls.length === 2, 'Anthropic 429 且窗口已满：按额度排队，不消耗 retries', JSON.stringify({ result, checks: model.quotaChecks.length, calls: model.calls.length }))
+    }
+
+    {
+      const model = modelHost(() => ({ error: '429 Rate limit reached for requests per minute' }))
+      model.quotaPlan = async () => (await delay(40), { ready: true, nextCheckAt: Date.now() })
+      const { outcome } = await start({ model, body: `return await parallel([model('a', { retries: 0 }), model('b', { retries: 0 }), model('c', { retries: 0 })])` })
+      const result = await outcome
+      ok(JSON.parse(result.json).every((value) => value === null) && model.calls.length === 3, '窗口没满的限流照旧按 retries 失败，不排队', JSON.stringify({ result, calls: model.calls.length }))
+      ok(model.quotaChecks.length === 1, '同批限流合并成一次额度查询', String(model.quotaChecks.length))
+    }
+
+    {
       const model = modelHost(() => ({ error: 'insufficient_balance: 余额不足，请充值' }))
       model.quotaPlan = () => ({ ready: false, resetAt: Date.now() + 40, nextCheckAt: Date.now() + 40 })
       const { outcome } = await start({ model, body: `return await model('q')` })

@@ -106,6 +106,7 @@ export class WorkflowModelLane {
   private readonly inflight = new Map<ModelJob, Promise<void>>()
   private readonly counts: WorkflowModelStats = emptyModelStats()
   private readonly holds = new Map<string, number>()
+  private readonly quotaChecks = new Map<string, Promise<WorkflowQuotaDecision | null>>()
   private readonly phases = new Map<string, WorkflowModelPhaseStat>()
   private waiting = 0
   private readonly calls: Omit<WorkflowModelCall, 'index'>[] = []
@@ -327,12 +328,21 @@ export class WorkflowModelLane {
     }
   }
 
-  private async waitQuota(model: string): Promise<{ ready: true } | { ready: false; reason: string }> {
+  // 限流往往一批格子同时撞上，合并成一次查询，免得把额度接口也打到限流。
+  private checkQuota(model: string): Promise<WorkflowQuotaDecision | null> {
+    const running = this.quotaChecks.get(model)
+    if (running) return running
     const host = this.opts.host!
-    if (!host.quota) return { ready: false, reason: pick('查不到这个模型的额度信息，没有排队等待', 'no quota information for this model, so it did not wait') }
+    if (!host.quota) return Promise.resolve(null)
+    const check = host.quota(model).catch(() => null).finally(() => this.quotaChecks.delete(model))
+    this.quotaChecks.set(model, check)
+    return check
+  }
+
+  private async waitQuota(model: string): Promise<{ ready: true } | { ready: false; reason: string }> {
     for (;;) {
       if (this.opts.signal.aborted) return { ready: false, reason: pick('已停止', 'Stopped') }
-      const decision = await host.quota(model).catch(() => null)
+      const decision = await this.checkQuota(model)
       if (this.opts.signal.aborted) return { ready: false, reason: pick('已停止', 'Stopped') }
       if (!decision) return { ready: false, reason: pick('查不到这个模型的额度信息，没有排队等待', 'no quota information for this model, so it did not wait') }
       if (decision.ready) return { ready: true }
@@ -379,7 +389,9 @@ export class WorkflowModelLane {
         if (signal.aborted || kindOf(error) === 'cancelled') return this.settle(job, 'stopped', { error: pick('已停止', 'Stopped') })
         const message = messageOf(error)
         const shown = redactSecretText(message)
-        if (isQuotaWaitError(message)) {
+        const rate = isRateLimitError(message)
+        // Anthropic 额度用尽和瞬时限流是同一句 429，窗口确实满了才按额度排队，否则照旧退避重试。
+        if (isQuotaWaitError(message) || (rate && (await this.checkQuota(job.model))?.ready === false)) {
           const waited = bounces < MODEL_QUOTA_BOUNCES ? await this.waitQuota(job.model) : { ready: false as const, reason: pick(`等额度后又撞上额度上限 ${MODEL_QUOTA_BOUNCES} 次`, `hit the quota limit again ${MODEL_QUOTA_BOUNCES} times after waiting`) }
           if (signal.aborted) return this.settle(job, 'stopped', { error: pick('已停止', 'Stopped') })
           if (waited.ready) {
@@ -388,7 +400,7 @@ export class WorkflowModelLane {
           }
           return this.settle(job, 'failed', { error: pick(`${shown}（${waited.reason}）`, `${shown} (${waited.reason})`) })
         }
-        const rate = isRateLimitError(message)
+        if (signal.aborted) return this.settle(job, 'stopped', { error: pick('已停止', 'Stopped') })
         if (tries < retries && (kindOf(error) === 'timeout' || rate || isTransientModelError(message))) {
           tries += 1
           await pause(Math.min(MAX_BACKOFF_MS, base * 2 ** (tries - 1) * (rate ? 5 : 1)), signal)

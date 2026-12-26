@@ -13,7 +13,7 @@ import { PI_AGENT_DIR, YAN_DIR } from './paths'
 import { checkSubagentMemory, subagentMemoryEstimate, subagentMemoryRoom, SUBAGENT_MEMORY_ERROR_CODE } from './subagent-memory'
 import { reserveWorkspaceMutation, workspaceMutationInProgress } from './workspace-mutation'
 import type { QuotaWindow, SubagentEndReason, SubagentPatch, SubagentRecovery, SubagentRun as SharedSubagentRun, SubagentStopResult, UIMessage } from '../shared/ipc'
-import { decideQuotaResume, isQuotaWaitError, QUOTA_RESUME_POLL_MS } from '../shared/quota-resume'
+import { blockedQuotaWindows, decideQuotaResume, isQuotaWaitError, isRateLimitError, QUOTA_RESUME_POLL_MS } from '../shared/quota-resume'
 import { subagentActiveMs, subagentQuotaProvider } from '../shared/subagent-run'
 import { continuationPrompt, SUBAGENT_QUOTA_RESUME_PROMPT } from '../shared/continuation-prompt'
 import { normalizeMessage, toUsage, type PiMessage } from './normalize'
@@ -2592,7 +2592,9 @@ export class SubagentController {
       run.retryAttempt = attempt
       run.retryMaxAttempts = maxAttempts
       logModelEvent('retry', { ...modelErrorLogFields(evt.errorMessage ?? evt.error), attempt, max: maxAttempts, delayMs: Number(evt.delayMs ?? 0) || undefined, model: run.model, subagent: run.id })
-      if (this.opts.quotaWatch && isQuotaWaitError(modelErrorText(evt.errorMessage ?? evt.error))) void run.rpc.command('abort_retry').catch(() => undefined)
+      const errorText = modelErrorText(evt.errorMessage ?? evt.error)
+      if (this.opts.quotaWatch && isQuotaWaitError(errorText)) void run.rpc.command('abort_retry').catch(() => undefined)
+      else if (this.quotaRecoverable(run) && isRateLimitError(errorText)) void this.stopRetryIfQuotaFull(run)
       run.recovery = { ...run.recovery, piRetries: attempt, piMaxRetries: maxAttempts }
       run.latestActivity = retryActivity(attempt, maxAttempts)
       this.emit(run)
@@ -2668,9 +2670,22 @@ export class SubagentController {
     this.emitStream(run)
   }
 
+  private quotaRecoverable(run: Run): boolean {
+    return !!this.opts.quotaWatch && !!subagentQuotaProvider(run.model) && run.status === 'running' && !run.wrapUp &&
+      (run.quotaBounces ?? 0) < QUOTA_BOUNCE_LIMIT
+  }
+
   private canWaitForQuota(run: Run): boolean {
-    return !!this.opts.quotaWatch && !!subagentQuotaProvider(run.model) && run.status === 'running' && run.stopReason === 'error' && !run.wrapUp &&
-      (run.quotaBounces ?? 0) < QUOTA_BOUNCE_LIMIT && isQuotaWaitError(run.lastModelErrorText)
+    return this.quotaRecoverable(run) && run.stopReason === 'error' && (isQuotaWaitError(run.lastModelErrorText) || isRateLimitError(run.lastModelErrorText))
+  }
+
+  // Anthropic 额度用尽和瞬时限流是同一句 429，只有额度窗口能分清。查询赶不上这次退避也没关系，下一次重试或收口时会再查。
+  private async stopRetryIfQuotaFull(run: Run): Promise<void> {
+    const { rpc, retryAttempt } = run
+    const info = await this.opts.quotaWatch!.check(run.model!).catch(() => null)
+    if (!info || !blockedQuotaWindows(info.windows).length) return
+    if (this.runs.get(run.id) !== run || run.rpc !== rpc || run.settled || run.quotaRecovery || run.retryAttempt !== retryAttempt || !this.quotaRecoverable(run)) return
+    await rpc.command('abort_retry').catch(() => undefined)
   }
 
   private noteQuotaAccount(run: Run): void {
@@ -2699,11 +2714,11 @@ export class SubagentController {
     }))
   }
 
-  private async quotaDecision(run: Run): Promise<{ ready: boolean; resetAt?: number; nextCheckAt: number; accounts: number } | null> {
+  private async quotaDecision(run: Run): Promise<{ ready: boolean; resetAt?: number; nextCheckAt: number; accounts: number; full: boolean } | null> {
     const info = await this.opts.quotaWatch!.check(run.model!).catch(() => null)
     if (!info) return null
     const now = Date.now()
-    return { ...(info.windows.length ? decideQuotaResume(info.windows, now) : { ready: false, nextCheckAt: now + QUOTA_RESUME_POLL_MS }), accounts: info.accounts }
+    return { ...(info.windows.length ? decideQuotaResume(info.windows, now) : { ready: false, nextCheckAt: now + QUOTA_RESUME_POLL_MS }), accounts: info.accounts, full: blockedQuotaWindows(info.windows).length > 0 }
   }
 
   private async waitForQuota(run: Run): Promise<void> {
@@ -2715,7 +2730,7 @@ export class SubagentController {
     this.reportEvent(run, { type: 'subagent_quota_recovery' })
     const first = await this.quotaDecision(run)
     if (!live()) return
-    if (!first) {
+    if (!first || (!first.full && isRateLimitError(run.lastModelErrorText))) {
       this.settle(run)
       return
     }

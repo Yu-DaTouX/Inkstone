@@ -419,6 +419,57 @@ await withQuotaController([async () => ({ windows: [blocked(Date.now() + 60_000)
   ok(stopped.status === 'cancelled' && stopped.quotaWait === undefined && promptCount(rpc) === 1, '等额度时可以停止，且不再续跑', JSON.stringify({ status: stopped.status, quotaWait: stopped.quotaWait }))
 })
 
+const RATE_429 = '429 {"type":"error","error":{"type":"rate_limit_error","message":"This request would exceed your account\'s rate limit. Please try again later."}}'
+const settleAfterRate = (rpc, finalError = 'Retry cancelled') => {
+  rpc.emit('event', { type: 'auto_retry_end', success: false, finalError })
+  rpc.emit('event', { type: 'agent_settled' })
+}
+
+await withQuotaController([async () => ({ windows: [blocked(Date.now() + 5 * 60_000)], accounts: 1 })], async ({ ctrl, id, rpc, state }) => {
+  rpc.emit('event', assistant('', { stopReason: 'error', errorMessage: RATE_429 }))
+  rpc.emit('event', { type: 'auto_retry_start', attempt: 1, maxAttempts: 5, delayMs: 5000, errorMessage: RATE_429 })
+  ok(await waitFor(() => rpc.commands.includes('abort_retry')), 'Anthropic 429 且额度窗口已满：第 1 次重试就停掉，不再空试', rpc.commands.join(','))
+  settleAfterRate(rpc)
+  ok(await waitFor(() => state.waiting.length === 1), 'Anthropic 429 且额度窗口已满：进入等额度', String(state.waiting.length))
+  ok(ctrl.get(id).status === 'running' && state.finished === 0, 'Anthropic 额度用尽等待期间不算失败', ctrl.get(id).status)
+})
+
+await withQuotaController([async () => ({ windows: [freed()], accounts: 3 })], async ({ ctrl, id, rpc, state }) => {
+  rpc.emit('event', assistant('', { stopReason: 'error', errorMessage: RATE_429 }))
+  rpc.emit('event', { type: 'auto_retry_start', attempt: 1, maxAttempts: 5, delayMs: 5000, errorMessage: RATE_429 })
+  ok(await waitFor(() => state.checks === 1), '限流时查一次额度窗口', String(state.checks))
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  ok(!rpc.commands.includes('abort_retry'), '窗口没满是瞬时限流：保留 pi 原生重试', rpc.commands.join(','))
+  settleAfterRate(rpc, RATE_429)
+  ok(await waitFor(() => state.finished === 1), '瞬时限流重试用完后照旧收口', String(state.finished))
+  ok(ctrl.get(id).status === 'error' && state.waiting.length === 0 && !state.switches && promptCount(rpc) === 1, '瞬时限流不等额度、不换号、不续跑', JSON.stringify({ status: ctrl.get(id).status, waiting: state.waiting.length, switches: state.switches }))
+}, async () => '不该用到')
+
+await withQuotaController([async () => ({ windows: [], accounts: 3 })], async ({ ctrl, id, rpc, state }) => {
+  rpc.emit('event', assistant('', { stopReason: 'error', errorMessage: RATE_429 }))
+  settleAfterRate(rpc, RATE_429)
+  ok(await waitFor(() => state.finished === 1), '限流且查不到窗口时不当成额度用尽', String(state.finished))
+  ok(ctrl.get(id).status === 'error' && !state.switches, '限流且查不到窗口时不换号', String(state.switches))
+}, async () => '不该用到')
+
+{
+  let release
+  const late = new Promise((resolve) => { release = resolve })
+  const full = () => ({ windows: [blocked(Date.now() + 5 * 60_000)], accounts: 1 })
+  await withQuotaController([() => late, async () => full()], async ({ rpc, state }) => {
+    rpc.emit('event', assistant('', { stopReason: 'error', errorMessage: RATE_429 }))
+    rpc.emit('event', { type: 'auto_retry_start', attempt: 1, maxAttempts: 5, errorMessage: RATE_429 })
+    rpc.emit('event', assistant('恢复了', { stopReason: 'stop' }))
+    rpc.emit('event', { type: 'auto_retry_end', success: true })
+    release(full())
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    ok(!rpc.commands.includes('abort_retry'), '重试已成功后才返回的额度读数不再停重试', rpc.commands.join(','))
+    rpc.emit('event', assistant('', { stopReason: 'error', errorMessage: RATE_429 }))
+    settleAfterRate(rpc, RATE_429)
+    ok(await waitFor(() => state.waiting.length === 1), '重试期间没赶上查询时，收口前补查仍能进入等额度', String(state.waiting.length))
+  })
+}
+
 const MIN = 60_000
 const hitQuota = (rpc) => {
   rpc.emit('event', assistant('', { stopReason: 'error', errorMessage: USAGE_LIMIT }))
