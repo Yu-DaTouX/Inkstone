@@ -5,7 +5,11 @@ import { runSuite } from './lib/test-suite.mjs'
 await runSuite(import.meta.url, async (ok) => {
   const m = await importTestBundle({
     stdin: {
-      contents: `export * from './src/shared/goal-banner'`,
+      contents: `
+        export * from './src/shared/goal-banner'
+        export { useGoalBanner } from './src/renderer/src/features/session/goal-banner-store'
+        export { composerSubmitIdentity, sameComposerView } from './src/renderer/src/state/composer-recovery'
+      `,
       resolveDir: process.cwd(),
       loader: 'ts'
     }
@@ -21,4 +25,14 @@ await runSuite(import.meta.url, async (ok) => {
 
   ok(m.goalStatus({ ...goal, paused: true }) === 'paused', '暂停后为 paused')
   ok(m.goalStatus({ ...goal, paused: true, completed: true }) === 'completed', '完成优先于暂停')
+
+  const runner = { id: 'r1', runId: 'r1', generation: 1 }
+  const blank = { activeRunnerId: 'r1', runners: [runner], session: null }
+  const goals = m.useGoalBanner
+  goals.getState().setGoal({ sessionId: null, title: '重写登录页', pendingFor: m.composerSubmitIdentity(blank) })
+  const mine = (view) => m.sameComposerView(view, goals.getState().pendingFor)
+  ok(mine(blank) && mine({ ...blank, runners: [{ ...runner, sessionId: 'new' }], session: { sessionId: 'new' } }), '待生效目标跟着空会话，拿到会话 id 后仍认得')
+  ok(!mine({ ...blank, peekedSessionId: 'old', peekedPath: '/old.jsonl' }) && !mine({ ...blank, session: { sessionId: 'old', sessionFile: '/old.jsonl' } }), '打开旧会话时不显示也不绑定')
+  goals.getState().movePending(m.composerSubmitIdentity(blank), { draftKey: 'wt', sessionId: 'wt' })
+  ok(mine({ ...blank, session: { sessionId: 'wt' } }) && !mine(blank), '首条消息改在新工作树会话发出时，目标跟过去')
 })

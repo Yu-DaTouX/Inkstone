@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactElement } from 'react'
 import { defineLabels } from '../../i18n/define-labels'
 import { useI18n } from '../../i18n'
 import { useStore } from '../../state/store'
+import { composerSubmitIdentity, sameComposerView } from '../../state/composer-recovery'
 import { Button, TextField } from '../../ui'
 import { goalStatus } from '../../../../shared/goal-banner'
 import { useGoalBanner } from './goal-banner-store'
@@ -29,7 +30,10 @@ export function SessionGoalBanner(): ReactElement | null {
   const messages = useStore((s) => s.messages)
 
   const composerOpen = useGoalBanner((s) => s.composerOpen)
-  const pending = useGoalBanner((s) => s.pending)
+  const pendingFor = useGoalBanner((s) => s.pendingFor)
+  const pendingHere = useStore((s) => !!pendingFor && sameComposerView(s, pendingFor))
+  const storedPending = useGoalBanner((s) => s.pending)
+  const pending = pendingHere ? storedPending : null
   const bySession = useGoalBanner((s) => s.bySession)
   const setGoal = useGoalBanner((s) => s.setGoal)
   const closeComposer = useGoalBanner((s) => s.closeComposer)
@@ -56,7 +60,8 @@ export function SessionGoalBanner(): ReactElement | null {
       if (!draftTitle.trim()) return
       setGoal({
         sessionId: messages.length > 0 ? sessionId : null,
-        title: draftTitle
+        title: draftTitle,
+        pendingFor: composerSubmitIdentity(useStore.getState())
       })
       setDraftTitle('')
     }

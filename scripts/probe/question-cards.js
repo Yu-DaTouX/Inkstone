@@ -87,6 +87,48 @@
       check(pane.offsetHeight === height && document.querySelectorAll('.v3-qpreview[data-on]').length === 1, '切换示意图时高度不变')
       await wait(900)
     }
+    store.setState({ uiRequests: [] })
+    await until(() => !options().length && !q('composer-answer-submit'), 1500)
+    const box = () => q('composer-input').textContent.trim()
+    const write = text => { q('composer-input').focus(); document.execCommand('insertText', false, text) }
+    write('先记一句：明天改登录页')
+    if (check(await until(() => box() === '先记一句：明天改登录页', 1500), '提问前先写了聊天草稿')) {
+      const original = store.getState().answerUi
+      let picked = null
+      store.setState({ answerUi: async res => {
+        picked = res
+        store.setState({ uiRequests: [] })
+        return true
+      } })
+      const ask = id => store.setState({ uiRequests: [{ id, method: 'input', title: '用哪个库？', form: [{ name: 'lib', kind: 'choice', label: '用哪个库？', options: [{ label: '甲' }, { label: '乙' }] }] }] })
+      ask('fixture-draft')
+      await until(() => options().length === 2 && q('composer-answer-submit'), 2500)
+      await wait(700)
+      options()[1].click()
+      check(await until(() => chosen() === 1 && box() === '' && !q('composer-answer-submit').disabled, 1500), '选中选项后草稿先收起来')
+      q('composer-answer-submit').click()
+      check(await until(() => picked, 1500) && JSON.parse(picked.value).lib === '乙', `提交的是选中的选项：${picked?.value}`)
+      check(await until(() => box() === '先记一句：明天改登录页', 2500), `回答完草稿回到输入框：${box()}`)
+      document.getSelection().selectAllChildren(q('composer-input'))
+      document.execCommand('delete')
+      await until(() => box() === '', 1000)
+      for (const pause of [300, 60]) {
+        picked = null
+        ask(`fixture-typed-${pause}`)
+        await until(() => options().length === 2 && q('composer-answer-submit'), 2500)
+        await wait(700)
+        write('都不用')
+        await until(() => box() === '都不用', 1000)
+        await wait(pause)
+        options()[0].click()
+        check(await until(() => chosen() === 1 && box() === '', 1500), `写了字再点选项（隔 ${pause}ms），输入框清空：${box()}`)
+        q('composer-answer-submit').click()
+        check(await until(() => picked, 1500) && JSON.parse(picked.value).lib === '甲', `先写字再改选，以选项为准：${picked?.value}`)
+        await wait(300)
+      }
+      store.setState({ answerUi: original })
+      await wait(500)
+    }
     store.setState({ uiRequests: [{
       id: 'fixture-pages', method: 'input', title: '发布前确认三件事', form: [
         { name: 'when', kind: 'choice', label: '什么时候发？', options: [{ label: '今天', description: '赶上本周的更新', recommended: true }, { label: '下周一', description: '多留两天试用' }] },

@@ -48,7 +48,8 @@ const CASES = {
   fileref: { probe: 'scripts/probe/fileref.js', delay: 10000, cost: 0 },
   modelswitch: { probe: 'scripts/probe/modelswitch.js', delay: 12000, cost: 0 },
   sessionlayout: { probe: 'scripts/probe/sessionlayout.js', delay: 9000, cost: 0 },
-  runnerselect: { probe: 'scripts/probe/runnerselect.js', delay: 12000, cost: 0 }
+  runnerselect: { probe: 'scripts/probe/runnerselect.js', delay: 12000, cost: 0 },
+  'session-grants': { probe: 'scripts/probe/session-grants.js', delay: 9000, cost: 0 }
 }
 
 const TS = (offsetSec = 0) => new Date(Date.now() - offsetSec * 1000).toISOString()
@@ -101,6 +102,24 @@ function seedSessions(destRoot) {
   writePlainSession(destDir, 'yan-bulk-fixture', 400)
   n++
   return n
+}
+
+function seedSessionGrants(sessionsRoot, dataDir) {
+  const files = readdirSync(sessionsRoot, { recursive: true }).map(String)
+  const idOf = (prefix) => basename(files.find((file) => file.includes(`_${prefix}-`)), '.jsonl').split('_')[1]
+  const outside = join(tmpdir(), 'yan-grant-fixture')
+  const entry = () => ({
+    keys: [
+      ['outside', 'write', outside, 'Agent 想写入项目之外的位置', 'write', '', '', ''].join('\u0000'),
+      ['permission', 'bash', '', ''].join('\u0000')
+    ],
+    folders: [outside],
+    updatedAt: Date.now()
+  })
+  writeFileSync(join(dataDir, 'session-approval-grants.json'), JSON.stringify({
+    version: 1,
+    sessions: { [idOf('yan-plain-fixture')]: entry(), [idOf('yan-bulk-fixture')]: entry() }
+  }), 'utf8')
 }
 
 function fixtureModel(timestamp, provider = 'commandcode', modelId = 'deepseek/deepseek-v4.1-flash') {
@@ -441,6 +460,7 @@ async function main() {
 
     if (boundaryServer) process.once('exit', () => boundaryServer.close())
     const seeded = seedSessions(sessions)
+    if (names.includes('session-grants')) seedSessionGrants(sessions, data)
     console.log(`隔离目录：${sandboxRoot}（fixture：${seeded} 份）`)
   } else {
     console.log('⚠️  YAN_TEST_ISOLATED=0 —— 直接改真实数据，仅用于排查问题')

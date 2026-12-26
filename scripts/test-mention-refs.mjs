@@ -29,6 +29,4 @@ await runSuite(import.meta.url, async (ok) => {
     'android 向量'
   )
   ok(filtered.length === 1 && filtered[0].id === '2', '支持多词过滤候选对象')
-  ok(m.formatMentionToken('memory', '倒后镜') === 'memory:倒后镜', '非文件引用格式化带类型前缀')
-  ok(m.formatMentionToken('file', 'src/a.ts') === 'src/a.ts', '文件引用保持原路径')
 })

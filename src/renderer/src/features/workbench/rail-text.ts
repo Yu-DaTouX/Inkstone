@@ -52,6 +52,9 @@ export interface RailText {
   compactAt: (pct: number) => string
   quotaTimeLeft: (pct: number) => string
   quotaUsed: string
+  grants: (n: number) => string
+  revoke: string
+  revokeFailed: string
 }
 
 const [ZH, EN] = defineLabels<RailText>({
@@ -112,7 +115,10 @@ const [ZH, EN] = defineLabels<RailText>({
   compactReached: ['已到自动压缩线', 'At auto-compact line'],
   compactAt: [(pct) => `自动压缩在 ${pct}%`, (pct) => `Auto-compacts at ${pct}%`],
   quotaTimeLeft: [(pct) => `窗口时间还剩 ${pct}%`, (pct) => `${pct}% of the window left`],
-  quotaUsed: ['已用', 'used']
+  quotaUsed: ['已用', 'used'],
+  grants: [(n) => `本会话已允许 ${n} 项`, (n) => `${n} allowed this session`],
+  revoke: ['撤销', 'Revoke'],
+  revokeFailed: ['没能撤销，请重试', 'Could not revoke. Please try again.']
 })
 
 export function railText(lang: Lang): RailText {

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
 import { isBroadAllowRoot } from './guard-roots'
-import { approvalBindsCommand, approvalGrantsFolders, approvalPersistableForSession, approvalSessionGrantable, OUTSIDE_WRITE_REASON, type ApprovalOwner, type ApprovalRequest } from '../shared/approval'
+import { approvalBindsCommand, approvalGrantsFolders, approvalPersistableForSession, approvalSessionGrantable, OUTSIDE_WRITE_REASON, type ApprovalOwner, type ApprovalRequest, type SessionGrantInfo } from '../shared/approval'
 import { sameOwner } from './approval-ledger'
 
 interface SessionGrants {
@@ -50,6 +50,11 @@ export function sessionGrantKey(request: GrantFields): string | null {
   if (!approvalSessionGrantable(request)) return null
   const dirs = [...(request.rememberDirs ?? [])].sort().join('\n')
   return `${request.kind}\u0000${request.tool}\u0000${dirs}\u0000${operationClass(request)}`
+}
+
+function grantInfo(key: string): SessionGrantInfo {
+  const [, tool = '', dirs = '', title = '', , reasons = ''] = key.split('\u0000')
+  return { tool, what: (dirs || reasons || title).replaceAll('\n', '、') }
 }
 
 const folderKey = (dir: string): string => process.platform === 'win32' ? resolve(dir).toLowerCase() : resolve(dir)
@@ -101,8 +106,8 @@ export class ApprovalSessionGrants {
     }
   }
 
-  private savePersisted(): void {
-    if (!this.persistFile) return
+  private savePersisted(): boolean {
+    if (!this.persistFile) return true
     const cutoff = this.now() - PERSIST_TTL_MS
     const rows = [...this.persisted.entries()]
       .filter(([, value]) => value.updatedAt >= cutoff && (value.keys.size > 0 || value.folders.size > 0))
@@ -118,8 +123,10 @@ export class ApprovalSessionGrants {
       const tmp = `${this.persistFile}.${process.pid}.tmp`
       writeFileSync(tmp, JSON.stringify(payload), { encoding: 'utf8', mode: 0o600 })
       renameSync(tmp, this.persistFile)
+      return true
     } catch {
       // 写盘失败不影响当次内存授权
+      return false
     }
   }
 
@@ -176,11 +183,27 @@ export class ApprovalSessionGrants {
     return false
   }
 
+  listSession(sessionId: string): SessionGrantInfo[] {
+    const sid = sessionId.trim()
+    if (!sid) return []
+    const saved = this.persisted.get(sid)
+    const keys = new Set(saved && saved.updatedAt >= this.now() - PERSIST_TTL_MS ? saved.keys : [])
+    for (const { sessions } of this.scopes.values()) for (const key of sessions.get(sid)?.keys ?? []) keys.add(key)
+    return [...keys].map(grantInfo)
+  }
+
   revokeSession(sessionId: string): boolean {
     const sid = sessionId.trim()
-    if (!sid || !this.persisted.delete(sid)) return false
-    this.savePersisted()
-    return true
+    if (!sid) return false
+    let revoked = false
+    for (const { sessions } of this.scopes.values()) if (sessions.delete(sid)) revoked = true
+    const saved = this.persisted.get(sid)
+    if (!saved) return revoked
+    this.persisted.delete(sid)
+    if (this.savePersisted()) return true
+    // 没写进盘，重启后还会放行：留着这份记录，让界面如实显示没撤掉
+    this.persisted.set(sid, saved)
+    return false
   }
 
   clear(scope: string, owner?: ApprovalOwner): void {

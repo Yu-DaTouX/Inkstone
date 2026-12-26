@@ -21,6 +21,8 @@ export interface MentionCandidate {
   label: string
   description: string
   insertValue: string
+  /** 选中后真正交给模型的东西：会话文件、成果文件的路径，或记忆原文；类型提示没有 */
+  target?: string
 }
 
 const KIND_ALIASES: Readonly<Record<string, MentionKind>> = {
@@ -79,10 +81,4 @@ export function filterMentionCandidates(
     return tokens.every((tok) => hay.includes(tok))
   })
   return matched.slice(0, limit)
-}
-
-export function formatMentionToken(kind: MentionKind, value: string): string {
-  const clean = value.replace(/[\r\n]+/g, ' ').trim()
-  if (kind === 'file') return clean
-  return `${kind}:${clean}`
 }

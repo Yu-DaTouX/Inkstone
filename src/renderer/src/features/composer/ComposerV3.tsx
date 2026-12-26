@@ -525,19 +525,19 @@ export function ComposerV3(): JSX.Element {
               ? option.attachment.preview
               : `data:${option.attachment.mimeType};base64,${option.attachment.preview}`
           })),
-          ...completion.atKindRefs.map((ref) => ({
-            id: ref.id,
-            type: 'path' as const,
-            path: ref.insertValue,
-            label: ref.label,
-            description: ref.description
-          })),
           ...completion.atMatches.map((path) => ({
             id: `path:${path}`,
             type: 'path' as const,
             path,
             label: baseName(path),
             description: dirName(path)
+          })),
+          ...completion.atKindRefs.map((ref) => ({
+            id: ref.id,
+            type: 'path' as const,
+            path: ref.insertValue,
+            label: ref.label,
+            description: ref.description
           }))
         ]
 
@@ -546,7 +546,11 @@ export function ComposerV3(): JSX.Element {
     else if (item.type === 'image') {
       const option = completion.atImages.find((entry) => entry.n === Number(item.id.slice('image:'.length)))
       if (option) completion.completeImage(option)
-    } else completion.completeAt(item.path)
+    } else {
+      const ref = completion.atKindRefs.find((entry) => entry.id === item.id)
+      if (ref) completion.completeRef(ref)
+      else completion.completeAt(item.path)
+    }
   }
 
   const submitMessage = editing ? queueEditor.save : submitAdapter.submit

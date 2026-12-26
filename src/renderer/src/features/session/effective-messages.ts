@@ -1,7 +1,7 @@
 import type { ApprovalReceipt } from '../../../../shared/approval'
 import { mergeApprovalLog } from '../../../../shared/approval-log'
 import type { UIMessage } from '../../../../shared/ipc'
-import { isNearDuplicateReply, isNoOutputReply } from '../../../../shared/reply-guards'
+import { isNoOutputReply, isRepeatedReply } from '../../../../shared/reply-guards'
 
 const merged = new WeakMap<UIMessage, { entries: readonly ApprovalReceipt[]; message: UIMessage }>()
 
@@ -48,7 +48,7 @@ function isPlainAssistantText(message: UIMessage): boolean {
 }
 
 /**
- * 折叠纯静默哨兵（如 `（无输出）`）与自动续跑产生的紧邻近重复纯文本助手气泡；
+ * 折叠纯静默哨兵（如 `（无输出）`）与自动续跑产生的紧邻原样复述的纯文本助手气泡；
  * 含工具调用、图片、制品或报错的消息一律保留，不误删有效过程。
  */
 export function withoutRedundantReplies(messages: UIMessage[]): UIMessage[] {
@@ -64,7 +64,7 @@ export function withoutRedundantReplies(messages: UIMessage[]): UIMessage[] {
       prev &&
       isPlainAssistantText(prev) &&
       isPlainAssistantText(message) &&
-      isNearDuplicateReply(
+      isRepeatedReply(
         prev.text,
         message.text,
         prev.timestamp !== undefined && message.timestamp !== undefined ? message.timestamp - prev.timestamp : undefined

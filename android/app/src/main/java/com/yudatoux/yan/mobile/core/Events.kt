@@ -24,7 +24,8 @@ internal class EventCursor {
     var replaying = false; private set
 
     fun ready(id: String?, latest: Long): Boolean {
-        replayThrough = latest
+        // 只有冷启动补来的是旧事件；断线重连补来的手机从没收到过，照常提醒
+        replayThrough = if (last == 0L) latest else 0
         val changed = stream != null && id != null && stream != id
         stream = id
         // 旧游标超出服务器范围时，由紧跟的 resync 帧统一补读。
@@ -229,11 +230,12 @@ class Refresh {
     }
 }
 
-fun mergeTail(previous: HistoryPage, page: HistoryPage, ledger: ThreadLedger? = null, requestedAt: Long? = null): HistoryPage {
+/** 读历史期间到的增量由 beginHistory 交回重放，这里一律以快照为准；再保留实时内容就会加两遍 */
+fun mergeTail(previous: HistoryPage, page: HistoryPage, ledger: ThreadLedger? = null): HistoryPage {
     val first = page.messages.firstOrNull()
     val overlap = if (page.hasMore && first != null) previous.messages.indexOfFirst { it.id == first.id } else -1
     val combined = if (overlap >= 0) previous.copy(messages = previous.messages.subList(0, overlap) + page.messages) else page
-    if (ledger == null || requestedAt == null) return combined
-    val reconciled = ledger.reconcileSnapshot(previous.messages, combined.messages, requestedAt)
+    if (ledger == null) return combined
+    val reconciled = ledger.reconcileSnapshot(previous.messages, combined.messages, ledger.now())
     return combined.copy(messages = reconciled.messages)
 }

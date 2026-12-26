@@ -338,7 +338,12 @@ class AppModel(private val app: Application) {
                 if (version == questionVersion) { if (snap.questions != null) updateQuestions(snap.questions) else loadQuestions() }
                 error = ""
                 if (selected != sessionId && sessionId != null && !cached) return@launch
-                val target = prefer ?: sessionId?.takeIf { id -> sessions.any { it.id == id } }
+                // 列表里没有不等于删了：刚新建还没发过消息的、排在列表上限之外的都不在里面。确认读不到才换走
+                val open = sessionId
+                val gone = prefer == null && open != null && sessions.none { it.id == open } &&
+                    try { c.history(open, 1); false } catch (cause: RemoteException) { cause.status == 404 }
+                if (!current(c) || open != sessionId) return@launch
+                val target = prefer ?: open?.takeIf { !gone }
                     ?: if (composing) null else snap.agent?.activeSessionId ?: snap.sessions.firstOrNull { it.archivedAt == null }?.id
                 if (target == null && sessionId != null) setSession(null)
                 if (target != null && target != sessionId) setSession(target) else if (target != null) loadHistory(target)
@@ -528,7 +533,6 @@ class AppModel(private val app: Application) {
         val c = client ?: return
         if (!refreshTail) fullDue = sid
         val tailOnly = refreshTail && fullDue != sid
-        val requestedAt = refresh.ledger.tick()
         val finish = refresh.beginHistory(sid)
         if (history.messages.isEmpty()) loadingHistory = true
         historyRead?.cancel()
@@ -537,7 +541,7 @@ class AppModel(private val app: Application) {
                 val page = readTwice(c) { c.history(sid, if (tailOnly) 8 else 150) }
                 val events = finish(page.messageSeq) ?: return@launch
                 if (!current(c, sid)) return@launch
-                history = if (cached && !tailOnly) page else mergeTail(history, page, refresh.ledger, requestedAt)
+                history = if (cached && !tailOnly) page else mergeTail(history, page, refresh.ledger)
                 if (!tailOnly) fullDue = null
                 livePage = true
                 unreadRuns = page.unreadRunIds

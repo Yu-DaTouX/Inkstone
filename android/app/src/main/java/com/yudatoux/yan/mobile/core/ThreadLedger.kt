@@ -40,8 +40,8 @@ private fun messageContentWeight(m: Message): Int {
 
 private fun mergeSingle(snapshot: Message, live: Message, liveIsNewer: Boolean): Message {
     val clientId = snapshot.clientId ?: live.clientId
-    val keepLive = liveIsNewer && messageContentWeight(live) >= messageContentWeight(snapshot)
-    val chosen = if (keepLive || messageContentWeight(live) > messageContentWeight(snapshot)) live else snapshot
+    // 长短不能说明新旧：快照会截短工具输出，只有晚于请求的实时写入才保留本地
+    val chosen = if (liveIsNewer && messageContentWeight(live) >= messageContentWeight(snapshot)) live else snapshot
     return if (chosen.id == snapshot.id && chosen.clientId == clientId) chosen else chosen.copy(id = snapshot.id, clientId = clientId)
 }
 

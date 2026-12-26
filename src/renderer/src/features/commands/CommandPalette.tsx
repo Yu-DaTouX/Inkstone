@@ -684,12 +684,13 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate, onAfterClose }: 
         if (!item.sessionPath) return { ok: false, error: text.failed }
         const before = new Set(store.notices.map((notice) => notice.id))
         onNavigate?.('chat')
-        const alreadyViewing = store.peekedPath === item.sessionPath || store.session?.sessionFile === item.sessionPath
-        if (!alreadyViewing) await store.switchSession(item.sessionPath)
+        // 预览别的会话时，底层活动会话并不在眼前
+        const viewing = (state: typeof store): boolean => (state.peekedPath ?? state.session?.sessionFile) === item.sessionPath
+        if (!viewing(store)) await store.switchSession(item.sessionPath)
         const after = useStore.getState()
         const addedError = after.notices.find((notice) => notice.type === 'error' && !before.has(notice.id))
         if (addedError) return { ok: false, error: addedError.text }
-        if (after.peekedPath === item.sessionPath || after.session?.sessionFile === item.sessionPath) {
+        if (viewing(after)) {
           const matchedId = item.matchQuery ? findMatchingMessageId(after.messages, item.matchQuery) : null
           return {
             ok: true,

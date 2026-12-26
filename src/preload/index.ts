@@ -97,6 +97,8 @@ const api: YanBridge = {
   answerApproval: call('yan:approvalAnswer'),
   holdApproval: call('yan:approvalHold'),
   pendingApprovals: call('yan:approvalPending'),
+  sessionGrants: call('yan:sessionGrants'),
+  revokeSessionGrants: call('yan:revokeSessionGrants'),
   pickFilePaths: call('yan:pickFiles'),
   changeProjectDirectory: call('yan:project:changeDirectory'),
   stashImages: call('yan:image:stash'),

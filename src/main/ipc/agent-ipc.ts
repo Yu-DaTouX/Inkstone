@@ -59,7 +59,7 @@ export interface AgentIpcDeps {
 export function registerAgentIpc(ipc: IpcRegistrar, deps: AgentIpcDeps): IpcHandler<'yan:send'> {
   const readOnlyAllowed = new Set<IpcChannel>([
     'yan:setVisibleRunnerSessions', 'yan:listModels', 'yan:listThinkingLevels', 'yan:listCommands',
-    'yan:lastAssistantText', 'yan:approvalPending', 'yan:pendingUiRequests', 'yan:resyncView',
+    'yan:lastAssistantText', 'yan:approvalPending', 'yan:sessionGrants', 'yan:pendingUiRequests', 'yan:resyncView',
     'yan:getState', 'yan:agentStatus', 'yan:getMessages', 'yan:getStats'
   ])
   const handle = <C extends IpcChannel>(channel: C, handler: NoInfer<IpcHandler<C>>): IpcHandler<C> => {
@@ -265,6 +265,8 @@ export function registerAgentIpc(ipc: IpcRegistrar, deps: AgentIpcDeps): IpcHand
   handle('yan:approvalAnswer', async (id: string, choice: unknown, identity?: unknown, feedback?: unknown) => ({ ok: approvals.answer(String(id ?? ''), choice, approvalIdentityFrom(identity), feedback) }))
   handle('yan:approvalHold', async (id: string, identity?: unknown) => ({ ok: approvals.hold(String(id ?? ''), approvalIdentityFrom(identity)) }))
   handle('yan:approvalPending', async () => approvals.list())
+  handle('yan:sessionGrants', async (sessionId: string) => approvals.sessionGrants(String(sessionId ?? '')))
+  handle('yan:revokeSessionGrants', async (sessionId: string) => ({ ok: approvals.forgetSession(String(sessionId ?? '')) }))
   handle('yan:pendingUiRequests', async () => pendingUiReplay())
   handle('yan:resyncView', async (reason?: unknown) => resyncActiveView(reason))
 

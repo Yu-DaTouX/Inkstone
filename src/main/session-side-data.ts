@@ -11,6 +11,7 @@ export interface SessionSideDataDeps {
   trash: (path: string) => Promise<void>
   approvalLog: { forget(sessionId: string): boolean }
   questionLog: { forget(sessionId: string): boolean }
+  approvalGrants: { forgetSession(sessionId: string): boolean }
   forgetSessionCode: (sessionId: string) => Promise<unknown>
 }
 
@@ -41,6 +42,7 @@ export async function purgeSessionSideData(deps: SessionSideDataDeps, input: { s
     await step('compaction-archive', () => trashIfPresent(join(deps.yanDir, 'compaction-archive', input.sessionId.slice(0, 96))))
     await step('approval-log', () => deps.approvalLog.forget(input.sessionId))
     await step('question-log', () => deps.questionLog.forget(input.sessionId))
+    await step('approval-grants', () => deps.approvalGrants.forgetSession(input.sessionId))
   }
   await step('sources', () => trashSessionSources(input.sessionId, deps.trash))
   await step('session-codes', async () => Boolean(await deps.forgetSessionCode(input.sessionId)))

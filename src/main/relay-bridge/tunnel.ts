@@ -78,7 +78,7 @@ function declaredKind(value: unknown): RelayClientKind | undefined {
 const nodeInnerHooks: InnerCodecHooks = {
   ...defaultInnerHooks,
   deflateRaw: (bytes) => new Uint8Array(deflateRawSync(bytes)),
-  inflateRaw: (bytes) => new Uint8Array(inflateRawSync(bytes))
+  inflateRaw: (bytes) => new Uint8Array(inflateRawSync(bytes, { maxOutputLength: SEALED_FRAME_MAX }))
 }
 
 export class TunnelSession {
@@ -240,7 +240,8 @@ export class TunnelSession {
     if (text.length > SEALED_FRAME_MAX) throw new Error('frame too large')
     if (this.state === 'hello') return this.hello(text)
     const plain = await this.channel!.openBytes(text)
-    const msg = decodeInnerFrame(plain, nodeInnerHooks)
+    // 握手只证明对方知道本机公钥；认证通过且协商过压缩之后才肯解压
+    const msg = decodeInnerFrame(plain, this.state === 'open' && this.compressFrames ? nodeInnerHooks : defaultInnerHooks)
     if (!msg || typeof msg !== 'object' || Array.isArray(msg)) throw new Error('消息格式不对')
     if (this.state === 'auth') return this.auth(msg)
     await this.frame(msg)

@@ -18,6 +18,8 @@ export interface ComposerAnswerTarget {
   ready?: boolean
   /** 这一页之前写过的字，翻回来时放回输入框 */
   seed?: string
+  /** 换了新值就清空输入框：单选点了选项，之前写的字不再算数 */
+  clearToken?: string
   label?: string
   onSubmit: (text: string) => Promise<boolean>
 }
@@ -229,6 +231,13 @@ export function Composer({
     // 只在换到这一页时放回一次，之后由用户改
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
+  const clearToken = answer?.clearToken
+  const clearedToken = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (!clearToken || clearToken === clearedToken.current) return
+    clearedToken.current = clearToken
+    setDrafts(previous => previous.has(key) ? changeDraft(previous, key, d => ({ ...d, text: '' })) : previous)
+  }, [clearToken, key])
   const [sendMode, setSendMode] = useState<'steer' | 'followUp'>('steer')
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)

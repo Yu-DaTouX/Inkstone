@@ -962,6 +962,7 @@ onSessionPurged(async (sessionId, fileName) => {
     trash: (path) => shell.trashItem(path),
     approvalLog,
     questionLog,
+    approvalGrants: approvals,
     forgetSessionCode: (id) => runsHost?.forgetSessionCode(id) ?? Promise.resolve(false)
   }, { sessionId, fileName })
   if (side.errors.length) logMainEvent(pick('会话清理', 'Session cleanup'), pick(`会话 ${sessionId} 的旁路数据没能全部清理：${side.errors.join('；')}`, `Side data of session ${sessionId} was not fully cleaned: ${side.errors.join('; ')}`))

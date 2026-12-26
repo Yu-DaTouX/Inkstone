@@ -5,7 +5,7 @@ import { QUESTION_PLAIN_KEY, type QuestionField, type QuestionFieldOption } from
 import { Button, IconButton, Kbd, Slider, TextField } from '../../ui'
 import { CardActions } from '../../ui/Card'
 import { CheckIcon } from '../../ui/icons'
-import { clearComposerText, focusComposerEditor, onComposerText, readComposerText, releaseComposerQuestion, setComposerFormAnswer, setComposerFormPage, setComposerQuestion, writeComposerText } from './question-composer'
+import { clearComposerText, focusComposerEditor, onComposerText, readComposerText, releaseComposerQuestion, setComposerFormAnswer, setComposerFormPage, setComposerQuestion, stowChatDraft, writeComposerText } from './question-composer'
 import { Icon } from './Icon'
 import { claimDigitKeys, digitChoiceIndex } from './question-keys'
 import { isTypingKey } from './typing-guard'
@@ -48,14 +48,24 @@ export function QuestionForm({ requestId, fields, question, titled, onPage, busy
   // 密文页让出主输入框，在卡片的密码框里填
   const masked = isMaskedField(current, plain)
   const leftMasked = useRef(false)
+  // 提问出现时输入框里已有的字是聊天草稿，不当成答案
+  const [chatDraft] = useState(() => ({ text: saved || masked ? '' : readComposerText() }))
+  const stowDraft = (): boolean => {
+    if (!chatDraft.text.trim() || readComposerText() !== chatDraft.text) return false
+    stowChatDraft(requestId, chatDraft.text)
+    chatDraft.text = ''
+    clearComposerText()
+    return true
+  }
   useEffect(() => {
     if (masked) return undefined
     setComposerQuestion(requestId)
     return () => releaseComposerQuestion(requestId)
   }, [requestId, masked])
   // 主输入框只有一个：离开一页时把字存回那一页，进入时再取出来
-  const turnTo = (next: number, typed = masked ? '' : readComposerText()): void => {
+  const turnTo = (next: number, submitted?: string): void => {
     if (!masked) {
+      const typed = submitted ?? (stowDraft() ? '' : readComposerText())
       const kept = keepTyped(current, typed, { values, other, plain })
       edited.current = true
       setValues(kept.values)
@@ -74,6 +84,7 @@ export function QuestionForm({ requestId, fields, question, titled, onPage, busy
     const own = masked ? '' : typedAnswer(current, { values, other, plain })
     // 密文页期间输入框归还给聊天，那时写的字不能抹掉
     if (own || !leftMasked.current) writeComposerText(own)
+    else chatDraft.text = readComposerText()
     const field = rootRef.current?.querySelector('.v3-qfield')
     const target = field?.querySelector<HTMLElement>('.v3-qoption.on') ?? field?.querySelector<HTMLElement>('.v3-qoption, input, textarea')
     if (!target) {
@@ -137,7 +148,12 @@ export function QuestionForm({ requestId, fields, question, titled, onPage, busy
   // 按上一次状态翻转：连点、数字键连按都不会丢勾选
   const flip = (f: QuestionField, label: string): void => {
     edited.current = true
-    if (f.kind !== 'multi') setOther((prev) => ({ ...prev, [f.name]: '' }))
+    const drafted = stowDraft()
+    if (f.kind !== 'multi') {
+      // 自己写的字优先于选项，不清掉的话选中了也不算数
+      if (!drafted && readComposerText()) clearComposerText()
+      setOther((prev) => ({ ...prev, [f.name]: '' }))
+    }
     setValues((prev) => {
       const v = prev[f.name]
       if (f.kind !== 'multi') return { ...prev, [f.name]: v === label ? '' : label }

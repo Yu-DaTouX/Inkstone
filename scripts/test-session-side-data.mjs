@@ -51,15 +51,17 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(await codes.assign(A, 'session') === 'S1' && await codes.assign(B, 'session') === 'S2', '会话编号按顺序分配')
 
     const trashed = []
+    const grants = new Set([A, B])
     const deps = {
       yanDir: yan,
       trash: async (path) => { trashed.push(path); rmSync(path, { recursive: true, force: true }) },
       approvalLog: approvals,
       questionLog: questions,
+      approvalGrants: { forgetSession: (id) => grants.delete(id) },
       forgetSessionCode: (id) => codes.forget(id)
     }
     const result = await m.purgeSessionSideData(deps, { sessionId: B, fileName: fileB })
-    ok(result.errors.length === 0 && result.removed.slice().sort().join() === 'antigravity-sessions,approval-log,compaction-archive,question-log,session-codes,sources,task-plans,turn-timing', '一次清掉该会话的全部旁路数据', JSON.stringify(result))
+    ok(result.errors.length === 0 && result.removed.slice().sort().join() === 'antigravity-sessions,approval-grants,approval-log,compaction-archive,question-log,session-codes,sources,task-plans,turn-timing', '一次清掉该会话的全部旁路数据', JSON.stringify(result))
     ok(trashed.length === 5 && trashed.every((path) => path.includes(yan)), '文件和目录交给回收站函数，不直接删除', trashed.join())
     ok(!existsSync(join(timing, `${fileB.replace(/\.jsonl$/, '')}.jsonl`)) && !existsSync(join(plans, `${B}.jsonl`)) && !existsSync(join(acpPrefs, `${B}.json`)) && !existsSync(archive(B)) && !existsSync(m.sourcesDir(B)), 'turn-timing、task-plans、antigravity-sessions、compaction-archive、sources 已移走')
     ok(existsSync(join(timing, `${fileA.replace(/\.jsonl$/, '')}.jsonl`)) && existsSync(join(plans, `${A}.jsonl`)) && existsSync(archive(A)) && existsSync(m.sourcesDir(A)), '其他会话的旁路数据不动')
@@ -67,6 +69,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const questionDoc = JSON.parse(readFileSync(questionFile, 'utf8'))
     ok(!approvalDoc.sessions[B] && approvalDoc.sessions[A]?.[0]?.futureField === 'keep-me' && approvalDoc.note === 'top-level', '审批记录只去掉该会话，其他会话与未知字段保留', JSON.stringify(approvalDoc))
     ok(!questionDoc.sessions[B] && questionDoc.sessions[A]?.length === 1, '提问记录只去掉该会话')
+    ok(!grants.has(B) && grants.has(A), '落盘的会话授权随会话一起收回，其他会话不变')
     ok(codes.codeFor(B) === undefined && codes.codeFor(A) === 'S1', '会话编号条目已清理，其他会话不变')
     ok(await codes.assign('sess-cccc-0003', 'session') === 'S3', '清理后新会话不会复用已用过的编号')
     const reloaded = new m.SessionCodeStore({ root: yan })

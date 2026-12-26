@@ -1,18 +1,18 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { withTestDir } from './lib/test-env.mjs'
 import { importTestBundle } from './lib/test-bundle.mjs'
 import { runSuite } from './lib/test-suite.mjs'
 
 await runSuite(import.meta.url, async ok => {
-  const { RemoteSendReceipts, RemoteClient, RemoteHttpError, RemoteEventStream, RemoteRefresh } = await importTestBundle({
+  const { RemoteSendReceipts, RemoteClient, RemoteHttpError, RemoteEventStream, RemoteRefresh, mergeHistoryTail } = await importTestBundle({
     stdin: {
       contents: `
         export { RemoteSendReceipts } from './src/main/remote-send-receipts'
         export { RemoteClient, RemoteHttpError, RemoteEventStream } from './src/web-remote/src/api/client'
-        export { RemoteRefresh } from './src/web-remote/src/api/refresh'`,
+        export { RemoteRefresh, mergeHistoryTail } from './src/web-remote/src/api/refresh'`,
       resolveDir: process.cwd(), loader: 'ts'
     }, alias: { '@shared': `${process.cwd()}/src/shared` }
   })
@@ -39,6 +39,19 @@ await runSuite(import.meta.url, async ok => {
     assert.equal(calls, 1)
     now += 49 * 3600_000
     ok(await next.lookup('phone', 'send-test-2') === 'missing', '执行中断保留占位，不猜测结果，回执按期失效')
+
+    const file = join(dir, 'remote-send-receipts.json')
+    const warn = console.warn
+    console.warn = () => undefined
+    try {
+      await writeFile(file, '[{"id":"')
+      assert.equal((await open().execute('phone', 'send-test-3', 'fp3', run)).ok, true)
+      const [row] = JSON.parse(await readFile(file, 'utf8'))
+      await writeFile(file, JSON.stringify([row, null, { id: 'bad' }]))
+      ok(await open().lookup('phone', 'send-test-3') === 'accepted' && (await readdir(dir)).some(name => name.includes('.corrupt-')), '回执文件损坏时留底、保住能认的行，照常发送')
+    } finally {
+      console.warn = warn
+    }
   })
 
   const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
@@ -111,9 +124,21 @@ await runSuite(import.meta.url, async ok => {
   sync.recordRead(true)
   ok(sync.readDelay === 500, '重复事件去重，跳号和重启补快照，弱网补读退避、恢复后复位')
   const status = (seq, text) => ({ seq, channel: 'status', payload: { key: 'inkstone_prompt_suggestion', text }, runtime: { sessionId: 's1' } })
-  const finish = sync.beginHistory('s1')
+  const finishStatus = sync.beginHistory('s1')
   sync.accept(status(4, '旧'), 's1')
   sync.accept(status(6, '新'), 's1')
-  assert.deepEqual(finish(5).map(event => event.seq), [6])
+  assert.deepEqual(finishStatus(5).map(event => event.seq), [6])
   ok(!sync.accept(status(5, '旧'), 's1') && sync.accept(status(7, '新'), 's1'), '重放的旧预测不盖掉历史里更新的')
+
+  // 读历史途中又到了两条增量，其中一条快照里已经有了
+  const delta = (seq, textDelta) => ({ channel: 'msg-update', seq, payload: { id: 'm1', patch: { textDelta } } })
+  const live = new RemoteRefresh()
+  let shown = { messages: [{ id: 'm1', role: 'assistant', text: '先看日志，' }] }
+  const apply = event => { shown = { messages: shown.messages.map(m => ({ ...m, text: m.text + event.payload.patch.textDelta })) } }
+  const finish = live.beginHistory('s1')
+  for (const event of [delta(1, '所以建议'), delta(2, '先备份')]) if (live.accept(event, 's1')) apply(event)
+  const replay = finish(1)
+  shown = mergeHistoryTail(shown, { messages: [{ id: 'm1', role: 'assistant', text: '先看日志，所以建议' }] }, live.ledger)
+  replay.forEach(apply)
+  ok(shown.messages[0].text === '先看日志，所以建议先备份', '读历史途中到的增量只加一遍', shown.messages[0].text)
 })

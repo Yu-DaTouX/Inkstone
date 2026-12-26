@@ -79,6 +79,17 @@ function dayDiff(targetYmd: string, todayYmd: string): number {
   return Math.round((a - b) / 86_400_000)
 }
 
+// 没写年份时取离说话那天最近的一次：十二月说「1月5日」是下一年，一月说「12月28日」是上一年
+function nearestCalendarDate(month: number, day: number, saidMs: number): string | null {
+  const year = new Date(saidMs).getFullYear()
+  const saidYmd = formatLocalYmd(saidMs)
+  const distance = (ymd: string): number => Math.abs(dayDiff(ymd, saidYmd))
+  return [year, year + 1, year - 1]
+    .map((y) => validCalendarDate(y, month, day))
+    .filter((ymd): ymd is string => !!ymd)
+    .reduce<string | null>((best, ymd) => (best && distance(best) <= distance(ymd) ? best : ymd), null)
+}
+
 export function classifyTimeBucket(targetYmd: string, nowMs: number): TimeClueBucket | null {
   const todayYmd = formatLocalYmd(nowMs)
   const diff = dayDiff(targetYmd, todayYmd)
@@ -129,7 +140,7 @@ export function extractTimeClues(messages: readonly IndexedClueMessage[], nowMs 
   for (const msg of messages) {
     if (!msg.text || msg.text.length < 2) continue
     const plain = msg.text.replace(/```[\s\S]*?```/g, ' ')
-    const baseYear = new Date(msg.at || nowMs).getFullYear()
+    const said = msg.at || nowMs
 
     ISO_DATE_RE.lastIndex = 0
     for (const match of plain.matchAll(ISO_DATE_RE)) {
@@ -139,8 +150,9 @@ export function extractTimeClues(messages: readonly IndexedClueMessage[], nowMs 
 
     CN_DATE_RE.lastIndex = 0
     for (const match of plain.matchAll(CN_DATE_RE)) {
-      const y = match[1] ? Number(match[1]) : baseYear
-      const ymd = validCalendarDate(y, Number(match[2]), Number(match[3]))
+      const month = Number(match[2])
+      const day = Number(match[3])
+      const ymd = match[1] ? validCalendarDate(Number(match[1]), month, day) : nearestCalendarDate(month, day, said)
       if (ymd) pushClue(msg, ymd, match[0], match.index ?? 0)
     }
 

@@ -83,6 +83,7 @@ function StructuredForm({
   const form = useRef<HTMLDivElement>(null)
   const [missing, setMissing] = useState<string[]>([])
   const [page, setPage] = useState(0)
+  const [clearToken, setClearToken] = useState<string>()
   useEffect(() => onPage(page), [page, onPage])
   const current = fields[page]
   const last = page === fields.length - 1
@@ -122,9 +123,9 @@ function StructuredForm({
       : kind === 'text' ? current.placeholder || '回答上面的问题' : '在上方填写，或在这里输入'
   useEffect(() => {
     if (!active || masked) return undefined
-    onTarget({ id: `${id}:${page}`, placeholder, ready, seed, label: last ? '提交回答' : '下一步', onSubmit: async (text) => latest.current(text) })
+    onTarget({ id: `${id}:${page}`, placeholder, ready, seed, clearToken, label: last ? '提交回答' : '下一步', onSubmit: async (text) => latest.current(text) })
     return () => onTarget(null)
-  }, [active, masked, id, page, placeholder, ready, seed, last, onTarget])
+  }, [active, masked, id, page, placeholder, ready, seed, clearToken, last, onTarget])
 
   return (
     <div ref={form} className="v3-qform" data-testid="remote-question-form">
@@ -165,7 +166,11 @@ function StructuredForm({
                         disabled={busy}
                         onClick={() => {
                           if (f.kind === 'multi') setVal(f.name, on ? (v as string[]).filter((x) => x !== o.label) : [...(v as string[]), o.label])
-                          else setVal(f.name, on ? '' : o.label)
+                          else {
+                            // 自己写的字优先于选项，不清掉的话选中了也不算数
+                            setVal(f.name, on ? '' : o.label, { ...answers.other, [f.name]: '' })
+                            setClearToken(`${id}:${page}:${Date.now()}`)
+                          }
                         }}
                       >
                         <span className="v3-qcheck" aria-hidden>{on && f.kind === 'multi' ? <CheckIcon size={10} /> : null}</span>

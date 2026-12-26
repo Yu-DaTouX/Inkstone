@@ -53,10 +53,19 @@ self.addEventListener('fetch', (event) => {
 })
 
 const activeDevices = new Map()
+const answers = new Map()
 self.addEventListener('message', event => {
   if (!event.source?.id || event.data?.type !== 'inkstone:active-device') return
-  if (event.data.deviceId) activeDevices.set(event.source.id, event.data.deviceId)
-  else activeDevices.delete(event.source.id)
+  activeDevices.set(event.source.id, event.data.deviceId || '')
+  answers.get(event.source.id)?.()
+})
+
+// 浏览器会回收空闲的 worker，上面的表随之清空：收到推送时向没有记录的可见页面现问一次
+const askDevice = (client) => new Promise(resolve => {
+  const done = () => { clearTimeout(timer); answers.delete(client.id); resolve() }
+  const timer = setTimeout(done, 1000)
+  answers.set(client.id, done)
+  client.postMessage({ type: 'inkstone:which-device' })
 })
 
 self.addEventListener('push', (event) => {
@@ -74,7 +83,8 @@ self.addEventListener('push', (event) => {
   }
 
   event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (clients) => {
+      if (payload.deviceId) await Promise.all(clients.filter(c => c.visibilityState === 'visible' && !activeDevices.has(c.id)).map(askDevice))
       for (const id of activeDevices.keys()) if (!clients.some(c => c.id === id)) activeDevices.delete(id)
       const visible = clients.some(c => c.visibilityState === 'visible' &&
         (!payload.deviceId || activeDevices.get(c.id) === payload.deviceId))

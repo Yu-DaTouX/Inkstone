@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { copyFile, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { REMOTE_SEND_TTL_MS } from '../shared/remote-protocol'
 import { pick } from '../shared/ui-lang'
@@ -8,6 +8,7 @@ import type { RemoteOperationResult } from './remote-server'
 
 type Receipt = { id: string; fingerprint: string; at: number; state: 'pending' | 'accepted' | 'rejected' }
 const digest = (device: string, key: string): string => createHash('sha256').update(JSON.stringify([device, key])).digest('hex')
+const valid = (r: Receipt | null): boolean => !!r && /^[a-f0-9]{64}$/.test(r.id) && Number.isFinite(r.at) && ['accepted', 'pending', 'rejected'].includes(r.state)
 const unknown = (): RemoteOperationResult => ({ ok: false, status: 409, code: 'send_uncertain', error: pick('上次发送结果未确认，请核对会话，未重复发送', 'Previous send unconfirmed. Check the conversation; nothing was resent.') })
 
 // 直连和中继共用一份。只串行化落盘，不让一个慢会话阻塞其他会话执行。
@@ -20,6 +21,23 @@ export class RemoteSendReceipts {
     this.file = join(dir, 'remote-send-receipts.json')
   }
 
+  // 每次发送都要先过这里：文件坏了就留底、保住还能认的行，不能让手机从此一条都发不出去
+  private async parse(raw: string): Promise<Map<string, Receipt>> {
+    let rows: Receipt[] | null = null
+    try {
+      const json: unknown = JSON.parse(raw)
+      if (Array.isArray(json)) rows = json
+    } catch {
+    }
+    const kept = rows?.filter(valid) ?? []
+    if (!rows || kept.length < rows.length) {
+      const backup = `${this.file}.corrupt-${this.now()}.bak`
+      await copyFile(this.file, backup).catch(() => undefined)
+      console.warn(`[remote-send-receipts] ${this.file} was corrupt; backed up to ${backup}, kept ${kept.length} receipts`)
+    }
+    return new Map(kept.map(r => [r.id, r]))
+  }
+
   private transact<T>(fn: (rows: Map<string, Receipt>) => { value: T; save?: boolean }): Promise<T> {
     const next = this.queue.then(async () => {
       if (!this.entries) {
@@ -27,9 +45,7 @@ export class RemoteSendReceipts {
           if (e.code === 'ENOENT') return '[]'
           throw e
         })
-        const rows: Receipt[] = JSON.parse(raw)
-        if (!Array.isArray(rows) || rows.some(r => !r || !/^[a-f0-9]{64}$/.test(r.id) || !Number.isFinite(r.at) || !['accepted', 'pending', 'rejected'].includes(r.state))) throw new Error('Invalid send receipts')
-        this.entries = new Map(rows.map(r => [r.id, r]))
+        this.entries = await this.parse(raw)
       }
       const cutoff = this.now() - REMOTE_SEND_TTL_MS
       const rows = new Map([...this.entries].filter(([, r]) => r.at > cutoff))

@@ -102,6 +102,12 @@ export interface ApprovalRequest {
   onTimeout?: 'review' | 'deny'
 }
 
+/** 一项还有效的「本会话允许」；what 是文件夹、理由或标题，没有就为空 */
+export interface SessionGrantInfo {
+  tool: string
+  what: string
+}
+
 export interface ApprovalReceipt {
   id: string
   toolCallId: string
@@ -167,7 +173,8 @@ const NON_PERSISTABLE_TEXT_RE = /(?:（删除）|删除|删库|凭据|密钥|账
 /**
  * 重启后仍允许保留的「同会话持久化授权」严格白名单：
  * - 必须先满足 approvalSessionGrantable 且绑定明确 sessionId（无会话授权只驻内存）
- * - 严格排除 delete / move / permission 放宽及任何涉及删除、凭据、密钥、账号、强推、关机等高危语义
+ * - 严格排除 danger / delete / move / permission 放宽，其余类型的文案涉及删除、凭据、密钥、账号等高危语义时也排除
+ * - danger 按类型整类排除：理由文案由守卫规则决定，靠关键词匹配会漏掉强推、发布、写磁盘等
  */
 export function approvalPersistableForSession(request: {
   kind?: string
@@ -185,7 +192,7 @@ export function approvalPersistableForSession(request: {
   if (!request.sessionId?.trim()) return false
   if (request.subagentId) return false
   if (!approvalSessionGrantable(request)) return false
-  if (request.kind === 'delete' || request.kind === 'move' || request.kind === 'permission') return false
+  if (request.kind === 'danger' || request.kind === 'delete' || request.kind === 'move' || request.kind === 'permission') return false
   const haystack = [request.title, request.danger, ...(request.reasons ?? [])].filter(Boolean).join('\n')
   if (NON_PERSISTABLE_TEXT_RE.test(haystack)) return false
   return true

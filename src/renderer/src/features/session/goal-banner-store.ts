@@ -4,14 +4,19 @@ import {
   createSessionGoal,
   type SessionGoal
 } from '../../../../shared/goal-banner'
+import type { ComposerSubmitIdentity } from '../../state/composer-recovery'
 
 interface GoalBannerState {
   composerOpen: boolean
+  /** 空会话里先设好的目标，只在设它的那个会话里显示和生效 */
   pending: SessionGoal | null
+  pendingFor: ComposerSubmitIdentity | null
   bySession: Record<string, SessionGoal>
   openComposer: () => void
   closeComposer: () => void
-  setGoal: (input: { sessionId: string | null; title: string; criterion?: string }) => void
+  setGoal: (input: { sessionId: string | null; title: string; criterion?: string; pendingFor?: ComposerSubmitIdentity }) => void
+  /** 首条消息改在新工作树会话里发出时，目标跟过去 */
+  movePending: (from: ComposerSubmitIdentity, to: ComposerSubmitIdentity) => void
   bindIfPending: (sessionId: string) => void
   togglePause: (sessionId: string | null) => void
   completeGoal: (sessionId: string | null) => void
@@ -21,10 +26,11 @@ interface GoalBannerState {
 export const useGoalBanner = create<GoalBannerState>((set) => ({
   composerOpen: false,
   pending: null,
+  pendingFor: null,
   bySession: {},
   openComposer: () => set({ composerOpen: true }),
   closeComposer: () => set({ composerOpen: false }),
-  setGoal: ({ sessionId, title, criterion }) => {
+  setGoal: ({ sessionId, title, criterion, pendingFor }) => {
     const goal = createSessionGoal({
       id: `goal-${Date.now()}`,
       sessionId,
@@ -33,13 +39,16 @@ export const useGoalBanner = create<GoalBannerState>((set) => ({
     })
     set((s) => (sessionId
       ? { composerOpen: false, bySession: { ...s.bySession, [sessionId]: goal } }
-      : { composerOpen: false, pending: goal }))
+      : { composerOpen: false, pending: goal, pendingFor: pendingFor ?? null }))
+  },
+  movePending: (from, to) => {
+    set((s) => (s.pending && s.pendingFor?.draftKey === from.draftKey ? { pendingFor: to } : s))
   },
   bindIfPending: (sessionId) => {
     set((s) => {
       if (!s.pending || !sessionId || s.bySession[sessionId]) return s
       const bound = bindPendingGoal(s.pending, sessionId)
-      return { pending: null, bySession: { ...s.bySession, [sessionId]: bound } }
+      return { pending: null, pendingFor: null, bySession: { ...s.bySession, [sessionId]: bound } }
     })
   },
   togglePause: (sessionId) => {
@@ -62,7 +71,7 @@ export const useGoalBanner = create<GoalBannerState>((set) => ({
   },
   clearGoal: (sessionId) => {
     set((s) => {
-      if (!sessionId) return { pending: null, composerOpen: false }
+      if (!sessionId) return { pending: null, pendingFor: null, composerOpen: false }
       const next = { ...s.bySession }
       delete next[sessionId]
       return { bySession: next, composerOpen: false }

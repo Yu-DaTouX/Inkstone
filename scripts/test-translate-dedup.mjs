@@ -100,6 +100,7 @@ await runSuite(import.meta.url, async (ok) => {
 
     ok(m.parseBatchModelOutput('<M_0>\n第一段\n</M_0>\n\n<M_1>\n第二段\n</M_1>', 2, 'M')?.join('|') === '第一段|第二段', '批量标签解析正确')
     ok(m.parseBatchModelOutput('模型漏掉了标签', 2, 'M') === null, '标签缺失返回 null')
+    ok(m.parseBatchModelOutput('<M_0>\n第一段\n</M_0>\n<M_1>\n\n</M_1>', 2, 'M') === null, '有一段译文为空就整批作废，改走逐段翻译')
   } finally {
     await rm(compiled, { recursive: true, force: true })
     await rm(dataDir, { recursive: true, force: true })
