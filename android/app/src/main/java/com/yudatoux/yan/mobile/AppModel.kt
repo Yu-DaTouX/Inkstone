@@ -34,6 +34,10 @@ import kotlinx.serialization.json.put
 data class Draft(val text: String = "", val images: List<ImageInput> = emptyList(), val sending: Boolean = false,
     val unconfirmed: String? = null, val needsImage: Boolean = false)
 
+internal fun MutableMap<String, Draft>.moveSending(from: String, to: String, sent: Draft) {
+    this[to] = (remove(from) ?: sent).copy(sending = true)
+}
+
 /** 整个 App 的状态，进程内只有一份：界面和后台保持连接的服务看的是同一个。全部在主线程读写 */
 class AppModel(private val app: Application) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -616,7 +620,9 @@ class AppModel(private val app: Application) {
                     val sid = from ?: c.newSession(null)?.also { id ->
                         // 会话先建好了：草稿搬过去，这样发送失败时原文和图片还在
                         if (!current(c)) return@launch
-                        drafts.remove(key); key = "${c.connection.id}|$id|"; drafts[key] = sent.copy(sending = true)
+                        val destination = "${c.connection.id}|$id|"
+                        drafts.moveSending(key, destination, sent)
+                        key = destination
                         if (current(c) && sessionId == null) setSession(id)
                     } ?: throw RemoteException(409, "没有可用的会话")
                     journal.send(c, sid, sent.text, sent.images, mode, runners.find { it.sessionId == sid && it.running }?.taskId) { item ->

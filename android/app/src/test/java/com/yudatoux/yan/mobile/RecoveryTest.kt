@@ -5,6 +5,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RecoveryTest {
+    @Test fun `首发等待建会话时继续输入不覆盖新草稿`() {
+        val sent = Draft("first")
+        val drafts = mutableMapOf("before" to Draft("second", sending = true))
+        drafts.moveSending("before", "after", sent)
+        assertEquals(Draft("second", sending = true), drafts["after"])
+        assertFalse("before" in drafts)
+    }
+
     @Test fun `配对读取失败不能当成首次启动`() {
         assertNull(com.yudatoux.yan.mobile.data.readPairings { throw java.io.IOException("fixture") })
         assertNull(com.yudatoux.yan.mobile.data.readPairings { throw IllegalArgumentException("fixture") })
