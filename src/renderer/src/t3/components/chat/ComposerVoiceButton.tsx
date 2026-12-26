@@ -192,6 +192,11 @@ export function ComposerVoiceButton({ onText, disabled, scope }: { onText: (text
       if (generation.current === token && !cancelled.current) setPhase({ kind: 'error', message: String(error) })
       return
     }
+    if (!live()) {
+      stream.getTracks().forEach((track) => track.stop())
+      await capture.stop().catch(() => undefined)
+      return
+    }
     resampler = new VoiceResampler(capture.sampleRate)
     const previewTimer = window.setInterval(previewTick, PREVIEW_INTERVAL_MS)
     recorder.current = {
