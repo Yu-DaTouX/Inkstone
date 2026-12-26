@@ -367,8 +367,11 @@ async function restorePendingCoreFiles(): Promise<void> {
 
 if (ELECTRON_USER_DATA_DIR) app.setPath('userData', ELECTRON_USER_DATA_DIR)
 
+// 每次抢锁失败，Electron 都会给已开着的实例发一次 second-instance；整个主进程只能在这里请求一次，否则控制命令和深链会执行多遍。
+export const hasSingleInstanceLock = app.requestSingleInstanceLock()
+
 export const storageMoveReady: Promise<void> =
-  app.requestSingleInstanceLock()
+  hasSingleInstanceLock
     ? app.whenReady().then(async () => {
       if (hasPendingStorageMove()) {
         await runBootTaskWithProgressWindow((onProgress) => runPendingStorageMove(onProgress))

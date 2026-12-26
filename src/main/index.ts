@@ -1,7 +1,7 @@
 import './exe-search-guard'
 import { setUserHandoffRelease } from './browser/user-handoff'
 import { isAgentContextExtension, nativePiToolsSupported } from '../shared/agent-context'
-import { storageMoveReady } from './storage-move-boot'
+import { hasSingleInstanceLock, storageMoveReady } from './storage-move-boot'
 import { pick } from '../shared/ui-lang'
 import { popupOn } from '../shared/attention-policy'
 import { app, shell, BrowserWindow, crashReporter, dialog, screen, Menu, Notification, Tray, nativeImage, nativeTheme, powerMonitor, session } from 'electron'
@@ -343,7 +343,6 @@ const headlessArgHit = process.argv.find((arg) => arg.startsWith(HEADLESS_ARG_PR
 const headlessArgVal = headlessArgHit?.slice(HEADLESS_ARG_PREFIX.length).trim()
 const HEADLESS_SPEC_FILE = headlessArgVal ? resolve(headlessArgVal) : undefined
 
-const hasSingleInstanceLock = app.requestSingleInstanceLock()
 if (!hasSingleInstanceLock) {
   if (HEADLESS_SPEC_FILE) console.error('[headless] another Inkstone instance holds this data directory; set YAN_USER_DATA and the YAN_*_DIR overrides to a fresh location')
   app.exit(HEADLESS_SPEC_FILE ? 2 : 0)

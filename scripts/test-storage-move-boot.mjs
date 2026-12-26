@@ -1,7 +1,7 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, lstat, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, lstat, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runSuite } from './lib/test-suite.mjs'
@@ -17,7 +17,7 @@ const m=globalThis.__storageMoveBoot;const paths={userData:m.defaultUserData};
 export const app=Object.assign(new EventEmitter(),{
   setPath(name,value){m.calls.push(['setPath',name,value]);paths[name]=value},
   getPath(name){return paths[name]},
-  requestSingleInstanceLock(){m.calls.push(['lock',paths.userData]);return true},
+  requestSingleInstanceLock(){m.calls.push(['lock',paths.userData]);return m.lock!==false},
   whenReady:()=>Promise.resolve(),getLocale:()=>'en',getName:()=>'Inkstone',
   relaunch(options){m.calls.push(['relaunch',options?.args??null])},
   exit(code){m.calls.push(['exit',code])}
@@ -82,6 +82,21 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const plain = globalThis.__storageMoveBoot.calls
     ok(!plain.some((call) => call[0] === 'setPath' && call[1] === 'userData'), '没设隔离目录时不改 userData', JSON.stringify(plain))
     ok(plain.find((call) => call[0] === 'lock')?.[1] === join(root, 'default-user-data'), '默认实例按默认 userData 取锁')
+
+    globalThis.__storageMoveBoot = { defaultUserData: join(root, 'default-user-data'), home: join(root, 'home-second'), calls: [], lock: false }
+    const second = await compile('src/main/storage-move-boot.ts', { plugins: [host, disk] })
+    await second.storageMoveReady
+    ok(second.hasSingleInstanceLock === false, '没抢到锁时把结果交给入口，由入口退出')
+    ok(JSON.stringify(globalThis.__storageMoveBoot.calls.map((call) => call[0])) === '["lock"]', '没抢到锁的进程只请求一次锁，也不碰数据', JSON.stringify(globalThis.__storageMoveBoot.calls))
+
+    const mainDir = join(import.meta.dirname, '..', 'src', 'main')
+    const lockCallers = []
+    for (const file of await readdir(mainDir, { recursive: true })) {
+      if (!file.endsWith('.ts')) continue
+      const hits = (await readFile(join(mainDir, file), 'utf8')).match(/\.requestSingleInstanceLock\(/g)?.length ?? 0
+      if (hits) lockCallers.push(`${file}×${hits}`)
+    }
+    ok(lockCallers.join() === 'storage-move-boot.ts×1', '整个主进程只请求一次锁：每多一次，已开着的窗口就多执行一遍同样的指令', lockCallers.join())
 
     delete process.env.YAN_PI_DIR
     delete process.env.YAN_DATA_DIR
