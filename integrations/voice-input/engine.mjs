@@ -540,7 +540,7 @@ class VoiceService {
             timeout: Math.round(seconds * 10_000) + 60_000,
             encoding: 'utf8'
           },
-          (error, out, err) => error ? reject(new Error((err || error.message).toString().trim().split("\n').slice(-3).join('\n"))) : resolve(out)
+          (error, out, err) => error ? reject(new Error((err || error.message).toString().trim().split(/\r?\n/).slice(-3).join('\n'))) : resolve(out)
         )
       })
       const text = parseWhisperOutput(stdout)
