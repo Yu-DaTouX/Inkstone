@@ -10,6 +10,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CoreTest {
+    @Test fun `同一会话切分支后相同位置的新条目替换旧长消息`() {
+        fun message(entry: String, value: String) = AppJson.decodeFromString<Message>(
+            """{"id":"m2","entryId":"$entry","text":"$value"}""")
+        val old = message("branch-a", "previous branch").copy(clientId = "sent")
+        val incoming = message("branch-b", "new")
+        fun replace(previous: Message, next: Message) = mergeTail(
+            HistoryPage(listOf(previous)), HistoryPage(listOf(next)), ThreadLedger(), 0L
+        ).messages.single()
+        val merged = replace(old, incoming)
+        assertEquals("new", merged.text)
+        assertEquals("sent", merged.clientId)
+        val legacy = replace(Message("m2", text = "streamed"), incoming)
+        assertEquals("streamed", legacy.text)
+        assertEquals("a", replace(legacy, message("branch-a", "a")).text)
+    }
+
     @Test fun `数字表单拒绝非有限值并保留大数`() {
         val field = Field("n", kind = "number", optional = true)
         fun valid(value: String) = invalidAnswers(listOf(field), mapOf("n" to value), emptyMap()).isEmpty()

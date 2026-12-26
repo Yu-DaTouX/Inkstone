@@ -40,9 +40,14 @@ private fun messageContentWeight(m: Message): Int {
 
 private fun mergeSingle(snapshot: Message, live: Message, liveIsNewer: Boolean): Message {
     val clientId = snapshot.clientId ?: live.clientId
+    if (!snapshot.entryId.isNullOrEmpty() && !live.entryId.isNullOrEmpty() && snapshot.entryId != live.entryId) {
+        return if (snapshot.clientId == clientId) snapshot else snapshot.copy(clientId = clientId)
+    }
     val keepLive = liveIsNewer && messageContentWeight(live) >= messageContentWeight(snapshot)
     val chosen = if (keepLive || messageContentWeight(live) > messageContentWeight(snapshot)) live else snapshot
-    return if (chosen.id == snapshot.id && chosen.clientId == clientId) chosen else chosen.copy(id = snapshot.id, clientId = clientId)
+    val entryId = chosen.entryId ?: snapshot.entryId
+    return if (chosen.id == snapshot.id && chosen.clientId == clientId && chosen.entryId == entryId) chosen
+    else chosen.copy(id = snapshot.id, clientId = clientId, entryId = entryId)
 }
 
 class ThreadLedger {
