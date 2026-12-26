@@ -24,10 +24,13 @@ export function translate(lang: Lang, key: MessageKey, vars?: TVars): string {
     console.warn('[i18n] missing key:', key)
     return key
   }
-  if (vars) {
-    for (const [n, v] of Object.entries(vars)) s = s.split(`{${n}}`).join(String(v))
+  const slot = /\{([^{}]+)\}/g
+  if (lang === 'en-US') {
+    // 先只展开单数计数，避免改写日志、路径等原文。
+    if (vars) s = s.replace(slot, (token, name) => vars[name] === 1 || vars[name] === '1' ? '1' : token)
+    s = singularizeOne(s)
   }
-  return lang === 'en-US' ? singularizeOne(s) : s
+  return vars ? s.replace(slot, (token, name) => Object.hasOwn(vars, name) ? String(vars[name]) : token) : s
 }
 
 interface I18nValue {
