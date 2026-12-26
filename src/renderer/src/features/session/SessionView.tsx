@@ -16,7 +16,7 @@ import { HomeBackdrop } from '../ambient/HomeBackdrop'
 import { asciiBackgroundEnabled } from '../ambient/ascii-field-model'
 import { Button } from '../../ui'
 import { motionAllowed, usePresence } from '../../ui/motion-hooks'
-import { cancelClockFrame, requestClockFrame } from '../../lib/frame-clock'
+import { prefersReducedMotion } from '../../lib/reduced-motion'
 import { ChevronDown } from '../../ui/icons'
 import { sameViewPath, sessionViewIdentity, viewMatchesProjectedSession } from './view-state'
 import { useSessionViewSource, type SessionPaneBinding, type SessionViewSource } from './session-view-source'
@@ -42,9 +42,8 @@ import type { NativeTreeNode } from '../../../../shared/native-session'
 import { MessageMenuHost } from './MessageMenu'
 import { SessionFindBar, type VirtualFindSource } from './SessionFindBar'
 import { createTurnFindTexts } from './session-find'
-import { decideFollow, distanceFromBottom, isScrollIntentKey, JUMP_THRESHOLD_PX, SCROLL_INTENT_EVENT, userScrollActive, wheelReachesBottom, type FollowDecision, type ReadingAnchor, type ScrollMetrics } from './scroll-follow'
-import { holdStreamTail } from './stream-tail-hold'
-import { captureAbove, connectedAnchor, domAnchor, domMetrics, domReadingAnchors, glideTurnEnd, keepSettleAnchor, resolveAnchorPoint, readScrollSnapshot, pinnedBottomTop, restoreDomScroll, saveScrollSnapshot, settleAnchor, tailGap, type SettleAnchor } from './scroll-position'
+import { createStreamFloorController } from './stream-floor'
+import { pageHidden } from './smooth-reveal'
 import { FLIGHT_FRAME_CAP_MS, FLIGHT_INSET_PX, FLIGHT_SETTLE_FRAMES, FLIGHT_SETTLE_STILL, flightPhase, flightTravel, ghostRuns, landingIndices, planFlight } from './timeline-flight'
 import { createGhostLayer, type GhostLayer } from './flight-ghosts'
 import './session.css'
@@ -68,24 +67,15 @@ const VIRTUAL_BUFFER_PX = 1600
 const VIRTUAL_BUFFER_NARROW_PX = 400
 const VIRTUAL_BUFFER_WIDEN_MS = 320
 const VIRTUAL_ITEM_SIZE_PX = 240
-const FOLLOW_RESUME_SLACK_PX = 96
-const DISCLOSURE_SETTLE_MS = 280
-const JUMP_LIVE_THRESHOLD_PX = 32
-const FOLLOW_FRAME_CAP_MS = 50
-const END_GLIDE_MS = 400
 const LOCATE_MOUNT_FRAMES = 30
 const NAV_FLASH_MS = 900
 const NAV_MOUNT_FRAMES = 30
-
-function prefersReducedMotion(): boolean {
-  if (document.documentElement.dataset.reduceMotion === 'true') return true
-  return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-}
 
 interface Flight {
   skim: boolean
   real: Set<number>
   cancel?: () => void
+  finishNow?: () => void
 }
 
 interface FlightRequest {
@@ -97,18 +87,6 @@ interface FlightRequest {
   instant?: boolean
   arrive?: () => void
   cancel?: () => void
-}
-
-function jumpThreshold(running: boolean): number {
-  return running ? JUMP_LIVE_THRESHOLD_PX : JUMP_THRESHOLD_PX
-}
-
-function followTau(gap: number): number {
-  return gap > 400 ? 45 : gap > 120 ? 75 : 115
-}
-
-function pinBottom(box: HTMLElement): void {
-  box.scrollTop = box.scrollHeight
 }
 
 function mountedRows(box: HTMLElement, shownOnly = false): Set<number> {
@@ -124,15 +102,6 @@ type PendingTurn = { kind: 'pending'; id: string }
 type RenderItem = Turn | PendingTurn
 
 const isPending = (item: RenderItem): item is PendingTurn => item.kind === 'pending'
-
-const WIDTH_SETTLE_MS = 700
-
-function virtualAnchor(handle: VListHandle, items: ReadonlyArray<RenderItem>): ReadingAnchor | null {
-  const index = handle.findItemIndex(handle.scrollOffset)
-  const item = items[index]
-  if (!item) return null
-  return { turnId: item.id, offset: Math.max(0, handle.scrollOffset - handle.getItemOffset(index)) }
-}
 
 const SKELETON_DELAY_MS = 180
 
@@ -349,31 +318,28 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
   const tailRunning = viewActive && !!(session?.isAgentRunning || session?.isStreaming)
   const tailRunningRef = useRef(tailRunning)
   tailRunningRef.current = tailRunning
-  const followRunRef = useRef({ identity: view.key, running: tailRunning, endedAt: 0 })
-  if (followRunRef.current.identity !== view.key) followRunRef.current = { identity: view.key, running: tailRunning, endedAt: 0 }
-  if (followRunRef.current.running && !tailRunning) followRunRef.current.endedAt = performance.now()
-  followRunRef.current.running = tailRunning
+  const virtualRef = useRef(virtual)
+  virtualRef.current = virtual
 
   const identity = view.key
   const [locatedTool, setLocatedTool] = useState<(ToolLocateTarget & { identity: string; turnId: string }) | null>(null)
   const locateRequest = useRef<object | null>(null)
   const [stick, setStick] = useState(true)
   const [showJump, setShowJump] = useState(false)
-  const stickRef = useRef(true)
   const jumpVisible = showJump && !stick
   const jumpPresence = usePresence(jumpVisible, { exit: '2' })
   const jumpRef = useRef<HTMLDivElement | null>(null)
   const jumpFocused = useRef(false)
   const emptyRef = useRef(false)
-  const intentRef = useRef<number | null>(null)
   const streamRef = useRef<HTMLDivElement | null>(null)
   const hostRef = useRef<HTMLDivElement | null>(null)
-  const observerRef = useRef<ResizeObserver | null>(null)
   const asideProbeRef = useRef<HTMLDivElement | null>(null)
   const [asideFits, setAsideFits] = useState(false)
   const vlistRef = useRef<VListHandle>(null)
-  const settlingRef = useRef(false)
   const cancelNavigationRef = useRef<() => void>(() => undefined)
+  const pageHideNavigationRef = useRef<() => void>(() => undefined)
+  const virtualScrollTickRef = useRef<(box: HTMLElement) => void>(() => undefined)
+  const requestRemountRef = useRef<() => void>(() => undefined)
   const flightRef = useRef<Flight | null>(null)
   const ghostRef = useRef<GhostLayer | null>(null)
   const [keepMounted, setKeepMounted] = useState<readonly number[] | undefined>(undefined)
@@ -414,7 +380,16 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
     const ids = new Set(selectedTurns.ids)
     return renderTurnsRef.current.flatMap((turn, index) => ids.has(turn.id) ? [index] : [])
   }, [identity, renderTurns, selectedTurns, virtual])
-  const retainedIndices = useMemo(() => keepMounted && selectedIndices ? [...new Set([...keepMounted, ...selectedIndices])] : keepMounted ?? selectedIndices, [keepMounted, selectedIndices])
+  const tailIndex = virtual && stick && renderTurns.length > 0 ? renderTurns.length - 1 : -1
+  // 贴底态常驻尾行，防止尾行瞬时撑高期间被虚拟列表卸载而丢弃尺寸测量
+  const retainedIndices = useMemo(() => {
+    if (!keepMounted && !selectedIndices && tailIndex < 0) return undefined
+    const merged = new Set<number>()
+    if (keepMounted) for (const index of keepMounted) merged.add(index)
+    if (selectedIndices) for (const index of selectedIndices) merged.add(index)
+    if (tailIndex >= 0) merged.add(tailIndex)
+    return [...merged]
+  }, [keepMounted, selectedIndices, tailIndex])
   const measurementRun = useMemo(() => ({ ids: [] as string[] }), [identity, virtual])
   const { ids, userIndices } = useMemo(() => {
     const ids: string[] = []
@@ -427,6 +402,8 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
     return { ids, userIndices }
   }, [renderTurns])
   measurementRun.ids = ids
+  const itemIdsRef = useRef<readonly string[]>(ids)
+  itemIdsRef.current = ids
   const userIndicesRef = useRef(userIndices)
   userIndicesRef.current = userIndices
   const readActiveIndex = useCallback((): number | undefined => {
@@ -482,121 +459,39 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
   }
   if (seenStage !== arriveStage) setSeenStage(arriveStage)
   const remountsRef = useRef(0)
-  const settleRef = useRef<SettleAnchor | null>(null)
-  const streamingSeenRef = useRef({ identity, streamingId, tailRunning })
-  if (streamingSeenRef.current.identity !== identity || streamingSeenRef.current.streamingId !== streamingId || streamingSeenRef.current.tailRunning !== tailRunning) {
-    const seen = streamingSeenRef.current
-    const settleBox = hostRef.current?.querySelector<HTMLElement>('.v3-stream')
-    if (seen.identity === identity && (seen.streamingId && !streamingId || seen.tailRunning && !tailRunning) && settleBox) {
-      const anchor = settleAnchor(settleBox, stickRef.current)
-      settleRef.current = anchor && { ...anchor, tailGap: tailGap(settleBox), above: captureAbove(settleBox, anchor) }
-    }
-    streamingSeenRef.current = { identity, streamingId, tailRunning }
+  const [floor] = useState(() => createStreamFloorController({
+    getScroller: () => (virtualRef.current ? hostRef.current?.querySelector<HTMLElement>('.v3-stream') ?? null : streamRef.current),
+    getVirtualList: () => vlistRef.current,
+    getItemIds: () => itemIdsRef.current,
+    isVirtual: () => virtualRef.current,
+    isEmpty: () => emptyRef.current,
+    isRunning: () => tailRunningRef.current,
+    onStateChange: (nextStick, nextJump) => {
+      setStick(nextStick)
+      setShowJump(nextJump)
+    },
+    onCancelNavigation: () => cancelNavigationRef.current(),
+    onPageHideNavigation: () => pageHideNavigationRef.current(),
+    onVirtualScrollTick: (box) => virtualScrollTickRef.current(box),
+    onRequestRemount: () => requestRemountRef.current()
+  }))
+
+  // 每次渲染前同步身份并捕获即将折叠的回合锚点（必须在提交前读取布局）
+  floor.setIdentity(identity)
+  floor.captureTurnEnd(streamingId, tailRunning)
+
+  requestRemountRef.current = () => {
+    const handle = vlistRef.current
+    const root = hostRef.current?.querySelector<HTMLElement>('.v3-stream')
+    if (handle && root) saveVirtualCache(identity, renderTurnsRef.current.map((item) => item.id), root.clientWidth, handle.cache)
+    remountsRef.current += 1
+    setRemountKey((k) => k + 1)
   }
 
-  useLayoutEffect(() => {
-    const anchor = settleRef.current && connectedAnchor(settleRef.current)
-    const box = hostRef.current?.querySelector<HTMLElement>('.v3-stream')
-    settleRef.current = null
-    if (!anchor || !box) return undefined
-    if (stickRef.current) {
-      if (!userScrollActive(intentRef.current, performance.now())) box.scrollTop = pinnedBottomTop(box, anchor.tailGap)
-      glideTurnEnd(box, anchor)
-      return undefined
-    }
-    keepSettleAnchor(box, anchor)
-    glideTurnEnd(box, anchor)
-    const settled = box.scrollTop
-    const raf = requestAnimationFrame(() => {
-      if (stickRef.current || Math.abs(box.scrollTop - settled) > 1) return
-      keepSettleAnchor(box, anchor)
-    })
-    return () => cancelAnimationFrame(raf)
-  }, [streamingId, tailRunning])
+  useLayoutEffect(() => floor.commitTurnEnd(), [floor, streamingId, tailRunning])
 
-  const followGlideRef = useRef(0)
-  // 虚拟列表的总高度晚一帧才更新：尾行刚收起时按尾行的实际底部追，否则会冲过头再被截回来
-  const followBottom = useCallback((box: HTMLElement, instant = false) => {
-    if (instant || !tailRunningRef.current && performance.now() - followRunRef.current.endedAt > END_GLIDE_MS || prefersReducedMotion()) {
-      cancelClockFrame(followGlideRef.current)
-      followGlideRef.current = 0
-      box.scrollTop = pinnedBottomTop(box, 0)
-      return
-    }
-    if (followGlideRef.current) return
-    let last = performance.now()
-    const step = (now: number): void => {
-      followGlideRef.current = 0
-      if (!stickRef.current || settlingRef.current || !box.isConnected) return
-      const gap = pinnedBottomTop(box, 0) - box.scrollTop
-      if (gap <= 0.5) return
-      const dt = Math.min(FOLLOW_FRAME_CAP_MS, Math.max(0, now - last))
-      last = now
-      box.scrollTop += Math.min(gap, Math.max(1, gap * (1 - Math.exp(-dt / followTau(gap)))))
-      followGlideRef.current = requestClockFrame(step)
-    }
-    followGlideRef.current = requestClockFrame(step)
-  }, [])
-
-  const setStickNow = useCallback((value: boolean) => {
-    stickRef.current = value
-    setStick(value)
-  }, [])
-
-  const record = useCallback((top: number, bottom: boolean, anchor: ReadingAnchor | null) => {
-    saveScrollSnapshot(identity, { top, bottom, anchor })
-  }, [identity])
-
-  const widthRef = useRef(0)
-  const recordRef = useRef(record)
-  recordRef.current = record
-  const readingRef = useRef<ReadingAnchor | null>(null)
-  const widthWindowRef = useRef<{ until: number; anchor: ReadingAnchor | null } | null>(null)
-
-  const applyFollow = useCallback((decision: FollowDecision) => {
-    if (stickRef.current !== decision.stick) setStickNow(decision.stick)
-    setShowJump(decision.showJump)
-  }, [setStickNow])
-
-  const scrollFrameRef = useRef(0)
-  const virtualRecordTimerRef = useRef(0)
   const manualSkimFrameRef = useRef(0)
   const lastVirtualOffsetRef = useRef(0)
-  const lastMetricsRef = useRef<ScrollMetrics | null>(null)
-  const readScroll = useCallback(() => {
-    const el = streamRef.current
-    if (!el) return
-    const metrics = domMetrics(el)
-    const decision = decideFollow(stickRef.current, metrics, intentRef.current, performance.now(), lastMetricsRef.current, jumpThreshold(tailRunningRef.current))
-    lastMetricsRef.current = metrics
-    applyFollow(decision)
-    if (decision.repin) followBottom(el)
-    const anchors = decision.stick ? null : domReadingAnchors(el)
-    readingRef.current = anchors?.resize ?? null
-    record(el.scrollTop, decision.stick, anchors?.snapshot ?? null)
-  }, [applyFollow, record, followBottom])
-
-  const onScroll = useCallback(() => {
-    if (scrollFrameRef.current) return
-    scrollFrameRef.current = requestClockFrame(() => {
-      scrollFrameRef.current = 0
-      if (settlingRef.current) return
-      readScroll()
-    })
-  }, [readScroll])
-
-  useEffect(() => () => {
-    cancelClockFrame(scrollFrameRef.current)
-    scrollFrameRef.current = 0
-    cancelClockFrame(followGlideRef.current)
-    followGlideRef.current = 0
-    clearTimeout(virtualRecordTimerRef.current)
-    virtualRecordTimerRef.current = 0
-    cancelAnimationFrame(manualSkimFrameRef.current)
-    manualSkimFrameRef.current = 0
-    lastVirtualOffsetRef.current = 0
-    ghostRef.current?.clear()
-  }, [identity, virtual])
 
   const paintGhosts = useCallback((box: HTMLElement): number => {
     const handle = vlistRef.current
@@ -616,181 +511,38 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
     }, box.scrollTop, box.clientHeight, (index) => real.has(index), minHeight))
   }, [])
 
-  const readVirtualScroll = useCallback(() => {
-    const h = vlistRef.current
-    if (!h || settlingRef.current) return
-    const metrics = { offset: h.scrollOffset, size: h.scrollSize, viewport: h.viewportSize }
-    const decision = decideFollow(stickRef.current, metrics, intentRef.current, performance.now(), lastMetricsRef.current, jumpThreshold(tailRunningRef.current))
-    lastMetricsRef.current = metrics
-    applyFollow(decision)
-    const root = hostRef.current?.querySelector<HTMLElement>('.v3-stream')
-    if (decision.repin && root) followBottom(root)
-    record(h.scrollOffset, decision.stick, decision.stick ? null : virtualAnchor(h, renderTurnsRef.current))
-    clearTimeout(virtualRecordTimerRef.current)
-    if (!decision.stick) virtualRecordTimerRef.current = window.setTimeout(() => {
-      virtualRecordTimerRef.current = 0
-      const handle = vlistRef.current
-      const root = hostRef.current?.querySelector<HTMLElement>('.v3-stream')
-      if (!handle || !root || settlingRef.current || stickRef.current) return
-      record(handle.scrollOffset, false, domAnchor(root) ?? virtualAnchor(handle, renderTurnsRef.current))
-    }, 120)
-  }, [record, applyFollow, followBottom])
+  virtualScrollTickRef.current = (box) => {
+    const distance = Math.abs(box.scrollTop - lastVirtualOffsetRef.current)
+    lastVirtualOffsetRef.current = box.scrollTop
+    if (flightRef.current || floor.stick || distance < box.clientHeight) return
+    cancelAnimationFrame(manualSkimFrameRef.current)
+    const sync = (): void => {
+      manualSkimFrameRef.current = 0
+      if (!box.isConnected || flightRef.current) return
+      if (paintGhosts(box) > 0) manualSkimFrameRef.current = requestAnimationFrame(sync)
+      else ghostRef.current?.clear()
+    }
+    sync()
+  }
 
-  const onVirtualScroll = useCallback(() => {
-    if (scrollFrameRef.current) return
-    scrollFrameRef.current = requestClockFrame(() => {
-      scrollFrameRef.current = 0
-      readVirtualScroll()
-      const box = hostRef.current?.querySelector<HTMLElement>('.v3-stream')
-      if (!box) return
-      const distance = Math.abs(box.scrollTop - lastVirtualOffsetRef.current)
-      lastVirtualOffsetRef.current = box.scrollTop
-      if (flightRef.current || stickRef.current || distance < box.clientHeight) return
-      cancelAnimationFrame(manualSkimFrameRef.current)
-      const sync = (): void => {
-        manualSkimFrameRef.current = 0
-        if (!box.isConnected || flightRef.current) return
-        if (paintGhosts(box) > 0) manualSkimFrameRef.current = requestAnimationFrame(sync)
-        else ghostRef.current?.clear()
-      }
-      sync()
-    })
-  }, [readVirtualScroll, paintGhosts])
-
-  useEffect(() => {
-    const host = hostRef.current
-    if (!host) return undefined
-    const mark = (): void => {
-      cancelNavigationRef.current()
-      intentRef.current = performance.now()
-      if (stickRef.current) setStickNow(false)
-    }
-    const wheel = (event: WheelEvent): void => {
-      const handle = vlistRef.current
-      const metrics = handle ? { offset: handle.scrollOffset, size: handle.scrollSize, viewport: handle.viewportSize } : streamRef.current ? domMetrics(streamRef.current) : null
-      if (event.deltaY < 0 && metrics && metrics.size <= metrics.viewport + 1) return
-      if (metrics && wheelReachesBottom(metrics, event.deltaY, event.deltaMode)) {
-        cancelNavigationRef.current()
-        intentRef.current = null
-        setStickNow(true)
-      } else mark()
-    }
-    const togglesDisclosure = (target: EventTarget | null): boolean => target instanceof Element && !!target.closest('[aria-expanded]')
-    const currentMetrics = (): ScrollMetrics | null => {
-      const handle = vlistRef.current
-      return handle ? { offset: handle.scrollOffset, size: handle.scrollSize, viewport: handle.viewportSize } : streamRef.current ? domMetrics(streamRef.current) : null
-    }
-    const resumeIfNear = (): void => {
-      const metrics = currentMetrics()
-      if (!metrics || stickRef.current || distanceFromBottom(metrics) > FOLLOW_RESUME_SLACK_PX) return
-      intentRef.current = null
-      setStickNow(true)
-    }
-    let disclosureTimer = 0
-    let pressedWhileStuck = false
-    const holdForDisclosure = (): void => {
-      cancelNavigationRef.current()
-      if (!stickRef.current) return
-      setStickNow(false)
-      window.clearTimeout(disclosureTimer)
-      disclosureTimer = window.setTimeout(resumeIfNear, DISCLOSURE_SETTLE_MS)
-    }
-    const onPointerDown = (event: PointerEvent): void => {
-      pressedWhileStuck = false
-      if (togglesDisclosure(event.target)) return holdForDisclosure()
-      if (event.target instanceof Element && event.target.closest('a, button, input, textarea, select, [role="button"], [role="link"], [contenteditable="true"]')) return
-      pressedWhileStuck = stickRef.current && event.target instanceof Element && !!event.target.closest('.v3-msg')
-      mark()
-    }
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.target instanceof Element && event.target.closest('.v3-rail')) return
-      if ((event.key === 'Enter' || event.key === ' ') && togglesDisclosure(event.target)) holdForDisclosure()
-      else if (isScrollIntentKey(event.key)) mark()
-    }
-    const onFocusIn = (event: FocusEvent): void => {
-      const target = event.target
-      if (!(target instanceof Element) || !target.closest('.v3-stream') || !target.matches(':focus-visible')) return
-      cancelNavigationRef.current()
-      if (stickRef.current) setStickNow(false)
-    }
-    const release = (event: PointerEvent): void => {
-      const plainClick = pressedWhileStuck && (window.getSelection()?.isCollapsed ?? true)
-      pressedWhileStuck = false
-      if (togglesDisclosure(event.target)) return
-      if (plainClick) return resumeIfNear()
-      const metrics = currentMetrics()
-      if (!metrics || stickRef.current || distanceFromBottom(metrics) > 1) return
-      intentRef.current = performance.now()
-      setStickNow(true)
-    }
-    const options: AddEventListenerOptions = { passive: true, capture: true }
-    host.addEventListener('wheel', wheel, options)
-    host.addEventListener('touchmove', mark, options)
-    host.addEventListener('pointerdown', onPointerDown, options)
-    host.addEventListener('pointerup', release, options)
-    host.addEventListener('keydown', onKey, options)
-    host.addEventListener('focusin', onFocusIn, options)
-    host.addEventListener(SCROLL_INTENT_EVENT, mark, options)
-    return () => {
-      window.clearTimeout(disclosureTimer)
-      host.removeEventListener('wheel', wheel, options)
-      host.removeEventListener('touchmove', mark, options)
-      host.removeEventListener('pointerdown', onPointerDown, options)
-      host.removeEventListener('pointerup', release, options)
-      host.removeEventListener('keydown', onKey, options)
-      host.removeEventListener('focusin', onFocusIn, options)
-      host.removeEventListener(SCROLL_INTENT_EVENT, mark, options)
-    }
-  }, [setStickNow])
-
+  const onScroll = useCallback(() => floor.onDomScroll(), [floor])
+  const onVirtualScroll = useCallback(() => floor.onVirtualScroll(), [floor])
+  const onVirtualResize = useCallback(() => floor.onVirtualResize(), [floor])
   const setStreamNode = useCallback((node: HTMLDivElement | null) => {
     streamRef.current = node
-    observerRef.current?.disconnect()
-    observerRef.current = null
-    if (!node) return
-    const inner = node.firstElementChild
-    if (!inner) return
-    widthRef.current = node.clientWidth
-    const observer = new ResizeObserver(() => {
-      if (settlingRef.current) return
-      const width = node.clientWidth
-      const narrowed = widthRef.current > 0 && Math.abs(width - widthRef.current) > 0.5
-      widthRef.current = width
-      if (stickRef.current) {
-        if (emptyRef.current) return
-        followBottom(node, narrowed)
-        return
-      }
-      setShowJump(distanceFromBottom(domMetrics(node)) > jumpThreshold(tailRunningRef.current))
-      const now = performance.now()
-      const open = widthWindowRef.current
-      if (narrowed) widthWindowRef.current = { until: now + WIDTH_SETTLE_MS, anchor: open && now <= open.until ? open.anchor : readingRef.current }
-      const hold = widthWindowRef.current
-      if (!hold || now > hold.until) return
-      const anchor = hold.anchor
-      if (!anchor) return
-      const restore = (): void => {
-        if (stickRef.current || settlingRef.current) return
-        if (userScrollActive(intentRef.current, performance.now())) return
-        const target = [...node.querySelectorAll<HTMLElement>('.v3-msg[data-turn-id]')].find((el) => el.dataset.turnId === anchor.turnId)
-        if (!target) return
-        const point = resolveAnchorPoint(target, anchor)
-        const offset = point === null ? target.getBoundingClientRect().top - node.getBoundingClientRect().top : point - node.getBoundingClientRect().top
-        const wanted = point === null ? anchor.offset : 0
-        const max = Math.max(0, node.scrollHeight - node.clientHeight)
-        const next = Math.min(Math.max(0, node.scrollTop + offset - wanted), max)
-        const shift = next - node.scrollTop
-        if (Math.abs(offset - wanted - shift) > 4) return
-        if (Math.abs(shift) < 0.5) return
-        node.scrollTop = next
-        recordRef.current(next, false, point === null ? { turnId: anchor.turnId, offset: anchor.offset } : anchor)
-      }
-      restore()
-    })
-    observer.observe(inner, { box: 'border-box' })
-    observer.observe(node)
-    observerRef.current = observer
-  }, [])
+    floor.attachNonVirtual(node)
+  }, [floor])
+
+  useEffect(() => () => {
+    cancelAnimationFrame(manualSkimFrameRef.current)
+    manualSkimFrameRef.current = 0
+    lastVirtualOffsetRef.current = 0
+    ghostRef.current?.clear()
+  }, [identity, virtual])
+
+  useEffect(() => () => floor.dispose(), [floor])
+  useEffect(() => floor.attachVisibility(), [floor])
+  useEffect(() => floor.attachUserIntent(hostRef.current), [floor])
 
   useLayoutEffect(() => {
     const probe = asideProbeRef.current
@@ -814,142 +566,21 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
     }
   }, [empty, readOnly])
 
-  useLayoutEffect(() => {
-    // 切换占位会把复用的滚动容器压回顶部，这次 scroll 不能覆盖目标会话的阅读位置。
-    settlingRef.current = switchLoading
-    if (!identity || switchLoading) return undefined
-    const snap = readScrollSnapshot(identity)
-    const bottom = !snap || snap.bottom
-    stickRef.current = bottom
-    setStick(bottom)
-    setShowJump(false)
-    intentRef.current = null
-    settlingRef.current = true
-    let settleRaf = 0
-    const virtualRoot = (): HTMLElement | null => hostRef.current?.querySelector<HTMLElement>('.v3-stream') ?? null
-    const openAtBottom = (): void => {
-      const root = virtualRoot()
-      if (tailRunningRef.current) {
-        if (root) pinBottom(root)
-      } else vlistRef.current?.scrollToIndex(renderTurnsRef.current.length - 1, { align: 'end' })
-    }
-    if (virtual && bottom) openAtBottom()
-    const raf = requestAnimationFrame(() => {
-      const anchor = snap?.anchor ?? null
-      if (virtual) {
-        const handle = vlistRef.current
-        const root = virtualRoot()
-        const index = anchor ? renderTurnsRef.current.findIndex((item) => item.id === anchor.turnId) : -1
-        if (bottom) {
-          if (handle && handle.scrollSize - handle.scrollOffset - handle.viewportSize > 1) openAtBottom()
-        } else if (anchor && index >= 0 && handle && root) root.scrollTop = Math.max(0, handle.getItemOffset(index) + anchor.offset)
-        else if (snap && root) root.scrollTop = snap.top
-        if (!bottom && handle) setShowJump(distanceFromBottom({ offset: handle.scrollOffset, size: handle.scrollSize, viewport: handle.viewportSize }) > jumpThreshold(tailRunningRef.current))
-      } else if (streamRef.current) {
-        const box = streamRef.current
-        if (emptyRef.current) box.scrollTop = 0
-        else restoreDomScroll(box, snap)
-        if (!bottom) setShowJump(distanceFromBottom(domMetrics(box)) > jumpThreshold(tailRunningRef.current))
-      }
-      if (virtual && !bottom && snap) {
-        const started = performance.now()
-        let frames = 0
-        let stable = 0
-        const restore = (): void => {
-          if (userScrollActive(intentRef.current, performance.now())) {
-            settlingRef.current = false
-            return
-          }
-          const box = hostRef.current?.querySelector<HTMLElement>('.v3-stream')
-          if (box) {
-            const previous = box.scrollTop
-            restoreDomScroll(box, snap)
-            const shift = Math.abs(previous - box.scrollTop)
-            stable = shift <= .5 ? stable + 1 : 0
-          }
-          const elapsed = performance.now() - started
-          if (++frames >= 60 || elapsed > 600 || stable >= 3 && elapsed >= 160) settlingRef.current = false
-          else settleRaf = requestAnimationFrame(restore)
-        }
-        settleRaf = requestAnimationFrame(restore)
-      } else settlingRef.current = false
-    })
-    return () => {
-      cancelAnimationFrame(raf)
-      cancelAnimationFrame(settleRaf)
-    }
-  }, [identity, virtual, remountKey, switchLoading])
+  useLayoutEffect(() => floor.restoreSession({ identity, virtual, switchLoading }), [floor, identity, virtual, remountKey, switchLoading])
 
   useEffect(() => { remountsRef.current = 0 }, [identity])
 
   const tailId = renderTurns.at(-1)?.id
   useLayoutEffect(() => {
-    const scroller = hostRef.current?.querySelector<HTMLElement>('.v3-stream')
-    if (!tailRunning || stick || !scroller) return undefined
-    return holdStreamTail(scroller, () => scroller.querySelector<HTMLElement>(virtual ? '.v3-stream-row--tail' : '.v3-stream-inner'))
-  }, [tailRunning, stick, virtual, identity, remountKey, tailId])
+    floor.syncTailHold(tailRunning)
+    return () => floor.releaseTailHold()
+  }, [floor, tailRunning, stick, virtual, identity, remountKey, tailId])
 
-  useEffect(() => {
-    if (!virtual) return undefined
-    const root = hostRef.current?.querySelector<HTMLElement>('.v3-stream')
-    if (!root) return undefined
-    let width = root.clientWidth
-    const repin = (): void => {
-      const resized = Math.abs(root.clientWidth - width) > 0.5
-      width = root.clientWidth
-      if (settlingRef.current || !stickRef.current) return
-      followBottom(root, resized)
-    }
-    const observer = new ResizeObserver(repin)
-    observer.observe(root)
-    if (root.firstElementChild) observer.observe(root.firstElementChild)
-    return () => observer.disconnect()
-  }, [virtual, identity, remountKey])
+  useEffect(() => floor.attachVirtual(virtual), [floor, virtual, identity, remountKey])
 
-  useEffect(() => {
-    if (settlingRef.current) return undefined
-    if (!stickRef.current) {
-      const measure = (): void => {
-        if (stickRef.current) return
-        const handle = vlistRef.current
-        const metrics = virtual && handle ? { offset: handle.scrollOffset, size: handle.scrollSize, viewport: handle.viewportSize } : streamRef.current ? domMetrics(streamRef.current) : null
-        if (metrics) setShowJump(distanceFromBottom(metrics) > jumpThreshold(tailRunningRef.current))
-      }
-      measure()
-      let raf = requestAnimationFrame(() => { raf = requestAnimationFrame(measure) })
-      return () => cancelAnimationFrame(raf)
-    }
-    if (userScrollActive(intentRef.current, performance.now())) return undefined
-    if (virtual) {
-      const root = hostRef.current?.querySelector<HTMLElement>('.v3-stream')
-      if (root) followBottom(root)
-      return undefined
-    }
-    const el = streamRef.current
-    if (el && emptyRef.current) el.scrollTop = 0
-    else if (el) followBottom(el)
-    return undefined
-  }, [renderTurns, stick, virtual, followBottom])
+  useEffect(() => floor.onTurnsRendered(), [floor, renderTurns, stick, virtual])
 
-  useEffect(() => {
-    if (!virtual) return undefined
-    let frames = 0
-    let raf = 0
-    const tick = (): void => {
-      const root = (virtual ? hostRef.current?.querySelector('.v3-stream') : streamRef.current) as HTMLElement | null
-      const blank = !!root && root.clientHeight > 0 && root.scrollHeight <= root.clientHeight + 1 && renderTurnsRef.current.length > 0
-      if (blank && remountsRef.current < 3) {
-        const handle = vlistRef.current
-        if (handle && root) saveVirtualCache(identity, renderTurnsRef.current.map((item) => item.id), root.clientWidth, handle.cache)
-        remountsRef.current += 1
-        setRemountKey((k) => k + 1)
-        return
-      }
-      if (++frames < 20) { raf = requestAnimationFrame(tick) }
-    }
-    raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
-  }, [virtual, identity, remountKey])
+  useEffect(() => floor.checkBlankVirtual({ identity, virtual, remounts: remountsRef.current }), [floor, virtual, identity, remountKey])
 
   const turnsRef = useRef(turns)
   turnsRef.current = turns
@@ -982,7 +613,7 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
     const frame = navRef.current
     navRef.current = null
     if (frame !== null) cancelAnimationFrame(frame)
-    settlingRef.current = false
+    floor.setSettling(false)
     const flight = flightRef.current
     flightRef.current = null
     if (!retainLanding) flight?.cancel?.()
@@ -993,8 +624,13 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
     }, VIRTUAL_BUFFER_WIDEN_MS)
     else setKeepMounted(undefined)
     setFlying(false)
-  }, [])
+  }, [floor])
   cancelNavigationRef.current = endNavigation
+  pageHideNavigationRef.current = () => {
+    const flight = flightRef.current
+    if (flight?.finishNow) flight.finishNow()
+    else if (flight) endNavigation()
+  }
 
   const scrollBox = useCallback((): HTMLElement | null => hostRef.current?.querySelector<HTMLElement>('.v3-stream') ?? null, [])
 
@@ -1018,7 +654,7 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
       request.cancel?.()
       return
     }
-    settlingRef.current = true
+    floor.setSettling(true)
     const flight: Flight = { skim: false, real: new Set(), cancel: request.cancel }
     flightRef.current = flight
     setFlying(true)
@@ -1033,9 +669,10 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
     const first = request.destination()
     const direction = Math.sign(first - origin) || 1
     const plan = planFlight(Math.abs(first - origin), box.clientHeight)
-    const instant = !!request.instant || prefersReducedMotion() || plan.duration === 0
+    const hidden = pageHidden()
+    const instant = !!request.instant || prefersReducedMotion() || hidden || plan.duration === 0
     const write = (top: number): void => {
-      const next = Math.min(Math.max(0, box.scrollHeight - box.clientHeight), Math.max(0, top))
+      const next = floor.clampScrollTop(top)
       if (Math.abs(next - box.scrollTop) > (request.write ? 0.75 : 0.25)) {
         if (request.write) request.write(next)
         else box.scrollTo({ top: next, behavior: 'instant' })
@@ -1052,14 +689,23 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
       for (const index of landing) flight.real.add(index)
       setKeepMounted(landing)
     }
-    const finish = (): void => {
-      endNavigation(true)
-      if (virtual) onVirtualScroll()
-      else readScroll()
+    const finish = (retainLanding = true): void => {
+      endNavigation(retainLanding)
+      if (virtual) floor.onVirtualScroll()
+      else floor.onDomScroll()
       request.arrive?.()
+    }
+    flight.finishNow = () => {
+      if (flightRef.current !== flight) return
+      write(request.exact?.() ?? request.destination())
+      finish(false)
     }
     const settle = (): void => {
       if (flightRef.current !== flight) return
+      if (pageHidden()) {
+        flight.finishNow?.()
+        return
+      }
       const exact = request.exact?.() ?? null
       const before = box.scrollTop
       write(exact ?? request.destination())
@@ -1075,6 +721,10 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
     }
     const step = (now: number): void => {
       if (flightRef.current !== flight) return
+      if (pageHidden()) {
+        flight.finishNow?.()
+        return
+      }
       elapsed += Math.min(FLIGHT_FRAME_CAP_MS, Math.max(0, now - last))
       last = now
       const drift = box.scrollTop - written
@@ -1096,13 +746,18 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
       navRef.current = requestAnimationFrame(step)
     }
     prepare()
+    if (hidden) {
+      write(first)
+      finish(false)
+      return
+    }
     if (instant) {
       write(first)
       navRef.current = requestAnimationFrame(settle)
       return
     }
     navRef.current = requestAnimationFrame(step)
-  }, [endNavigation, scrollBox, virtual, onVirtualScroll, readScroll, paintGhosts])
+  }, [endNavigation, scrollBox, virtual, floor, paintGhosts])
 
   const flyToRow = useCallback((index: number, turnId: string, align: 'start' | 'center', options: { instant?: boolean; target?: () => Element | null; arrive?: () => void; cancel?: () => void } = {}) => {
     const box = scrollBox()
@@ -1111,7 +766,7 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
       return
     }
     const handle = virtual ? vlistRef.current : null
-    const limit = (top: number): number => Math.min(Math.max(0, box.scrollHeight - box.clientHeight), Math.max(0, top))
+    const limit = (top: number): number => floor.clampScrollTop(top)
     const lead = (height: number, viewport: number): number => align === 'center' ? Math.max(FLIGHT_INSET_PX, (viewport - height) / 2) : FLIGHT_INSET_PX
     const exact = (): number | null => {
       const el = options.target?.() ?? turnNode(turnId)
@@ -1135,9 +790,9 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
         }
       : undefined
     fly({ destination, exact, landing, write: options.target && handle ? (top) => handle.scrollTo(top) : undefined, instant: options.instant, arrive: options.arrive ?? (() => revealTurn(turnId)), cancel: options.cancel })
-  }, [fly, scrollBox, turnNode, revealTurn, virtual])
+  }, [fly, scrollBox, turnNode, revealTurn, virtual, floor])
 
-  // endNavigation 会清掉 settlingRef，必须在下一会话的布局恢复之前执行。
+  // endNavigation 会清掉 settling，必须在下一会话的布局恢复之前执行。
   useLayoutEffect(() => () => {
     locateRequest.current = null
     endNavigation()
@@ -1152,9 +807,9 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
     const target = userTurnRenderIndex(list, userIndex)
     const turn = target === undefined ? undefined : list[target]
     if (target === undefined || !turn) return
-    setStickNow(false)
+    floor.setStick(false)
     flyToRow(target, turn.id, 'start')
-  }, [setStickNow, flyToRow])
+  }, [floor, flyToRow])
 
   const locateInStream = useCallback(async (messageId: string, toolCallId?: string, focus = false): Promise<boolean> => {
     const items = renderTurnsRef.current
@@ -1170,7 +825,7 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
     const target = () => toolCallId
       ? turnNode(turn.id)?.querySelector(selector) ?? null
       : hostRef.current?.querySelector(selector) ?? null
-    setStickNow(false)
+    floor.setStick(false)
     const arrived = await new Promise<boolean>((resolve) => flyToRow(index, turn.id, 'center', {
       instant: !!toolCallId,
       target: toolCallId ? target : undefined,
@@ -1187,7 +842,7 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
       await nextFrame()
     }
     return false
-  }, [identity, turnNode, setStickNow, flyToRow])
+  }, [identity, turnNode, floor, flyToRow])
   useSessionMessageLocator(identity, readOnly, (messageId, toolCallId, scope) => {
     if (scope) {
       const matches = scope.sessionId ? scope.sessionId === view.sessionId : sameViewPath(scope.sessionFile, view.sessionFile)
@@ -1210,8 +865,7 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
     mount: async (index) => {
       const item = renderTurnsRef.current[index]
       if (!item || !vlistRef.current) return null
-      intentRef.current = performance.now()
-      setStickNow(false)
+      floor.markUserIntent()
       await new Promise<void>((arrived) => flyToRow(index, item.id, 'start', { instant: true, arrive: arrived }))
       for (let frame = 0; frame < LOCATE_MOUNT_FRAMES; frame++) {
         const el = turnNode(item.id)
@@ -1220,7 +874,7 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
       }
       return null
     }
-  }), [findTexts, setStickNow, turnNode, flyToRow])
+  }), [findTexts, floor, turnNode, flyToRow])
 
   // 按钮退场（变 inert）或减少动效时直接卸载，持有的焦点都会掉到 body：交给输入框
   useLayoutEffect(() => {
@@ -1234,12 +888,10 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
   const jumpToBottom = useCallback(() => {
     // 键盘按下按钮：按钮马上要退场或卸载，先把焦点交给输入框
     if (jumpRef.current?.contains(document.activeElement)) focusComposerEditor()
-    setStickNow(true)
-    setShowJump(false)
-    intentRef.current = null
+    floor.setStick(true, { clearIntent: true, showJump: false })
     const box = scrollBox()
     if (!box) return
-    const bottom = (): number => Math.max(0, box.scrollHeight - box.clientHeight)
+    const bottom = (): number => floor.bottomTarget(0) ?? floor.clampScrollTop(box.scrollHeight)
     const landing = virtual
       ? (): number[] => {
           const count = renderTurnsRef.current.length
@@ -1252,8 +904,8 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
           return landingIndices(count - 1, around, count)
         }
       : undefined
-    fly({ destination: bottom, exact: bottom, landing, renderLanding: true, arrive: () => pinBottom(box) })
-  }, [setStickNow, scrollBox, fly, virtual])
+    fly({ destination: bottom, exact: bottom, landing, renderLanding: true, arrive: () => floor.snapToBottom() })
+  }, [floor, scrollBox, fly, virtual])
 
   const narrowBuffer = flying || (stick && tailRunning)
   useEffect(() => {
@@ -1270,8 +922,8 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
     const prev = sentRef.current
     sentRef.current = { identity, count: userCount, loading: switchLoading }
     if (switchLoading || prev.loading || prev.identity !== identity || userCount <= prev.count) return
-    if (!stickRef.current) jumpToBottom()
-  }, [identity, userCount, switchLoading, jumpToBottom])
+    if (!floor.stick) jumpToBottom()
+  }, [identity, userCount, switchLoading, jumpToBottom, floor])
 
   {
   const frame = { renderTurns, answers, outcomes, branchPager, subagentScope: source.subagentScope }
@@ -1295,6 +947,7 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
             keepMounted={retainedIndices}
             cache={measurementCache}
             onScroll={onVirtualScroll}
+            onResize={onVirtualResize}
           >
             {(item, index) => flightRef.current?.skim && !flightRef.current.real.has(index) && !selectedIndices?.includes(index) ? (
               <div key={`${identity}|${turnKey(item.id)}`} className="v3-stream-skim" data-row={index} style={{ height: vlistRef.current?.getItemSize(index) ?? estimatedRowHeight }} aria-hidden />

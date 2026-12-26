@@ -10,7 +10,7 @@ const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const dir = await mkdtemp(resolve('node_modules/.inkstone-smooth-reveal-'))
 const outfile = join(dir, 'smooth-reveal.mjs')
 await build({ entryPoints: [join(ROOT, 'src/renderer/src/features/session/smooth-reveal.ts')], bundle: true, platform: 'node', format: 'esm', outfile, logLevel: 'error', external: ['react'] })
-const { startReveal, stepReveal, typeRate, tokenUnits, startBurstWatch, watchBurst, revealLength, revealActive, revealDraining, drainMs, initialShown, REVEAL_DRAIN_MS, MAX_DRAIN_MS, LIVE_TAIL_GRACE_MS, FRESH_TYPE_CHARS } = await import(pathToFileURL(outfile).href)
+const { startReveal, stepReveal, typeRate, tokenUnits, startBurstWatch, watchBurst, revealLength, revealActive, revealDraining, drainMs, initialShown, shouldSkipReveal, REVEAL_DRAIN_MS, MAX_DRAIN_MS, LIVE_TAIL_GRACE_MS, FRESH_TYPE_CHARS } = await import(pathToFileURL(outfile).href)
 await rm(dir, { recursive: true, force: true })
 
 let pass = 0
@@ -332,6 +332,15 @@ check('整段已到的短句按打字速度排空，不一下弹出', () => {
   }
   assert.ok(firstFrame <= 5, `首帧 ${firstFrame}`)
   assert.ok(doneAt >= REVEAL_DRAIN_MS - FRAME && doneAt <= MAX_DRAIN_MS + FRAME * 2, `用时 ${doneAt}`)
+})
+
+check('后台隐藏窗口跳过逐字重放，与减少动效一致直接对齐当前全文', () => {
+  assert.equal(shouldSkipReveal(false, false), false)
+  assert.equal(shouldSkipReveal(true, false), true)
+  assert.equal(shouldSkipReveal(false, true), true)
+  assert.equal(initialShown(1200, true, 12, shouldSkipReveal(false, true), true), 1200)
+  assert.equal(revealActive(true, 1000, 500, 12, 1200, shouldSkipReveal(false, true)), false)
+  assert.equal(revealDraining(true, 12, 1200, shouldSkipReveal(false, true)), false)
 })
 
 process.stdout.write(`smooth-reveal: ${pass} 项通过\n`)

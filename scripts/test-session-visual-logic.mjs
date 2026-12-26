@@ -21,6 +21,7 @@ const follow = await load('scroll-follow', 'src/renderer/src/features/session/sc
 const position = await load('scroll-position', 'src/renderer/src/features/session/scroll-position.ts')
 const disclosure = await load('disclosure-scroll', 'src/renderer/src/ui/disclosure-scroll.ts')
 const tailHold = await load('stream-tail-hold', 'src/renderer/src/features/session/stream-tail-hold.ts')
+const streamFloor = await load('stream-floor', 'src/renderer/src/features/session/stream-floor.ts')
 const receipt = await load('question-receipt', 'src/renderer/src/features/session/question-receipt.ts')
 const mdKey = await load('markdown-cache-key', 'src/renderer/src/features/session/markdown-cache-key.ts')
 const highlight = await load('code-highlight', 'src/renderer/src/lib/code-highlight.ts')
@@ -333,6 +334,170 @@ check('跟随：向下滚轮越过当前底部时明确恢复，不靠接近底�
 check('跟随：翻页键算滚动意图', () => {
   assert.equal(follow.isScrollIntentKey('PageUp'), true)
   assert.equal(follow.isScrollIntentKey('a'), false)
+})
+
+check('托底目标：虚拟列表尾行撑超总高时钳在 virtua 已测上限，尾行收缩时按真实底部回落', () => {
+  // 复现 Alt+Tab 切回场景：virtua 已测 scrollSize=17853，尾行实际撑开 3027px 导致 DOM scrollHeight=19613
+  const overshot = follow.computeBottomTarget({
+    scrollTop: 15855,
+    scrollHeight: 19613,
+    clientHeight: 918,
+    virtual: { scrollSize: 17853, viewportSize: 918 },
+    tailBottomInView: 3758,
+    gap: 0
+  })
+  assert.equal(overshot, 16935, '不得越过 virtua scrollSize - viewportSize，避免 virtua 判越界卸载全部行')
+  assert.ok(overshot < 17853)
+
+  // 回合结束过程区折叠：virtua 尚未收缩（scrollSize=17853），但尾行 DOM 底部已回落到屏内 518
+  const collapsed = follow.computeBottomTarget({
+    scrollTop: 16935,
+    scrollHeight: 17853,
+    clientHeight: 918,
+    virtual: { scrollSize: 17853, viewportSize: 918 },
+    tailBottomInView: 518,
+    gap: 0
+  })
+  assert.equal(collapsed, 16535, '尾行收缩时直接回落到尾行底部，不冲进旧总高的空白区')
+
+  // 负余量与未挂载尾行均安全收敛
+  assert.equal(follow.computeBottomTarget({
+    scrollTop: 1000,
+    scrollHeight: 2000,
+    clientHeight: 500,
+    virtual: { scrollSize: 1800, viewportSize: 500 },
+    tailBottomInView: null,
+    gap: -200
+  }), 1300)
+
+  // 非虚拟模式直接按 DOM 最大滚动位置
+  assert.equal(follow.computeBottomTarget({
+    scrollTop: 0,
+    scrollHeight: 16067,
+    clientHeight: 918,
+    virtual: null
+  }), 15149)
+
+  // 容器折叠（clientHeight=0）不把 scrollTop 清零
+  assert.equal(follow.computeBottomTarget({
+    scrollTop: 1234,
+    scrollHeight: 0,
+    clientHeight: 0,
+    virtual: { scrollSize: 0, viewportSize: 0 }
+  }), 1234)
+})
+
+check('托底策略：后台切回、缩放、减少动效与回合结束超时直接到位，流式期内平滑推进', () => {
+  assert.equal(follow.shouldSnapBottom({ instant: false, running: true, endedAt: 0, now: 1000, reducedMotion: false, hidden: false, snapUntil: 0 }), false)
+  assert.equal(follow.shouldSnapBottom({ instant: false, running: true, endedAt: 0, now: 1000, reducedMotion: false, hidden: false, snapUntil: 1200 }), true, '切回前台宽限期内直接到位')
+  assert.equal(follow.shouldSnapBottom({ instant: false, running: false, endedAt: 0, now: 1000, reducedMotion: false, hidden: false, snapUntil: 0 }), true, '后台结束的回合直接到位')
+  assert.equal(follow.shouldSnapBottom({ instant: false, running: false, endedAt: 800, now: 1000, reducedMotion: false, hidden: false, snapUntil: 0 }), false, '刚结束在滑行期内允许滑行')
+  assert.equal(follow.shouldSnapBottom({ instant: false, running: false, endedAt: 500, now: 1000, reducedMotion: false, hidden: false, snapUntil: 0 }), true)
+  const step = follow.stepFollowGlide(100, 300, 16)
+  assert.ok(step.next > 100 && step.next < 300 && !step.done)
+  assert.deepEqual(follow.stepFollowGlide(299.6, 300, 16), { next: 300, done: true })
+})
+
+check('统一托底控制器：后台隐藏切回、virtua 测量追平与无振荡收敛', () => {
+  const prev = {
+    document: globalThis.document,
+    window: globalThis.window,
+    matchMedia: globalThis.matchMedia,
+    requestAnimationFrame: globalThis.requestAnimationFrame,
+    cancelAnimationFrame: globalThis.cancelAnimationFrame
+  }
+  const listeners = new Map()
+  const rafs = new Map()
+  let rafSeq = 0
+  let hidden = false
+  let clock = 1000
+  globalThis.document = {
+    get visibilityState() { return hidden ? 'hidden' : 'visible' },
+    documentElement: { dataset: {} },
+    addEventListener(type, fn) { listeners.set(type, fn) },
+    removeEventListener(type) { listeners.delete(type) }
+  }
+  globalThis.window = { addEventListener() {}, removeEventListener() {} }
+  globalThis.matchMedia = () => ({ matches: false })
+  globalThis.requestAnimationFrame = (fn) => { rafs.set(++rafSeq, fn); return rafSeq }
+  globalThis.cancelAnimationFrame = (id) => { rafs.delete(id) }
+  try {
+    let tailHeight = 187
+    let vScrollSize = 16773
+    const box = {
+      isConnected: true,
+      scrollTop: 15855,
+      clientWidth: 900,
+      clientHeight: 918,
+      get scrollHeight() { return Math.max(vScrollSize, 16586 + tailHeight) },
+      getBoundingClientRect: () => ({ top: 0, bottom: 918, height: 918 }),
+      querySelector: (sel) => sel === '.v3-stream-row--tail'
+        ? { getBoundingClientRect: () => ({ top: 16586 - box.scrollTop, bottom: 16586 + tailHeight - box.scrollTop, height: tailHeight }) }
+        : null
+    }
+    const handle = {
+      get scrollOffset() { return box.scrollTop },
+      get scrollSize() { return vScrollSize },
+      viewportSize: 918,
+      findItemIndex: () => 0,
+      getItemOffset: () => 0,
+      scrollToIndex() {}
+    }
+    let running = true
+    let hideNavCalls = 0
+    const states = []
+    const controller = streamFloor.createStreamFloorController({
+      getScroller: () => box,
+      getVirtualList: () => handle,
+      getItemIds: () => ['u-1', 'a-1'],
+      isVirtual: () => true,
+      isEmpty: () => false,
+      isRunning: () => running,
+      isHidden: () => hidden,
+      now: () => clock,
+      onStateChange: (stick, showJump) => states.push({ stick, showJump }),
+      onCancelNavigation: () => {},
+      onPageHideNavigation: () => { hideNavCalls += 1 }
+    })
+    controller.setIdentity('s-virt')
+    const detachVis = controller.attachVisibility()
+    controller.captureTurnEnd('a-1', true)
+
+    // 切到后台，模型输出超长回复并结束
+    hidden = true
+    listeners.get('visibilitychange')()
+    assert.equal(hideNavCalls, 1, '后台隐藏时立刻收尾正在进行的导航飞行')
+    tailHeight = 3027
+    running = false
+    controller.captureTurnEnd(undefined, false)
+    controller.commitTurnEnd()
+    assert.equal(box.scrollTop, 15855, '后台隐藏期间不写入 scrollTop')
+
+    // 切回前台，此时 virtua 仍只测到旧高度 17853（尾行实际 3027）
+    hidden = false
+    clock = 5000
+    vScrollSize = 17853
+    listeners.get('visibilitychange')()
+    assert.equal(box.scrollTop, 16935, '首帧严格钳在 virtua scrollSize - viewportSize，绝不触发卸载循环')
+    assert.ok(box.scrollTop < vScrollSize)
+
+    // 下一刻 virtua 测量交付，onResize 通知总高更新到 19613
+    vScrollSize = 19613
+    clock = 5020
+    controller.onVirtualResize()
+    assert.equal(box.scrollTop, 18695, '切回宽限期内 virtua 测完后一步到位贴底')
+
+    // 再触发多次 onVirtualResize / onVirtualScroll 保持稳态不跳动
+    controller.onVirtualResize()
+    assert.equal(box.scrollTop, 18695)
+    detachVis()
+    controller.dispose()
+  } finally {
+    for (const [key, value] of Object.entries(prev)) {
+      if (value === undefined) delete globalThis[key]
+      else globalThis[key] = value
+    }
+  }
 })
 
 check('分屏：滚动位置跨视图实例共享，Windows 路径大小写与斜杠一致', () => {

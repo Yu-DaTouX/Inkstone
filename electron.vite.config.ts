@@ -33,7 +33,7 @@ const buildInfo = {
 const define = { __YAN_BUILD__: JSON.stringify(buildInfo) }
 
 // virtua 在 ResizeObserver 回调里同步改行高和容器高度，流式输出时会触发「ResizeObserver loop」告警；
-// 0.54 起上游只处理了回调里新增观察的情况。这里把尺寸变化合并到下一帧再交给 virtua。
+// 0.54 起上游只处理了回调里新增观察的情况。这里用绘制后宏任务合并交付，既避开循环告警，也不被后台暂停的 rAF 卡住。
 const deferVirtuaMeasurements = {
   name: 'defer-virtua-measurements',
   transform(code: string, id: string) {
@@ -43,20 +43,41 @@ const deferVirtuaMeasurements = {
     return code.replace(original, 'yanDeferredResizeObserver(o, e)') + `
 function yanDeferredResizeObserver(view, deliver) {
   const pending = new Map();
-  let frame = 0;
+  let scheduled = false;
+  let timer = 0;
+  let channel = null;
+  const flush = () => {
+    if (!scheduled) return;
+    scheduled = false;
+    timer = 0;
+    const batch = [...pending.values()];
+    pending.clear();
+    if (batch.length) deliver(batch);
+  };
+  if (typeof view.MessageChannel === 'function') {
+    channel = new view.MessageChannel();
+    channel.port1.onmessage = flush;
+  }
+  const schedule = () => {
+    if (scheduled) return;
+    scheduled = true;
+    if (channel) channel.port2.postMessage(0);
+    else timer = view.setTimeout(flush, 0);
+  };
   const observer = new view.ResizeObserver((entries) => {
     for (const entry of entries) pending.set(entry.target, entry);
-    if (!frame) frame = view.requestAnimationFrame(() => {
-      frame = 0;
-      const batch = [...pending.values()];
-      pending.clear();
-      if (batch.length) deliver(batch);
-    });
+    if (pending.size) schedule();
   });
   const unobserve = observer.unobserve.bind(observer);
   const disconnect = observer.disconnect.bind(observer);
   observer.unobserve = (target) => { pending.delete(target); unobserve(target); };
-  observer.disconnect = () => { view.cancelAnimationFrame(frame); frame = 0; pending.clear(); disconnect(); };
+  observer.disconnect = () => {
+    scheduled = false;
+    if (timer) { view.clearTimeout(timer); timer = 0; }
+    if (channel) { channel.port1.onmessage = null; channel.port1.close(); channel.port2.close(); channel = null; }
+    pending.clear();
+    disconnect();
+  };
   return observer;
 }
 `

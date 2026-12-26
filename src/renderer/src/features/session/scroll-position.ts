@@ -1,4 +1,4 @@
-import type { ReadingAnchor, ScrollMetrics } from './scroll-follow'
+import { computeBottomTarget, type ReadingAnchor, type ScrollMetrics, type VirtualBounds } from './scroll-follow'
 import { parseDuration } from '../../ui/motion-model'
 
 export interface ScrollSnapshot {
@@ -136,8 +136,7 @@ export function restoreDomScroll(box: HTMLElement, snapshot: ScrollSnapshot | un
     box.scrollTop = Math.max(0, point === null
       ? node.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop + anchor.offset
       : point - box.getBoundingClientRect().top + box.scrollTop)
-  }
-  else box.scrollTop = snapshot.top
+  } else box.scrollTop = snapshot.top
 }
 
 export interface SettleAnchor {
@@ -152,18 +151,31 @@ export interface SettleAnchor {
 const TAIL_ROW = '.v3-stream-row--tail'
 const PROCESS_AREA = '[data-testid="v3-spread"]'
 
-export function tailGap(box: HTMLElement): number | null {
+export function readTailBottomInView(box: HTMLElement): number | null {
   const tail = box.querySelector<HTMLElement>(TAIL_ROW)
   if (!tail) return null
-  return box.scrollHeight - box.scrollTop - (tail.getBoundingClientRect().bottom - box.getBoundingClientRect().top)
+  const rect = tail.getBoundingClientRect()
+  if (rect.height <= 0) return null
+  return rect.bottom - box.getBoundingClientRect().top
 }
 
-export function pinnedBottomTop(box: HTMLElement, gap: number | null | undefined): number {
-  const tail = gap == null ? null : box.querySelector<HTMLElement>(TAIL_ROW)
-  const max = box.scrollHeight - box.clientHeight
-  if (!tail || gap == null) return max
-  const bottom = box.scrollTop + tail.getBoundingClientRect().bottom - box.getBoundingClientRect().top + gap
-  return Math.max(0, Math.min(max, bottom - box.clientHeight))
+export function tailGap(box: HTMLElement): number | null {
+  if (box.clientHeight <= 0) return null
+  const bottomInView = readTailBottomInView(box)
+  if (bottomInView === null) return null
+  return Math.max(0, box.scrollHeight - box.scrollTop - bottomInView)
+}
+
+export function pinnedBottomTop(box: HTMLElement, gap: number | null | undefined, virtual?: VirtualBounds | null): number {
+  const tailBottomInView = gap == null ? null : readTailBottomInView(box)
+  return computeBottomTarget({
+    scrollTop: box.scrollTop,
+    scrollHeight: box.scrollHeight,
+    clientHeight: box.clientHeight,
+    virtual: virtual ?? (tailBottomInView !== null ? { scrollSize: box.scrollHeight, viewportSize: box.clientHeight } : null),
+    tailBottomInView,
+    gap
+  })
 }
 
 function readingNodeAnchor(box: HTMLElement): SettleAnchor | null {
@@ -175,6 +187,7 @@ function readingNodeAnchor(box: HTMLElement): SettleAnchor | null {
 }
 
 export function settleAnchor(box: HTMLElement, following = true): SettleAnchor | null {
+  if (box.clientHeight <= 0) return null
   if (!following) {
     const reading = readingNodeAnchor(box)
     if (reading) return reading
@@ -247,6 +260,7 @@ const GLIDE_FADE_PX = 16
 // 新出现的元素（折叠行、刚显示的答复）没有旧位置，沿用紧邻其上方元素的位移。
 // 位移很大时：原本就在屏上、往下移的内容整组平移（逐个决定会互相重叠）；新出现的、从视口外进来的只滑最后一小段并就地淡入。
 export function glideTurnEnd(box: HTMLElement, anchor: SettleAnchor): void {
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
   const host = anchor.node
   if (!host.isConnected || motionReduced() || typeof host.animate !== 'function') return
   const duration = parseDuration(getComputedStyle(document.documentElement).getPropertyValue('--dur-sheet'), 300)

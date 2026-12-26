@@ -19,18 +19,49 @@ export function heldTailHeight(current: number, natural: number, visibleBottom: 
   return Math.min(kept, natural + viewport * BLANK_LIMIT_OF_VIEWPORT)
 }
 
+function pageHidden(): boolean {
+  return typeof document !== 'undefined' && document.visibilityState === 'hidden'
+}
+
 export function holdStreamTail(scroller: HTMLElement, findTail: () => HTMLElement | null, now: () => number = () => performance.now()): () => void {
   let target: HTMLElement | null = null
+  let observedTarget: Element | null = null
+  let observedChild: Element | null = null
   let written = ''
   let paddingBottom: string | null = null
   let frame = 0
   let pausedUntil = 0
-  let resume = 0
+  let resume: ReturnType<typeof setTimeout> | undefined
   let width = ''
   let blankSince = 0
   let inputAt = -Infinity
   let settle: ReturnType<typeof setTimeout> | undefined
+
+  const unobserveAll = (): void => {
+    if (observedTarget && typeof observer.unobserve === 'function') observer.unobserve(observedTarget)
+    if (observedChild && typeof observer.unobserve === 'function') observer.unobserve(observedChild)
+    observedTarget = null
+    observedChild = null
+  }
+
+  const observeTarget = (el: HTMLElement): void => {
+    if (observedTarget !== el) {
+      if (observedTarget && typeof observer.unobserve === 'function') observer.unobserve(observedTarget)
+      observer.observe(el)
+      observedTarget = el
+    }
+    const child = el.lastElementChild
+    if (observedChild !== child) {
+      if (observedChild && typeof observer.unobserve === 'function') observer.unobserve(observedChild)
+      if (child) observer.observe(child)
+      observedChild = child
+    }
+  }
+
   const release = (): void => {
+    clearTimeout(settle)
+    settle = undefined
+    unobserveAll()
     if (target) target.style.minHeight = ''
     target = null
     written = ''
@@ -38,14 +69,19 @@ export function holdStreamTail(scroller: HTMLElement, findTail: () => HTMLElemen
     width = ''
     blankSince = 0
   }
+
   const sync = (): void => {
+    if (pageHidden()) {
+      release()
+      return
+    }
     const tail = findTail()
     if (tail !== target) {
       release()
       target = tail
     }
     if (!target) return
-    if (performance.now() < pausedUntil) {
+    if (now() < pausedUntil) {
       release()
       return
     }
@@ -55,8 +91,7 @@ export function holdStreamTail(scroller: HTMLElement, findTail: () => HTMLElemen
       written = ''
     }
     width = widthNow
-    observer.observe(target)
-    if (target.lastElementChild) observer.observe(target.lastElementChild)
+    observeTarget(target)
     const padding = getComputedStyle(target).paddingBottom
     if (paddingBottom !== null && paddingBottom !== padding) {
       target.style.minHeight = ''
@@ -78,7 +113,7 @@ export function holdStreamTail(scroller: HTMLElement, findTail: () => HTMLElemen
         blankSince = 0
       } else {
         clearTimeout(settle)
-        settle = setTimeout(onScroll, due - at + 16)
+        settle = setTimeout(scheduleSync, due - at + 16)
       }
     } else blankSince = 0
     const value = `${Math.ceil(held)}px`
@@ -86,38 +121,57 @@ export function holdStreamTail(scroller: HTMLElement, findTail: () => HTMLElemen
     written = value
     target.style.minHeight = value
   }
-  const observer = new ResizeObserver(() => onScroll())
-  const onToggle = (event: Event): void => {
-    const tail = target ?? findTail()
-    const hit = event.target instanceof Element ? event.target.closest('button, [role="button"], [aria-expanded]') : null
-    if (!tail || !hit || !tail.contains(hit)) return
-    pausedUntil = performance.now() + USER_TOGGLE_PAUSE_MS
-    release()
-    clearTimeout(resume)
-    resume = window.setTimeout(sync, USER_TOGGLE_PAUSE_MS + 50)
-  }
-  const onScroll = (): void => {
-    if (frame) return
+
+  const scheduleSync = (): void => {
+    if (frame || pageHidden()) return
     frame = requestClockFrame(() => {
       frame = 0
       sync()
     })
   }
+
+  const observer = new ResizeObserver(() => scheduleSync())
+
+  const onToggle = (event: Event): void => {
+    const tail = target ?? findTail()
+    const hit = event.target instanceof Element ? event.target.closest('button, [role="button"], [aria-expanded]') : null
+    if (!tail || !hit || !tail.contains(hit)) return
+    pausedUntil = now() + USER_TOGGLE_PAUSE_MS
+    release()
+    clearTimeout(resume)
+    resume = setTimeout(sync, USER_TOGGLE_PAUSE_MS + 50)
+  }
+
   const onInput = (): void => {
     inputAt = now()
   }
+
+  const onVisibility = (): void => {
+    if (pageHidden()) {
+      cancelClockFrame(frame)
+      frame = 0
+      release()
+    } else {
+      scheduleSync()
+    }
+  }
+
   const inputs = ['wheel', 'touchmove', 'pointerdown', 'keydown'] as const
   sync()
-  scroller.addEventListener('scroll', onScroll, { passive: true })
+  scroller.addEventListener('scroll', scheduleSync, { passive: true })
   scroller.addEventListener('click', onToggle, true)
   for (const name of inputs) scroller.addEventListener(name, onInput, { passive: true, capture: true })
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility)
+
   return () => {
     cancelClockFrame(frame)
+    frame = 0
     clearTimeout(resume)
     clearTimeout(settle)
-    scroller.removeEventListener('scroll', onScroll)
+    scroller.removeEventListener('scroll', scheduleSync)
     scroller.removeEventListener('click', onToggle, true)
     for (const name of inputs) scroller.removeEventListener(name, onInput, { capture: true })
+    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility)
     observer.disconnect()
     release()
   }

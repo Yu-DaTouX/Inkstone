@@ -146,6 +146,14 @@ export function stepReveal(state: RevealState, length: number, now: number, live
   return { shown: Math.min(length, shown + speed * dt), seen, rate, slow, weight, chunk, drain, at: now }
 }
 
+export function pageHidden(): boolean {
+  return typeof document !== 'undefined' && document.visibilityState === 'hidden'
+}
+
+export function shouldSkipReveal(reduced: boolean, hidden: boolean): boolean {
+  return reduced || hidden
+}
+
 export function revealActive(live: boolean, liveUntil: number, now: number, clamped: number, length: number, reduced: boolean): boolean {
   return !reduced && (live || (liveUntil > now && clamped < length))
 }
@@ -163,7 +171,9 @@ export function revealLength(text: string, shown: number): number {
 
 export function useSmoothReveal(text: string, live: boolean, id?: string | null, fresh = live, startedAt?: number, arrived = false): string {
   const reduced = prefersReducedMotion()
-  const [start] = useState(() => initialShown(text.length, fresh, savedShown(id, text), reduced, arrived))
+  const hidden = pageHidden()
+  const skip = shouldSkipReveal(reduced, hidden)
+  const [start] = useState(() => initialShown(text.length, fresh, savedShown(id, text), skip, arrived))
   const [shown, setShown] = useState(start)
   const shownRef = useRef(shown)
   const stateRef = useRef<RevealState | null>(null)
@@ -171,27 +181,28 @@ export function useSmoothReveal(text: string, live: boolean, id?: string | null,
   const liveRef = useRef(live)
   const liveUntil = useRef(0)
   const wasLiveProp = useRef(live)
-  const drainRef = useRef(start < text.length)
+  const drainRef = useRef(!skip && start < text.length)
   const baseRef = useRef(start)
   const [initialWatch] = useState(() => (arrived && start === 0 ? startBurstWatch(0) : startBurstWatch(text.length, Date.now())))
   const burstRef = useRef<BurstWatch>(initialWatch)
   textRef.current = text
   liveRef.current = live
-  if (live) burstRef.current = watchBurst(burstRef.current, text, Date.now(), startedAt)
+  if (hidden) burstRef.current = startBurstWatch(text.length, Date.now())
+  else if (live) burstRef.current = watchBurst(burstRef.current, text, Date.now(), startedAt)
   else if (burstRef.current.length > text.length) burstRef.current = { ...burstRef.current, length: text.length }
 
   const now = performance.now()
-  if (live || wasLiveProp.current) liveUntil.current = now + LIVE_TAIL_GRACE_MS
+  if (!skip && (live || wasLiveProp.current)) liveUntil.current = now + LIVE_TAIL_GRACE_MS
   wasLiveProp.current = live
   const clamped = Math.min(Math.max(shown, baseRef.current), text.length)
-  const withinGrace = revealActive(live, liveUntil.current, now, clamped, text.length, reduced)
-  if (reduced || live) drainRef.current = false
+  const withinGrace = revealActive(live, liveUntil.current, now, clamped, text.length, skip)
+  if (skip || live) drainRef.current = false
   else if (withinGrace && clamped < text.length) drainRef.current = true
-  const draining = revealDraining(drainRef.current, clamped, text.length, reduced)
+  const draining = revealDraining(drainRef.current, clamped, text.length, skip)
   if (!draining && clamped >= text.length) drainRef.current = false
   const animate = withinGrace || draining
   if (!animate) {
-    if (reduced || now >= liveUntil.current) liveUntil.current = 0
+    if (skip || now >= liveUntil.current) liveUntil.current = 0
     baseRef.current = text.length
   }
 
@@ -201,9 +212,32 @@ export function useSmoothReveal(text: string, live: boolean, id?: string | null,
       stateRef.current = null
       return undefined
     }
-    if (shownRef.current >= length && (!stateRef.current || stateRef.current.seen === length)) return undefined
     let raf = 0
+    const snapForHidden = (): void => {
+      if (!pageHidden()) return
+      cancelClockFrame(raf)
+      raf = 0
+      const current = textRef.current
+      stateRef.current = null
+      drainRef.current = false
+      liveUntil.current = 0
+      baseRef.current = current.length
+      burstRef.current = startBurstWatch(current.length, Date.now())
+      if (shownRef.current !== current.length) {
+        shownRef.current = current.length
+        remember(id, current, current.length)
+        setShown(current.length)
+      }
+    }
+    document.addEventListener('visibilitychange', snapForHidden)
+    if (shownRef.current >= length && (!stateRef.current || stateRef.current.seen === length)) {
+      return () => document.removeEventListener('visibilitychange', snapForHidden)
+    }
     const tick = (now: number): void => {
+      if (pageHidden()) {
+        snapForHidden()
+        return
+      }
       const current = textRef.current
       const state = stateRef.current ?? startReveal(Math.min(shownRef.current, current.length), now)
       const cap = burstRef.current.burst ? typeRate(current.slice(Math.floor(state.shown))) : Infinity
@@ -225,7 +259,10 @@ export function useSmoothReveal(text: string, live: boolean, id?: string | null,
       if (next < current.length) raf = requestClockFrame(tick)
     }
     raf = requestClockFrame(tick)
-    return () => cancelClockFrame(raf)
+    return () => {
+      cancelClockFrame(raf)
+      document.removeEventListener('visibilitychange', snapForHidden)
+    }
   }, [animate, id, length])
 
   if (!animate) {
