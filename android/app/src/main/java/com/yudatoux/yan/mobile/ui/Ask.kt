@@ -69,7 +69,7 @@ private fun AskCard(model: AppModel, q: Question, hasComposer: Boolean) {
     }
     val left by produceState(0L, q.deadline) { while (q.deadline > 0) { value = ((q.deadline - System.currentTimeMillis()) / 1000).toLong().coerceAtLeast(0); delay(1000) } }
     val shape = R.pill
-    Column(Modifier.fillMaxWidth().clip(shape).background(c.surface).border(1.dp, c.ask.copy(alpha = .6f), shape).padding(16.dp), Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxWidth().clip(shape).background(c.surface).solid().border(1.dp, c.ask.copy(alpha = .6f), shape).padding(16.dp), Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Ic(if (q.isApproval) Icons.Shield else Icons.Ask, 17.dp, c.askText)
             Text(if (q.isApproval) "等你确认" else "等你回答", Modifier.weight(1f).padding(start = 8.dp), c.askText, style = T.small, fontWeight = FontWeight.Medium)

@@ -26,6 +26,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
@@ -231,7 +232,10 @@ private fun Chat(model: AppModel, scroll: ChatScroll, nav: Nav, wide: Boolean, c
     val asking = model.here.isNotEmpty()
     // 半折时状态栏压在消息流上，顶栏在屏幕中间，不用再让一次
     val status = WindowInsets.safeDrawing.only(WindowInsetsSides.Top)
-    ChatFrame(crease, bar = {
+    val space = remember { DockSpace() }
+    val layer = rememberGraphicsLayer()
+    val behind = remember(layer, scroll) { Backdrop(layer) { scroll.list.layoutInfo } }
+    CompositionLocalProvider(LocalBackdrop provides behind.takeIf { crease == null }) { ChatFrame(crease, space, bar = {
         Column(if (crease != null) Modifier.consumeWindowInsets(status) else Modifier) {
             TopBar(model.session?.label ?: "新任务", where, left = { if (onBack != null) BackBtn(onBack) else Spacer(Modifier.width(6.dp)) }, right = {
                 model.changes?.takeIf { it.total > 0 }?.let { ch ->
@@ -244,25 +248,25 @@ private fun Chat(model: AppModel, scroll: ChatScroll, nav: Nav, wide: Boolean, c
             Banner(model, wide) { model.openSession(it); nav.open(Page.Chat) }
         }
     }, messages = {
-        MessageList(model, scroll, Modifier.fillMaxSize(), if (crease != null) status.asPaddingValues().calculateTopPadding() else 0.dp) { nav.push(Page.View(it)) }
+        MessageList(model, scroll, Modifier.fillMaxSize().then(if (crease == null) Modifier.backdrop(behind) else Modifier), space, if (crease != null) status.asPaddingValues().calculateTopPadding() else 0.dp) { nav.push(Page.View(it)) }
     }, dock = {
         Box(Modifier.fillMaxWidth(), Alignment.TopCenter) { Column(edge) {
             if (model.keepAlive == null && model.link == Link.Open && model.running && !asking) KeepAliveAsk(model, keepAlive)
             if (asking) AskDock(model, model.here) else StatusStrip(model) { nav.push(Page.Bench("activity")) }
         } }
     }, foot = {
-        Box(Modifier.fillMaxWidth(), Alignment.TopCenter) { Column(edge.windowInsetsPadding(bottomBar())) {
+        Box(if (crease == null) Modifier.fillMaxWidth().footFade(c.bg, bottomBar()) else Modifier.fillMaxWidth(), Alignment.TopCenter) { Column(edge.windowInsetsPadding(bottomBar())) {
             val tall = LocalConfiguration.current.screenHeightDp
             // 半折时只有折痕以下能放：大折叠屏横放剩不到 400，竖着折的小折叠屏够放
             if ((if (crease != null) tall / 2 >= 400 else tall >= SHORT) || model.here.none { it.isApproval }) Composer(model)
             else Spacer(Modifier.height(bottomGap()))
         } }
-    })
+    }) }
 }
 
 @Composable
 private fun KeepAliveAsk(model: AppModel, onChoose: (Boolean) -> Unit) = Row(
-    Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp).fillMaxWidth().clip(R.pill).background(c.muted).padding(start = 18.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically
+    Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp).fillMaxWidth().clip(R.pill).background(c.muted).solid().padding(start = 18.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically
 ) {
     Text("做完后通知你？", Modifier.weight(1f).padding(vertical = 14.dp), style = T.small)
     TextBtn("不用", style = T.small) { model.changeKeepAlive(false) }

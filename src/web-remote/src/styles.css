@@ -2,7 +2,11 @@
 @import 'katex/dist/katex.min.css';
 
 /* 底部手势条直接盖在内容上，不整段留空；只让开 12px，免得输入框的角被屏幕圆角切掉 */
-:root { --safe-bottom: min(env(safe-area-inset-bottom), 12px); }
+:root {
+  --safe-bottom: min(env(safe-area-inset-bottom), 12px);
+  /* 贴底输入框离屏幕边的距离：和左右差不多宽，小白条正好落在缝里，不压边框 */
+  --dock-gap: clamp(12px, env(safe-area-inset-bottom), 16px);
+}
 
 :root[data-theme='light'] {
   color-scheme: light;
@@ -735,7 +739,11 @@ button.rw-set-row:focus-visible { outline: 2px solid var(--accent); outline-offs
   height: 48px;
   padding-top: 0;
 }
+.v3w-shell[data-halffold] .rw-stream-host { --dock-h: 0px; }
 .v3w-shell[data-halffold] .v3w-main > .rw-composer {
+  position: static;
+  flex: none;
+  width: 100%;
   order: 3;
   display: flex;
   flex-direction: column;
@@ -753,6 +761,7 @@ button.rw-set-row:focus-visible { outline: 2px solid var(--accent); outline-offs
 .v3w-rail { display: none; }
 /* 左右安全区外壳已经让开，这里不再加 */
 .v3w-shell[data-rail] .v3w-main { padding-right: 60px; }
+.v3w-shell[data-rail] .rw-composer { right: 60px; }
 .v3w-shell[data-rail] .v3w-main > .v3w-head {
   position: absolute;
   top: 0;
@@ -786,7 +795,7 @@ button.rw-set-row:focus-visible { outline: 2px solid var(--accent); outline-offs
 .v3w-shell[data-rail] .v3w-rail {
   position: absolute;
   right: 8px;
-  bottom: calc(12px + env(safe-area-inset-bottom));
+  bottom: var(--dock-gap);
   z-index: 6;
   width: 52px;
   display: flex;
@@ -964,7 +973,8 @@ button.rw-set-row:focus-visible { outline: 2px solid var(--accent); outline-offs
 .rw-picker-list button[aria-pressed=true] { color: var(--accent-t); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .rw-picker h3 { position: sticky; top: 0; padding: 10px; background: var(--surface); color: var(--fg2); font-size: 13px; overflow-wrap: anywhere; }
 .rw-picker small, .rw-picker p, .rw-pending-model { display: block; color: var(--fg2); font-size: 13px; }
-.rw-picker p, .rw-pending-model { padding: 6px 10px; }
+.rw-picker p { padding: 6px 10px; }
+.rw-pending-model { width: fit-content; margin-bottom: 8px; padding: 6px 13px; border: 1px solid var(--line); border-radius: 24px; background: var(--surface); }
 /* 收起时复用同一组附件、发送和停止按钮，保留草稿、光标和菜单焦点。手机上不打字就收成一行，点开才露出模型那排；宽屏一直露着。 */
 .rw-composer .t3-frame__surface:not(:has(.composer-text[data-expanded], :is([data-layout='wide'] .t3-model-trigger), .t3-frame__controls:focus-within, .rw-picker, .rw-composer-thumbs, .rw-draft-error)) {
   display: grid;
@@ -1002,6 +1012,9 @@ button.rw-set-row:focus-visible { outline: 2px solid var(--accent); outline-offs
   .rw-speed span svg { display: none; }
 }
 .rw-stream-host { overflow: hidden; container-type: size; }
+/* 没有消息时背后没东西可透，内容在输入框以上居中 */
+.rw-stream-host:has(.rw-hero) { padding-bottom: var(--dock-h, 0px); }
+.rw-stream-host:has(.rw-hero) .rw-stream { padding-bottom: 24px; }
 .rw-stream .v3-bubble { flex-direction: column; min-width: 0; }
 .rw-stream .v3-prose :not(pre) > code { overflow-wrap: anywhere; }
 .rw-stream .v3-turn-meta { min-width: 0; white-space: nowrap; }
@@ -1061,7 +1074,7 @@ button.rw-set-row:focus-visible { outline: 2px solid var(--accent); outline-offs
 .rw-composer:has(.rw-queue, .rw-composer-thumbs) .rw-ask-list { max-height: 34dvh; }
 .rw-composer:has(.rw-queue, .rw-composer-thumbs) { --rw-editor-limit: 14dvh; }
 .rw-composer:has(.rw-queue):has(.rw-composer-thumbs) .rw-ask-list { max-height: 28dvh; }
-.rw-composer { max-height: 100%; overflow-y: auto; overscroll-behavior: contain; }
+.rw-composer { max-height: calc(100% - 48px - env(safe-area-inset-top)); overflow-y: auto; overscroll-behavior: contain; }
 .rw-draft-error { color: var(--fail-t); font-size: 13px; }
 .rw-composer .t3-send[aria-busy=true] svg { display: none; }
 .rw-composer .t3-send[aria-busy=true]::after {
@@ -1233,7 +1246,7 @@ button.rw-set-row:focus-visible { outline: 2px solid var(--accent); outline-offs
 .rw-host-pill > svg { flex: none; color: var(--fg3); }
 .rw-home :is(button, input):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
-.rw-home-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 6px calc(104px + var(--safe-bottom, 0px)); }
+.rw-home-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 6px 104px; }
 .rw-home-list ul { list-style: none; margin: 0; padding: 0; }
 h2.rw-group { padding: 20px 14px 6px; color: var(--fg3); font-size: 13px; font-weight: 500; }
 .rw-home-list > section:first-child > h2.rw-group { padding-top: 6px; }
@@ -1261,7 +1274,7 @@ div.rw-group > button[aria-expanded='false'] > svg:last-child { transform: rotat
 .rw-rest { min-height: 44px; padding-inline: 14px; color: var(--fg3); font-size: 13px; }
 .rw-note { padding: 16px 14px; color: var(--fg3); font-size: 14px; }
 
-.rw-home-foot { position: absolute; inset: auto 0 0; display: flex; gap: 10px; padding: 24px calc(12px + env(safe-area-inset-right)) calc(12px + var(--safe-bottom, 0px)) calc(12px + env(safe-area-inset-left)); background: linear-gradient(transparent, color-mix(in srgb, var(--bg) 94%, transparent) 30%, var(--bg)); pointer-events: none; }
+.rw-home-foot { position: absolute; inset: auto 0 0; display: flex; gap: 10px; padding: 24px calc(12px + env(safe-area-inset-right)) var(--dock-gap) calc(12px + env(safe-area-inset-left)); background: linear-gradient(transparent, color-mix(in srgb, var(--bg) 94%, transparent) 30%, var(--bg)); pointer-events: none; }
 .rw-dock { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; height: 52px; padding-inline: 18px; border: 1px solid var(--line2); border-radius: 24px; transition: background 0.1s linear; background: var(--surface); color: var(--fg); font-size: 16px; pointer-events: auto; }
 button.rw-dock:active { background: var(--muted); }
 .rw-dock > svg { flex: none; color: var(--fg2); }
@@ -1352,13 +1365,17 @@ button.rw-dock:active { background: var(--muted); }
 /* 内容从顶栏下面淡出，不硬切 */
 .rw-stream-host::before, .rw-home-list::before, [data-standalone] > .v3w-panel-body::before { content: ''; z-index: 1; height: 12px; background: linear-gradient(var(--bg), transparent); pointer-events: none; }
 .rw-stream-host::before { position: absolute; inset: 0 0 auto; }
+/* 输入框下面那道缝里不露半截字 */
+.v3w-shell:not([data-halffold]) .rw-stream-host::after { content: ''; position: absolute; inset: auto 0 0; z-index: 1; height: 32px; background: linear-gradient(to top, var(--bg) 6px, transparent); pointer-events: none; }
 .rw-home-list::before, [data-standalone] > .v3w-panel-body::before { position: sticky; top: 0; flex: none; display: block; margin-bottom: -12px; }
 
 .v3w-shell[data-layout='phone'] {
   --r-composer: 24px;
   & .t3-composer-shell { --chat-composer-outline: var(--line2); }
   & .t3-composer-host { box-shadow: none; }
-  & .t3-composer-main { background: var(--surface); }
+  /* 玻璃画在输入框自己身上：电脑端画在外层，带上提问卡时会整层关掉 */
+  & .t3-composer-shell::before { display: none; }
+  & .t3-composer-main { background: var(--glass-noise-image), color-mix(in oklab, var(--chat-composer-glass-surface) var(--glass-opacity), transparent); box-shadow: inset 0 1px 0 var(--glass-rim); backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation)); }
   & .t3-composer-host::after { display: none; }
   & .t3-composer-main::after { display: block; }
   & .t3-attach-btn { color: var(--fg2); }
