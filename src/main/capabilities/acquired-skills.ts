@@ -310,13 +310,21 @@ async function listSessionSkillsUnlocked(root: string, sessionId: string): Promi
     return []
   }
   const index = await readIndex(root, sessionId)
-  return index.skills.filter((skill) =>
-    typeof skill?.name === 'string' &&
-    typeof skill.skillFile === 'string' &&
-    within(base, skill.skillFile) &&
-    resolve(skill.skillFile) === resolve(base, skill.name, 'SKILL.md') &&
-    existsSync(skill.skillFile)
-  )
+  const skills: SessionSkillEntry[] = []
+  for (const skill of index.skills) {
+    if (typeof skill?.name !== 'string' || typeof skill.skillFile !== 'string') continue
+    try {
+      if (acquiredSkillName(skill.name) !== skill.name) continue
+      const skillFile = join(base, skill.name, 'SKILL.md')
+      const suffix = `/capabilities/session-skills/${sessionId}/${skill.name}/SKILL.md`
+      if (resolve(skill.skillFile) !== resolve(skillFile) && !skill.skillFile.replaceAll('\\', '/').endsWith(suffix)) continue
+      if (!within(base, skillFile) || !(await lstat(dirname(skillFile))).isDirectory() || !(await lstat(skillFile)).isFile()) continue
+      skills.push({ ...skill, skillFile })
+    } catch {
+      // 缺失或无效的单条索引不影响其他会话技能。
+    }
+  }
+  return skills
 }
 
 export function removeSessionSkill(root: string, sessionId: string, name: string): Promise<boolean> {

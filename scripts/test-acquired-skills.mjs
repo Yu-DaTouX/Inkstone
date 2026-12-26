@@ -147,6 +147,17 @@ console.log('候选文件布局')
 console.log('落盘：本次会话 / 我的技能')
 await withTestDir('yan-acquired-', async (root) => {
   const source = { candidateId: pdf.candidateId, url: pdf.sourceUrls[0], commit }
+  const oldRoot = join(root, 'before')
+  const movedRoot = join(root, 'after')
+  await acq.installAcquiredSkill({ root: oldRoot, scope: 'session', sessionId: 'moved', name: 'pdf', description: 'PDF', files: downloaded, source })
+  await rename(oldRoot, movedRoot)
+  const movedBase = acq.sessionSkillsDir(movedRoot, 'moved')
+  const movedIndex = join(movedBase, 'index.json')
+  const indexData = JSON.parse(await readFile(movedIndex, 'utf8'))
+  indexData.skills.push({ ...indexData.skills[0], name: '../moved/pdf' })
+  await writeFile(movedIndex, JSON.stringify(indexData))
+  const moved = await acq.listSessionSkills(movedRoot, 'moved')
+  ok(moved.length === 1 && moved[0].skillFile === join(movedBase, 'pdf', 'SKILL.md'), '数据搬迁后仅按有效技能名重建当前会话入口')
   const sessionId = 'sess-1'
   const candidate = files => acq.installAcquiredSkill({ root, scope: 'session', sessionId: 'case-test', name: 'mixed', description: '', files: acq.skillFilesLayout(files).files, source })
   const entry = { path: 'skills/mixed/skill.md', content: '# mixed' }
