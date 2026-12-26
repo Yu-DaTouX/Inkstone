@@ -121,7 +121,7 @@ export async function submitComposerInput(port: ComposerSubmitPort): Promise<Com
     : raw
 
   if (raw === '/login' || raw.startsWith('/login ')) {
-    port.clearAll()
+    port.clearText()
     port.actions.openSettings('auth')
     return 'handled'
   }
@@ -211,7 +211,7 @@ async function runLocalCommand(port: ComposerSubmitPort, name: string, args: str
       a.openSettings('models')
       return 'handled'
     }
-    port.clearAll()
+    port.clearText()
     await a.setModel(selected.provider, selected.id)
     return 'handled'
   }
@@ -244,7 +244,7 @@ async function runLocalCommand(port: ComposerSubmitPort, name: string, args: str
   const action = NATIVE_SESSION_ACTIONS[name]
   if (action) return runNativeSessionCommand(port, action, args, name)
 
-  port.clearAll()
+  port.clearText()
   if (name === 'new') await a.newSession()
   else if (name === 'browser') await a.openBrowser(args || undefined)
   else await runYanBuiltin(port, name, args)
@@ -257,8 +257,7 @@ async function runResultCommand(
   name: string
 ): Promise<ComposerSubmitOutcome> {
   const raw = port.text.trim()
-  const attachments = port.readAttachments()
-  port.clearAll()
+  port.clearText()
   let result: ComposerCommandResult
   try {
     result = await run()
@@ -267,7 +266,6 @@ async function runResultCommand(
   }
   if (isCommandFailure(result)) {
     port.restoreText(raw)
-    if (attachments.length) port.restoreAttachments(attachments)
     if (!result.cancelled) port.actions.notify('error', result.error || port.t('composer.cmdFailed', { name }))
     port.focusComposer()
     return 'handled'

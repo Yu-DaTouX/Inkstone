@@ -109,11 +109,18 @@ async function main() {
       YAN('share'),
       YAN('export'),
       YAN('compact'),
+      YAN('session'),
       { name: 'hotkeys', source: 'compatibility', executable: false, availability: '按钮悬停里标有快捷键' },
       { name: 'changelog', source: 'compatibility', executable: false, availability: '版本信息在关于页' },
       { name: 'help', source: 'pi', executable: true }
     ]
 
+    const attachments = [{ id: 'file', kind: 'file', path: 'C:/draft.txt' }, { id: 'img', kind: 'image', data: 'YQ==', mimeType: 'image/png' }]
+    for (const text of ['/compact', '/login', '/session', '/tree']) {
+      const r = recordingPort({ text, commands, attachments, readAttachments: () => attachments })
+      await S.submitComposerInput(r.port)
+      eq(r.calls.filter(([name]) => name.startsWith('clear') || name === 'restoreAttachments'), [['clearText']], text + ' 消费命令，不清除草稿附件')
+    }
     const routed = [
       ['/tree', 'tree', undefined],
       ['/import C:\\sessions\\a.jsonl', 'import', 'C:\\sessions\\a.jsonl'],
@@ -127,7 +134,7 @@ async function main() {
       eq(await S.submitComposerInput(r.port), 'handled', `${text} 被分发消费`)
       const call = r.calls.find((c) => c[0] === 'nativeSession')
       eq(call, ['nativeSession', action, args], `${text} 路由到 nativeSession(${action})`)
-      ok(r.calls.some((c) => c[0] === 'clearAll'), `${text} 成功后清空草稿`)
+      eq(r.calls.filter(([key]) => key.startsWith('clear')), [['clearText']], `${text} 成功只清命令`)
       ok(!r.calls.some((c) => c[0] === 'send'), `${text} 不发给模型`)
     }
 
@@ -137,7 +144,7 @@ async function main() {
       actions: { openSessionInfo: () => info.calls.push(['openSessionInfo']) }
     })
     eq(await S.submitComposerInput(info.port), 'handled', '/session 是本地命令')
-    eq(info.calls, [['clearAll'], ['openSessionInfo']], '/session 打开详情而非通知')
+    eq(info.calls, [['clearText'], ['openSessionInfo']], '/session 打开详情而非通知')
 
     let r = recordingPort({ text: '/export C:\\tmp\\a.jsonl', commands })
     await S.submitComposerInput(r.port)
@@ -172,7 +179,7 @@ async function main() {
     eq(await S.submitComposerInput(r.port), 'handled', '/trust 失败仍被消费')
     ok(r.calls.some((c) => c[0] === 'notify' && c[1] === 'error' && c[2] === 'pi trust.json 写入失败'), '/trust 失败报告原文')
     ok(r.calls.some((c) => c[0] === 'restoreText' && c[1] === '/trust'), '/trust 失败把命令放回输入框')
-    ok(r.calls.some((c) => c[0] === 'restoreAttachments'), '/trust 失败把附件放回')
+    eq(r.calls.filter(([key]) => key.startsWith('clear') || key === 'restoreAttachments'), [['clearText']], '/trust 失败不清除或重复添加附件')
     ok(r.calls.some((c) => c[0] === 'focusComposer'), '/trust 失败把焦点还给输入框')
 
     r = recordingPort({
@@ -182,14 +189,14 @@ async function main() {
     })
     await S.submitComposerInput(r.port)
     ok(r.calls.some((c) => c[0] === 'notify' && c[1] === 'error' && c[2] === '上下文不可压缩'), '/compact 失败报告原文')
-    ok(r.calls.findIndex((c) => c[0] === 'clearAll') < r.calls.findIndex((c) => c[0] === 'notify'), '/compact 提交时先清空输入框')
+    ok(r.calls[0]?.[0] === 'clearText' && r.calls.findIndex((c) => c[0] === 'notify') > 0, '/compact 提交时先清空输入框')
     ok(r.calls.some((c) => c[0] === 'restoreText' && c[1] === '/compact'), '/compact 失败把命令放回输入框')
 
     let finishCompact
     r = recordingPort({ text: '/compact', commands, actions: { compact: () => new Promise((resolve) => { finishCompact = resolve }) } })
     const pendingCompact = S.submitComposerInput(r.port)
     await Promise.resolve()
-    ok(r.calls.some((c) => c[0] === 'clearAll'), '/compact 压缩进行中输入框已清空')
+    ok(r.calls.some((c) => c[0] === 'clearText'), '/compact 压缩进行中输入框已清空')
     const callsBeforeFinish = r.calls.length
     finishCompact({ ok: true })
     await pendingCompact
@@ -210,7 +217,7 @@ async function main() {
       await S.submitComposerInput(run.port)
       ok(!run.calls.some((c) => c[0] === 'nativeSession'), `${text} 运行中被拒绝`)
       ok(run.calls.some((c) => c[0] === 'notify' && c[1] === 'info'), `${text} 运行中给出说明`)
-      ok(!run.calls.some((c) => c[0] === 'clearAll'), `${text} 运行中保留草稿`)
+      ok(!run.calls.some((c) => c[0] === 'clearAll' || c[0] === 'clearText'), `${text} 运行中保留草稿`)
     }
     r = recordingPort({ text: '/tree', commands, roundRunning: true })
     await S.submitComposerInput(r.port)
@@ -219,7 +226,7 @@ async function main() {
     r = recordingPort({ text: '/tree', commands, actions: { nativeSession: undefined } })
     await S.submitComposerInput(r.port)
     ok(r.calls.some((c) => c[0] === 'notify' && c[1] === 'info'), '/tree 未接入时给出说明')
-    ok(!r.calls.some((c) => c[0] === 'clearAll'), '/tree 未接入时保留草稿')
+    ok(!r.calls.some((c) => c[0] === 'clearAll' || c[0] === 'clearText'), '/tree 未接入时保留草稿')
 
     r = recordingPort({ text: '!echo hi', commands })
     await S.submitComposerInput(r.port)
