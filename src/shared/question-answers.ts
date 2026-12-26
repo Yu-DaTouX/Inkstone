@@ -1,4 +1,4 @@
-import type { QuestionField } from './question-form'
+import { isQuestionDate, type QuestionField } from './question-form'
 
 export type FormValue = string | string[]
 
@@ -24,7 +24,7 @@ export function initialFormValues(fields: readonly QuestionField[]): Record<stri
 
 // 主输入框里写的数字和日期；不合格式时返回 null
 function typedValue(field: QuestionField, typed: string): string | null {
-  if (field.kind === 'date') return /^\d{4}-\d{2}-\d{2}$/.test(typed) ? typed : null
+  if (field.kind === 'date') return isQuestionDate(typed) ? typed : null
   return Number.isFinite(Number(typed)) ? typed : null
 }
 
