@@ -157,10 +157,14 @@ function toolOf(entry: BotEntry): BotActivity | null {
 }
 
 function trackTool(entry: BotEntry, at: number): void {
-  const next = followTool(entry.tool, toolOf(entry), at)
+  const incoming = toolOf(entry)
+  const next = reduced && !incoming ? IDLE_TOOL : followTool(entry.tool, incoming, at)
   if (next === entry.tool) return
   const changed = next.look !== entry.tool.look || next.id !== entry.tool.id
-  if (changed && !reduced) retarget(entry, at)
+  if (changed) {
+    if (reduced) entry.dirty = true
+    else retarget(entry, at)
+  }
   entry.tool = next
 }
 

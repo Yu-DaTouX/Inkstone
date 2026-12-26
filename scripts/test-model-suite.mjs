@@ -1,6 +1,29 @@
 import { runSuite } from './lib/test-suite.mjs'
 
-await runSuite(import.meta.url, async (ok, compile) => {
+import { readFile } from 'node:fs/promises'
+
+await runSuite(import.meta.url, async (ok, compile, { compileInline }) => {
+  {
+    const clock = await readFile('src/renderer/src/patterns/model-bot/clock.ts', 'utf8')
+    const { change } = await compileInline(`
+      import { followTool, IDLE_TOOL } from './src/renderer/src/patterns/model-bot/draw'
+      const reduced = true
+      ${clock.slice(clock.indexOf('function toolOf('), clock.indexOf('function moving('))}
+      export function change(tool, incoming) {
+        const entry = { mood: 'work', dirty: false, tool: tool ?? IDLE_TOOL, incoming }
+        trackTool(entry, 1)
+        return entry
+      }
+    `)
+    const command = { look: 'command', id: 'a' }
+    const first = change(null, command)
+    ok(first.dirty, '减少动效时进入工具状态也要静态重绘')
+    ok(!change(first.tool, command).dirty, '工具未变不重复重绘')
+    const second = change(first.tool, { look: 'read', id: 'b' })
+    ok(second.dirty && second.tool.id === 'b', '同一状态切换工具重绘')
+    const idle = change(second.tool, null)
+    ok(idle.dirty && !idle.tool.look, '无持续时钟时工具结束立即恢复静态姿态')
+  }
   // test-model-bot-pace
   {
     const { paintDue } = await compile('src/renderer/src/patterns/model-bot/clock.ts')
