@@ -106,6 +106,8 @@ import { registerSourcesIpc } from './ipc/sources-ipc'
 import { preserveSearchOp, registerSearchOpsIpc } from './ipc/search-ops-ipc'
 import { registerCapabilitiesIpc } from './ipc/capabilities-ipc'
 import { refreshMinecraftPluginOnStartup, registerPackagesIpc } from './ipc/packages-ipc'
+import { registerMarketIpc } from './ipc/market-ipc'
+import { registerPiCustomIpc } from './ipc/pi-custom-ipc'
 import { BundledPlugins } from './bundled-plugins'
 import { COMMANDCODE_PROXY_PLUGIN, ensureCommandCodeProxyProvider } from './commandcode-proxy-provider'
 import { installServicesFor } from './install-services'
@@ -2722,6 +2724,19 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
   registerSearchOpsIpc(ipc, { opsDir: join(YAN_DIR, 'ops') })
 
   registerCapabilitiesIpc(ipc, {
+    currentAgent: () => ac() ?? undefined,
+    registry: () => runners,
+    settings: () => getSettings(),
+    isProjectTrusted: async (cwd) => (await trustStatus(cwd)).trusted
+  })
+  registerMarketIpc(ipc, {
+    currentAgent: () => ac() ?? undefined,
+    registry: () => runners,
+    settings: () => getSettings(),
+    isProjectTrusted: async (cwd) => (await trustStatus(cwd)).trusted,
+    bundledStatus: (id) => bundledPlugins.action(id, 'status')
+  })
+  registerPiCustomIpc(ipc, {
     currentAgent: () => ac() ?? undefined,
     registry: () => runners,
     settings: () => getSettings(),

@@ -67,6 +67,8 @@ export type IpcChannelMap = AdaptedChannels
   & BridgeChannels<B['workflows'], 'yan:workflows', 'modelCall'>
   & BridgeChannels<B['sources'], 'yan:sources'>
   & BridgeChannels<B['packages'], 'yan:packages'>
+  & BridgeChannels<B['market'], 'yan:market'>
+  & BridgeChannels<B['piCustom'], 'yan:piCustom'>
   & BridgeChannels<B['github'], 'yan:github'>
   & BridgeChannels<B['office'], 'yan:office'>
   & BridgeChannels<B['voice'], 'yan:voice'>

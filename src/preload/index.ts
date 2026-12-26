@@ -141,6 +141,14 @@ const api: YanBridge = {
     ...bind('yan:packages', ['search', 'exportPlugin', 'addMcp', 'minecraft', 'codegraphStatus', 'codegraphIndex', 'list', 'action']),
     catalog: (refresh) => invoke('yan:packages:catalog', refresh === true)
   },
+  market: bind('yan:market', ['overview', 'search', 'inspectPi', 'adaptPi', 'installSkill', 'installMcp', 'installArchive', 'removeArchive', 'saveSources']),
+  piCustom: bind('yan:piCustom', [
+    'stack', 'readInstruction', 'saveInstruction', 'packageComponents', 'savePackageComponents',
+    'toggleLocalExtension', 'createLocalExtension', 'createLocalSkill', 'openPath', 'reloadSession',
+    'readProjectSettings', 'saveProjectSettings', 'saveProjectSettingsRaw',
+    'readModelsJson', 'saveCustomProvider', 'removeCustomProvider',
+    'listProfiles', 'saveProfile', 'deleteProfile', 'applyProfile'
+  ]),
   image: bind('yan:image', ['config', 'update', 'setKey', 'clearKey']),
   search: bind('yan:search', ['doctor', 'apiConfig', 'setApiKey', 'clearApiKey', 'setApiHintDismissed']),
   computerUse: bind('yan:computerUse', ['status', 'resolveInteraction', 'set']),

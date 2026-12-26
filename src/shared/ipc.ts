@@ -1547,6 +1547,41 @@ export interface PinnedNetworkStatus {
   routing: { direct: number; upstream: number; unsupported: number; lastUpstream: string }
 }
 
+export interface MarketBridge {
+  overview(cwd?: string, refresh?: boolean): Promise<import('./market').MarketOverviewResult>
+  search(request: import('./market').MarketSearchRequest): Promise<import('./market').MarketSearchResponse>
+  inspectPi(source: string, cwd?: string): Promise<import('./market').MarketActionResult>
+  adaptPi(request: import('./market').MarketAdaptPiRequest): Promise<import('./market').MarketActionResult>
+  installSkill(request: import('./market').MarketInstallSkillRequest): Promise<import('./market').MarketActionResult>
+  installMcp(request: import('./market').MarketInstallMcpRequest): Promise<import('./market').MarketActionResult>
+  installArchive(spec: import('./market').MarketArchiveSpec, enabledFeatures?: string[]): Promise<import('./market').MarketActionResult>
+  removeArchive(spec: import('./market').MarketArchiveSpec): Promise<import('./market').MarketActionResult>
+  saveSources(config: import('./market').MarketSourcesConfig): Promise<import('./market').MarketSourcesConfig>
+}
+
+export interface PiCustomBridge {
+  stack(cwd?: string): Promise<import('./pi-custom').PiEffectiveStackSnapshot>
+  readInstruction(id: import('./pi-custom').PiInstructionSlotId, cwd?: string): Promise<{ ok: boolean; path?: string; content: string | null; error?: string }>
+  saveInstruction(id: import('./pi-custom').PiInstructionSlotId, content: string, expectedOriginal: string | null, cwd?: string): Promise<import('./pi-custom').PiCustomActionResult>
+  packageComponents(source: string, scope: 'user' | 'project', cwd?: string): Promise<import('./pi-custom').PiPackageComponentsView>
+  savePackageComponents(request: import('./pi-custom').PiSavePackageComponentsRequest): Promise<import('./pi-custom').PiCustomActionResult>
+  toggleLocalExtension(path: string, enable: boolean, cwd?: string): Promise<import('./pi-custom').PiCustomActionResult>
+  createLocalExtension(request: import('./pi-custom').PiCreateLocalAssetRequest): Promise<import('./pi-custom').PiCustomActionResult>
+  createLocalSkill(request: import('./pi-custom').PiCreateLocalAssetRequest): Promise<import('./pi-custom').PiCustomActionResult>
+  openPath(targetPath: string, cwd?: string): Promise<import('./pi-custom').PiCustomActionResult>
+  reloadSession(): Promise<import('./pi-custom').PiCustomActionResult>
+  readProjectSettings(cwd?: string): Promise<import('./pi-custom').PiProjectSettingsView>
+  saveProjectSettings(cwd: string, override: import('./pi-custom').PiProjectSettingsOverride): Promise<import('./pi-custom').PiCustomActionResult>
+  saveProjectSettingsRaw(cwd: string, rawJson: string): Promise<import('./pi-custom').PiCustomActionResult>
+  readModelsJson(): Promise<import('./pi-custom').PiModelsJsonView>
+  saveCustomProvider(request: import('./pi-custom').PiSaveCustomProviderRequest): Promise<import('./pi-custom').PiCustomActionResult>
+  removeCustomProvider(id: string): Promise<import('./pi-custom').PiCustomActionResult>
+  listProfiles(): Promise<import('./pi-custom').PiProfilesView>
+  saveProfile(profile: Omit<import('./pi-custom').PiAgentProfile, 'builtin'>): Promise<import('./pi-custom').PiCustomActionResult>
+  deleteProfile(id: string): Promise<import('./pi-custom').PiCustomActionResult>
+  applyProfile(id: string, scope: 'global' | 'project', cwd?: string): Promise<import('./pi-custom').PiCustomActionResult>
+}
+
 export interface YanBridge {
   antigravity: import('./antigravity').AntigravityBridge<ExpectedRuntimeOwner>
   readonly probeMode: boolean
@@ -1885,6 +1920,8 @@ export interface YanBridge {
   sources: SourcesBridge
   searchOps: SearchOpsBridge
   packages: PackagesBridge
+  market: MarketBridge
+  piCustom: PiCustomBridge
   image: {
     config(): Promise<ImageConfigView>
     update(patch: ImageConfigPatch): Promise<{ ok: boolean; error?: string }>
