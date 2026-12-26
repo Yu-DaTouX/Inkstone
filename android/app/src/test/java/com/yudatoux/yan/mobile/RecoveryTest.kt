@@ -5,6 +5,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RecoveryTest {
+    @Test fun `解绑确认后必须先完成本地移除再退出设置`() = kotlinx.coroutines.runBlocking {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val page = kotlinx.coroutines.Job()
+        val events = mutableListOf<String>()
+        com.yudatoux.yan.mobile.ui.leaveAfterUnpair(kotlinx.coroutines.CoroutineScope(coroutineContext + page),
+            { gate.await(); events.add("removed") }, { events.add("back"); page.cancel() })
+        gate.complete(Unit)
+        kotlinx.coroutines.yield()
+        page.cancel()
+        page.join()
+        assertEquals(listOf("removed", "back"), events)
+    }
+
     @Test fun `选图返回仍归发起草稿且不可重复投递`() {
         val picker = com.yudatoux.yan.mobile.ui.ImageDestination()
         picker.begin("a|s1|")

@@ -19,6 +19,10 @@ import com.yudatoux.yan.mobile.core.RemoteClient
 import com.yudatoux.yan.mobile.core.str
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -32,12 +36,21 @@ private fun Section(title: String, note: String? = null, content: @Composable Co
     if (note != null) Note(note, Modifier.padding(horizontal = 6.dp))
 }
 
+internal fun leaveAfterUnpair(scope: CoroutineScope, unpair: suspend () -> Unit, onBack: () -> Unit) {
+    scope.launch {
+        withContext(NonCancellable) { unpair() }
+        ensureActive()
+        onBack()
+    }
+}
+
 @Composable
 fun SettingsScreen(model: AppModel, onBack: () -> Unit, onKeepAlive: (Boolean) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var ask by remember { mutableStateOf<Confirm?>(null) }
     val client = model.client
+    var ask by remember(client) { mutableStateOf<Confirm?>(null) }
+    var removing by remember(client) { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         TopBar("设置", left = { IconBtn(Icons.Back, "返回", onClick = onBack) })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(bottom = 24.dp).windowInsetsPadding(bottomBar()), Arrangement.spacedBy(8.dp)) {
@@ -50,7 +63,14 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit, onKeepAlive: (Boolean) -
             if (client != null) HostPreferences(model, client)
             if (client != null) Section("这台电脑") {
                 Row2(client.connection.computerName, client.connection.fingerprint?.let { "指纹 $it" }, Icons.Monitor) {}
-                Row2("解除配对", "这台手机将不能再连接这台电脑", Icons.Trash, danger = true) { ask = Confirm("解除配对", "解除后，要重新扫码才能连接「${client.connection.computerName}」。", "解除配对") { scope.launch { model.unpair() }; onBack() } }
+                Row2("解除配对", "这台手机将不能再连接这台电脑", Icons.Trash, danger = true) { if (!removing) ask = Confirm("解除配对", "解除后，要重新扫码才能连接「${client.connection.computerName}」。", "解除配对") {
+                    if (!removing) {
+                        removing = true
+                        leaveAfterUnpair(scope, {
+                            try { model.unpair(client) } finally { removing = false }
+                        }, onBack)
+                    }
+                } }
             }
             Row2("更新和源代码", "版本 ${BuildConfig.VERSION_NAME}") { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Yu-DaTouX/Inkstone/releases"))) } }
         }

@@ -206,13 +206,14 @@ class AppModel(private val app: Application) {
         open(made)
     }
 
-    suspend fun unpair() {
-        val c = client ?: return
+    suspend fun unpair(c: RemoteClient) {
+        if (client !== c) return
         withTimeoutOrNull(6_000) { runCatching { c.revokeSelf() } }
         val next = connections.filter { it.id != c.connection.id }
         withContext(Dispatchers.IO) { store.saveConnections(next) }
         forget(c.connection.id)
         connections = next
+        if (client?.connection?.id != c.connection.id) return
         store.activeId = next.firstOrNull()?.id
         open(next.firstOrNull())
     }
