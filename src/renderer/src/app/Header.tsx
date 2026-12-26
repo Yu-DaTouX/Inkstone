@@ -77,6 +77,7 @@ export const Header = memo(function Header({ sidebarOverlay = false, sidebarOpen
   const title = useMemo(() => {
     if (route === 'usage') return t('usage.title')
     if (route === 'artifacts') return t('artifactLibrary.title')
+    if (route === 'market') return t('market.title')
     if (namedTitle) return namedTitle
     if (!peekedSessionId && sessionName) return sessionName
     if (firstUserTitle) return firstUserTitle

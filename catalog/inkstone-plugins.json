@@ -1,12 +1,15 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-13",
+  "updatedAt": "2026-12-26",
   "plugins": [
     {
       "id": "hermes-inkstone",
       "kind": "export",
       "name": "Hermes × Inkstone",
       "version": "0.2.0",
+      "category": "integration",
+      "tags": ["hermes", "remote", "approval"],
+      "permissions": ["需开启远程接入并配对"],
       "url": "https://github.com/Yu-DaTouX/Inkstone/tree/main/integrations/hermes-inkstone",
       "text": {
         "zh-CN": {
@@ -26,6 +29,9 @@
       "kind": "bundled",
       "name": "dsh 桌宠",
       "version": "0.3.7",
+      "category": "fun",
+      "tags": ["pet", "desktop", "status"],
+      "permissions": ["订阅会话运行状态（runs）", "调用文本补全（text.complete）", "唤起主窗口（window.show）"],
       "url": "https://github.com/PC2005-cloud/dsh-pet",
       "text": {
         "zh-CN": {
@@ -45,6 +51,15 @@
       "kind": "bundled",
       "name": "ComfyUI",
       "version": "1.0.0",
+      "category": "creative",
+      "tags": ["image", "video", "comfyui", "local"],
+      "toolCount": 4,
+      "skillCount": 1,
+      "permissions": ["用户操作确认（user.confirm）", "启动本机 ComfyUI 服务"],
+      "examples": {
+        "zh-CN": ["检查本机 ComfyUI 可用工作流，帮我画一张水墨风的砚台插画"],
+        "en-US": ["Check my local ComfyUI workflows and generate an ink-wash illustration of an inkstone"]
+      },
       "url": "https://github.com/Yu-DaTouX/Inkstone/tree/main/integrations/comfyui",
       "text": {
         "zh-CN": {
@@ -64,6 +79,9 @@
       "kind": "bundled",
       "name": "语音输入",
       "version": "1.1.0",
+      "category": "productivity",
+      "tags": ["voice", "asr", "offline", "whisper"],
+      "permissions": ["本机麦克风录音与离线转写", "使用系统代理下载模型（system.proxy）"],
       "url": "https://github.com/Yu-DaTouX/Inkstone/tree/main/integrations/voice-input",
       "text": {
         "zh-CN": {
@@ -84,6 +102,9 @@
       "kind": "bundled",
       "name": "Command Code 代理",
       "version": "1.0.0",
+      "category": "proxy",
+      "tags": ["proxy", "openai", "anthropic", "model"],
+      "permissions": ["监听本机 127.0.0.1:3050 端口", "自动添加自定义模型服务", "系统代理（system.proxy）"],
       "url": "https://github.com/MAXeaglet/commandcode-proxy",
       "text": {
         "zh-CN": {
@@ -106,6 +127,15 @@
       "kind": "mcp",
       "name": "Inkstone Minecraft",
       "version": "0.1.4",
+      "category": "coding",
+      "tags": ["minecraft", "fabric", "mod", "3d", "mcp"],
+      "toolCount": 12,
+      "skillCount": 1,
+      "permissions": ["写入 pi 的 mcp.json 与技能目录", "按需拉起本机 Java / Fabric 开发客户端"],
+      "examples": {
+        "zh-CN": ["帮我离线建一座带青瓦白墙的江南小院存档预览", "创建一个 1.21.1 Fabric 模组工程并加入自定义方块"],
+        "en-US": ["Create an offline 1.21.1 Minecraft world preview with a courtyard house", "Scaffold a 1.21.1 Fabric mod project with a custom block"]
+      },
       "url": "https://github.com/Yu-DaTouX/inkstone-minecraft-plugin",
       "text": {
         "zh-CN": {

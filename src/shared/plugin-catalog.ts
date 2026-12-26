@@ -23,6 +23,12 @@ export interface PluginCatalogEntry {
   name: string
   version: string
   url: string
+  category?: 'coding' | 'creative' | 'productivity' | 'proxy' | 'integration' | 'fun'
+  tags?: string[]
+  toolCount?: number
+  skillCount?: number
+  permissions?: string[]
+  examples?: Partial<Record<PluginCatalogLang, string[]>>
   text: Partial<Record<PluginCatalogLang, PluginCatalogText>>
 }
 
@@ -30,6 +36,7 @@ export interface PluginCatalogView {
   source: 'remote' | 'cache' | 'builtin'
   updatedAt: string
   fetchedAt: number | null
+  verified?: boolean
   plugins: PluginCatalogEntry[]
 }
 
@@ -72,6 +79,14 @@ function normalizeText(value: unknown): PluginCatalogText | undefined {
   return { desc, ...(name ? { name } : {}), ...(target ? { target } : {}), ...(hint ? { hint } : {}), ...(risk ? { risk } : {}) }
 }
 
+const CATEGORIES = new Set(['coding', 'creative', 'productivity', 'proxy', 'integration', 'fun'])
+
+function shortList(value: unknown, maxItems: number, maxLen: number): string[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const out = value.map((item) => shortText(item, maxLen)).filter((item): item is string => !!item).slice(0, maxItems)
+  return out.length > 0 ? out : undefined
+}
+
 function normalizeEntry(value: unknown): PluginCatalogEntry | null {
   if (!value || typeof value !== 'object') return null
   const raw = value as Record<string, unknown>
@@ -89,7 +104,30 @@ function normalizeEntry(value: unknown): PluginCatalogEntry | null {
     if (normalized) text[lang] = normalized
   }
   if (!text['zh-CN'] && !text['en-US']) return null
-  return { id, kind, name, version: shortText(raw.version, 40) ?? '', url, text }
+  const category = typeof raw.category === 'string' && CATEGORIES.has(raw.category)
+    ? raw.category as PluginCatalogEntry['category']
+    : undefined
+  const tags = shortList(raw.tags, 8, 32)
+  const permissions = shortList(raw.permissions, 8, 80)
+  const toolCount = typeof raw.toolCount === 'number' && Number.isFinite(raw.toolCount) && raw.toolCount >= 0 ? Math.floor(raw.toolCount) : undefined
+  const skillCount = typeof raw.skillCount === 'number' && Number.isFinite(raw.skillCount) && raw.skillCount >= 0 ? Math.floor(raw.skillCount) : undefined
+  const rawExamples = raw.examples && typeof raw.examples === 'object' ? raw.examples as Record<string, unknown> : undefined
+  const examples: Partial<Record<PluginCatalogLang, string[]>> = {}
+  if (rawExamples) {
+    for (const lang of LANGS) {
+      const list = shortList(rawExamples[lang], 4, 240)
+      if (list) examples[lang] = list
+    }
+  }
+  return {
+    id, kind, name, version: shortText(raw.version, 40) ?? '', url, text,
+    ...(category ? { category } : {}),
+    ...(tags ? { tags } : {}),
+    ...(permissions ? { permissions } : {}),
+    ...(toolCount !== undefined ? { toolCount } : {}),
+    ...(skillCount !== undefined ? { skillCount } : {}),
+    ...(Object.keys(examples).length ? { examples } : {})
+  }
 }
 
 export function normalizePluginCatalog(value: unknown): { updatedAt: string; plugins: PluginCatalogEntry[] } | null {

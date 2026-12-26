@@ -29,6 +29,7 @@ import { InterfaceTuningSettings } from './InterfaceTuningSettings'
 import { FontPreview } from './FontPreview'
 import { revealTheme } from './theme-reveal'
 import { ThemePicker } from './ThemePicker'
+import { ThemePresetTransfer } from './ThemePresetTransfer'
 
 type FontChoice = 'sans' | 'serif' | 'maple' | 'mono' | 'custom'
 
@@ -403,6 +404,7 @@ export function AppearanceSettings(): ReactElement {
             testId="v3-smooth-text-toggle"
           />
         </SettingsCard>
+        <ThemePresetTransfer />
       </SettingsFold>
     </section>
   )

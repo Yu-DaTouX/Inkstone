@@ -71,7 +71,7 @@ import { reopenLastClosed } from '../state/right-panel-reopen'
 import { railText } from '../features/workbench/rail-text'
 import { LANE_GAP, MESSAGE_MIN_WIDTH, TILES_WIDTH_DEFAULT, TILES_WIDTH_MAX, TILES_WIDTH_MIN, TILES_WIDTH_STEP, clampTilesWidth, readTilesWidth, tilesWidthRoom, writeTilesWidth } from './tiles-width'
 import { createFrameBatch } from './frame-batch'
-import { ArtifactLibraryPage, UsagePage } from './route-pages'
+import { ArtifactLibraryPage, MarketPage, UsagePage } from './route-pages'
 import { TooltipProvider } from '../ui-coss/tooltip'
 import { TOOLTIP_CLOSE_DELAY_MS, TOOLTIP_OPEN_DELAY_MS } from '../ui/Tooltip'
 import './ShellV3.css'
@@ -679,6 +679,7 @@ export default function ShellV3(): ReactElement {
 
   const sidebarActions = useMemo(() => ({
     onClose: () => useUiV3.getState().setSidebarOpen(false),
+    onMarket: () => useUiV3.getState().navigate({ name: 'market' }),
     onArtifacts: () => useUiV3.getState().navigate({ name: 'artifacts' }),
     onSettings: () => openSettingsDialog(),
     onSearch: () => setPaletteOpen(true)
@@ -740,6 +741,10 @@ export default function ShellV3(): ReactElement {
             ) : route.name === 'artifacts' ? (
               <Suspense fallback={null}>
                 <ArtifactLibraryPage />
+              </Suspense>
+            ) : route.name === 'market' ? (
+              <Suspense fallback={null}>
+                <MarketPage />
               </Suspense>
             ) : null}
             {route.name === 'chat' ? (

@@ -4,13 +4,14 @@ import { useStore } from '../../../state/store'
 import { ANTIGRAVITY_PROVIDER } from '../../../../../shared/antigravity'
 import { MCP_SETTINGS_CHANGED, notifyMcpSettingsChanged, reloadCurrentMcp, mcpViewKey as viewKey } from '../../../state/mcp-settings'
 import { Button, SettingsLine, SettingsSegmented, SettingsSwitch } from '../coss/kit'
-import { ArrowRightLeft, ChevronDown, ChevronRight, Gauge, Plug, Plus, RefreshCw, RotateCcw, SendHorizontal, Trash2 } from '../../../ui/icons'
+import { ArrowRightLeft, ChevronDown, ChevronRight, Gauge, Pencil, Plug, Plus, RefreshCw, RotateCcw, SendHorizontal, Trash2 } from '../../../ui/icons'
 import { cn } from '../../../ui-coss/cn'
 import type { CapabilitySettingsSnapshot } from '../../../../../shared/ipc'
 import type { McpSettingsMutation, McpSettingsScope, McpSettingsService, McpSettingsSnapshot } from '../../../../../shared/mcp-settings'
 import { useConfirm } from './confirm'
 import { Actions, Done, Empty, Entry, Group, IconAction, Item, ListSkeleton, MainAction, Meta, Note, Panel, Raw, StatusBadge, Warn } from './rows'
 import { McpServiceForm } from './McpServiceForm'
+import { PiMcpEditor } from './PiMcpEditor'
 import { mcpServicesText } from './mcp-services-text'
 import { summarizeMcpStatus } from './mcp-status-summary'
 import { useCodegraphStatus } from './CodegraphStatusRow'
@@ -202,7 +203,7 @@ export function McpServices() {
       {notices.length ? <Item>{notices}</Item> : null}
       {adding && snapshot ? <McpServiceForm snapshot={snapshot} initialScope={scope} onSave={change} onCancel={() => setAdding(false)} busy={busy} /> : null}
       {loading && !snapshot ? <ListSkeleton rows={3} /> : <div className="flex flex-col divide-y divide-border" data-testid="mcp-services">
-        {services.map((service) => <McpServiceRow key={`${scope}:${service.key}`} service={service} snapshot={snapshot!} scope={scope} runtime={runtime} busy={busy || loading} onMutate={mutate} onCheck={check} />)}
+        {services.map((service) => <McpServiceRow key={`${scope}:${service.key}`} service={service} snapshot={snapshot!} scope={scope} runtime={runtime} busy={busy || loading} onMutate={mutate} onChange={change} onCheck={check} />)}
       </div>}
       {snapshot && !services.length ? <Empty>{`${text.noServices}${text.emptyChat}`}</Empty> : null}
       {sessionStatus ? <Item><div className="flex flex-col gap-1" role="status" data-testid="mcp-session-result"><Meta>{text.checkResult}</Meta>
@@ -224,14 +225,16 @@ function McpWarning({ text }: { text: string }) {
   </div>
 }
 
-function McpServiceRow({ service, snapshot, scope, runtime, busy, onMutate, onCheck }: {
+function McpServiceRow({ service, snapshot, scope, runtime, busy, onMutate, onChange, onCheck }: {
   service: McpSettingsService; snapshot: McpSettingsSnapshot; scope: McpSettingsScope; runtime: CapabilitySettingsSnapshot | null; busy: boolean
   onMutate(service: McpSettingsService, action: 'enable' | 'disable' | 'inherit' | 'remove' | 'move', target?: McpSettingsScope): Promise<void>
+  onChange(input: McpSettingsMutation): Promise<void>
   onCheck(service: McpSettingsService): Promise<void>
 }) {
   const { lang } = useI18n()
   const text = mcpServicesText(lang)
   const [details, setDetails] = useState(false)
+  const [editing, setEditing] = useState(false)
   const sessionBusy = useStore((s) => !!s.session?.isAgentRunning || !!s.session?.isStreaming || !!s.session?.isCompacting)
   const actual = runtime?.servers.find((item) => item.id === service.name)
   const status = service.backend === 'native'
@@ -240,16 +243,35 @@ function McpServiceRow({ service, snapshot, scope, runtime, busy, onMutate, onCh
   const locked = busy || !!service.conflict || scope === 'project' && !snapshot.projectTrusted || service.backend === 'host' && snapshot.busy
   const checkDisabled = locked || !service.enabled || sessionBusy
   const owner = service.owner === 'pi' ? text.piNote : text.hostNote
+  const canEditNative = service.backend === 'native' && !service.pluginManaged && !service.conflict && !locked
+  const isOverrideMode = scope === 'project' && service.inherited
   if (service.special) {
     return <Entry testId="mcp-service" name={text.computer} meta={[owner, service.enabled ? text.enabled : text.disabled]}
       actions={<IconAction label={text.openTools} icon={ChevronRight} onClick={() => useStore.getState().openSettings('tools')} />} />
   }
+  const nativeMeta = service.backend === 'native'
+    ? [
+        service.exposure ?? 'codemode',
+        service.toolExposureCount ? (lang === 'en-US' ? `${service.toolExposureCount} tool rules` : `${service.toolExposureCount} 条工具规则`) : null,
+        service.hasOAuth ? 'OAuth 2.1' : null,
+        service.hasHeaders ? 'Headers' : null
+      ]
+    : []
   return <Entry testId="mcp-service" name={service.title}
     badge={scope === 'global' ? undefined : <StatusBadge tone="neutral">{service.scope === 'project' ? text.projectOnly : service.inherited ? text.inherited : text.allSessions}</StatusBadge>}
     control={service.pluginManaged ? undefined : <SettingsSwitch label={`${service.title} · ${scope === 'global' ? text.allSessions : text.projectOnly}`} checked={service.enabled} disabled={locked} onChange={(value) => void onMutate(service, value ? 'enable' : 'disable')} testId="mcp-service-toggle" />}
-    meta={[owner, service.overridden ? service.enabled ? text.projectOn : text.projectOff : null, service.conflict ? text.conflict : status]}
+    meta={[owner, ...nativeMeta, service.overridden ? (service.projectOverride?.enabled !== undefined ? (service.enabled ? text.projectOn : text.projectOff) : (lang === 'en-US' ? 'Project override' : '本项目已覆写暴露策略')) : null, service.conflict ? text.conflict : status]}
     metaTitle={[owner, service.source, service.connection || service.transport].filter(Boolean).join(' · ')}
     actions={<>
+      {canEditNative ? (
+        <IconAction
+          label={isOverrideMode ? (lang === 'en-US' ? 'Project override' : '项目覆写') : (lang === 'en-US' ? 'Edit config' : '编辑配置')}
+          icon={Pencil}
+          disabled={locked}
+          onClick={() => setEditing((v) => !v)}
+          testId={`mcp-edit-${service.name}`}
+        />
+      ) : null}
       {service.backend === 'host' ? <IconAction label={text.check} icon={Plug} disabled={checkDisabled} onClick={() => void onCheck(service)} /> : null}
       {scope === 'project' && service.inherited && service.overridden ? <IconAction label={text.inherit} icon={RotateCcw} disabled={locked} onClick={() => void onMutate(service, 'inherit')} /> : null}
       <Button variant="ghost" size="icon-sm" aria-label={text.details} title={text.details} aria-expanded={details} onClick={() => setDetails((value) => !value)}>
@@ -258,6 +280,43 @@ function McpServiceRow({ service, snapshot, scope, runtime, busy, onMutate, onCh
     </>}>
     {service.backend === 'host' && snapshot.busy ? <Meta>{text.busy}</Meta> : null}
     {service.name === 'codegraph' ? <CodegraphDetails revision={snapshot.revision} /> : null}
+    {editing && canEditNative ? (
+      <div className="pt-2">
+        <PiMcpEditor
+          lang={lang}
+          mode={isOverrideMode ? 'override' : 'edit'}
+          initialName={service.name}
+          initialConfig={service.config}
+          initialOverride={service.projectOverride}
+          initialScope={scope}
+          busy={busy}
+          onCancel={() => setEditing(false)}
+          onSubmit={async ({ config, overridePatch }) => {
+            if (isOverrideMode && overridePatch) {
+              await onChange({
+                action: 'override',
+                scope: 'project',
+                context: snapshot.context,
+                revision: snapshot.revision,
+                key: service.key,
+                patch: overridePatch
+              })
+              setEditing(false)
+            } else if (config) {
+              await onChange({
+                action: 'update',
+                scope: service.scope,
+                context: snapshot.context,
+                revision: snapshot.revision,
+                key: service.key,
+                config
+              })
+              setEditing(false)
+            }
+          }}
+        />
+      </div>
+    ) : null}
     {details ? <div className="ms-0.5 flex flex-col gap-1.5 border-border border-s-2 ps-4" data-testid="mcp-service-details">
       <Meta>{text.source}：<span className="font-mono">{service.source}</span></Meta>
       <Meta>{text.connection}：<span className="font-mono">{service.connection || service.transport}</span></Meta>

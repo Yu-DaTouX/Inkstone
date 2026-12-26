@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { create } from 'zustand'
 
-export type V3RouteName = 'chat' | 'usage' | 'artifacts'
+export type V3RouteName = 'chat' | 'usage' | 'artifacts' | 'market'
 
 export interface V3Route {
   name: V3RouteName
@@ -37,6 +37,7 @@ export function routeFromHash(hash: string): V3Route {
   const name = hash.replace(/^#\/?/, '')
   if (name === 'usage') return { name: 'usage' }
   if (name === 'artifacts') return { name: 'artifacts' }
+  if (name === 'market') return { name: 'market' }
   return { name: 'chat' }
 }
 

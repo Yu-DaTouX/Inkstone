@@ -7,7 +7,15 @@ import type { McpSettingsMutation, McpSettingsResult, McpSettingsService, McpSet
 import { atomicWrite, nativeMcpTextFingerprint } from './config-write'
 import { mcpServersFile, parseMcpServersDocument } from './config'
 import { serializedWrite } from './write-queue'
-import { WINDOWS_MCP_SERVER_ID } from '../../shared/mcp-native'
+import {
+  normalizePiExposure,
+  validatePiMcpConfig,
+  validatePiMcpOverride,
+  WINDOWS_MCP_SERVER_ID,
+  type PiMcpExposure,
+  type PiMcpProjectOverride,
+  type PiMcpServerConfig
+} from '../../shared/mcp-native'
 import { isInstalledMinecraftService } from '../minecraft-plugin'
 
 type ObjectValue = Record<string, unknown>
@@ -44,11 +52,41 @@ function endpoint(entry: ObjectValue): string {
   try { return new URL(entry.url).origin } catch { return '' }
 }
 
+function extractToolExposure(raw: unknown): Record<string, PiMcpExposure> | undefined {
+  const rec = object(raw)
+  if (!rec) return undefined
+  const out: Record<string, PiMcpExposure> = {}
+  for (const [k, v] of Object.entries(rec)) {
+    const norm = normalizePiExposure(v)
+    if (norm) out[k] = norm
+  }
+  return Object.keys(out).length ? out : undefined
+}
+
+function toProjectOverride(patch: ObjectValue | null): PiMcpProjectOverride | undefined {
+  if (!patch || !override(patch)) return undefined
+  const out: PiMcpProjectOverride = {}
+  if (typeof patch.enabled === 'boolean') out.enabled = patch.enabled
+  const exp = normalizePiExposure(patch.exposure)
+  if (exp) out.exposure = exp
+  const toolExp = extractToolExposure(patch.toolExposure)
+  if (toolExp) out.toolExposure = toolExp
+  return Object.keys(out).length ? out : undefined
+}
+
 function nativeService(name: string, entry: ObjectValue, doc: Document, scope: 'global' | 'project'): McpSettingsService {
+  const exposure = normalizePiExposure(entry.exposure) ?? 'codemode'
+  const toolExp = extractToolExposure(entry.toolExposure)
+  const headers = object(entry.headers)
   return {
     key: `native:${scope}:${name}`, name, title: name, backend: 'native', owner: 'pi', scope,
     enabled: entry.enabled !== false, inherited: false, overridden: false,
-    transport: typeof entry.url === 'string' ? 'http' : 'stdio', source: doc.path, connection: endpoint(entry)
+    transport: typeof entry.url === 'string' ? 'http' : 'stdio', source: doc.path, connection: endpoint(entry),
+    config: structuredClone(entry) as PiMcpServerConfig,
+    exposure,
+    ...(toolExp ? { toolExposureCount: Object.keys(toolExp).length } : {}),
+    ...(object(entry.oauth) ? { hasOAuth: true } : {}),
+    ...(headers && Object.keys(headers).length > 0 ? { hasHeaders: true } : {})
   }
 }
 
@@ -80,7 +118,22 @@ function serviceSnapshot(host: McpSettingsHost, data: Awaited<ReturnType<typeof 
     if (host.project) {
       const patch = object(data.project?.servers[name])
       if (!patch || override(patch)) {
-        projectServices.push({ ...base, enabled: host.projectTrusted && patch?.enabled !== undefined ? patch.enabled !== false : base.enabled, inherited: true, overridden: typeof patch?.enabled === 'boolean' && host.projectTrusted })
+        const projOverride = host.projectTrusted ? toProjectOverride(patch) : undefined
+        const effectiveExposure = projOverride?.exposure ?? base.exposure ?? 'codemode'
+        const mergedToolExp = {
+          ...(extractToolExposure(entry.toolExposure) ?? {}),
+          ...(projOverride?.toolExposure ?? {})
+        }
+        const mergedToolCount = Object.keys(mergedToolExp).length
+        projectServices.push({
+          ...base,
+          enabled: host.projectTrusted && patch?.enabled !== undefined ? patch.enabled !== false : base.enabled,
+          inherited: true,
+          overridden: Boolean(projOverride),
+          ...(projOverride ? { projectOverride: projOverride } : {}),
+          exposure: effectiveExposure,
+          ...(mergedToolCount ? { toolExposureCount: mergedToolCount } : {})
+        })
       }
     }
   }
@@ -160,21 +213,16 @@ async function ensureNoOtherOverrides(host: McpSettingsHost, name: string): Prom
 }
 
 function validateConfig(raw: unknown): ObjectValue {
-  const config = object(raw)
-  if (!config || (!!config.command === !!config.url)) throw new Error(pick('请填写启动命令或服务地址', 'Enter a start command or service URL'))
-  if (config.url !== undefined) {
-    if (typeof config.url !== 'string' || !/^https?:$/.test(new URL(config.url).protocol)) throw new Error(pick('服务地址必须是 HTTP 或 HTTPS', 'Service URL must be HTTP or HTTPS'))
-  } else if (typeof config.command !== 'string' || !config.command.trim()) throw new Error(pick('启动命令不能为空', 'Start command cannot be empty'))
-  if (config.args !== undefined && (!Array.isArray(config.args) || !config.args.every((arg) => typeof arg === 'string'))) throw new Error(pick('启动参数必须是字符串数组', 'Start arguments must be an array of strings'))
-  if (config.env !== undefined && (!object(config.env) || !Object.values(object(config.env)!).every((value) => typeof value === 'string'))) throw new Error(pick('环境变量必须是字符串键值', 'Environment variables must be string key-values'))
-  return { ...(config.url ? { url: config.url } : { command: config.command, ...(config.args ? { args: config.args } : {}) }), ...(config.env ? { env: config.env } : {}) }
+  const checked = validatePiMcpConfig(raw)
+  if (!checked.ok) throw new Error(checked.error)
+  return checked.config as unknown as ObjectValue
 }
 
 export function changeMcpServiceSettings(host: McpSettingsHost, input: McpSettingsMutation): Promise<McpSettingsResult> {
   return serializedWrite(async () => {
     try {
       if (!object(input) || input.context !== host.context) throw new Error(pick('当前会话或项目已切换，请重新读取服务列表', 'The session or project changed. Reload the service list'))
-      if (!['global', 'project'].includes(input.scope) || !['add', 'enable', 'disable', 'inherit', 'remove', 'move'].includes(input.action)) throw new Error(pick('不支持的 MCP 设置操作', 'Unsupported MCP settings operation'))
+      if (!['global', 'project'].includes(input.scope) || !['add', 'update', 'override', 'enable', 'disable', 'inherit', 'remove', 'move'].includes(input.action)) throw new Error(pick('不支持的 MCP 设置操作', 'Unsupported MCP settings operation'))
       const data = await load(host)
       if (input.revision !== data.revision) throw new Error(pick('服务配置已变化，请重新读取后再试', 'Service config changed. Reload and retry'))
       if (input.scope === 'project' && (!host.project || !data.project)) throw new Error(pick('请先选择一个项目', 'Select a project first'))
@@ -228,6 +276,25 @@ export function changeMcpServiceSettings(host: McpSettingsHost, input: McpSettin
         target.servers[service.name] = { ...object(origin.servers[service.name]), ...(object(target.servers[service.name]) ?? {}) }
         delete origin.servers[service.name]
         await writeDocuments(host, [target, origin])
+      } else if (input.action === 'update') {
+        if (input.scope === 'project' && service.scope === 'global') throw new Error(pick('继承自全局的服务请在全局修改连接配置，或仅做本项目覆写', 'Edit inherited services in Global scope, or use a project override'))
+        const target = service.scope === 'global' ? data.global : data.project!
+        const nextConfig = validateConfig(input.config)
+        // 保留既有 enabled 开关（除非新配置显式指定）
+        const prev = object(target.servers[service.name])
+        if (nextConfig.enabled === undefined && prev?.enabled === false) nextConfig.enabled = false
+        target.servers[service.name] = nextConfig
+        await writeDocuments(host, [target])
+      } else if (input.action === 'override') {
+        if (input.scope !== 'project' || service.scope !== 'global' || !data.project) throw new Error(pick('项目轻量覆盖仅适用于当前项目中继承自全局的服务', 'Project override applies only to global services in project scope'))
+        const checked = validatePiMcpOverride(input.patch)
+        if (!checked.ok) throw new Error(checked.error)
+        if (Object.keys(checked.patch).length === 0) {
+          delete data.project.servers[service.name]
+        } else {
+          data.project.servers[service.name] = checked.patch as unknown as ObjectValue
+        }
+        await writeDocuments(host, [data.project])
       } else {
         const target = input.scope === 'global' ? data.global : data.project!
         if (input.scope === 'global' && service.scope !== 'global') throw new Error(pick('项目服务不能从全局入口修改', 'Project services cannot be changed from global'))
