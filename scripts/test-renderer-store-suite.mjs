@@ -36,6 +36,30 @@ await runSuite(import.meta.url, async (ok) => {
   }
 
   try {
+    for (const mode of ['complete', 'lost', 'replaced', 'append', 'file']) {
+      resetBoot()
+      const runtime = { runId: 'r1', sessionId: 'A', generation: 1 }
+      const target = runner('r1', 'A', 1)
+      const base = { id: 'one', role: 'user', text: 'first' }
+      const tail = { id: 'two', role: 'assistant', text: 'last' }
+      useStore.setState({ session: session('A'), activeRunnerId: 'r1', runners: [target] })
+      const state = deferred()
+      let reads = 0
+      window.yan = fakeApi({ getState: () => state.promise, getMessages: async () => {
+        reads++
+        return mode === 'replaced' ? [tail] : [base]
+      } })
+      const starting = get().bootstrap()
+      if (mode === 'file') useStore.setState({ session: { ...session('A'), sessionFile: 'copy' } })
+      if (mode !== 'lost') get().applyPush({ ch: 'sync', runtime, payload: [base] })
+      if (mode === 'replaced') useStore.setState({ runners: [{ ...target, generation: 2 }] })
+      if (mode === 'append') get().applyPush({ ch: 'msg-add', runtime, payload: tail })
+      if (mode === 'file') useStore.setState({ session: session('A') })
+      state.resolve(session('A'))
+      await starting
+      assert.equal(reads, Number(mode === 'lost' || mode === 'replaced' || mode === 'file'), '启动仅在缺少同代全量时拉历史：' + mode)
+      assert.deepEqual(get().messages.map(m => m.id), mode === 'replaced' ? ['two'] : mode === 'append' ? ['one', 'two'] : ['one'])
+    }
     // 1. bootstrap-guard
     {
       resetBoot()

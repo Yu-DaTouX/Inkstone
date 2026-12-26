@@ -407,7 +407,8 @@ export { mergePeekedHistory }
 let connWatchActive = false
 
 let approvalBootstrapSeq = 0
-let bootPushes: { state: boolean; messages: boolean } | null = null
+type BootPushes = { state: boolean; messages: boolean; full?: RuntimeEnvelope & { file: string } }
+let bootPushes: BootPushes | null = null
 // 启动全量读取在途时，增量对不上锚点多半只是首份快照还没落地；等它落地再核对，不另取一份同版本历史。
 let bootSnapshot: Promise<void> | null = null
 let approvalsBootstrapped = false
@@ -632,7 +633,7 @@ export const useStore = create<Store>((rawSet, get) => {
     const timedBoot = <T,>(name: string, p: Promise<T>): Promise<T> => p.finally(() => { try { performance.measure('yan:boot:' + name, 'yan:bootstrap-start') } catch { } })
     const api = window.yan
     performance.mark('yan:bootstrap-start')
-    const pushed = { state: false, messages: false }
+    const pushed: BootPushes = { state: false, messages: false }
     bootPushes = pushed
     let releaseBoot = (): void => undefined
     const bootWait = new Promise<void>((resolve) => { releaseBoot = resolve })
@@ -651,7 +652,17 @@ export const useStore = create<Store>((rawSet, get) => {
     const manualTitlesTask = timedBoot('manualTitles', api.manualTitles().catch(() => ({}) as Record<string, string>))
     const browserStateTask = api.browser.getState().catch(() => ({ open: false, url: '', title: '', loading: false, canGoBack: false, canGoForward: false } as BrowserState))
     const stateTask = timedBoot('getState', api.getState())
-    const messagesTask = timedBoot('getMessages', api.getMessages())
+    const messagesTask = timedBoot('getMessages', stateTask.then(session => {
+      const { full } = pushed
+      const live = get()
+      if (full && session?.sessionId === full.sessionId && session?.sessionFile === full.file &&
+          live.session?.sessionFile === session.sessionFile && live.session.sessionId === full.sessionId &&
+          live.activeRunnerId === full.runId && !live.peekedPath && !live.peekedSessionId &&
+          live.runners.some(r => (r.runId ?? r.id) === full.runId && r.generation === full.generation && r.sessionId === full.sessionId)) {
+        return []
+      }
+      return api.getMessages()
+    }))
     const statsTask = timedBoot('getStats', api.getStats().catch(() => null))
     const todosTask = timedBoot('todos', api.refreshTodos().catch(() => [] as SessionTodo[]))
 
@@ -888,6 +899,10 @@ export const useStore = create<Store>((rawSet, get) => {
           peekedSessionId: null,
           peekNote: null
         })
+        if (bootPushes) {
+          bootPushes.full = m.payload.length && m.runtime && s.session?.sessionFile && s.session.sessionId === incoming
+            ? { ...m.runtime, file: s.session.sessionFile } : undefined
+        }
         settleViewResync(m.runtime, m.resync === true)
         break
       }
