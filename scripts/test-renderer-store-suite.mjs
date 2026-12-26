@@ -80,6 +80,35 @@ await runSuite(import.meta.url, async (ok) => {
       assert.equal(reads, 1, '同一缺口只读一次')
       assert.deepEqual(get().messages.map(m => m.id), [mode === 'duplicate' ? 'old' : 'fresh'], '过期回退不得覆盖更新：' + mode)
     }
+    const settledBoot = []
+    for (const mode of ['missing', 'late', 'navigation']) {
+      resetBoot()
+      const runtime = { runId: 'r1', sessionId: 'A', generation: 1 }
+      useStore.setState({ session: session('A'), activeRunnerId: 'r1', runners: [runner('r1', 'A', 1)] })
+      const state = deferred(), entered = deferred(), release = deferred()
+      const first = { id: 'one', role: 'user', text: 'first' }
+      const latest = { id: 'two', role: 'assistant', text: 'live' }
+      window.yan = fakeApi({ getState: () => state.promise, getMessages: async () => {
+        entered.resolve()
+        return release.promise
+      } })
+      const boot = get().bootstrap()
+      if (mode === 'missing') {
+        get().applyPush({ ch: 'sync', runtime, payload: [first] })
+        get().applyPush({ ch: 'msg-update', runtime, payload: { id: 'two', patch: { text: 'live' } } })
+        get().applyPush({ ch: 'state', runtime, payload: session('A') })
+      }
+      state.resolve(session('A'))
+      if (mode !== 'missing') {
+        await entered.promise
+        if (mode === 'late') get().applyPush({ ch: 'sync', runtime, payload: [first, latest] })
+        else useStore.setState({ session: session('B'), activeRunnerId: 'r2', runners: [runner('r2', 'B', 2)], messages: [latest] })
+      }
+      release.resolve(mode === 'missing' ? [first, latest] : [first])
+      await boot
+      settledBoot.push([mode, get().messages.at(-1)?.text, get().session.sessionId])
+    }
+    assert.deepEqual(settledBoot, [['missing', 'live', 'A'], ['late', 'live', 'A'], ['navigation', 'live', 'B']])
     // 1. bootstrap-guard
     {
       resetBoot()

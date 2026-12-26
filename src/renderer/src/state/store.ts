@@ -489,7 +489,10 @@ function settleViewResync(runtime: RuntimeEnvelope | undefined, adopted: boolean
 }
 
 function requestViewResync(need: ViewResyncNeed): void {
-  if (bootPushes) return
+  if (bootPushes) {
+    bootPushes.full = undefined
+    return
+  }
   viewResync.request(need)
 }
 
@@ -658,6 +661,7 @@ export const useStore = create<Store>((rawSet, get) => {
     const bootWait = new Promise<void>((resolve) => { releaseBoot = resolve })
     bootSnapshot = bootWait
     const settleBoot = (): void => {
+      if (bootPushes === pushed) bootPushes = null
       if (bootSnapshot === bootWait) bootSnapshot = null
       releaseBoot()
     }
@@ -671,16 +675,26 @@ export const useStore = create<Store>((rawSet, get) => {
     const manualTitlesTask = timedBoot('manualTitles', api.manualTitles().catch(() => ({}) as Record<string, string>))
     const browserStateTask = api.browser.getState().catch(() => ({ open: false, url: '', title: '', loading: false, canGoBack: false, canGoForward: false } as BrowserState))
     const stateTask = timedBoot('getState', api.getState())
-    const messagesTask = timedBoot('getMessages', stateTask.then(session => {
+    const receivedFull = (session: Awaited<typeof stateTask>): boolean => {
       const { full } = pushed
       const live = get()
-      if (full && session?.sessionId === full.sessionId && session?.sessionFile === full.file &&
-          live.session?.sessionFile === session.sessionFile && live.session.sessionId === full.sessionId &&
-          live.activeRunnerId === full.runId && !live.peekedPath && !live.peekedSessionId &&
-          live.runners.some(r => (r.runId ?? r.id) === full.runId && r.generation === full.generation && r.sessionId === full.sessionId)) {
-        return []
+      return !!full && session?.sessionId === full.sessionId && session?.sessionFile === full.file &&
+        live.session?.sessionFile === session.sessionFile && live.session.sessionId === full.sessionId &&
+        live.activeRunnerId === full.runId && !live.peekedPath && !live.peekedSessionId &&
+        live.runners.some(r => (r.runId ?? r.id) === full.runId && r.generation === full.generation && r.sessionId === full.sessionId)
+    }
+    let stillViewing = () => true
+    const messagesTask = timedBoot('getMessages', stateTask.then(session => {
+      const { activeRunnerId, runners } = get()
+      const generation = runners.find(r => (r.runId ?? r.id) === activeRunnerId)?.generation
+      stillViewing = () => {
+        const live = get()
+        return (!activeRunnerId || (live.activeRunnerId === activeRunnerId &&
+          live.runners.find(r => (r.runId ?? r.id) === activeRunnerId)?.generation === generation)) &&
+          (!live.session || !session || (live.session.sessionId === session.sessionId && live.session.sessionFile === session.sessionFile)) &&
+          !live.peekedPath && !live.peekedSessionId
       }
-      return api.getMessages()
+      return receivedFull(session) ? [] : api.getMessages()
     }))
     const statsTask = timedBoot('getStats', api.getStats().catch(() => null))
     const todosTask = timedBoot('todos', api.refreshTodos().catch(() => [] as SessionTodo[]))
@@ -721,16 +735,16 @@ export const useStore = create<Store>((rawSet, get) => {
       set({ bootstrapError: error instanceof Error ? error.message : String(error) })
       settleBoot()
       return
-    } finally {
-      if (bootPushes === pushed) bootPushes = null
     }
 
     performance.mark('yan:bootstrap-fetched')
+    const current = stillViewing() && bootPushes === pushed
+    if (!current || receivedFull(session)) messages = []
     const fetchedIds = new Set(messages.map((item) => item.id))
 
     set({
       bootstrapError: null,
-      session: pushed.state ? get().session : session ?? get().session,
+      session: !current || pushed.state ? get().session : session ?? get().session,
       messages: pushed.messages ? [...messages, ...get().messages.filter((item) => !fetchedIds.has(item.id))] : messages.length ? messages : get().messages
     })
     settleBoot()
