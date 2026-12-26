@@ -40,7 +40,7 @@ function normalize(path) {
 }
 
 function protectedRoots() {
-  const candidates = [join(homedir(), '.pi', 'agent')]
+  const candidates = [join(homedir(), '.pi', 'agent'), join(homedir(), '.inkstone'), join(homedir(), '.inkstone-release')]
   if (process.platform === 'win32') {
     const bases = new Set([join(homedir(), 'AppData', 'Roaming')])
     if (process.env.APPDATA?.trim()) bases.add(process.env.APPDATA.trim())
