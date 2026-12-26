@@ -256,10 +256,10 @@ export function PiModelsJsonEditor(): ReactElement {
                   <div className="pi-custom-row-sub font-mono">{p.baseUrl}</div>
                 </div>
                 <div className="pi-custom-row-actions">
-                  <Button variant="ghost" size="icon-sm" onClick={() => openEditor(draftFromProvider(p))} data-testid={`pi-models-edit-${p.id}`}>
+                  <Button variant="ghost" size="icon-sm" aria-label={en ? 'Edit provider' : '编辑 Provider'} onClick={() => openEditor(draftFromProvider(p))} data-testid={`pi-models-edit-${p.id}`}>
                     <Pencil className="size-3.5" />
                   </Button>
-                  <Button variant="ghost" size="icon-sm" onClick={() => void removeProvider(p.id)}>
+                  <Button variant="ghost" size="icon-sm" aria-label={en ? 'Remove provider' : '移除 Provider'} onClick={() => void removeProvider(p.id)}>
                     <Trash2 className="size-3.5" />
                   </Button>
                 </div>
@@ -338,7 +338,7 @@ export function PiModelsJsonEditor(): ReactElement {
                     <div key={i} className="pi-mcp-kv-row">
                       <Input size="sm" value={h.key} onValueChange={(v) => setDraft({ ...draft, headers: draft.headers.map((r, j) => (j === i ? { ...r, key: v } : r)) })} placeholder="X-Custom-Header" className="font-mono" />
                       <Input size="sm" value={h.value} onValueChange={(v) => setDraft({ ...draft, headers: draft.headers.map((r, j) => (j === i ? { ...r, value: v } : r)) })} placeholder="${HEADER_VALUE}" className="font-mono" />
-                      <Button type="button" variant="ghost" size="icon-sm" onClick={() => setDraft({ ...draft, headers: draft.headers.filter((_, j) => j !== i) })}>
+                      <Button type="button" variant="ghost" size="icon-sm" aria-label={en ? 'Remove header' : '移除请求头'} onClick={() => setDraft({ ...draft, headers: draft.headers.filter((_, j) => j !== i) })}>
                         <Trash2 className="size-3.5" />
                       </Button>
                     </div>

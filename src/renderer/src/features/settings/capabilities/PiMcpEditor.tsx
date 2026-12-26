@@ -733,7 +733,7 @@ function KvSection({
             placeholder={valuePlaceholder}
             className="font-mono"
           />
-          <Button type="button" variant="ghost" size="icon-sm" onClick={() => onChange(pairs.filter((_, i) => i !== idx))}>
+          <Button type="button" variant="ghost" size="icon-sm" aria-label={addLabel.startsWith('Add') ? 'Remove' : '移除'} onClick={() => onChange(pairs.filter((_, i) => i !== idx))}>
             <Trash2 className="size-3.5" />
           </Button>
         </div>
@@ -791,7 +791,7 @@ function ToolExposureSection({
               <option key={exp} value={exp}>{exp}</option>
             ))}
           </select>
-          <Button type="button" variant="ghost" size="icon-sm" onClick={() => onChange(rules.filter((_, i) => i !== idx))}>
+          <Button type="button" variant="ghost" size="icon-sm" aria-label={en ? 'Remove rule' : '移除规则'} onClick={() => onChange(rules.filter((_, i) => i !== idx))}>
             <Trash2 className="size-3.5" />
           </Button>
         </div>

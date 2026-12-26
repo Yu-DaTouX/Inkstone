@@ -65,7 +65,19 @@ export interface PiPackageAnalyzeInput {
   source: string
   manifest: Record<string, unknown> | null
   files: readonly PiPackageSourceFile[]
-  platform?: NodeJS.Platform
+  platform?: string
+}
+
+function defaultPlatform(): string | undefined {
+  const proc = (globalThis as { process?: { platform?: unknown } }).process
+  if (typeof proc?.platform === 'string' && proc.platform.length > 0) return proc.platform
+  if (typeof navigator !== 'undefined' && typeof navigator.userAgent === 'string') {
+    const ua = navigator.userAgent
+    if (/Windows/i.test(ua)) return 'win32'
+    if (/Macintosh|Mac OS/i.test(ua)) return 'darwin'
+    if (/Linux/i.test(ua)) return 'linux'
+  }
+  return undefined
 }
 
 const THEME_ONLY_NAME = /(?:^|[-_/])(themes?|colorscheme|colors?|palette|catppuccin|dracula|nord|tokyo-?night|gruvbox|solarized|monokai|kanagawa|everforest|rose-?pine)(?:$|[-_])/i
@@ -73,14 +85,14 @@ const THEME_ONLY_DESC = /\b(color\s*scheme|terminal\s+themes?|tui\s+themes?|pi\s
 const TUI_ONLY_DESC = /\b(tui\s+widget|terminal\s+overlay|custom\s+editor\s+component|status\s*bar\s+theme|footer\s+theme|powerline|tmux\s+status|vim\s+keybindings?|keybinding\s+mode)\b/i
 const FUNCTIONAL_HINT = /\b(tool|tools|skill|skills|mcp|prompt|prompts|agent|provider|model|browser|search|git|github|lsp|lint|test|review|plan|workflow|memory|fetch|sql|db|docker|k8s|translate|i18n|zh-?cn)\b/i
 
-export function assessPiPackageMeta(meta: PiPackageMetaInput, platform: NodeJS.Platform = process.platform): PiCompatReport {
+export function assessPiPackageMeta(meta: PiPackageMetaInput, platform: string | undefined = defaultPlatform()): PiCompatReport {
   const name = meta.name ?? ''
   const desc = meta.description ?? ''
   const keywords = (meta.keywords ?? []).map((item) => item.toLowerCase())
   const combined = `${name} ${desc} ${keywords.join(' ')}`
   const issues: PiCompatIssue[] = []
 
-  if (Array.isArray(meta.os) && meta.os.length > 0) {
+  if (platform && Array.isArray(meta.os) && meta.os.length > 0) {
     const allowed = meta.os.filter((item) => !item.startsWith('!'))
     const denied = meta.os.filter((item) => item.startsWith('!')).map((item) => item.slice(1))
     const unsupported = denied.includes(platform) || (allowed.length > 0 && !allowed.includes(platform))
@@ -185,7 +197,7 @@ const COMPAT_CAPABILITY_CHECKS: ReadonlyArray<{ re: RegExp; name: string }> = [
 ]
 
 export function analyzePiPackageCompat(input: PiPackageAnalyzeInput): PiCompatReport {
-  const platform = input.platform ?? process.platform
+  const platform = input.platform ?? defaultPlatform()
   const manifest = input.manifest
   const issues: PiCompatIssue[] = []
   const supported = new Set<string>()
@@ -208,7 +220,7 @@ export function analyzePiPackageCompat(input: PiPackageAnalyzeInput): PiCompatRe
   }
 
   const osField = STRING_ARRAY(manifest.os)
-  if (osField.length > 0) {
+  if (platform && osField.length > 0) {
     const allowed = osField.filter((item) => !item.startsWith('!'))
     const denied = osField.filter((item) => item.startsWith('!')).map((item) => item.slice(1))
     if (denied.includes(platform) || (allowed.length > 0 && !allowed.includes(platform))) {

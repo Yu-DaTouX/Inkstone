@@ -178,7 +178,7 @@ export function AgentProfilesPanel(): ReactElement {
                     <Sparkles className="size-3" /> {en ? 'Apply' : '套用'}
                   </Button>
                   {!profile.builtin ? (
-                    <Button variant="ghost" size="icon-sm" disabled={!!busyId} onClick={() => void removeProfile(profile.id)}>
+                    <Button variant="ghost" size="icon-sm" aria-label={en ? 'Delete profile' : '删除预设'} disabled={!!busyId} onClick={() => void removeProfile(profile.id)}>
                       <Trash2 className="size-3.5" />
                     </Button>
                   ) : null}

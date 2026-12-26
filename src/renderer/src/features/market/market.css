@@ -113,7 +113,7 @@
     transition:
       background var(--dur-1) var(--ease-linear),
       color var(--dur-1) var(--ease-linear),
-      transform 120ms ease;
+      transform var(--dur-1) var(--ease-linear);
   }
 
   .market-pill:hover {
@@ -265,7 +265,7 @@
     border-radius: var(--r-md);
     cursor: pointer;
     text-align: left;
-    animation: market-row-enter 200ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    animation: market-row-enter var(--dur-2) var(--ease-linear) backwards;
     animation-delay: var(--market-stagger, 0ms);
     transition: background var(--dur-1) var(--ease-linear);
   }
@@ -409,11 +409,11 @@
   .market-brand-icon {
     width: 38px;
     height: 38px;
-    border-radius: 10px;
+    border-radius: var(--r-md);
     font-size: 14px;
     flex-shrink: 0;
     margin-top: 2px;
-    transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: transform var(--dur-2) var(--ease-linear);
   }
 
   .market-brand-icon > img {
@@ -424,13 +424,13 @@
 
   .market-brand-icon[data-loaded='true'] {
     background: #FFFFFF;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16), inset 0 0 0 1px rgba(0, 0, 0, 0.06);
+    box-shadow: var(--shadow-card);
   }
 
   .market-brand-icon--lg {
     width: 52px;
     height: 52px;
-    border-radius: 13px;
+    border-radius: var(--r-lg);
     font-size: 18px;
     margin-top: 0;
   }
@@ -541,7 +541,7 @@
     display: flex;
     flex-direction: column;
     gap: 24px;
-    animation: market-detail-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: market-detail-in var(--dur-2) var(--ease-linear) both;
   }
 
   .market-back-btn {
@@ -681,7 +681,7 @@
     gap: 14px;
     padding: 16px;
     border: var(--hair, 1px) solid var(--line);
-    border-radius: 12px;
+    border-radius: var(--r-lg);
     background: var(--surface);
   }
 
@@ -729,7 +729,7 @@
   .market-connector-id .market-brand-icon {
     width: 26px;
     height: 26px;
-    border-radius: 6px;
+    border-radius: var(--r-sm);
     margin-top: 0;
   }
 
@@ -828,7 +828,7 @@
     gap: 12px;
     padding: 11px 14px;
     border: var(--hair, 1px) solid var(--line);
-    border-radius: 10px;
+    border-radius: var(--r-md);
     background: var(--surface);
     color: var(--fg);
     font-size: 13px;
@@ -846,7 +846,7 @@
   .market-example-arrow {
     color: var(--fg3);
     flex-shrink: 0;
-    transition: transform 140ms ease, color 140ms ease;
+    transition: transform var(--dur-2) var(--ease-linear), color var(--dur-2) var(--ease-linear);
   }
 
   .market-example-btn:hover .market-example-arrow {
@@ -996,7 +996,7 @@
     gap: var(--s-12);
     padding: var(--s-16);
     border: var(--hair, 1px) solid var(--line);
-    border-radius: 12px;
+    border-radius: var(--r-lg);
     background: var(--surface);
   }
 
@@ -1045,7 +1045,7 @@
     color: var(--fg3);
     font-size: 13px;
     border: var(--hair, 1px) dashed var(--line);
-    border-radius: 12px;
+    border-radius: var(--r-lg);
   }
 
   .market-auto-more {
@@ -1066,11 +1066,11 @@
   .market-skeleton-avatar {
     width: 38px;
     height: 38px;
-    border-radius: 10px;
+    border-radius: var(--r-md);
     flex-shrink: 0;
     background: linear-gradient(90deg, var(--muted) 25%, var(--hover) 50%, var(--muted) 75%);
     background-size: 200% 100%;
-    animation: market-shimmer 1.3s ease-in-out infinite;
+    animation: market-shimmer 1.3s var(--ease-linear) infinite;
   }
 
   .market-skeleton-body {
@@ -1084,7 +1084,7 @@
     border-radius: var(--r-sm);
     background: linear-gradient(90deg, var(--muted) 25%, var(--hover) 50%, var(--muted) 75%);
     background-size: 200% 100%;
-    animation: market-shimmer 1.3s ease-in-out infinite;
+    animation: market-shimmer 1.3s var(--ease-linear) infinite;
   }
 
   @keyframes market-row-enter {
