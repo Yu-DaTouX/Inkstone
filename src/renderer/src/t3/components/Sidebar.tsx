@@ -172,7 +172,7 @@ export interface SidebarThreadListProps {
   undoNotice?: ReactNode
   emptyState?: ReactNode
   onMoveOutside?: (point: { x: number; y: number }, threadKey: string) => boolean
-  onDropOutside?: (point: { x: number; y: number }, threadKey: string) => boolean
+  onDropOutside?: (point: { x: number; y: number }, threadKey: string) => boolean | 'archive'
   onDragFinish?: () => void
   className?: string
 }
@@ -198,13 +198,16 @@ export function SidebarThreadList(props: SidebarThreadListProps) {
     const row = document.querySelector<HTMLElement>(`[data-sidebar-row="${CSS.escape(String(id))}"]`)
     return row?.getAttribute('aria-label') ?? ''
   }
+  const archiveDropRef = useRef(false)
   const announcements = {
     onDragStart: ({ active }: { active: { id: string | number } }) => t('sidebar.t3.dnd.picked', { name: dragLabel(active.id) }),
     onDragOver: ({ active, over }: { active: { id: string | number }; over: { id: string | number } | null }) =>
       over === null ? t('sidebar.t3.dnd.left', { name: dragLabel(active.id) }) : t('sidebar.t3.dnd.moved', { name: dragLabel(active.id), target: dropName(over.id) }),
     onDragEnd: ({ active, over }: { active: { id: string | number }; over: { id: string | number } | null }) =>
       over === null ? t('sidebar.t3.dnd.cancelled', { name: dragLabel(active.id) }) : t('sidebar.t3.dnd.dropped', { name: dragLabel(active.id), target: dropName(over.id) }),
-    onDragCancel: ({ active }: { active: { id: string | number } }) => t('sidebar.t3.dnd.cancelled', { name: dragLabel(active.id) })
+    onDragCancel: ({ active }: { active: { id: string | number } }) => archiveDropRef.current
+      ? t('sidebar.t3.dnd.dropped', { name: dragLabel(active.id), target: labels.settled })
+      : t('sidebar.t3.dnd.cancelled', { name: dragLabel(active.id) })
   }
   const flatLayout = props.projectFolders === null
   const hasProjectFolders = props.projectFolders !== null && props.projectFolders.length > 0
@@ -368,7 +371,12 @@ export function SidebarThreadList(props: SidebarThreadListProps) {
       setDragOutside(outside)
       return outside
     },
-    onDrop: (point: { x: number; y: number }) => draggedKeyRef.current !== null && props.onDropOutside?.(point, draggedKeyRef.current) === true
+    onDrop: (point: { x: number; y: number }) => {
+      const result = draggedKeyRef.current !== null && props.onDropOutside?.(point, draggedKeyRef.current)
+      // 外部放置需要取消列表内部排序，但归档仍是有效放置。
+      archiveDropRef.current = result === 'archive'
+      return result === true || result === 'archive'
+    }
   }
   const dndSensors = useSensors(useSensor(SidebarPointerSensor, pointerSensorOptions))
 
@@ -376,6 +384,7 @@ export function SidebarThreadList(props: SidebarThreadListProps) {
     const activeKey = String(event.active.id)
     const activeSection = sectionByThreadKeyRef.current.get(activeKey)
     if (activeSection === undefined) return
+    archiveDropRef.current = false
     draggedKeyRef.current = activeKey
     setSessionRowDragging(true)
     listMotionRef.current?.suspend()

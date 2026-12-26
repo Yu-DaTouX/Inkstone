@@ -731,7 +731,7 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
                 return outside
               }}
               onDropOutside={({ x, y }, threadKey) => {
-                if (archiveDropUnder(x, y)) return archiveByKey(threadKey)
+                if (archiveDropUnder(x, y)) return archiveByKey(threadKey) ? 'archive' : false
                 const edge = sidebarEdge()
                 const outside = edge > 0 && x > edge
                 const target = quoteTargetUnder(x, y)
