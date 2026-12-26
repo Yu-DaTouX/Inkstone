@@ -1,4 +1,4 @@
-const RESERVED_NAMES = /^(con|prn|aux|nul|com\d|lpt\d)$/i
+const RESERVED_NAMES = /^(con|prn|aux|nul|(?:com|lpt)[\d¹²³]) *(?:\.|$)/i
 
 export function sanitizeWorkFolderName(value: unknown): string {
   if (typeof value !== 'string') return ''
