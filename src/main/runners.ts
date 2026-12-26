@@ -388,7 +388,7 @@ export class RunnerRegistry {
     for (const runner of this.runners.values()) {
       if (runner.agent.pendingUiRequests().some((item) => item.id === res.id)) return await runner.agent.respondUiResult(res, by ?? 'desktop')
     }
-    return await this.active()?.respondUiResult(res, by ?? 'desktop')
+    return { ok: false, code: 'not_pending' }
   }
 
   startHostUiTimer(id: string): { ok: boolean; timeout?: number; deadline?: number; error?: string } {

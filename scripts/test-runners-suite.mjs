@@ -52,6 +52,17 @@ await runSuite(import.meta.url, async (ok, compile) => {
     return { registry, agents, controls, holdNextStart: (g) => { nextStartGate = g } }
   }
 
+  {
+    const { registry, agents } = harness()
+    await registry.select({ cwd: 'C:/A', sessionFile: 'C:/A/a.jsonl' })
+    const writes = []
+    agents[0].pendingUiRequests = () => []
+    agents[0].respondUiResult = async response => { writes.push(response); return { ok: true } }
+    const answer = await registry.respondUiResult({ id: 'expired-from-B', value: 'late' })
+    ok(!answer?.ok && !writes.length, '找不到原问题时不向当前实例投递迟到答复')
+    await registry.stopAll()
+  }
+
   const settled = async (promise, ms = 30) => {
     let done = false
     void promise.then(() => { done = true }, () => { done = true })
