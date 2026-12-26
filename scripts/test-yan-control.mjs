@@ -22,6 +22,11 @@ await runSuite(import.meta.url, async (ok) => {
     catch (error) { console.log(error.message) }
   `
   const run = (...args) => spawnSync(process.execPath, ['--input-type=module', '-e', fixture, ...args], { encoding: 'utf8', timeout: 3000 })
+  const input = (...args) => JSON.parse(run(...args).stdout.split('\n')[0])
+  assert.equal(input('type', 'text=a=b==').text, 'a=b==')
+  const click = input('click', 'x=1', 'y=2.5')
+  assert.deepEqual([click.x, click.y], [1, 2.5])
+  for (const x of ['', ' ', 'NaN', 'Infinity']) ok(run('click', 'x=' + x, 'y=1').stdout.includes('有限'), '无效坐标不执行点击')
   const failure = run('status')
   assert.equal(failure.status, 0, failure.stderr)
   ok(failure.stdout.includes('fixture-launch-failed'), '启动异步错误返回调用者，不导致控制桥进程崩溃')

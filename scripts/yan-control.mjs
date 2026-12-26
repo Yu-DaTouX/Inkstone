@@ -230,7 +230,14 @@ const command = process.argv[2]
 if (command === '--server') {
   await runServer()
 } else if (command) {
-  const { payload } = parseCommand({ action: command, ...Object.fromEntries(process.argv.slice(3).map((arg) => arg.split('='))) })
+  const args = Object.fromEntries(process.argv.slice(3).map((arg) => {
+    const split = arg.indexOf('=')
+    if (split < 1) throw new Error('参数格式应为 key=value')
+    const key = arg.slice(0, split)
+    const value = arg.slice(split + 1)
+    return [key, command === 'click' && (key === 'x' || key === 'y') && value.trim() ? Number(value) : value]
+  }))
+  const { payload } = parseCommand({ ...args, action: command })
   console.log(JSON.stringify(await invoke(command, payload), null, 2))
 } else {
   console.error('用法：node scripts/yan-control.mjs --server | status | focus | key')
