@@ -731,10 +731,10 @@ export class RunnerRegistry {
         res = target.sessionFile
           ? await idle.agent.switchSession(target.sessionFile)
           : await idle.agent.newSession()
+        if (res.ok && !target.sessionFile && this.opts.prepareNewSession) res = await this.opts.prepareNewSession(idle.agent)
       } catch (error) {
         res = { ok: false, error: error instanceof Error ? error.message : String(error) }
       }
-      if (res.ok && !target.sessionFile && this.opts.prepareNewSession) res = await this.opts.prepareNewSession(idle.agent)
       if (this.disposed || this.runners.get(idle.id) !== idle) {
         return { ok: false, error: pick('运行实例在切换会话过程中被停止', 'Runtime was stopped while switching sessions') }
       }
@@ -749,8 +749,13 @@ export class RunnerRegistry {
             console.warn('[runners] 回滚到原会话失败，请重新选择会话', error)
           }
         }
-        if ((oldQueue.steering.length || oldQueue.followUp.length) && typeof idle.agent.restoreQueueSnapshot === 'function') {
-          try { await idle.agent.restoreQueueSnapshot(oldQueue) } catch { }
+        if (restored && (oldQueue.steering.length || oldQueue.followUp.length) && typeof idle.agent.restoreQueueSnapshot === 'function') {
+          try {
+            const queued = await idle.agent.restoreQueueSnapshot(oldQueue)
+            if (!queued.ok) res.error = queued.error ?? pick('未能恢复原会话的排队消息', 'Could not restore the original session queue')
+          } catch (error) {
+            res.error = error instanceof Error ? error.message : String(error)
+          }
         }
         idle.projectId = oldProjectId
         if (!restored) {

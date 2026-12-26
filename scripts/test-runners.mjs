@@ -473,6 +473,31 @@ export function runRunnerTests(ok, RunnerRegistry) {
         }
       }
 
+      for (const mode of ['rollback', 'throw', 'queue']) {
+        const { reg, agents } = make()
+        const cwd = 'C:/recover', sessionFile = cwd + '/A.jsonl'
+        const first = await reg.select({ cwd, projectId: 'a', sessionFile })
+        const agent = agents[0]
+        const reuse = reg.reuseIdle.bind(reg)
+        reg.reuseIdle = (idle, target) => {
+          if (mode !== 'throw') agent.queue = { steering: ['A only'], followUp: [] }
+          return reuse(idle, target)
+        }
+        const switchBack = agent.switchSession.bind(agent)
+        agent.switchSession = path => mode === 'rollback' ? Promise.resolve({ ok: false, error: 'rollback failed' }) : switchBack(path)
+        if (mode === 'queue') agent.restoreResult = { ok: false, error: 'queue refused' }
+        reg.opts.prepareNewSession = async () => {
+          if (mode === 'throw') throw new Error('prepare rejected')
+          return { ok: false, error: 'prepare failed' }
+        }
+        const result = await reg.select({ cwd, projectId: 'b' })
+        ok(!result.ok, mode + '：准备问题明确返回失败')
+        if (mode === 'rollback') ok(!agent.calls.restoredQueues.length && !reg.size, '不能向未核实的会话恢复 A 的队列')
+        if (mode === 'throw') ok(agent.state.sessionFile === sessionFile && reg.runtimeOf(first.id)?.projectId === 'a', '准备抛错也回滚到原会话及项目')
+        if (mode === 'queue') ok(result.error?.includes('queue refused'), '队列未恢复必须明确报告')
+        await reg.stopAll()
+      }
+
       {
         const { reg, agents } = make()
         const first = await reg.select({ cwd: 'C:/epoch', sessionFile: 'C:/epoch/A.jsonl' })
