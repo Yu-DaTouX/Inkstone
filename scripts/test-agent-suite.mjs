@@ -327,6 +327,30 @@ await runSuite(import.meta.url, async (ok, _compile, { tempDir, withEnv, compile
       ok(c5.releases.length === 0 && armed(c5.ctl), '尚未运行保留宽限释放'); disarm(c5.ctl)
     }
 
+    {
+      const { ctl } = makeCtl()
+      ctl.refreshState = ctl.refreshStats = ctl.attachLiveEntryIds = async () => {}
+      const entered = deferred(), release = deferred()
+      ctl.readHistoryOf = async () => {
+        entered.release()
+        await release.promise
+        return { messages: [{ id: 'stale', role: 'user', text: '旧历史' }] }
+      }
+      const loading = ctl.hydrate({ sessionId: 's', sessionFile: file })
+      await entered.promise
+      ctl.handleEvent({ type: 'agent_start' })
+      const message = { role: 'assistant', content: [{ type: 'text', text: '实时末条' }], timestamp: Date.now(), stopReason: 'stop' }
+      ctl.handleEvent({ type: 'message_start', message })
+      ctl.handleEvent({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: '实时末条' } })
+      ctl.handleEvent({ type: 'message_end', message })
+      ctl.handleEvent({ type: 'agent_end', willRetry: false })
+      ctl.handleEvent({ type: 'agent_settled' })
+      assert.equal(ctl.messages.at(-1)?.text, '实时末条')
+      release.release()
+      await loading
+      assert.equal(ctl.messages.at(-1)?.text, '实时末条', '回合已结束也不能把读取前的旧历史盖到实时消息上')
+      assert.equal(ctl.hydrateDeferred, null)
+    }
     // 3. agent-hydrate-live (live event deferral + sessionSpeed fastMode env sync)
     {
       const { ctl } = makeCtl()

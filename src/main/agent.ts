@@ -1413,8 +1413,8 @@ export class AgentController extends EventEmitter {
     const scopeBefore = { sessionId: this.state?.sessionId, sessionFile: this.state?.sessionFile }
     const editsBefore = this.liveItemEdits
     const supersededByLive = (): boolean => {
-      if (!this.agentRunning || this.liveItemEdits === editsBefore) return false
-      this.hydrateDeferred = { sessionId: this.state?.sessionId, sessionFile: this.state?.sessionFile }
+      if (this.liveItemEdits === editsBefore) return false
+      if (this.agentRunning) this.hydrateDeferred = { sessionId: this.state?.sessionId, sessionFile: this.state?.sessionFile }
       return true
     }
     const matches = (sessionId: string | undefined, sessionFile: string | undefined): boolean => {
