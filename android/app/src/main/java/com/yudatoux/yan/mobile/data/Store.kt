@@ -16,6 +16,8 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+internal fun readPairings(read: () -> List<Connection>): List<Connection>? = try { read() } catch (_: Exception) { null }
+
 /** 配对记录里有设备令牌和私钥：用系统 Keystore 里导不出来的密钥加密后落盘。其余偏好明文存 */
 class Store(context: Context) {
     private val file = File(context.filesDir, "connections.bin")
@@ -36,13 +38,13 @@ class Store(context: Context) {
         }
     }
 
-    fun loadConnections(): List<Connection> = runCatching {
-        if (!file.exists()) return emptyList()
+    fun loadConnections(): List<Connection>? = readPairings {
+        if (!file.exists()) return@readPairings emptyList()
         val raw = file.readBytes()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, raw, 0, IV))
         AppJson.decodeFromString<List<Connection>>(cipher.doFinal(raw, IV, raw.size - IV).decodeToString())
-    }.getOrDefault(emptyList())
+    }
 
     fun saveConnections(list: List<Connection>) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")

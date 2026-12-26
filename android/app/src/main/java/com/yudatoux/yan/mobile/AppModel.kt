@@ -99,9 +99,16 @@ class AppModel(private val app: Application) {
 
     fun projectName(s: SessionItem?): String = s?.projectId?.let { id -> projects.find { it.id == id }?.name?.ifBlank { null } } ?: s?.cwdName.orEmpty()
 
+    private var pairingsLoaded = false
+
     fun boot() {
         scope.launch {
-            connections = withContext(Dispatchers.IO) { store.loadConnections() }
+            connections = withContext(Dispatchers.IO) { store.loadConnections() } ?: run {
+                booting = false
+                KeepAliveService.sync(app, this@AppModel)
+                return@launch
+            }
+            pairingsLoaded = true
             if (LegacyPairing.needed(app, store)) {
                 val found = LegacyPairing.read(app)
                 // 读超时（found == null）下次启动再试
@@ -184,6 +191,7 @@ class AppModel(private val app: Application) {
     }
 
     suspend fun finishPairing(target: Pairing, name: String) {
+        check(pairingsLoaded) { "无法读取已有配对，请重启后重试" }
         val made = pair(target, name)
         val next = listOf(made) + connections.filter { it.id != made.id && it.relay.hostKey != made.relay.hostKey }
         withContext(Dispatchers.IO) { store.saveConnections(next) }

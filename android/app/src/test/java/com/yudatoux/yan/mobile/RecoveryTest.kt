@@ -5,6 +5,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RecoveryTest {
+    @Test fun `配对读取失败不能当成首次启动`() {
+        assertNull(com.yudatoux.yan.mobile.data.readPairings { throw java.io.IOException("fixture") })
+        assertNull(com.yudatoux.yan.mobile.data.readPairings { throw IllegalArgumentException("fixture") })
+        assertEquals(emptyList<Connection>(), com.yudatoux.yan.mobile.data.readPairings { emptyList() })
+    }
+
     @Test fun `旧配对读坏不得当作空记录推进清理`() {
         val migration = com.yudatoux.yan.mobile.data.LegacyPairing
         assertNull(migration.decode("""["[{}]",null,null]"""))
