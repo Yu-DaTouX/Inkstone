@@ -1052,12 +1052,14 @@ export class SubagentController {
         return { ok: false, error: pick('请先审阅并合并或明确放弃该子 Agent的改动', 'Review and merge or discard this subagent\'s changes first') }
       }
       if (typeof snapshot.dismissedAt === 'number' && Number.isFinite(snapshot.dismissedAt)) return { ok: true }
+      const activation = run?.activation
       const next = { ...snapshot, dismissedAt: Date.now() }
       await this.history.save(next, run?.workspace.rootCwd ?? entry?.rootCwd ?? snapshot.cwd, {
         ...(run ? { limits: { totalMs: run.totalMs, stallTimeoutMs: run.idleMs, graceMs: run.graceMs } } : {}),
         patchPath: snapshot.diff?.patchPath
       })
-      if (run && this.runs.get(id) === run) {
+      if (this.runs.get(id) !== run || run?.activation !== activation) return { ok: true }
+      if (run) {
         run.dismissedAt = next.dismissedAt
         this.emit(run)
       } else {

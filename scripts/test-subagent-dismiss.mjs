@@ -84,6 +84,25 @@ try {
   const restoredFull = await reload.getFull(run.id)
   ok(restored?.error === originalError && JSON.stringify(restoredFull?.transcript) === originalTranscript, 'restart retains evidence')
 
+  const late = await fail('late')
+  const session = join(archive, 'sessions', late.id)
+  await mkdir(session, { recursive: true })
+  await writeFile(join(session, 'a.jsonl'), '{}\n')
+  const entered = Promise.withResolvers(), release = Promise.withResolvers()
+  const save = ctrl.history.save.bind(ctrl.history)
+  ctrl.history.save = async (...args) => {
+    ctrl.history.save = save
+    await save(...args)
+    entered.resolve()
+    await release.promise
+  }
+  const old = ctrl.dismiss(late.id)
+  await entered.promise
+  const resumed = await ctrl.send(late.id, 'new', 'steer', { from: 'user' })
+  assert.ok(resumed.ok, resumed.error)
+  release.resolve()
+  await old
+  ok(!ctrl.get(late.id).dismissedAt, '旧失败的处理标记不能写回新一轮')
   const pending = await fail('pending review fixture')
   pending.review = 'pending'
   ok(!(await ctrl.dismiss(pending.id)).ok && !ctrl.get(pending.id).dismissedAt, 'pending review cannot bypass discard or merge')
