@@ -137,7 +137,7 @@ export function skillFilesLayout(
   const stray = listed.find((file) => prefix && !file.path.startsWith(prefix))
   if (stray) throw new AcquiredSkillError('multiple-skills', `一个候选只能接入一个技能；这个候选还声明了 ${stray.path}`)
   const files = listed.map((file) => ({
-    path: file.path.slice(prefix.length),
+    path: file === skillMd ? 'SKILL.md' : file.path.slice(prefix.length),
     content: typeof file.content === 'string' ? new TextEncoder().encode(file.content) : file.content
   }))
   return { files, dirName: prefix.split('/').filter(Boolean).at(-1) }
