@@ -478,7 +478,14 @@ export function runRunnerTests(ok, RunnerRegistry) {
         const first = await reg.select({ cwd: 'C:/epoch', sessionFile: 'C:/epoch/A.jsonl' })
         const agent = agents[0]
         const before = reg.runtimeOf(first.id)
-        agent.queue = { steering: ['旧队列一'], followUp: ['旧队列二'] }
+        // 筛选前已有队列不再允许复用；这里模拟筛选之后、切换快照之前的迟到队列。
+        const reuse = reg.reuseIdle.bind(reg)
+        const lateQueue = { steering: ['旧队列一'], followUp: ['旧队列二'] }
+        reg.reuseIdle = (idle, target) => {
+          reg.reuseIdle = reuse
+          agent.queue = structuredClone(lateQueue)
+          return reuse(idle, target)
+        }
         ok(before?.generation === first.generation, '前置：初始代次与注册表一致')
         const switchingSeen = []
         agent.switchSession = async (p) => {
@@ -509,6 +516,8 @@ export function runRunnerTests(ok, RunnerRegistry) {
         ok(changes >= 1, '失败也要通知宿主用新代次重发权威快照')
         const hit = await reg.select({ cwd: 'C:/epoch', sessionFile: 'C:/epoch/A.jsonl' })
         ok(hit.ok && hit.id === first.id, '失败后原会话仍可命中，选择队列可继续使用', JSON.stringify(hit))
+        ok(JSON.stringify(agent.queue) === JSON.stringify(lateQueue), '两条迟到消息恢复到 A，顺序及种类不变')
+        agent.queue = { steering: [], followUp: [] }
         switchingAtChange.length = 0
         const moved = await reg.select({ cwd: 'C:/epoch', sessionFile: 'C:/epoch/C.jsonl' })
         ok(moved.ok && moved.via === 'reuse' && switchingAtChange[0] === true && switchingAtChange.at(-1) === false && rolledBack.length === 1,

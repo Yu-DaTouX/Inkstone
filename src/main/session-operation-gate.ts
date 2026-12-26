@@ -87,6 +87,11 @@ export class SessionOperationGate {
     this.holds.clear()
   }
 
+  hasInFlight(): boolean {
+    // 未确认的分叉只阻止继续发送，仍需允许显式切换来重新确认身份。
+    return [...this.holds.values()].some(hold => !hold.unknown || hold.op !== 'fork')
+  }
+
   busy(): SessionOperation[] {
     return [...new Set([...this.holds.values()].map((hold) => hold.op))]
   }

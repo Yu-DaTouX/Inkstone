@@ -3569,6 +3569,10 @@ export class AgentController extends EventEmitter {
     })
   }
 
+  hasSessionOperationInFlight(): boolean {
+    return this.operations.hasInFlight()
+  }
+
   needsQueueSaveCheck(): boolean {
     return this.queue.needsSaveCheck()
   }
