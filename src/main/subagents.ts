@@ -1784,7 +1784,7 @@ export class SubagentController {
         ...(rebased ? { review: 'pending', savedOutputsPath: undefined, outputsOverflow: undefined, pendingOutputs: undefined } : {}),
         fastMode: fastModeFromEnv(protocolEnv.PI_PROVIDER_FAST_MODE),
         model: nextModel, thinkingLevel: nextThinking, mcp: ctx.mcp && !snapshot.fork ? true : undefined,
-        rpc, activation, status: 'starting', settled: false, resumed: true, activeSince: now, activeMs: priorActiveMs, lastProgressAt: now, followUp: text, quotaWait: undefined, queued: undefined,
+        rpc, activation, status: 'starting', settled: false, awaitingBackground: false, resumed: true, activeSince: now, activeMs: priorActiveMs, lastProgressAt: now, followUp: text, quotaWait: undefined, queued: undefined,
         latestActivity: pick('正在续接…', 'Resuming…'), stderrTail: [], runningTools: new Set<string>(),
         contextRevision: (run.contextRevision ?? 0) + 1, diff: undefined, resultPath: undefined,
         ...(workspace.isolation === 'worktree' && (snapshot.worktreeNeedsReview || subagentEndedAbnormally(snapshot)) ? { worktreeNeedsReview: true, review: 'none' } : {}),
@@ -1884,6 +1884,7 @@ export class SubagentController {
     const endReason: SubagentEndReason = interrupted ? 'interrupted' : 'stopped'
     run.quotaRecovery = undefined
     run.status = 'cancelled'
+    run.awaitingBackground = false
     run.endReason = endReason
     run.error = undefined
     const settling = (async () => {
@@ -2385,10 +2386,11 @@ export class SubagentController {
 
   private backgroundIdle(id: string): void {
     const run = this.runs.get(id)
-    if (!run?.awaitingBackground) return
+    if (!run?.awaitingBackground || run.status !== 'running') return
+    const current = this.activeRunGuard(run)
     const since = run.lastProgressAt
     setTimeout(() => {
-      if (this.runs.get(id) !== run || !run.awaitingBackground || run.settled || run.lastProgressAt !== since) return
+      if (!current() || !run.awaitingBackground || run.lastProgressAt !== since) return
       run.awaitingBackground = false
       this.settle(run)
     }, BACKGROUND_NOTICE_GRACE_MS).unref?.()

@@ -76,6 +76,27 @@ await runSuite(import.meta.url, async (ok, compile) => {
     rpc.emit('event', { type: 'agent_settled' })
     ok(await waitFor(() => finished === 1), '后台命令结束、子代理再次停下后正常收口')
     ok(ctrl.get(id).status === 'done' && rpc.closed, '收口为完成并关闭子进程', ctrl.get(id).status)
+
+    const another = await ctrl.start('后台等待时停止', undefined, 'shared-cwd')
+    const other = rpcs.at(-1), key = another.run.id
+    other.background = true
+    other.emit('event', reply('等后台'))
+    other.emit('event', { type: 'agent_settled' })
+    const run = ctrl.runs.get(key)
+    ok(run.awaitingBackground, '停止前确实处于等待后台状态')
+    other.background = false
+    const original = globalThis.setTimeout
+    let fire
+    try {
+      globalThis.setTimeout = callback => { fire = callback; return { unref() {} } }
+      ctrl.backgroundIdle(key)
+    } finally {
+      globalThis.setTimeout = original
+    }
+    await ctrl.stop(key)
+    const settling = run.settling
+    fire()
+    ok(run.settling === settling && !run.awaitingBackground, '迟到的后台空闲定时器不得二次收尾已停止任务')
   } finally {
     await ctrl.stopAll()
     await rm(archive, { recursive: true, force: true })
