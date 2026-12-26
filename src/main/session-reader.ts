@@ -43,9 +43,12 @@ function truncateDeep(v: unknown, depth = 0): { value: unknown; cut: number } {
 
   if (typeof v === 'string') {
     if (v.length > MAX_TEXT) {
-      const head = v.slice(0, MAX_TEXT)
+      const splitPair = (v.codePointAt(MAX_TEXT - 1) ?? 0) > 0xffff
+      const head = v.slice(0, splitPair ? MAX_TEXT - 1 : MAX_TEXT)
+      const originalBytes = Buffer.byteLength(v)
+      const shownBytes = Buffer.byteLength(head)
       return {
-        value: pick(`${head}\n\n[…已截断：原始 ${Math.round(v.length / 1024)}KB，只显示前 ${MAX_TEXT / 1024}KB]`, `${head}\n\n[…truncated: original ${Math.round(v.length / 1024)}KB, showing the first ${MAX_TEXT / 1024}KB]`),
+        value: pick(`${head}\n\n[…已截断：原始 ${originalBytes} 字节，只显示前 ${shownBytes} 字节]`, `${head}\n\n[…truncated: original ${originalBytes} bytes, showing the first ${shownBytes} bytes]`),
         cut: 1
       }
     }

@@ -42,6 +42,7 @@ export const FIXTURES = {
   crlf: (head() + message('u', 'user', 'CRLF')).replaceAll('\n', '\r\n'),
   truncated: head() + message('u', 'user', '完整') + '{"type":"message","message":',
   utf8: head() + message('u', 'user', 'x'.repeat(65400) + '中文🙂'.repeat(1000)),
+  splitPair: head() + message('u', 'user', '中'.repeat(65535) + '🙂end'),
   images:
     head() +
     message('u', 'user', [{ type: 'text', text: '图' }, { type: 'image', mimeType: 'image/png', data: 'A'.repeat(70000) }]) +
@@ -104,6 +105,10 @@ export async function runSessionReadEquivalenceTests(ok = (value, label) => asse
     ok(/已截断/.test(utf8.messages[0].text), '超长文本带可见截断标记')
     ok(!utf8.messages[0].text.includes('\uFFFD'), '跨块 UTF-8 不产生替换字符')
     ok(utf8.bytes === Buffer.byteLength(FIXTURES.utf8), '多字节文件 bytes 用字节数（不是字符数）')
+
+    const split = (await read('splitPair')).messages[0].text
+    ok(split.isWellFormed(), '截断不能切开代理对')
+    ok(split.includes('196612 字节') && split.includes('196605 字节') && !split.includes('64KB'), '提示按中文实际 UTF-8 体积计算')
 
     const images = await read('images')
     ok(images.total === 3 && images.messages.length === 2, '图片夹具：3 条记录合成 2 条消息')
