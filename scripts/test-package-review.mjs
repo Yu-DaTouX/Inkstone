@@ -90,7 +90,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     let gate = { keep: false, note: '模型审查\uff1a有危险' }
     const reviewed = []
     let smoked = 0
-    packages.configurePackageContext({
+    const context = {
       bin: () => fakePi,
       agentDir: () => agentDir,
       hasRunningTask: () => false,
@@ -99,9 +99,15 @@ await runSuite(import.meta.url, async (ok, compile) => {
       isKnownProject: (cwd) => cwd === project,
       smoke: async () => { smoked += 1; return { ok: true, problems: [] } },
       review: async (dir, name) => { reviewed.push({ dir, name }); return gate }
-    })
+    }
+    packages.configurePackageContext(context)
     const pkgDir = join(agentDir, 'npm', 'node_modules', 'risky-pkg')
-    const undone = await packages.runPackageAction({ kind: 'install', source: 'npm:risky-pkg', cwd: project })
+    const installing = packages.runPackageAction({ kind: 'install', source: 'npm:risky-pkg', cwd: project })
+    packages.configurePackageContext({ ...context, review: async () => ({ keep: true }) })
+    const rejected = await packages.runPackageAction({ kind: 'install', source: '', cwd: project })
+    ok(!rejected.ok, '并发无效操作被拒绝')
+    const undone = await installing
+    packages.configurePackageContext(context)
     ok(reviewed.length === 1 && reviewed[0].dir === pkgDir, '设置页安装后\u3001加载试跑前先走内容审查')
     ok(!undone.ok && /撤销/.test(undone.error ?? '') && /有危险/.test(undone.detail ?? '') && smoked === 0, '选了不装\uff1a不跑试跑\uff0c撤销安装并附上审查结论', undone.error)
     ok(!existsSync(pkgDir), '撤销后包目录已删除')
