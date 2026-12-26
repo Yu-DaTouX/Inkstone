@@ -67,7 +67,7 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit, onKeepAlive: (Boolean) -
         val scroll = rememberScrollState()
         Column(Modifier.weight(1f).topFade(c.bg, { scroll.value.toFloat() }).verticalScroll(scroll).padding(horizontal = 14.dp).padding(bottom = 24.dp).windowInsetsPadding(bottomBar()), Arrangement.spacedBy(8.dp)) {
             Section("外观") { Segmented(listOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色"), model.theme, inset) { model.changeTheme(it) } }
-            Section("提醒", "开启后会有一条常驻通知，用来保持和电脑的加密连接；有任务在跑时显示进度。锁屏上不显示标题和内容。") {
+            Section("提醒", "开启后会有一条常驻通知，用来保持和电脑的加密连接；有任务在跑时显示进度。锁屏上是否显示标题和内容，跟随手机的通知设置。") {
                 ToggleRow("后台提醒", "审批、提问和任务完成时通知我", model.keepAlive == true) { onKeepAlive(it) }
                 if (model.keepAlive == true && !Notifier.allowed(context)) Row2("系统没有允许通知", "点按去系统设置里打开", Icons.Alert, danger = true) { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }
                 val promote = Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)

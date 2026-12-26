@@ -60,7 +60,7 @@ object Notifier {
         if (task.since != null) base.setWhen(task.since).setShowWhen(true).setUsesChronometer(true) else base.setShowWhen(false)
         // 状态栏上那几个字：有步数报步数，没有就让系统显示计时
         (if (task.asking) "等你处理" else if (task.total > 0) "${task.done}/${task.total}" else "运行中".takeIf { task.since == null })?.let(base::setShortCriticalText)
-        // 锁屏上不出现会话标题和步骤
+        // 手机设为锁屏隐藏内容时用这一版，不带会话标题和步骤
         val public = base.setContentTitle(if (task.asking) "有操作等你处理" else "任务运行中").build()
         base.setContentTitle(task.title).setContentText(if (task.more > 0) "$state · 另有 ${task.more} 个在跑" else state)
         if (task.total > 0) {
@@ -73,7 +73,7 @@ object Notifier {
     private fun post(context: Context, owner: String, tag: String, channel: String, title: String, text: String, session: String?) {
         if (!allowed(context)) return
         val base = NotificationCompat.Builder(context, channel).setSmallIcon(R.drawable.ic_notify).setContentTitle(title).setAutoCancel(true).setOnlyAlertOnce(true).setContentIntent(intent(context, owner, session))
-        // 锁屏上只说有事要处理；命令和问题的内容解锁后才显示
+        // 手机设为锁屏隐藏内容时用这一版，只说有事要处理
         val public: Notification = base.build()
         @Suppress("MissingPermission")
         NotificationManagerCompat.from(context).notify(tag, 1, base.setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text)).setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(public).build())
