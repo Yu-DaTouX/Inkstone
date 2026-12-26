@@ -2,6 +2,7 @@ import { pick } from '../shared/ui-lang'
 import { open, realpath, stat } from 'node:fs/promises'
 import type { BigIntStats } from 'node:fs'
 import { sameFile, sameVersion } from './session-file-version'
+import { beginLiteHandoff, clearLiteHandoff } from './session-entries-lite'
 import { StringDecoder } from 'node:string_decoder'
 import { deserialize, serialize } from 'node:v8'
 import { entryMessage } from './normalize'
@@ -298,6 +299,7 @@ const LARGE_READ_HANDOFF_MS = 5_000
 const LARGE_READ_HANDOFF_BYTES = 8 * 1024 * 1024
 
 export function clearSessionReaderCaches(): void {
+  clearLiteHandoff()
   for (const key of [...snapshots.keys()]) dropSnapshot(key)
   clearLargeReadHandoff()
   branchIndexes.clear()
@@ -394,6 +396,7 @@ export async function sessionSnapshotReusable(path: string): Promise<boolean> {
 }
 
 export function clearSessionReadCache(): void {
+  clearLiteHandoff()
   branchIndexes.clear()
   for (const key of snapshots.keys()) dropSnapshot(key)
   clearLargeReadHandoff()
@@ -595,6 +598,7 @@ async function readStable(path: string, opts?: ReadOptions): Promise<{ result: R
           lineBytes = 0
         }
       }
+      const lite = ttl && !fullText && !spans ? beginLiteHandoff(path, before, ttl) : undefined
       for (const span of spans ?? [{ start: 0, end: size }]) {
         lineStart = span.start
         let offset = span.start
@@ -603,6 +607,7 @@ async function readStable(path: string, opts?: ReadOptions): Promise<{ result: R
           if (!bytesRead) throw new Error('Session changed')
           offset += bytesRead
           const bytes = buffer.subarray(0, bytesRead)
+          lite?.append(bytes)
           let start = 0
           for (let end = bytes.indexOf(10); end >= 0; end = bytes.indexOf(10, start)) {
             lineEnd = offset - bytesRead + end
@@ -675,6 +680,7 @@ async function readStable(path: string, opts?: ReadOptions): Promise<{ result: R
         }
       }
       if (reread && (!sameVersion(after, await fh.stat({ bigint: true })) || !sameVersion(current, await stat(path, { bigint: true })))) continue
+      if (lite && sameVersion(before, after) && sameVersion(before, current)) lite.publish()
       return { version: before, result: { messages: projector.uiMessages(), total, truncated, bytes: size,
         ...(sessionId ? { sessionId } : {}), ...(sourceCwd ? { sourceCwd } : {}), ...(contextFrom ? { contextFrom } : {}), ...(compaction ? { compaction } : {}) } }
     } catch { if (attempt === 0) continue; return null }
