@@ -128,6 +128,18 @@ export class SessionChainStore {
     })
   }
 
+  async restore(chain: SessionChain): Promise<void> {
+    await this.enqueue(async () => {
+      await this.ready()
+      if (this.doc.chains.some((item) => item.chainId === chain.chainId) ||
+          chain.segments.some((segment) => this.chainOf(segment.sessionFile))) return
+      this.doc.chains = [...this.doc.chains, chain]
+      this.doc.updatedAt = this.now()
+      this.trim()
+      await this.persist()
+    })
+  }
+
   async forget(sessionFile: string): Promise<boolean> {
     return this.enqueue(async () => {
       await this.ready()

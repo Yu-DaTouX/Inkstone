@@ -42,9 +42,18 @@ export async function deleteSessionChain(host: SessionHost, path: string): Promi
       return { ok: false, error: pick('不能删除当前正在使用的会话', 'Cannot delete the session in use') }
     }
     for (const target of affected) await host.runners()?.stopBySessionFile(target)
+    // 撤销令牌逐段消费；删除事务本身回滚时链尚未移除。
+    let remaining = 0
+    const onRestore = chain ? async (): Promise<void> => {
+      if (!remaining) return
+      if (--remaining === 0) {
+        try { await host.sessionChains.restore(chain) }
+        catch (error) { remaining++; throw error }
+      }
+    } : undefined
     for (const target of targets) {
       try {
-        tokens.push(await deleteSession(target, host.ac()?.getState()?.sessionFile))
+        tokens.push(await deleteSession(target, host.ac()?.getState()?.sessionFile, onRestore))
       } catch (error) {
         // 旧链里早已不在磁盘上的段无可删，其余段照常删除
         if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT' || resolve(target) === resolve(path)) throw error
@@ -52,7 +61,7 @@ export async function deleteSessionChain(host: SessionHost, path: string): Promi
     }
     for (const target of targets) closeTerminalsForOwner(target)
     await closeBrowserForSessions(sessionIds)
-    await host.sessionChains.forget(path).catch(() => false)
+    if (await host.sessionChains.forget(path).catch(() => false)) remaining = tokens.length
     host.pushRunners()
     return { ok: true, undoToken: tokens.join('|') }
   } catch (e) {

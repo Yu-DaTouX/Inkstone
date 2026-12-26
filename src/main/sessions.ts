@@ -533,7 +533,7 @@ const TRASH_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 const TRASH_PRUNE_INTERVAL_MS = 60 * 60 * 1000
 const SKILLS_TRASH_NAME = /^(\d+)-[a-z0-9]+-\d+-skills-.+$/
 const DELETED_MAX_TOKENS = 50
-const deleted = new Map<string, Array<{ from: string; to: string }>>()
+const deleted = new Map<string, { entries: Array<{ from: string; to: string }>; onRestore?: () => Promise<void> }>()
 let trashPrunedAt = 0
 let sessionPurged: ((sessionId: string, fileName?: string) => Promise<void>) | null = null
 let systemTrash: ((path: string) => Promise<void>) | null = null
@@ -695,7 +695,7 @@ export async function sessionsToDelete(path: string): Promise<Array<{ path: stri
   return [{ path: target, ...(id ? { sessionId: id } : {}) }]
 }
 
-export async function deleteSession(path: string, protectedPath?: string): Promise<string> {
+export async function deleteSession(path: string, protectedPath?: string, onRestore?: () => Promise<void>): Promise<string> {
   const resolved = resolve(path)
   const realFile = await realpath(resolved)
   const realRoot = await realpath(resolve(SESSIONS_DIR))
@@ -749,7 +749,7 @@ export async function deleteSession(path: string, protectedPath?: string): Promi
     }
     throw error
   }
-  deleted.set(token, entries)
+  deleted.set(token, { entries, onRestore })
   if (deleted.size > DELETED_MAX_TOKENS) {
     const oldest = deleted.keys().next().value
     if (oldest) deleted.delete(oldest)
@@ -762,14 +762,15 @@ export async function restoreSession(token: string): Promise<void> {
   if (!entry) throw new Error(pick('此删除已无法撤销', 'This deletion can no longer be undone'))
   const restored: Array<{ from: string; to: string }> = []
   try {
-    for (const item of entry) {
+    for (const item of entry.entries) {
       await mkdir(resolve(item.from, '..'), { recursive: true })
       await rename(item.to, item.from)
       restored.push(item)
     }
+    await entry.onRestore?.()
     deleted.delete(token)
   } catch (error) {
-    const stillDeleted = [...entry]
+    const stillDeleted = [...entry.entries]
     let rollbackFailures = 0
     for (const item of restored.reverse()) {
       try { await rename(item.from, item.to) }
@@ -778,7 +779,7 @@ export async function restoreSession(token: string): Promise<void> {
         rollbackFailures += 1
       }
     }
-    deleted.set(token, stillDeleted)
+    deleted.set(token, { ...entry, entries: stillDeleted })
     if (rollbackFailures) throw new Error(pick(`恢复失败且 ${rollbackFailures} 个已恢复条目未能回滚；这些条目保留在原处，其余条目仍可重试恢复。`, `Restore failed and ${rollbackFailures} restored item(s) could not be rolled back; they stay in place, and the rest can be retried.`), { cause: error })
     throw error
   }
