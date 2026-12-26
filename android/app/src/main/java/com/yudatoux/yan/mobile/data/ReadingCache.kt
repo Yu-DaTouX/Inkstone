@@ -38,8 +38,14 @@ internal class ReadingCache(private val store: Store) {
         if (text.toByteArray().size <= 1024 * 1024) write("page", sid, text, 12) else remove("page", sid)
     }
 
+    suspend fun draft(owner: String, sid: String) = access(owner) { read("draft", sid) }
+
+    suspend fun saveDraft(owner: String, sid: String, text: String?) = access(owner) {
+        if (text == null) remove("draft", sid) else write("draft", sid, text, 100)
+    }
+
     suspend fun delete(owner: String, sid: String) = access(owner) {
-        remove("page", sid); remove("point", sid)
+        remove("page", sid); remove("point", sid); remove("draft", sid)
         if (read("active", "") == sid) remove("active", "")
         remove("index", "")
     }

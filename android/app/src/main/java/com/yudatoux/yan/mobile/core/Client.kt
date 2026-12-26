@@ -115,6 +115,7 @@ class RemoteClient(val connection: Connection) {
     suspend fun questions(): Questions = read("questions")
     suspend fun models(sid: String): ModelsInfo = read("session.models") { put("sessionId", sid) }
     suspend fun insight(sid: String): Insight = read("session.insight") { put("sessionId", sid) }
+    suspend fun diff(sid: String): SessionDiff = read("session.diff") { put("sessionId", sid) }
     suspend fun subagents(sid: String): Subagents = read("session.subagents") { put("sessionId", sid) }
     suspend fun subagentPatch(sid: String, run: String): Patch = read("subagent.patch") { put("sessionId", sid); put("runId", run) }
     suspend fun jobs(sid: String): Jobs = read("session.jobs") { put("sessionId", sid) }

@@ -1,12 +1,16 @@
 package com.yudatoux.yan.mobile
 
 import com.yudatoux.yan.mobile.core.*
+import com.yudatoux.yan.mobile.ui.editLines
 import com.yudatoux.yan.mobile.ui.splitPatch
+import com.yudatoux.yan.mobile.ui.tabletopSplit
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.*
 import org.junit.Test
+import java.time.LocalDate
+import java.time.ZoneId
 
 class CoreTest {
     private val v = AppJson.parseToJsonElement(javaClass.getResource("/relay-vector.json")!!.readText()).jsonObject
@@ -94,6 +98,9 @@ class CoreTest {
         var reread = false
         assertFalse(r.accept(event(7, "msg-add", """{"sessionId":"s"}"""), "s") { reread = true })
         assertTrue("不带正文的通知触发重读", reread)
+        val again = r.beginHistory("s")
+        assertTrue(r.accept(event(8, "todos", """[{"text":"一","done":true}]"""), "s") {})
+        assertEquals("读的途中待办变了，不能被更早算出的那页盖回去", listOf("todos"), again(9)!!.map { it.channel })
     }
 
     @Test fun `拆分补丁`() {
@@ -139,5 +146,124 @@ class CoreTest {
         assertFalse(isAllowedArtifactSubresourceUrl("content://com.android.providers/1"))
         assertFalse(isAllowedArtifactSubresourceUrl("https://evil.example/exfil"))
         assertFalse(isAllowedArtifactSubresourceUrl("http://127.0.0.1:23001/api"))
+    }
+
+    private val zone = ZoneId.of("Australia/Sydney")
+    private val today = LocalDate.of(2026, 12, 26)
+    private fun session(id: String, daysAgo: Long, project: String? = "a", pinned: Boolean = false, hour: Int = 12) =
+        SessionItem(id, id, projectId = project, cwdName = "临时", pinned = pinned, updatedAt = today.minusDays(daysAgo).atTime(hour, 0).atZone(zone).toInstant().toEpochMilli().toDouble())
+    private fun groups(list: List<SessionItem>, byProject: Boolean = false, marks: Map<String, Mark> = emptyMap()) =
+        homeGroups(list, byProject, { if (it.projectId == null) "" else "项目 ${it.projectId}" }, { marks[it.id] ?: Mark.None }, today, zone)
+
+    @Test fun `首页按状态分组`() {
+        val list = listOf(session("更早", 7), session("六天前", 6), session("昨天", 1, hour = 23), session("今天", 0, hour = 0), session("置顶", 30, pinned = true), session("在跑", 9), session("未读", 9), session("等我", 40, pinned = true))
+        val marks = mapOf("等我" to Mark.Ask, "在跑" to Mark.Running, "未读" to Mark.Unread)
+        assertEquals(
+            listOf("等你处理" to listOf("等我"), "已置顶" to listOf("置顶"), "运行中" to listOf("在跑"), "未读" to listOf("未读"), "今天" to listOf("今天"), "昨天" to listOf("昨天"), "最近 7 天" to listOf("六天前"), "更早" to listOf("更早")),
+            groups(list, marks = marks).map { g -> g.title to g.items.map { it.id } }
+        )
+        assertTrue(groups(emptyList()).isEmpty())
+    }
+
+    @Test fun `首页按项目分组时每个会话只出现一次`() {
+        val list = listOf(session("a1", 3), session("b1", 1, "b"), session("a2", 0), session("散", 2, null), session("置顶", 5, "b", pinned = true), session("等我", 9))
+        val out = groups(list, byProject = true, marks = mapOf("等我" to Mark.Ask, "a1" to Mark.Running))
+        assertEquals(listOf("等你处理", "已置顶", "项目 a", "项目 b", "其他"), out.map { it.title })
+        assertEquals(listOf("a2", "a1"), out[2].items.map { it.id })
+        assertEquals(listOf(false, false, true, true, true), out.map { it.project })
+        assertEquals(list.map { it.id }.sorted(), out.flatMap { g -> g.items.map { it.id } }.sorted())
+    }
+
+    private fun call(id: String, name: String, args: String = "{}") = ToolCall(id, name, AppJson.parseToJsonElement(args))
+
+    @Test fun `工具过程收成一句`() {
+        assertEquals("读取 2 个文件，修改 1 个文件，运行 2 条命令", workSummary(listOf(
+            call("1", "read", """{"path":"a.ts"}"""), call("2", "Read", """{"file_path":"a.ts"}"""), call("3", "read", """{"path":"b.ts"}"""),
+            call("4", "edit", """{"path":"a.ts"}"""), call("5", "bash"), call("6", "bash")
+        )))
+        assertEquals("", workSummary(emptyList()))
+    }
+
+    @Test fun `补丁行号新旧分开数`() {
+        val f = splitPatch("diff --git a/x.ts b/x.ts\n--- a/x.ts\n+++ b/x.ts\n@@ -10,3 +20,3 @@ fn()\n 甲\n-乙\n+丙\n+丁\n 戊\n@@ -40 +51 @@\n--- 旧\n+++ 新\n\\ No newline at end of file\n").single()
+        assertEquals(listOf('@' to null, ' ' to 20, '-' to 11, '+' to 21, '+' to 22, ' ' to 23, '@' to null, '-' to 40, '+' to 51), f.lines.map { it.kind to it.no })
+        assertEquals("fn()", f.lines.first().text)
+        assertEquals(3 to 2, f.added to f.removed)
+        assertEquals("-- 旧", f.lines[7].text)
+        assertEquals("binary", splitPatch("diff --git a/i.png b/i.png\nBinary files a/i.png and b/i.png differ\n").single().omitted)
+    }
+
+    @Test fun `编辑工具的参数能变成增删行`() {
+        assertEquals(listOf('-' to "旧", '+' to "新", '+' to "行"), editLines(call("1", "edit", """{"path":"a","oldText":"旧\n","newText":"新\n行"}""")).map { it.kind to it.text })
+        assertEquals(listOf('-', '+', '@', '+'), editLines(call("2", "edit", """{"edits":[{"oldText":"a","newText":"b"},{"oldText":"","newText":"c"}]}""")).map { it.kind })
+        assertTrue(editLines(call("3", "bash", """{"command":"ls"}""")).isEmpty())
+    }
+
+    @Test fun `新旧电脑端的快照和差异都能解析`() {
+        assertNull(AppJson.decodeFromString<Snapshot>("""{"sessions":[]}""").unreadSessions)
+        val snap = AppJson.decodeFromString<Snapshot>("""{"sessions":[{"id":"s","updatedAt":1,"lastReply":{"text":"好了"}}],"unreadSessions":["s"]}""")
+        assertEquals("好了", snap.sessions.single().lastReply?.text)
+        assertEquals(listOf("s"), snap.unreadSessions)
+        val page = AppJson.decodeFromString<HistoryPage>("""{"messages":[],"plan":{"todos":[{"text":"一","done":true},{"text":"二","done":false,"status":"in_progress"}],"stale":false}}""")
+        assertEquals(listOf("done", "in_progress"), page.plan!!.todos.map { it.state })
+        val diff = AppJson.decodeFromString<SessionDiff>("""{"branch":"main","added":1,"removed":0,"total":2,"truncated":false,"files":[{"path":"a","status":"M","added":1,"removed":0,"patch":"x"},{"path":"b.png","status":"A","added":0,"removed":0,"omitted":"binary"},{"path":"c","omitted":"以后新加的"}]}""")
+        assertEquals("不认识的原因不报错", listOf(null, "binary", "以后新加的"), diff.files.map { it.omitted })
+    }
+
+    @Test fun `半折时消息占上面 55%，不停在铰链中间`() {
+        assertEquals(1452, tabletopSplit(2640, 1320, 1320))
+        // 双屏带物理铰链：分界落到铰链下沿
+        assertEquals(1500, tabletopSplit(2600, 1300, 1500))
+        // 分屏后折痕贴着窗口边、在窗口外，都不分
+        assertNull(tabletopSplit(1320, 1320, 1320))
+        assertNull(tabletopSplit(1320, 0, 0))
+        assertNull(tabletopSplit(1000, 1400, 1400))
+        assertNull(tabletopSplit(0, 0, 0))
+    }
+
+    @Test fun `重放的旧建议不能盖掉历史里更新的`() {
+        val r = Refresh()
+        val status = { seq: Long -> event(seq, "status", """{"key":"$SUGGESTION_KEY","text":"旧"}""") }
+        val finish = r.beginHistory("s")
+        listOf(3L, 5L, 7L).forEach { assertTrue(r.accept(status(it), "s") {}) }
+        assertEquals("读历史期间到的，只补比历史新的", listOf(7L), finish(5)!!.map { it.seq })
+        assertFalse("平时收到的也一样", r.accept(status(4), "s") {})
+        assertFalse(r.accept(status(5), "s") {})
+        assertTrue(r.accept(status(6), "s") {})
+        assertTrue("别的会话不受影响", r.accept(status(4), "other") {})
+    }
+
+    private fun shown(text: String?, lastUser: String? = null, enabled: Boolean = true, running: Boolean = false, answering: Boolean = false) = visibleSuggestion(text, lastUser, enabled, running, answering)
+
+    @Test fun `什么时候给出建议`() {
+        assertEquals("跑一遍测试", shown("  跑一遍测试\n"))
+        listOf(null, "", "  ", "!rm -rf", "/clear", " /clear").forEach { assertNull(it, shown(it)) }
+        assertNull(shown("继续", enabled = false)); assertNull(shown("继续", running = true)); assertNull(shown("继续", answering = true))
+        assertNull("和刚说过的一样", shown("可以，  合并吧！", "可以， 合并吧。"))
+        assertNull(shown("合并\u00a0吧", "合并 吧?"))
+        assertEquals("合并", shown("合并", "合并吧"))
+    }
+
+    @Test fun `二选一只要有一处不合规矩就不用`() {
+        val reply = "改完了。**要不要现在合并到 `main`？**"
+        fun pair(choices: String = """["合并","先等等"]""", quote: String = "要不要现在合并到 `main`？", target: String = "1") = replyPair("""pair:{"choices":$choices,"quote":"$quote","target":$target}""", reply)
+        assertEquals(ReplyPair(listOf("合并", "先等等"), "要不要现在合并到 `main`？", 1), pair())
+        assertEquals(0, pair(target = "0")!!.target)
+        listOf("2", "null", "\"1\"", "true").forEach { assertNull(it, pair(target = it)!!.target) }
+        listOf("""["合并"]""", """["合并","合并"]""", """["合并","先等等","不"]""", """["合并",1]""", """["合并",""]""", """["合并"," 等等"]""", """["合并","/clear"]""", """["合并","!ls"]""", """["合并","a\nb"]""", "\"合并\"", """["合并","${"长".repeat(121)}"]""")
+            .forEach { assertNull(it, pair(choices = it)) }
+        assertNotNull(pair(choices = """["合并","${"长".repeat(120)}"]"""))
+        listOf("要不要", "回复里没有的一句", "x".repeat(161)).forEach { assertNull(it, pair(quote = it)) }
+        listOf("pair:", "pair:{", "pair:[]", "pair:null", "合并").forEach { assertNull(it, replyPair(it, reply)) }
+        assertNull(replyPair("pair:{}", null))
+        assertTrue("校验不过的也得认得出来，才不会当普通建议露出去", isPair("pair:{坏的"))
+    }
+
+    @Test fun `荧光笔按看得见的文字找位置`() {
+        assertEquals(1 to (0..13), quoteSpot(listOf("改完了。", "要不要现在合并到 main？", "合并后会删掉分支"), "要不要现在合并到 `main`？"))
+        assertEquals(0 to (2..5), quoteSpot(listOf("现在要不要做"), "**要不要做**"))
+        assertNull("同一段出现两次", quoteSpot(listOf("要合并吗？要合并吗？"), "要合并吗？"))
+        assertNull("两段各一次", quoteSpot(listOf("要合并吗？", "要合并吗？"), "要合并吗？"))
+        assertNull("跨段", quoteSpot(listOf("要合并", "吗？"), "要合并\n\n吗？"))
     }
 }

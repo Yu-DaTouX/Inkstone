@@ -52,6 +52,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-process:2.11.1")
     implementation("androidx.core:core-ktx:1.20.0")
     implementation("androidx.core:core-splashscreen:1.2.0")
+    implementation("androidx.window:window:1.5.1")
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")

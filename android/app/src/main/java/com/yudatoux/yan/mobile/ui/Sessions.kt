@@ -1,8 +1,13 @@
 package com.yudatoux.yan.mobile.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
@@ -10,91 +15,205 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yudatoux.yan.mobile.AppModel
-import com.yudatoux.yan.mobile.core.Link
-import com.yudatoux.yan.mobile.core.SearchHit
-import com.yudatoux.yan.mobile.core.SessionItem
+import com.yudatoux.yan.mobile.core.*
 import kotlinx.coroutines.delay
 
+/** 首页的滚动位置、搜索和折叠状态放在页面外层：进会话再回来时首页会重建 */
+class HomeState {
+    val list = LazyListState()
+    var searching by mutableStateOf(false)
+    var query by mutableStateOf("")
+    var archived by mutableStateOf(false)
+    val closed = mutableStateMapOf<String, Boolean>()
+    val full = mutableStateMapOf<String, Boolean>()
+    fun endSearch() { searching = false; query = "" }
+}
+
+private const val PER_PROJECT = 5
+
 @Composable
-fun SessionList(model: AppModel, onOpen: (String) -> Unit, onNew: () -> Unit, onMenu: (SessionItem) -> Unit, onSettings: () -> Unit, onComputers: () -> Unit) {
-    var query by remember { mutableStateOf("") }
+fun Home(model: AppModel, state: HomeState, wide: Boolean, onOpen: (String) -> Unit, onNew: (String?) -> Unit, onMenu: (SessionItem) -> Unit, onSettings: () -> Unit, onComputers: () -> Unit) {
     var hits by remember { mutableStateOf<List<SearchHit>?>(null) }
-    var searching by remember { mutableStateOf(false) }
-    var archived by remember { mutableStateOf(false) }
+    var looking by remember { mutableStateOf(false) }
+    var filter by remember { mutableStateOf(false) }
     val client = model.client
     val haptic = LocalHapticFeedback.current
-    LaunchedEffect(query, client) {
+    val q = state.query.trim()
+    LaunchedEffect(q, client) {
         hits = null
-        val q = query.trim()
-        searching = q.length >= 2 && client != null
-        if (!searching) return@LaunchedEffect
+        looking = q.length >= 2 && client != null
+        if (!looking) return@LaunchedEffect
         delay(350)
-        hits = runCatching { client!!.search(q).hits }.getOrNull()
-        searching = false
+        hits = try { client!!.search(q).hits } catch (_: RemoteException) { null }
+        looking = false
     }
-    val q = query.trim()
-    val list = model.sessions.filter { (it.archivedAt != null) == archived && (q.isEmpty() || it.label.contains(q, true) || model.projectName(it).contains(q, true)) }
-    val groups: List<Pair<String?, List<SessionItem>>> = remember(list, model.grouped, model.projects, q) {
-        val pinned = list.filter { it.pinned }
-        val rest = list.filter { !it.pinned }.sortedByDescending { it.at }
-        listOfNotNull(("已置顶" to pinned).takeIf { pinned.isNotEmpty() }) +
-            if (model.grouped && q.isEmpty()) rest.groupBy { model.projectName(it).ifEmpty { "其他" } }.map { it.key to it.value } else listOf((if (pinned.isEmpty()) null else "最近") to rest)
-    }
+    BackHandler(state.archived) { state.archived = false }
+    BackHandler(state.searching) { state.endSearch() }
 
-    Column(Modifier.fillMaxSize().background(c.side).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Start).union(bottomBar()))) {
-        Row(Modifier.padding(start = 16.dp, end = 6.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (archived) "已归档" else "会话", Modifier.weight(1f), style = T.title)
-            IconBtn(Icons.Folder, if (model.grouped) "改为按时间排列" else "改为按项目分组", tint = if (model.grouped) c.accentText else c.fg2) { model.changeGrouped(!model.grouped) }
-            IconBtn(Icons.Archive, if (archived) "返回会话列表" else "查看已归档", tint = if (archived) c.accentText else c.fg2) { archived = !archived }
-            IconBtn(Icons.Plus, "新建会话", onClick = onNew)
-        }
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp).clip(R.ctl).background(c.muted).height(44.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Ic(Icons.Search, 17.dp, c.fg3)
-            Box(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                Plain(query, { query = it }, "搜索标题和聊天内容")
-            }
-            if (query.isNotEmpty()) IconBtn(Icons.Close, "清空", size = 16.dp) { query = "" }
-        }
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
-            groups.forEach { (title, items) ->
-                if (title != null && items.isNotEmpty()) item(key = "g:$title") { Text(title, Modifier.padding(start = 14.dp, top = 14.dp, bottom = 4.dp), c.fg3, style = T.tiny, fontWeight = FontWeight.Medium) }
-                items(items, key = { it.id }) { s ->
-                    SessionRow(model, s, s.id == model.sessionId, { onOpen(s.id) }) { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onMenu(s) }
+    val list = model.sessions.filter { (it.archivedAt != null) == state.archived && (q.isEmpty() || it.label.contains(q, true) || model.projectName(it).contains(q, true)) }
+    val groups = remember(list, model.grouped, model.projects, model.questions, model.runners, model.unread, q, state.archived) {
+        if (q.isNotEmpty() || state.archived) listOf(HomeGroup("flat", "", list.sortedByDescending { if (state.archived) it.archivedAt ?: 0.0 else it.at }))
+        else homeGroups(list, model.grouped, model::projectName, model::mark)
+    }
+    val named = !model.grouped || q.isNotEmpty() || state.archived
+    val bottom = bottomBar().asPaddingValues().calculateBottomPadding()
+
+    Box(Modifier.fillMaxSize().background(if (wide) c.side else c.bg)) {
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(if (wide) WindowInsetsSides.Top + WindowInsetsSides.Start else WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
+            Row(Modifier.height(BAR).padding(start = if (state.archived) 10.dp else 22.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (state.archived) { RoundBtn(Icons.Back, "返回") { state.archived = false }; Text("已归档", Modifier.weight(1f).padding(start = 8.dp), fontWeight = FontWeight.SemiBold) }
+                else {
+                    Logo(22.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Box(Modifier.weight(1f)) { ComputerPill(model, onComputers) }
+                    IconBtn(Icons.Filter, "排列方式") { filter = true }
+                    IconBtn(Icons.Settings, "设置", onClick = onSettings)
                 }
             }
-            if (q.length >= 2) {
-                item(key = "hits") { Text(if (searching) "正在搜索聊天内容…" else if (hits == null) "聊天内容搜索失败，请检查连接" else if (hits!!.isEmpty()) "聊天内容里没有找到" else "聊天内容", Modifier.padding(start = 14.dp, top = 14.dp, bottom = 4.dp), c.fg3, style = T.tiny) }
-                items(hits.orEmpty(), key = { "h:${it.sessionId}" }) { hit ->
-                    Row2(model.sessions.find { it.id == hit.sessionId }?.label ?: "会话", hit.snippet.trim()) { onOpen(hit.sessionId) }
+            if (model.unauthorized) {
+                Column(Modifier.weight(1f).fillMaxWidth().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+                    Logo(40.dp, c.fg3)
+                    Text("配对已失效", Modifier.padding(top = 18.dp), style = T.title)
+                    Note("在电脑上重新生成二维码", Modifier.padding(top = 4.dp, bottom = 20.dp))
+                    Btn("重新配对", kind = Kind.Primary) { model.pairing = true }
                 }
-            } else if (list.isEmpty()) item(key = "none") {
-                Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) { if (model.link != Link.Open && model.sessions.isEmpty()) Spinner() else Note(if (archived) "没有归档的会话" else if (q.isEmpty()) "还没有会话" else "没有匹配的标题") }
+                return@Column
+            }
+            Banner(model)
+            LazyColumn(Modifier.weight(1f).fillMaxWidth().topFade(if (wide) c.side else c.bg, state.list::scrolled), state.list, contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = bottom + 100.dp)) {
+                groups.forEach { g ->
+                    val closed = g.project && state.closed[g.key] == true
+                    if (g.title.isNotEmpty()) item(key = "g:${g.key}", contentType = "group") { GroupHead(g, closed, { state.closed[g.key] = !closed }) { onNew(g.key.removePrefix("p:").takeIf { id -> model.projects.any { it.id == id } }) } }
+                    if (closed) return@forEach
+                    val limit = if (g.project && state.full[g.key] != true && g.items.size > PER_PROJECT + 1) PER_PROJECT else g.items.size
+                    items(g.items.take(limit), key = { it.id }, contentType = { "row" }) { s ->
+                        SessionRow(model, s, wide && s.id == model.sessionId, named, { onOpen(s.id) }) { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onMenu(s) }
+                    }
+                    if (limit < g.items.size) item(key = "m:${g.key}", contentType = "more") {
+                        Text("还有 ${g.items.size - limit} 个", Modifier.clip(R.ctl).clickable(role = Role.Button) { state.full[g.key] = true }.padding(horizontal = 14.dp, vertical = 14.dp), c.fg3, style = T.small)
+                    }
+                }
+                if (q.length >= 2) {
+                    item(key = "hits") { Head(if (looking) "正在搜聊天内容…" else if (hits == null) "没搜成，请检查连接" else if (hits!!.isEmpty()) "聊天内容里没有" else "聊天内容") }
+                    items(hits.orEmpty(), key = { "h:${it.sessionId}" }) { hit -> Row2(model.sessions.find { it.id == hit.sessionId }?.label ?: "会话", hit.snippet.trim()) { onOpen(hit.sessionId) } }
+                } else if (list.isEmpty()) item(key = "none") {
+                    if (!model.liveIndex && model.sessions.isEmpty()) Skeleton()
+                    else Column(Modifier.fillParentMaxHeight(.7f).fillMaxWidth(), Arrangement.Center, Alignment.CenterHorizontally) {
+                        if (q.isEmpty() && !state.archived) { Logo(40.dp, c.fg3); Spacer(Modifier.height(16.dp)); Text("从下面交代第一件事", color = c.fg2) }
+                        else Note(if (state.archived) "没有归档的会话" else "没有匹配的会话")
+                    }
+                }
             }
         }
-        Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) {
-                Row2(model.connection?.computerName.orEmpty(), if (model.unauthorized) "配对已失效" else when (model.link) { Link.Open -> if (client?.tunnel?.via == "relay") "已连接 · 公网中继" else "已连接 · 内网直连"; Link.Connecting -> "正在连接…"; Link.Reconnecting -> "正在重连…" }, Icons.Monitor, lines = 1, onClick = onComputers)
+        val base = if (wide) c.side else c.bg
+        if (!model.unauthorized) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(0f to base.copy(alpha = 0f), .3f to base.copy(alpha = .94f), 1f to base)).windowInsetsPadding(bottomBar()).padding(start = 14.dp, end = 14.dp, top = 24.dp, bottom = bottomGap())) {
+            // 没有归属的提问，和归属会话不在列表里的提问，没有哪一行能标出来：直接放在首页回答
+            val loose = model.questions.filter { ask -> ask.sessionId?.let { id -> model.liveIndex && model.sessions.none { it.id == id } } ?: !wide }
+            if (loose.isNotEmpty()) AskDock(model, loose, hasComposer = false) else if (state.searching) SearchBar(state) else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.weight(1f).height(52.dp).clip(R.pill).background(c.surface).border(1.dp, c.line2, R.pill).clickable(role = Role.Button) { onNew(null) }.padding(horizontal = 18.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                    Ic(Icons.Plus, 20.dp, c.fg2); Text("新任务", color = c.fg2, style = T.row)
+                }
+                Box(Modifier.size(52.dp).clip(R.pill).background(c.surface).border(1.dp, c.line2, R.pill).clickable(role = Role.Button) { state.searching = true }, Alignment.Center) { Ic(Icons.Search, 20.dp, c.fg2, "搜索") }
             }
-            IconBtn(Icons.Settings, "设置", onClick = onSettings)
+        }
+    }
+    if (filter) Sheet("排列方式", { filter = false }) {
+        Segmented(listOf(false to "按状态", true to "按项目"), model.grouped, Modifier.padding(horizontal = 14.dp)) { model.changeGrouped(it) }
+        Spacer(Modifier.height(8.dp))
+        val old = model.sessions.count { it.archivedAt != null }
+        Row2("已归档", icon = Icons.Archive, trailing = { Note("$old") }) { filter = false; state.archived = true }
+    }
+}
+
+/** 连着哪台电脑、连上没有：绿点已连接，转圈在连，红点连不上 */
+@Composable
+private fun ComputerPill(model: AppModel, onClick: () -> Unit) {
+    val bad = model.unauthorized || model.stalled
+    val open = model.link == Link.Open && !bad
+    val said = if (bad) "连不上" else if (open) "已连接" else "正在连接"
+    Row(Modifier.heightIn(min = 48.dp).clip(R.pill).clickable(role = Role.Button, onClick = onClick).semantics { stateDescription = said }, verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.clip(R.pill).background(c.muted).height(36.dp).padding(horizontal = 13.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            if (open || bad) Box(Modifier.size(8.dp).background(if (bad) c.fail else c.ok, CircleShape)) else Spinner(11.dp, c.fg3)
+            Text(model.connection?.computerName.orEmpty(), Modifier.weight(1f, false), style = T.small, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Ic(Icons.Down, 13.dp, c.fg3)
         }
     }
 }
 
 @Composable
-private fun SessionRow(model: AppModel, s: SessionItem, selected: Boolean, onClick: () -> Unit, onLong: () -> Unit) {
-    val waiting = model.questions.filter { it.sessionId == s.id }
-    val running = model.runners.any { it.sessionId == s.id && it.running }
-    Row2(s.label, if (model.grouped) null else model.projectName(s), selected = selected, onLongClick = onLong, onClick = onClick, trailing = {
-        when {
-            waiting.isNotEmpty() -> Text(if (waiting.any { it.sensitive }) "等你确认" else "等你回答", Modifier.clip(CircleShape).background(c.askBg).padding(horizontal = 8.dp, vertical = 3.dp), c.askText, style = T.tiny, fontWeight = FontWeight.Medium)
-            running -> Spinner(13.dp)
-            else -> Text(ago(s.at), color = c.fg3, style = T.tiny, maxLines = 1, overflow = TextOverflow.Clip)
+private fun Head(text: String) = Text(text, Modifier.padding(start = 14.dp, top = 20.dp, bottom = 6.dp), c.fg3, style = T.small, fontWeight = FontWeight.Medium)
+
+@Composable
+private fun GroupHead(g: HomeGroup, closed: Boolean, onToggle: () -> Unit, onNew: () -> Unit) {
+    if (!g.project) return Head(g.title)
+    Row(Modifier.padding(top = 10.dp).fillMaxWidth().clip(R.ctl).clickable(role = Role.Button, onClick = onToggle).semantics { stateDescription = if (closed) "已收起" else "已展开" }.padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Ic(Icons.Folder, 16.dp, c.fg3)
+            Text(g.title, Modifier.weight(1f, false).padding(horizontal = 9.dp), c.fg2, style = T.small, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Ic(if (closed) Icons.Right else Icons.Down, 13.dp, c.fg3)
         }
-    })
+        IconBtn(Icons.Plus, "在 ${g.title} 里新建", tint = c.fg3, size = 18.dp, onClick = onNew)
+    }
 }
+
+@Composable
+private fun SearchBar(state: HomeState) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    Row(Modifier.fillMaxWidth().height(52.dp).clip(R.pill).background(c.surface).border(1.dp, c.line2, R.pill).padding(start = 18.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Ic(Icons.Search, 19.dp, c.fg3)
+        Box(Modifier.weight(1f).padding(horizontal = 12.dp)) { Plain(state.query, { state.query = it }, "搜标题和聊天内容", Modifier.focusRequester(focus), T.body) }
+        IconBtn(Icons.Close, "结束搜索", size = 19.dp) { state.endSearch() }
+    }
+}
+
+/** 第一次连接时列表的占位 */
+@Composable
+private fun Skeleton() = Column(Modifier.padding(horizontal = 14.dp, vertical = 20.dp).semantics { contentDescription = "正在读取会话" }, Arrangement.spacedBy(26.dp)) {
+    listOf(.62f, .8f, .5f, .7f, .56f, .74f).forEach { w ->
+        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) { Box(Modifier.fillMaxWidth(w).height(14.dp).clip(R.sm).background(c.muted)); Box(Modifier.fillMaxWidth(w * .45f).height(10.dp).clip(R.sm).background(c.muted)) }
+    }
+}
+
+@Composable
+private fun SessionRow(model: AppModel, s: SessionItem, selected: Boolean, named: Boolean, onClick: () -> Unit, onLong: () -> Unit) {
+    val mark = model.mark(s)
+    val asked = if (mark == Mark.Ask) model.questions.first { it.sessionId == s.id } else null
+    val project = model.projectName(s).takeIf { named }
+    val said = when (mark) { Mark.Ask -> if (asked!!.sensitive) "等你确认" else "等你回答"; Mark.Running -> "运行中"; Mark.Unread -> "未读"; Mark.None -> "" }
+    Row(
+        Modifier.fillMaxWidth().clip(R.box).background(if (selected) c.muted else Color.Transparent).combinedClickable(onLongClickLabel = "会话操作", onLongClick = onLong, onClick = onClick, role = Role.Button)
+            .semantics { if (said.isNotEmpty()) stateDescription = said }.heightIn(min = if (named) 64.dp else 52.dp).padding(horizontal = 14.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+            Text(s.label, style = T.row, fontWeight = if (mark == Mark.Unread || mark == Mark.Ask) FontWeight.Medium else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val detail = if (asked != null) listOfNotNull(said, askTitle(asked)) else listOfNotNull(project?.ifEmpty { null }, s.lastReply?.text?.takeIf { mark == Mark.Unread }?.replace('\n', ' ')?.trim()?.ifEmpty { null })
+            if (detail.isNotEmpty()) Text(detail.joinToString(" · "), color = if (asked != null) c.askText else c.fg3, style = T.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.width(12.dp))
+        when (mark) {
+            Mark.Ask -> Dot(c.ask)
+            Mark.Running -> Spinner(14.dp)
+            Mark.Unread -> { Text(ago(s.at), color = c.fg3, style = T.tiny); Spacer(Modifier.width(8.dp)); Dot(c.accent) }
+            Mark.None -> Text(ago(s.archivedAt ?: s.at), color = c.fg3, style = T.tiny, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun Dot(color: Color) = Box(Modifier.size(9.dp).background(color, CircleShape))

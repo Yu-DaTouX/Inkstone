@@ -3,13 +3,23 @@ package com.yudatoux.yan.mobile.ui
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.yudatoux.yan.mobile.AppModel
@@ -25,34 +35,42 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
+/** 卡片自己的内边距只给按压底色留边；里面的文字、分段控件和外面的标题都从 INNER 起 */
+private val EDGE = 6.dp
+private val INNER = 20.dp
+private val inset = Modifier.padding(horizontal = INNER - EDGE, vertical = 6.dp)
+private val label = Modifier.padding(start = INNER - EDGE, top = 8.dp)
+
 @Composable
 private fun Section(title: String, note: String? = null, content: @Composable ColumnScope.() -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-    Text(title, Modifier.padding(start = 6.dp, top = 10.dp), c.fg2, style = T.small, fontWeight = FontWeight.Medium)
-    Card(pad = 6.dp, content = content)
-    if (note != null) Note(note, Modifier.padding(horizontal = 6.dp))
+    Text(title, Modifier.padding(start = INNER, top = 10.dp), c.fg2, style = T.small, fontWeight = FontWeight.Medium)
+    Card(pad = EDGE, content = content)
+    if (note != null) Note(note, Modifier.padding(horizontal = INNER))
 }
 
 @Composable
 fun SettingsScreen(model: AppModel, onBack: () -> Unit, onKeepAlive: (Boolean) -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var ask by remember { mutableStateOf<Confirm?>(null) }
     val client = model.client
     Column(Modifier.fillMaxSize()) {
-        TopBar("设置", left = { IconBtn(Icons.Back, "返回", onClick = onBack) })
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(bottom = 24.dp).windowInsetsPadding(bottomBar()), Arrangement.spacedBy(8.dp)) {
-            Section("外观") { Segmented(listOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色"), model.theme, Modifier.padding(6.dp)) { model.changeTheme(it) } }
+        TopBar("设置", left = { BackBtn(onBack) })
+        val scroll = rememberScrollState()
+        Column(Modifier.weight(1f).topFade(c.bg, { scroll.value.toFloat() }).verticalScroll(scroll).padding(horizontal = 14.dp).padding(bottom = 24.dp).windowInsetsPadding(bottomBar()), Arrangement.spacedBy(8.dp)) {
+            Section("外观") { Segmented(listOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色"), model.theme, inset) { model.changeTheme(it) } }
             Section("提醒", "开启后会有一条常驻通知，用来保持和电脑的加密连接。锁屏上只显示「有操作等你确认」，不显示内容。") {
                 ToggleRow("后台提醒", "审批、提问和任务完成时通知我", model.keepAlive == true) { onKeepAlive(it) }
                 if (model.keepAlive == true && !Notifier.allowed(context)) Row2("系统没有允许通知", "点按去系统设置里打开", Icons.Alert, danger = true) { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }
                 Row2("收不到提醒？", "把砚加入系统的电池优化白名单") { runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } }
             }
             if (client != null) HostPreferences(model, client)
+            // 解除配对放在 model.scope 里：返回后这一页就没了，用页面的协程会在电脑答复前被取消，留下一条失效的配对
             if (client != null) Section("这台电脑") {
                 Row2(client.connection.computerName, client.connection.fingerprint?.let { "指纹 $it" }, Icons.Monitor) {}
-                Row2("解除配对", "这台手机将不能再连接这台电脑", Icons.Trash, danger = true) { ask = Confirm("解除配对", "解除后，要重新扫码才能连接「${client.connection.computerName}」。", "解除配对") { scope.launch { model.unpair() }; onBack() } }
+                Row2("解除配对", "这台手机将不能再连接这台电脑", Icons.Trash, danger = true) { ask = Confirm("解除配对", "解除后，要重新扫码才能连接「${client.connection.computerName}」。", "解除配对") { model.scope.launch { model.unpair() }; onBack() } }
             }
-            Row2("更新和源代码", "版本 ${BuildConfig.VERSION_NAME}") { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Yu-DaTouX/Inkstone/releases"))) } }
+            Spacer(Modifier.height(4.dp))
+            Card(pad = EDGE) { Row2("更新和源代码", "版本 ${BuildConfig.VERSION_NAME}") { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Yu-DaTouX/Inkstone/releases"))) } } }
         }
     }
     ask?.let { ConfirmDialog(it) { ask = null } }
@@ -69,6 +87,19 @@ private val toggles = listOf(
 private val modes = listOf("danger" to "有疑问就问我", "all" to "只拦危险操作", "open" to "全部放开")
 
 @Composable
+private fun InkRow(now: String, enabled: Boolean, onChange: (String) -> Unit) = Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = INNER - EDGE), verticalAlignment = Alignment.CenterVertically) {
+    Text("荧光笔颜色", Modifier.weight(1f), if (enabled) c.fg else c.fg.copy(alpha = .4f), style = T.item)
+    inks.forEach { (key, name) ->
+        val on = key == now
+        val ink = inkColor(key)
+        Box(Modifier.size(44.dp).clip(CircleShape).clickable(enabled = enabled, role = Role.RadioButton) { if (!on) onChange(key) }.semantics { selected = on; contentDescription = name }, Alignment.Center) {
+            if (on) Box(Modifier.size(28.dp).border(2.dp, ink, CircleShape))
+            Box(Modifier.size(20.dp).background(ink, CircleShape))
+        }
+    }
+}
+
+@Composable
 private fun HostPreferences(model: AppModel, client: RemoteClient) {
     var version by remember { mutableIntStateOf(0) }
     var prefs by remember(client) { mutableStateOf<JsonObject?>(null) }
@@ -82,7 +113,10 @@ private fun HostPreferences(model: AppModel, client: RemoteClient) {
         if (busy || expected == value) return
         busy = true; error = ""
         scope.launch {
-            try { prefs = client.setPreference(buildJsonObject { put("key", key); put("value", value); put("expected", expected); if (confirmed) put("confirmed", true) }) }
+            try {
+                prefs = client.setPreference(buildJsonObject { put("key", key); put("value", value); put("expected", expected); if (confirmed) put("confirmed", true) })
+                prefs?.str("suggestionInk")?.let { model.suggestionInk = it }
+            }
             catch (cause: CancellationException) { throw cause } catch (_: Exception) { error = "没有保存，或已在其他设备上改过"; prefs = null } finally { busy = false }
         }
     }
@@ -92,8 +126,8 @@ private fun HostPreferences(model: AppModel, client: RemoteClient) {
         if (error.isNotEmpty()) Row2(error, "点按刷新", Icons.Refresh) { version++ }
         if (now == null) { if (error.isEmpty()) Box(Modifier.padding(16.dp)) { Spinner() }; return@Section }
         val mode = now.str("permissionMode")
-        Note("执行权限", Modifier.padding(start = 10.dp, top = 8.dp))
-        Segmented(modes, mode, Modifier.padding(6.dp), !busy) { next ->
+        Note("执行权限", label)
+        Segmented(modes, mode, inset, !busy) { next ->
             val looser = modes.indexOfFirst { it.first == next } > modes.indexOfFirst { it.first == mode }
             if (!looser) save("permissionMode", JsonPrimitive(next), false)
             else ask = Confirm(modes.first { it.first == next }.second, if (next == "open") "切换后，所有会话里的任何操作都不再询问，包括删除整个磁盘、读取账号与 Key、安装插件。" else "切换后，看不懂的命令和修改项目外文件不再询问，只拦确定危险的操作。对所有会话生效。", if (next == "open") "确认全部放开" else "确认切换") { save("permissionMode", JsonPrimitive(next), true) }
@@ -101,8 +135,10 @@ private fun HostPreferences(model: AppModel, client: RemoteClient) {
         ToggleRow("写入项目外文件前询问", on = mode == "danger" && flag("guardOutsideWrites"), enabled = !busy && mode == "danger") { on ->
             if (on) save("guardOutsideWrites", JsonPrimitive(true), false) else ask = Confirm("关闭询问", "关闭后，砚写入项目外文件时不再单独询问。", "确认关闭") { save("guardOutsideWrites", JsonPrimitive(false), true) }
         }
-        groups.forEach { (key, name, options) -> Note(name, Modifier.padding(start = 10.dp, top = 8.dp)); Segmented(options, now.str(key), Modifier.padding(6.dp), !busy) { save(key, JsonPrimitive(it), false) } }
-        toggles.forEach { (key, name) -> val usable = key != "keepAwakeOnBattery" || flag("keepAwakeWhileWorking"); ToggleRow(name, on = usable && flag(key), enabled = !busy && usable) { save(key, JsonPrimitive(it), false) } }
+        groups.forEach { (key, name, options) -> Note(name, label); Segmented(options, now.str(key), inset, !busy) { save(key, JsonPrimitive(it), false) } }
+        toggles.forEach { (key, name) -> val usable = key != "keepAwakeOnBattery" || flag("keepAwakeWhileWorking"); ToggleRow(name, on = usable && flag(key), enabled = !busy && usable) { save(key, JsonPrimitive(it), false) }
+            if (key == "promptSuggestions" && flag(key)) now.str("suggestionInk")?.let { InkRow(it, !busy) { next -> save("suggestionInk", JsonPrimitive(next), false) } }
+        }
     }
     ask?.let { ConfirmDialog(it) { ask = null } }
 }

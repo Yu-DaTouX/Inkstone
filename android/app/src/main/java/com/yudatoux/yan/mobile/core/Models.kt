@@ -40,13 +40,16 @@ data class Pairing(val config: RelayConfig, val relayCode: String, val code: Str
 
 @Serializable data class SessionItem(
     val id: String, val title: String? = null, val cwdName: String? = null, val projectId: String? = null,
-    val lastActivityAt: Double? = null, val updatedAt: Double = 0.0, val pinned: Boolean = false, val archivedAt: Double? = null
+    val lastActivityAt: Double? = null, val updatedAt: Double = 0.0, val pinned: Boolean = false, val archivedAt: Double? = null, val lastReply: Reply? = null
 ) { val at get() = lastActivityAt?.takeIf { it > 0 } ?: updatedAt; val label get() = title?.ifBlank { null } ?: "未命名会话" }
+@Serializable data class Reply(val text: String = "")
 @Serializable data class Project(val id: String, val name: String = "")
 @Serializable data class Runner(val taskId: String? = null, val runId: String = "", val sessionId: String? = null, val running: Boolean = false, val waiting: Boolean = false)
 @Serializable data class AgentInfo(val activeSessionId: String? = null, val runners: List<Runner> = emptyList())
 @Serializable data class Snapshot(
-    val agent: AgentInfo? = null, val sessions: List<SessionItem> = emptyList(), val projects: List<Project> = emptyList(), val questions: List<Question>? = null
+    val agent: AgentInfo? = null, val sessions: List<SessionItem> = emptyList(), val projects: List<Project> = emptyList(), val questions: List<Question>? = null,
+    /** 旧电脑端不带这个字段，这时不显示未读，免得点亮了消不掉 */
+    val unreadSessions: List<String>? = null
 )
 
 @Serializable data class ToolCall(
@@ -80,9 +83,13 @@ data class Pairing(val config: RelayConfig, val relayCode: String, val code: Str
 @Serializable data class QueueItem(val id: String, val text: String = "", val digest: String? = null)
 @Serializable data class QueueItems(val steering: List<QueueItem> = emptyList(), val followUp: List<QueueItem> = emptyList())
 @Serializable data class Queue(val items: QueueItems? = null)
+@Serializable data class Todo(val text: String = "", val done: Boolean = false, val status: String? = null) { val state get() = status ?: if (done) "done" else "pending" }
+/** stale：清单是更早某一轮留下的，和眼下的任务无关 */
+@Serializable data class Plan(val todos: List<Todo> = emptyList(), val stale: Boolean = false)
 @Serializable data class HistoryPage(
     val messages: List<Message> = emptyList(), val messageSeq: Long? = null, val state: SessionState? = null, val queue: Queue? = null,
-    val hasMore: Boolean = false, val nextBefore: String? = null, val unreadRunIds: List<String> = emptyList()
+    val hasMore: Boolean = false, val nextBefore: String? = null, val unreadRunIds: List<String> = emptyList(), val plan: Plan? = null,
+    val suggestion: String? = null, val suggestionInk: String? = null
 )
 
 @Serializable data class Field(
@@ -126,6 +133,8 @@ private const val OUTSIDE = "写入项目之外的路径："
 @Serializable data class Stats(val tokens: Double = 0.0, val cost: Double = 0.0, val toolCalls: Int = 0, val messages: Int = 0, val context: ContextUse? = null)
 @Serializable data class ChangedFile(val path: String, val status: String = "", val added: Int = 0, val removed: Int = 0)
 @Serializable data class Changes(val branch: String? = null, val added: Int = 0, val removed: Int = 0, val total: Int = 0, val files: List<ChangedFile> = emptyList(), val truncated: Boolean = false)
+@Serializable data class DiffFile(val path: String, val status: String = "", val added: Int = 0, val removed: Int = 0, val patch: String? = null, val omitted: String? = null)
+@Serializable data class SessionDiff(val branch: String? = null, val added: Int = 0, val removed: Int = 0, val total: Int = 0, val files: List<DiffFile> = emptyList(), val truncated: Boolean = false)
 @Serializable data class Insight(val stats: Stats? = null, val changes: Changes? = null)
 @Serializable data class Diff(val files: Int = 0, val additions: Int = 0, val deletions: Int = 0)
 @Serializable data class Subagent(
@@ -158,5 +167,6 @@ private const val OUTSIDE = "写入项目之外的路径："
 
 @Serializable data class Envelope(val seq: Long = 0, val channel: String = "", val payload: JsonElement? = null, val runtime: JsonElement? = null) {
     val body get() = payload as? JsonObject
-    val sessionId get() = (runtime as? JsonObject)?.str("sessionId")?.ifEmpty { null } ?: body?.str("sessionId")?.ifEmpty { null }
+    val owner get() = (runtime as? JsonObject)?.str("sessionId")?.ifEmpty { null }
+    val sessionId get() = owner ?: body?.str("sessionId")?.ifEmpty { null }
 }

@@ -101,7 +101,7 @@ class Store(context: Context) {
         get() = prefs.getString("theme", "system")!!
         set(value) = prefs.edit().putString("theme", value).apply()
     var grouped: Boolean
-        get() = prefs.getBoolean("grouped", true)
+        get() = prefs.getBoolean("grouped", false)
         set(value) = prefs.edit().putBoolean("grouped", value).apply()
     var sideWidth: Float?
         get() = prefs.getFloat("sideWidth", 0f).takeIf { it > 0 }
