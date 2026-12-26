@@ -6,7 +6,7 @@ import { buildGroupedEntries, type ModelPickerListEntry } from "../../../../../s
 import { ModelPickerSidebar } from "./ModelPickerSidebar";
 import { modelPickerModelKey, parseModelPickerModelKey } from "./modelPickerKeys";
 import { rankModelPickerSearch } from "../../../../../shared/model-picker-search";
-import { Button, Combobox, ComboboxEmpty, ComboboxItem, ComboboxList, ComboboxSearchInput, Toggle } from "../../../ui";
+import { Button, Combobox, ComboboxEmpty, ComboboxItem, ComboboxList, ComboboxSearchInput, isImeComposing, Toggle } from "../../../ui";
 import type { ModelEsque } from "./providerIconUtils";
 import { cx } from "../../../ui/cx";
 import {
@@ -404,6 +404,10 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                 setSearchQuery(e.target.value);
               }}
               onKeyDown={(e) => {
+                if (isImeComposing(e)) {
+                  e.stopPropagation();
+                  return;
+                }
                 if (
                   showSidebar &&
                   !e.altKey &&

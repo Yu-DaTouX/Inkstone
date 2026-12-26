@@ -8,6 +8,7 @@ import {
   useState,
   type ComponentProps,
   type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactElement
 } from 'react'
 import { createPortal } from 'react-dom'
@@ -31,7 +32,7 @@ import { matchesStatusFilter, StatusFilter, type SessionStatusFilter } from '../
 import { openAddProjectPalette } from '../../features/projects'
 import { quoteTargetUnder, SESSION_QUOTE_DROP_EVENT, sidebarEdge } from '../../features/sidebar/session-drag'
 import { createSessionSplitDrag, setSplitBadge, type SessionSplitDrag } from '../../features/split/split-drag'
-import { Button, IconButton } from '../../ui'
+import { Button, IconButton, isImeComposing } from '../../ui'
 import { Menu, MenuItem, MenuPopup } from '../../ui-coss/menu'
 import { compactAgo } from '../../features/sidebar/sidebar-model'
 import { modelDisplayName } from '../../patterns/model-display-name'
@@ -301,7 +302,11 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
   }, [])
 
   const onSearchKeyDown = useCallback(
-    (event: { key: string; preventDefault(): void }): void => {
+    (event: ReactKeyboardEvent<HTMLInputElement>): void => {
+      if (isImeComposing(event)) {
+        event.stopPropagation()
+        return
+      }
       if (event.key === 'Escape') {
         event.preventDefault()
         clearSearch()

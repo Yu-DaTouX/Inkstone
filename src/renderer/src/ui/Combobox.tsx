@@ -15,7 +15,7 @@ import {
   type ReactNode
 } from 'react'
 import { Search } from './icons'
-import { cx } from './cx'
+import { cx, isImeComposing } from './cx'
 import { StaticListBox, StaticListBoxItem } from './ListBox'
 import { ScrollArea } from './ScrollArea'
 import './Combobox.css'
@@ -107,7 +107,7 @@ export const ComboboxSearchInput = forwardRef<HTMLInputElement, ComboboxSearchIn
   const state = useCombobox()
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
     onKeyDown?.(event)
-    if (event.defaultPrevented || event.nativeEvent.isComposing) return
+    if (event.defaultPrevented || isImeComposing(event)) return
     if (event.key === 'ArrowDown') {
       event.preventDefault()
       state.move(1)
