@@ -44,7 +44,7 @@ fun PairScreen(model: AppModel, onBack: (() -> Unit)?) {
     Column(Modifier.fillMaxSize()) {
         if (onBack != null) TopBar("添加电脑", left = { BackBtn(onBack) }) else Spacer(Modifier.windowInsetsTopHeight(WindowInsets.safeDrawing).padding(top = 40.dp))
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().windowInsetsPadding(bottomBar()).padding(horizontal = 24.dp, vertical = 24.dp).widthIn(max = 520.dp).align(Alignment.CenterHorizontally),
+            Modifier.align(Alignment.CenterHorizontally).widthIn(max = 520.dp).fillMaxSize().verticalScroll(rememberScrollState()).imePadding().windowInsetsPadding(bottomBar()).padding(horizontal = 24.dp, vertical = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             val t = target
