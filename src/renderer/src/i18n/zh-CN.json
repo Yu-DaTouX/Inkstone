@@ -1407,6 +1407,8 @@
   "artifact.htmlRead": "文件读取失败，请检查文件是否仍存在。",
   "artifact.htmlBusy": "同时预览的网页已达上限，请先把其他预览切到源码。",
   "artifact.htmlBridgeLimit": "网页发来的消息太长，没有处理。",
+  "artifact.htmlBridgeSize": "网页状态超过 64 KiB，未保存。",
+  "artifact.htmlBridgeUrl": "链接无效或过长。请使用不含用户名和密码的 HTTPS 地址。",
   "artifact.htmlBridgeUnsupported": "网页发来了砚不支持的请求，没有处理。",
   "artifact.unavailable": "原始文件不可用。",
   "artifact.binary": "文件已生成，可下载或在资源管理器中查看。",

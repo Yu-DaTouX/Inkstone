@@ -1407,6 +1407,8 @@
   "artifact.htmlRead": "Could not read the file. Check that it still exists.",
   "artifact.htmlBusy": "Too many page previews are open. Switch another preview to Source first.",
   "artifact.htmlBridgeLimit": "The page sent a message that is too long; it was not handled.",
+  "artifact.htmlBridgeSize": "The page state exceeds 64 KiB and was not saved.",
+  "artifact.htmlBridgeUrl": "The link is invalid or too long. Use an HTTPS URL without a username or password.",
   "artifact.htmlBridgeUnsupported": "The page sent a request Inkstone does not support; it was not handled.",
   "artifact.unavailable": "The original file is unavailable.",
   "artifact.binary": "File created; download it or view it in File Explorer.",

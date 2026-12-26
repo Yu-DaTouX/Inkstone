@@ -1,5 +1,6 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { importTestBundle } from './lib/test-bundle.mjs'
 
@@ -9,6 +10,13 @@ async function loadTs(relativePath) {
 }
 
 const model = await loadTs('../src/renderer/src/features/artifacts/model.ts')
+const frameSource = await readFile('src/renderer/src/features/artifacts/ArtifactFrame.tsx', 'utf8')
+const keys = frameSource.slice(frameSource.indexOf('const ERROR_KEYS:'), frameSource.indexOf('function isPreviewRuntimeMessage'))
+for (const lang of ['zh-CN', 'en-US']) {
+  const labels = JSON.parse(await readFile('src/renderer/src/i18n/' + lang + '.json', 'utf8'))
+  assert.match(labels[keys.match(/size: '([^']+)'/)[1]], /64\s*Ki?B/i, '状态过大提示实际状态上限')
+  assert.match(labels[keys.match(/url: '([^']+)'/)[1]], /HTTPS/i, '链接错误不误指文件目录')
+}
 const visuals = await loadTs('../src/shared/visual-blocks.ts')
 const html = await loadTs('../src/shared/html-artifact-preview.ts')
 
