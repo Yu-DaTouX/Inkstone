@@ -35,6 +35,13 @@ state = { ...state, ...keepTyped(fields[5], '尽快', state) }
 assert.equal(typedAnswer(fields[5], state), '尽快')
 
 assert.deepEqual(stepForm(fields, 5, state, '尽快'), { kind: 'turn', page: 0, missing: ['when', 'key'] }, '最后提交时缺答案，回到缺的第一页')
+for (const [name, old, invalid] of [['count', '3', '三个'], ['day', '2026-12-01', '错误日期']]) {
+  const valid = { ...state, values: { ...state.values, when: '今天', key: 'fixture', [name]: old } }
+  const edited = { ...valid, ...keepTyped(fields[at(name)], invalid, valid) }
+  assert.deepEqual(stepForm(fields, 5, edited, '完成'), { kind: 'turn', page: at(name), missing: [name] }, '跳页后必须修正非法输入，不能静默提交旧值：' + name)
+  assert.equal(typedAnswer(fields[at(name)], edited), invalid)
+  assert.equal(stepForm(fields, 5, { ...edited, ...keepTyped(fields[at(name)], old, edited) }, '完成').kind, 'submit')
+}
 const done = stepForm(fields, 5, { ...state, values: { ...state.values, when: '今天', key: ' s3 ' } }, '改成慢慢来')
 assert.deepEqual(done, { kind: 'submit', data: { when: '今天', who: ['客户', '财务'], count: 3, day: '', key: ' s3 ', note: '改成慢慢来' } }, '提交带上每一页，当前页以输入框里的字为准，密文原样')
 assert.ok(isMaskedField(fields[4], []) && !isMaskedField(fields[4], ['key']) && !isMaskedField(fields[5], []), '只有密文页让出主输入框')

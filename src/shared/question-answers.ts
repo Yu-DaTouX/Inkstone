@@ -52,7 +52,7 @@ export function collectAnswers(fields: readonly QuestionField[], { values, other
     const own = typed ?? other[f.name]?.trim()
     if (f.kind === 'multi') return [f.name, own ? [...(v as string[]), own] : v]
     if (f.kind === 'choice') return [f.name, own || v]
-    const value = typed ? typedValue(f, typed) : v
+    const value = own ? typedValue(f, own) : v
     if (f.kind === 'date') return [f.name, value]
     return [f.name, value === '' || value === null ? null : Number(value)]
   }))
@@ -64,9 +64,13 @@ export type FormStep = { kind: 'missing' } | { kind: 'turn'; page: number; missi
 export function stepForm(fields: readonly QuestionField[], page: number, answers: FormAnswers, typed?: string): FormStep {
   const field = fields[page]
   const data = collectAnswers(fields, answers, typed === undefined ? undefined : { name: field.name, typed })
-  if (isBlankAnswer(data[field.name]) && (typed?.trim() || !field.optional)) return { kind: 'missing' }
+  const needsAnswer = (f: QuestionField): boolean => {
+    const draft = f === field && typed !== undefined ? typed : answers.other[f.name]
+    return isBlankAnswer(data[f.name]) && (!f.optional || !!draft?.trim())
+  }
+  if (needsAnswer(field)) return { kind: 'missing' }
   if (page < fields.length - 1) return { kind: 'turn', page: page + 1, missing: [] }
-  const missing = fields.filter((f) => !f.optional && isBlankAnswer(data[f.name])).map((f) => f.name)
+  const missing = fields.filter(needsAnswer).map((f) => f.name)
   if (missing.length) return { kind: 'turn', page: fields.findIndex((f) => f.name === missing[0]), missing }
   return { kind: 'submit', data }
 }
