@@ -624,6 +624,8 @@ export function MessageList({
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const pinnedRef = useRef(true)
   const topRef = useRef(0)
+  const widthRef = useRef(0)
+  const settleUntilRef = useRef(0)
   const restoredRef = useRef(false)
   const rememberTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const [showJump, setShowJump] = useState(false)
@@ -729,7 +731,12 @@ export function MessageList({
     const el = scrollRef.current
     const inner = innerRef.current
     if (!el || !inner) return undefined
+    widthRef.current = el.offsetWidth
     const observer = new ResizeObserver(() => {
+      if (el.offsetWidth !== widthRef.current) {
+        widthRef.current = el.offsetWidth
+        settleUntilRef.current = performance.now() + 1000
+      }
       if (!pinnedRef.current) return
       el.scrollTop = el.scrollHeight
       topRef.current = el.scrollTop
@@ -742,6 +749,12 @@ export function MessageList({
   const onScroll = (): void => {
     const el = scrollRef.current
     if (!el) return
+    // 旋转、折叠时 iOS 会自己把位置往上挪，可能早于也可能晚于 ResizeObserver，不能当成人在往上滚
+    if (pinnedRef.current && (el.offsetWidth !== widthRef.current || performance.now() < settleUntilRef.current)) {
+      el.scrollTop = el.scrollHeight
+      topRef.current = el.scrollTop
+      return
+    }
     const dist = el.scrollHeight - el.scrollTop - el.clientHeight
     // 滚到底之后内容又变长时，滚动事件会比 ResizeObserver 先到，这时离底部很远但人没动过；只有往上移才算离开底部
     const movedUp = el.scrollTop < topRef.current - 1
