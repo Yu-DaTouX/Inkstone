@@ -74,6 +74,20 @@ const makeHost = (overrides = {}) => {
 }
 
 {
+  const controller = new AbortController()
+  let observed = 0
+  const host = makeHost({ observe: async () => {
+    observed++
+    if (observed === 1) controller.abort()
+    return observation()
+  } })
+  const commands = new BrowserCommands({ browserHostOrNull: () => host, capabilityOpts: () => ({ sessionId: 'cancel-wait' }) })
+  const error = await failure(commands.runBrowserCommand('wait', { text: 'missing', timeout: 500 }, controller.signal))
+  ok(error?.name === 'AbortError' && observed === 1, '等待中取消后不再观察页面，不等到超时')
+  ok(await failure(commands.runBrowserCommand('observe', {})) === null, '取消释放浏览器锁')
+}
+
+{
   const host = makeHost()
   host.state.userControl = true
   const commands = new BrowserCommands({ browserHostOrNull: () => host, capabilityOpts: () => ({ sessionId: 's' }) })

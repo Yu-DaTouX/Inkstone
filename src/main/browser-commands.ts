@@ -1,5 +1,6 @@
 import type { BrowserCommandHost, BrowserObservationResult, CapabilityRunOptions } from './agent'
 import { randomUUID } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
 import { readFile, stat } from 'node:fs/promises'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -329,7 +330,7 @@ export class BrowserCommands {
       }
 
       case 'wait': {
-        const observation = await this.browserWaitCommand(params)
+        const observation = await this.browserWaitCommand(params, signal)
         return { data: observation, summary: this.observeSummary(action, observation, {}) }
       }
 
@@ -536,7 +537,7 @@ export class BrowserCommands {
     return value
   }
 
-  async browserWaitCommand(params: Record<string, unknown>): Promise<BrowserObservation> {
+  async browserWaitCommand(params: Record<string, unknown>, signal?: AbortSignal): Promise<BrowserObservation> {
     const parsed = parseWaitCondition(params)
     if (!parsed.ok) throw new CapabilityCommandError(parsed.code, parsed.message)
     const { condition, timeoutMs } = parsed
@@ -547,9 +548,11 @@ export class BrowserCommands {
     let last: BrowserObservation | null = null
 
     while (Date.now() <= deadline) {
+      signal?.throwIfAborted()
       last = await this.browserObserve('wait')
+      signal?.throwIfAborted()
       if (waitSatisfied(condition, last, matches)) return last
-      await new Promise((resolve) => setTimeout(resolve, WAIT_POLL_MS))
+      await delay(WAIT_POLL_MS, undefined, { signal })
     }
 
     const seen = last
