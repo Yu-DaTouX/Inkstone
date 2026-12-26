@@ -64,6 +64,9 @@ try {
   ok((await readFile(generated.path)).equals(PNG) && generated.workflow === 'fixture.json', 'plugin service saves local workflow output')
   const body = JSON.parse(calls.find(call => call.href.endsWith('/prompt')).init.body)
   ok(body.prompt['1'].inputs.text === 'bamboo', 'plugin updates the positive prompt')
+  calls = []
+  await assert.rejects(service('generate', { input: { prompt: 'x', workflow: 'missing.json' }, context: { cwd: project } }), { code: 'local_workflow_missing' })
+  ok(!calls.some(call => call.href.endsWith('/prompt')), '显式名称不存在时不能改跑其他工作流')
   editing = true; calls = []
   const edited = await service('generate', { input: { prompt: 'edit', sourcePaths: ['normal.png'] }, context: { cwd: project } })
   const editPrompt = JSON.parse(calls.find(call => call.href.endsWith('/prompt')).init.body).prompt

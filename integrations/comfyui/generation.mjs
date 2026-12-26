@@ -177,7 +177,7 @@ export function comfyCandidates(entries, wanted, kind) {
         const hit = entries.find((entry) => compatibleKind(entry.kind, kind) && (entry.name === named || normalize(entry.name) === normalize(named)));
         if (hit)
             return [hit];
-        if (wanted && entries.some((entry) => entry.name === named || normalize(entry.name) === normalize(named)))
+        if (wanted)
             return [];
     }
     return entries.filter((entry) => entry.kind === kind);
