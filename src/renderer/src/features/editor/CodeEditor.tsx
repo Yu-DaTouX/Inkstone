@@ -73,7 +73,7 @@ class CommentHost extends WidgetType {
   }
 }
 
-function commentField(attach: (host: HTMLElement | null) => void): Extension {
+function commentField(attach: (host: HTMLElement | null) => void): StateField<CommentSpan | null> {
   const field = StateField.define<CommentSpan | null>({
     create: () => null,
     update(value, tr) {
@@ -217,6 +217,7 @@ export function CodeEditor({ value, name, readOnly, settings = DEFAULT_FILE_VIEW
   onSaveRef.current = onSave
   const [commentHost, setCommentHost] = useState<HTMLElement | null>(null)
   const [comment, setComment] = useState<{ start: number; end: number; body: string } | null>(null)
+  const [spanField] = useState(() => commentField(setCommentHost))
   const commentsEnabled = !!onComment && !!commentLabels
   const commentsEnabledRef = useRef(commentsEnabled)
   const onCommentRef = useRef(onComment)
@@ -233,9 +234,15 @@ export function CodeEditor({ value, name, readOnly, settings = DEFAULT_FILE_VIEW
     if (!comment || !view || !onCommentRef.current) return
     const body = comment.body.trim()
     if (!body) return
-    const lines = view.state.doc.sliceString(view.state.doc.line(comment.start).from, view.state.doc.line(comment.end).to).split('\n')
-    const code = commentQuoteLines(lines, comment.start, { start: comment.start, end: comment.end }).join('\n')
-    onCommentRef.current({ start: comment.start, end: comment.end, code, text: body })
+    const span = view.state.field(spanField, false)
+    if (!span) return
+    const { doc } = view.state
+    const first = doc.lineAt(span.from)
+    const last = doc.lineAt(span.to)
+    const range = { start: first.number, end: last.number }
+    const lines = doc.sliceString(first.from, last.to).split('\n')
+    const code = commentQuoteLines(lines, range.start, range).join('\n')
+    onCommentRef.current({ ...range, code, text: body })
     closeComment()
   }
 
@@ -262,7 +269,7 @@ export function CodeEditor({ value, name, readOnly, settings = DEFAULT_FILE_VIEW
     }
     const commentExtensions: Extension[] = commentsEnabledRef.current
       ? [
-          commentField(setCommentHost),
+          spanField,
           gutter({
             class: 'v3-editor-comment-gutter',
             lineMarker: () => PLUS,
@@ -306,6 +313,12 @@ export function CodeEditor({ value, name, readOnly, settings = DEFAULT_FILE_VIEW
       ]),
       EditorView.updateListener.of((update) => {
         if (!update.docChanged) return
+        const span = update.state.field(spanField, false)
+        if (span) {
+          const start = update.state.doc.lineAt(span.from).number
+          const end = update.state.doc.lineAt(span.to).number
+          setComment((prev) => prev && (prev.start !== start || prev.end !== end) ? { ...prev, start, end } : prev)
+        }
         const next = update.transactions[0]?.annotation(externalText) ?? changedText(editorText.current, update)
         editorText.current = next
         onChangeRef.current(next)
