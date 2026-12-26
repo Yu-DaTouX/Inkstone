@@ -171,7 +171,10 @@ export async function callModel(req: ModelCallRequest, runtime: ModelCallRuntime
         stderr.push(String(line).slice(0, 300))
         if (stderr.length > STDERR_TAIL) stderr.shift()
       })
-      rpc.on('exit', () => finish())
+      rpc.on('exit', () => {
+        if (text.trim() && !failure) finish(new ModelCallError('model', pick('模型进程提前退出，输出不完整', 'The model process exited before completing its output')))
+        else finish()
+      })
       rpc.on('spawn-error', (error: Error) => finish(new ModelCallError('startup', error.message)))
       rpc.spawn()
       void (async () => {
