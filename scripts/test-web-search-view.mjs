@@ -447,6 +447,11 @@ async function run() {
     ok(filtered?.[0]?.title === 'ok.example.com', '标题为空时回落到域名', filtered?.[0])
     ok(filtered?.[0]?.snippet === '', '没有摘要时是空串', filtered?.[0]?.snippet)
 
+    const continuation = { id: 'ref', name: 'web_fetch', status: 'running', args: { pageRef: 'snapshot-id' } }
+    const pending = m.searchStepOf(continuation)
+    ok(pending?.command.action === 'fetch' && pending.command.url === '', '快照续读保留读取状态，但不把引用当作网址')
+    const finished = m.searchStepOf({ ...continuation, status: 'ok', details: { search: { action: 'fetch', url: 'https://example.com/page' } } })
+    ok(finished?.command.url === 'https://example.com/page', '快照续读完成后使用来源网址')
     ok(m.searchSourcesFromDetails(null) === undefined, '没有 details 返回 undefined')
     ok(m.searchSourcesFromDetails({ summary: {} }) === undefined, 'details 里没有 search 返回 undefined')
     ok(m.searchSourcesFromDetails({ search: { action: 'docs', items: [item(1)] } }) === undefined, '非 query/fetch 动作返回 undefined')
