@@ -166,6 +166,11 @@ async function shootDevice([type, prefix, landscape], app, out, pairLink, missin
   console.log(prefix, type, runtime.split('.').at(-1))
   await simctl('bootstatus', id, '-b')
   await simctl('status_bar', id, 'override', '--time', '9:41', '--batteryState', 'charged', '--batteryLevel', '100')
+  // 开机后第一次切深色，状态栏文字偶尔不跟着变（每轮只有一台中招，之后都正常），先空切一次
+  for (const mode of ['dark', 'light']) {
+    await simctl('ui', id, 'appearance', mode)
+    await sleep(5_000)
+  }
   await simctl('install', id, app)
 
   let launchedAt = 0

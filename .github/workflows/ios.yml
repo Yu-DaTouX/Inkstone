@@ -47,7 +47,7 @@ jobs:
     # arm64 的 Mac 机器排队太久（GitHub 提示容量紧张，曾等 15 分钟后被取消），
     # 先用 Intel 版 macOS 15 镜像；它同样带 Xcode 26，打出的包照样能装到 iPhone。
     runs-on: macos-15-intel
-    timeout-minutes: 70
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v7
 
@@ -118,7 +118,7 @@ jobs:
 
       - name: Take screenshots
         if: matrix.kind == 'screenshots'
-        timeout-minutes: 50
+        timeout-minutes: 60
         run: node scripts/ios-screenshots.mjs "$RUNNER_TEMP/dd/Build/Products/Release-iphonesimulator/App.app" "$RUNNER_TEMP/shots"
 
       - uses: actions/upload-artifact@v7
