@@ -261,7 +261,7 @@ const resyncActiveView = createViewResync({
   registry: () => runners && {
     activeRunnerId: runners.activeRunnerId,
     runtimeOf: (id) => runners?.runtimeOf(id),
-    hasAgent: (id) => !!runners?.agentOf(id)
+    hasAgent: (id) => !!runners?.agentOf(id) && !runners.isSwitching(id)
   },
   pushSnapshot: (id) => pushRunnerSnapshot(id, { resync: true }),
   log: (text) => logMainEvent('视图重同步', text)
@@ -1211,6 +1211,7 @@ async function syncKeepAwake(working: boolean): Promise<void> {
 }
 
 async function pushRunnerSnapshot(id: string, opts: { chainHistory?: boolean; resync?: boolean } = {}): Promise<void> {
+  if (runners?.isSwitching(id)) return
   const ag = runners?.agentOf(id)
   if (!ag) return
   const expected = runners?.runtimeOf(id)
