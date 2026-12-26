@@ -1022,6 +1022,7 @@ if (groupSpec?.required?.[positional[1]]) {
 }
 
 if (command === 'artifact.style') {
+  if (flags.output !== undefined) fail(EXIT.usage, 'artifact style 不支持 --output，请从标准输出读取 JSON')
   const { runArtifactStyle } = await import('./artifact-style.mjs')
   let result
   try {

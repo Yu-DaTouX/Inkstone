@@ -49,6 +49,14 @@ ok(everything.length === 3, 'falls back to the full pool when every card was rec
 
 const scratch = mkdtempSync(join(tmpdir(), 'yan-style-'))
 try {
+  const missingDir = join(scratch, 'cli')
+  mkdirSync(missingDir)
+  for (const file of ['artifact-style.mjs', 'design-remote.mjs']) writeFileSync(join(missingDir, file), readFileSync(join('resources/yan-cli', file)))
+  const missingDeck = await import(pathToFileURL(join(missingDir, 'artifact-style.mjs')).href)
+  const absent = await missingDeck.runArtifactStyle({ list: true })
+  const unsupported = spawnSync(process.execPath, ['resources/yan-cli/yan.mjs', 'artifact', 'style', '--list', '--output', join(scratch, 'copy.json')], { encoding: 'utf8', env: { ...process.env, YAN_CLI_URL: '', YAN_CLI_TOKEN: '' } })
+  ok(unsupported.status === 2 && unsupported.stderr.includes('--output'), '风格牌不支持另存时明确返回用法错误')
+  ok(absent.error === 'style_deck_missing' && missingDeck.deckCandidates(missingDir).every(path => absent.message.includes(path)), '缺牌时列出实际检查过的开发与安装目录')
   const file = join(scratch, 'recent.json')
   ok(readRecent(file).length === 0, 'missing recent file reads as empty')
   rememberStyles(file, ['a', 'b'], [])
