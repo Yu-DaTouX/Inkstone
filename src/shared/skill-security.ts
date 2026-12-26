@@ -346,7 +346,7 @@ export function reviewSkillFiles(files: readonly SkillSecurityInput[], options: 
       const firstLength = lines[index].replace(/(?:`|\\)\s+/g, ' ').length
       for (const rule of RULES) {
         const match = rule.pattern.exec(line)
-        if (!match || match.index > firstLength) continue
+        if (!match || match.index >= firstLength) continue
         record({
           code: rule.code,
           severity: rule.severity,

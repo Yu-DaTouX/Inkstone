@@ -122,6 +122,10 @@ function runCodeRuleTests(ok, { reviewSkillFiles, isSkillProse }) {
 export async function runSkillSecurityTests(ok, security) {
   const { formatSkillSecurityReview, reviewSkillFiles, skillSecurityWarnings, skillWarningText } = security
 
+  const nextLine = reviewSkillFiles([{ path: 'SKILL.md', content: 'Example:\npython example.py' }])
+  const commandLines = nextLine.findings.filter(f => f.code === 'command-execution').map(f => f.line)
+  ok(commandLines.join() === '2', '拼接空格不应使第二行命令在上一行重复报告', commandLines.join())
+
   const ordinary = reviewSkillFiles([
     {
       path: 'skills/filesystem/SKILL.md',
