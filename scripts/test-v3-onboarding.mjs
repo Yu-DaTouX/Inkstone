@@ -54,9 +54,10 @@ assert.equal(model.themeChoiceOf({ theme: 'light', darkStyle: 'oled' }), 'light'
 assert.equal(model.themeChoiceOf({ theme: 'dark', darkStyle: 'oled' }), 'oled', '深色 + OLED 子模式')
 assert.equal(model.themeChoiceOf({ theme: 'dark' }), 'dark', '深色默认中性灰')
 assert.equal(model.themeChoiceOf(null), 'dark', '设置未就绪按深色显示')
-assert.deepEqual(model.themePatch('light'), { theme: 'light' }, '选浅色不改深色子模式')
-assert.deepEqual(model.themePatch('dark'), { theme: 'dark', darkStyle: 'gray' }, '选深色写回中性灰')
-assert.deepEqual(model.themePatch('oled'), { theme: 'dark', darkStyle: 'oled' }, '选 OLED 写深色 + oled')
+assert.equal(model.themeChoiceOf({ theme: 'light', themeFollowSystem: true }), null, '跟随系统时没有手动选中的主题')
+assert.deepEqual(model.themePatch('light'), { theme: 'light', themeFollowSystem: false }, '选浅色不改深色子模式')
+assert.deepEqual(model.themePatch('dark'), { theme: 'dark', darkStyle: 'gray', themeFollowSystem: false }, '选深色写回中性灰')
+assert.deepEqual(model.themePatch('oled'), { theme: 'dark', darkStyle: 'oled', themeFollowSystem: false }, '选 OLED 写深色 + oled')
 
 const providers = ['openai', 'deepseek', 'groq', 'google'].map((id) => ({ id }))
 const ordered = model.orderKeyProviders(providers, ['deepseek', 'missing', 'openai'])
