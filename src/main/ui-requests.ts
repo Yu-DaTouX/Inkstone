@@ -71,7 +71,7 @@ export class UiRequests {
         resolve,
         reject,
         timeout: request.timeout,
-        deadline: request.packageConsentIds ? Date.now() + UI_TIMEOUT_HARD : 0,
+        deadline: Date.now() + UI_TIMEOUT_HARD,
         started: false,
         timer: null,
         hardTimer: setTimeout(() => this.expireHostUi(id), UI_TIMEOUT_HARD)
@@ -105,7 +105,7 @@ export class UiRequests {
   private liveHostUi(id: string): PendingHostUi | undefined {
     const pending = this.pendingHostUi.get(id)
     // 系统休眠或事件循环阻塞后，答复和续时可能先于超时回调到达。
-    if (pending && this.payloads.get(id)?.packageConsentIds && Date.now() >= pending.deadline) {
+    if (pending && Date.now() >= pending.deadline) {
       this.expireHostUi(id)
       return undefined
     }
