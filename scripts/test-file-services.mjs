@@ -2,7 +2,7 @@ import './lib/test-isolate.mjs'
 import { withTestDir } from './lib/test-env.mjs'
 import { importTestFile as compile } from './lib/test-bundle.mjs'
 import assert from 'node:assert/strict'
-import { mkdir, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, symlink, truncate, writeFile } from 'node:fs/promises'
 
 import { join } from 'node:path'
 
@@ -31,6 +31,14 @@ async function run() {
     assert.equal(gate.lexicalJoin('/root', '../x'), null)
     assert.equal(gate.lexicalJoin('/root', 'a\0b'), null)
     assert.equal(gate.lexicalJoin('/root', 'C:/x'), null)
+
+    const image = join(dir, 'oversized.png')
+    await writeFile(image, '')
+    await truncate(image, 64 * 1024 * 1024 + 1)
+    const rejected = await refs.readPreviewBytes(image, dir)
+    assert.equal(rejected.issue, 'too_large')
+    assert.doesNotMatch(rejected.error, /PDF/)
+    assert.match(rejected.error, /64MB/)
 
     const root = join(dir, 'root')
     await mkdir(join(root, 'sub'), { recursive: true })
