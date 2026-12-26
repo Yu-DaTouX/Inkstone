@@ -85,6 +85,29 @@ await runSuite(import.meta.url, async (ok, _compile, { tempDir, withEnv, compile
 
     // 1. agent-async-owner: hydrate / refreshState / refreshStats / thinking levels / turn-settled / stop
     {
+      const staleHydrates = []
+      for (const phase of ['state', 'reclaim', 'history-file']) {
+        const gate = deferred(), entered = deferred()
+        const pause = async () => { entered.release(); await gate.promise }
+        const target = stateData({ sessionId: phase === 'state' ? 's' : 'new' })
+        const { ctl } = makeCtl({ commands: { get_state: async () => {
+          if (phase === 'state') await pause()
+          return { success: true, data: target }
+        } } })
+        ctl.reclaimSavedQueue = async () => { if (phase === 'reclaim') await pause() }
+        ctl.readHistoryOf = async () => {
+          if (phase === 'history-file') await pause()
+          return { messages: [{ id: 'stale', role: 'user', text: '过期内容' }] }
+        }
+        const result = ctl.hydrate(phase === 'state' ? { sessionId: 's' } : undefined)
+        await entered.promise
+        const next = stateData({ sessionId: phase === 'history-file' ? 'new' : 'other', sessionFile: join(root, 'next.jsonl') })
+        ctl.state = next
+        gate.release()
+        const refreshed = await result
+        if (refreshed.ok || !refreshed.changed || ctl.state !== next || ctl.messages[0]?.text !== '旧内容') staleHydrates.push(phase)
+      }
+      assert.deepEqual(staleHydrates, [], 'hydrate 等待期间会话变化不覆盖')
       const g1 = deferred()
       const { ctl, pushed } = makeCtl({ commands: { get_state: async () => { await g1.promise; return { success: true, data: stateData({ sessionName: '新名字' }) } } } })
       ctl.readHistoryOf = async () => { throw new Error('不应读取历史') }

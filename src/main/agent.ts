@@ -1429,11 +1429,11 @@ export class AgentController extends EventEmitter {
     const superseded = (): HydrateResult => ({ ok: false, changed: true })
     const outsideExpected = (): boolean => !!expected && !matchesExpected()
     const rpc = this.requireRpc()
-    const owner = this.asyncOwner()
+    const stillStartingFrom = this.sessionReadCurrent()
     const state = prefetchedState !== undefined
       ? { success: true as const, data: prefetchedState }
       : await rpc.command('get_state').catch(() => null)
-    if (!this.ownerCurrent(owner)) return superseded()
+    if (!stillStartingFrom()) return superseded()
     if (expected && !state?.success) {
       return { ok: false, error: pick('读不到会话状态，没能确认当前会话；请重新打开这个会话', 'Could not read the session state, so the current session is unconfirmed. Reopen this session') }
     }
@@ -1452,20 +1452,19 @@ export class AgentController extends EventEmitter {
       return { ok: false, changed: true, error: pick('会话状态与预期不一致，请重新打开这个会话', 'Session state does not match what was expected; reopen this session') }
     }
     // 同一个 pi 进程可以切换会话，必须在恢复队列前按实际会话重设速度。
+    const stillOwned = this.sessionReadCurrent()
     const speedId = this.state?.sessionId
     if (speedId && (speedId !== scopeBefore.sessionId || !expected)) {
       const mode = sessionSpeed((await getSettings()).sessionSpeeds, speedId)
-      if (!this.ownerCurrent(owner) || this.state?.sessionId !== speedId) return superseded()
+      if (!stillOwned()) return superseded()
       if (fastModeEnv(mode) !== (rpc.launchOptions?.env?.PI_PROVIDER_FAST_MODE ?? '0')) {
         const result = await this.setProviderConfig({ fastMode: mode })
-        if (!this.ownerCurrent(owner) || this.state?.sessionId !== speedId) return superseded()
+        if (!stillOwned()) return superseded()
         if (!result.ok) throw new Error(result.error || pick('切换速度失败', 'Speed change failed'))
       }
     }
     if (this.state?.sessionId && this.state.sessionId !== scopeBefore.sessionId) await this.reclaimSavedQueue().catch(() => undefined)
     const sessionFile = this.state?.sessionFile
-    const hydrateSessionId = this.state?.sessionId
-    const stillOwned = (): boolean => this.ownerCurrent(owner) && this.state?.sessionId === hydrateSessionId
     if (!stillOwned()) return superseded()
 
     const selected = this.nativeBranchView && sessionFile ? await this.sessionEntries(undefined, 'leaf') : undefined
