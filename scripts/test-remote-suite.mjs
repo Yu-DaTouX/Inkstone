@@ -127,7 +127,7 @@ await runSuite(import.meta.url, async (ok, compile, { compileInline }) => {
   // 7. web-remote native app detection & pair scanner
   {
     const mod = await compileInline(
-      "export { isNativeApp, pairScanner, scanPairingCode } from './src/web-remote/src/api/native'\nexport { getPushSupportState } from './src/web-remote/src/api/push'",
+      "export { isNativeApp, pairScanner, scanPairingCode } from './src/web-remote/src/api/native'\nexport { getPushSupportState, disableWebPush } from './src/web-remote/src/api/push'",
       { alias: { '@shared': `${process.cwd()}/src/shared` } }
     )
     const hadWindow = 'window' in globalThis, prevWin = globalThis.window
@@ -139,6 +139,24 @@ await runSuite(import.meta.url, async (ok, compile, { compileInline }) => {
       const cap = { isNativePlatform: () => true, getPlatform: () => 'android' }
       globalThis.window = { Capacitor: cap }
       ok(mod.isNativeApp() && (await mod.getPushSupportState()) === 'native-app' && mod.pairScanner() === null, '套壳 App 推送状态为 native-app 且缺插件返回 null')
+      const saved = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+      try {
+        let removed = 0
+        const sub = { endpoint: 'https://example.invalid/push-a', options: { applicationServerKey: Uint8Array.of(1).buffer }, unsubscribe: async () => { removed++ } }
+        const manager = { getSubscription: async () => sub }
+        Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { serviceWorker: { getRegistration: async () => ({ pushManager: manager }) } } })
+        const endpointHash = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sub.endpoint))).toString('hex')
+        const requests = []
+        const client = (publicKey, hash) => ({ pushRegistration: async () => ({ publicKey, endpointHash: hash }), pushUnsubscribe: async endpoint => { requests.push(endpoint) } })
+        await mod.disableWebPush(client('Ag', undefined))
+        await mod.disableWebPush(client('AQ', 'another-endpoint'))
+        ok(removed === 0 && requests.length === 0, '解绑其他电脑或同密钥不同设备不取消当前浏览器订阅')
+        await mod.disableWebPush(client('AQ', endpointHash))
+        ok(removed === 1 && requests.length === 1 && requests[0] === sub.endpoint, '解绑订阅所属电脑才取消浏览器订阅')
+      } finally {
+        if (saved) Object.defineProperty(globalThis, 'navigator', saved)
+        else delete globalThis.navigator
+      }
       const scanner = { scan: async () => ({ text: 'test-pairing-payload' }) }
       cap.Plugins = { InkstonePairScanner: scanner }
       ok(mod.pairScanner() === scanner && (await mod.scanPairingCode(scanner)).text === 'test-pairing-payload', '安卓扫码桥正常返回')

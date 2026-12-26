@@ -74,11 +74,15 @@ export async function getPushSupportState(client?: RemoteClient): Promise<PushSu
   if (!reg?.pushManager) return 'unsupported'
   const existing = await reg.pushManager.getSubscription().catch(() => null)
   if (!existing || !client) return 'ready'
+  return await ownsSubscription(client, existing) ? 'subscribed' : 'ready'
+}
+
+async function ownsSubscription(client: RemoteClient, existing: PushSubscription): Promise<boolean> {
   const { publicKey, endpointHash } = await client.pushRegistration()
-  if (!endpointHash || !matchesKey(existing, publicKey)) return 'ready'
+  if (!endpointHash || !matchesKey(existing, publicKey)) return false
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(existing.endpoint))
   const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
-  return hash === endpointHash ? 'subscribed' : 'ready'
+  return hash === endpointHash
 }
 
 export async function enableWebPush(client: RemoteClient): Promise<{ ok: boolean; error?: string }> {
@@ -123,7 +127,8 @@ export async function enableWebPush(client: RemoteClient): Promise<{ ok: boolean
 export async function disableWebPush(client: RemoteClient): Promise<void> {
   const reg = await navigator.serviceWorker.getRegistration('./').catch(() => null)
   const existing = await reg?.pushManager?.getSubscription().catch(() => null)
-  const endpoint = existing?.endpoint
-  await client.pushUnsubscribe(endpoint)
+  // 同源下所有配对共用浏览器订阅，远端退订成功不代表它属于这台电脑。
+  if (existing && !await ownsSubscription(client, existing)) return
+  await client.pushUnsubscribe(existing?.endpoint)
   if (existing) await existing.unsubscribe()
 }
