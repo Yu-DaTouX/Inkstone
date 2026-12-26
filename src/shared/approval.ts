@@ -102,6 +102,12 @@ export interface ApprovalRequest {
   onTimeout?: 'review' | 'deny'
 }
 
+/** 一项还有效的「本会话允许」；what 是文件夹、理由或标题，没有就为空 */
+export interface SessionGrantInfo {
+  tool: string
+  what: string
+}
+
 export interface ApprovalReceipt {
   id: string
   toolCallId: string

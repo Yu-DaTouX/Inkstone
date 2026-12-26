@@ -6,7 +6,8 @@ import {
   type ApprovalAnswer,
   type ApprovalOwner,
   type ApprovalRequest,
-  type ApprovalSnapshot
+  type ApprovalSnapshot,
+  type SessionGrantInfo
 } from '../shared/approval'
 import { ApprovalLedger, sameOwner, type ApprovalAnswerIdentity } from './approval-ledger'
 import { ApprovalSessionGrants } from './approval-session-grants'
@@ -117,7 +118,11 @@ export class ApprovalBroker {
     return settled
   }
 
-  /** 会话被彻底删除时，落盘的「本会话允许」一起收回 */
+  sessionGrants(sessionId: string): SessionGrantInfo[] {
+    return this.grants.listSession(sessionId)
+  }
+
+  /** 收回会话的「本会话允许」，运行中的和落盘的都算：用户撤销，或会话被彻底删除 */
   forgetSession(sessionId: string): boolean {
     return this.grants.revokeSession(sessionId)
   }

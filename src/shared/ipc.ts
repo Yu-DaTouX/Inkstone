@@ -51,7 +51,7 @@ export type {
   GitFailureCode
 } from './git-actions'
 import type { GitActionExpected, GitActionRequest, GitActionResult } from './git-actions'
-import type { ApprovalAnswerIdentity, ApprovalChoice, ApprovalReceipt, ApprovalRequest, ApprovalSnapshot, PermissionMode } from './approval'
+import type { ApprovalAnswerIdentity, ApprovalChoice, ApprovalReceipt, ApprovalRequest, ApprovalSnapshot, PermissionMode, SessionGrantInfo } from './approval'
 import type { GitInstallProgress, GitRuntimeStatus } from './git-runtime'
 export type { GitInstallProgress, GitRuntimeStatus } from './git-runtime'
 export type { ApprovalAnswerIdentity, ApprovalChoice, ApprovalKind, ApprovalReceipt, ApprovalRequest, ApprovalSnapshot, PermissionMode } from './approval'
@@ -1653,6 +1653,8 @@ export interface YanBridge {
   answerApproval(id: string, choice: ApprovalChoice, identity?: ApprovalAnswerIdentity, feedback?: string): Promise<{ ok: boolean }>
   holdApproval(id: string, identity?: ApprovalAnswerIdentity): Promise<{ ok: boolean }>
   pendingApprovals(): Promise<ApprovalRequest[]>
+  sessionGrants(sessionId: string): Promise<SessionGrantInfo[]>
+  revokeSessionGrants(sessionId: string): Promise<{ ok: boolean }>
   pendingUiRequests(): Promise<MainPush[]>
   resyncView(request: ViewResyncRequest | string): Promise<{ ok: boolean }>
   setSteeringMode(mode: QueueMode): Promise<{ ok: boolean; error?: string }>

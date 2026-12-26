@@ -1,5 +1,5 @@
 import { Fragment, memo, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react'
-import { ChevronRight, Copy, FileDiff, Files, Folder, FolderGit2, FolderOpen, GitBranch, Monitor, MoreHorizontal, X } from '../../ui/icons'
+import { ChevronRight, Copy, FileDiff, Files, Folder, FolderGit2, FolderOpen, GitBranch, Monitor, MoreHorizontal, ShieldCheck, X } from '../../ui/icons'
 import { Badge, Button, IconButton, Notice, RailRow, RailValue, Separator, TooltipText, type RailTone } from '../../ui'
 import { Button as CossButton } from '../../ui-coss/button'
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from '../../ui-coss/menu'
@@ -24,6 +24,7 @@ import type { GitRepoState } from '../../../../shared/git'
 import { knownRepo, rememberRepo } from './repo-memory'
 import { PROBE_TTL_MS } from '../../t3/adapters/availability'
 import type { ProviderQuota, QuotaWindow } from '../../../../shared/ipc'
+import type { SessionGrantInfo } from '../../../../shared/approval'
 import { autoCompactLimitOf, contextPaneData, contextReserve, contextUsageSummary, shortTokens, type ContextPaneData } from './context-pane-view'
 import { workbenchText, type OverviewText } from './workbench-text'
 import type { WorkbenchTabId, WorkspaceOwner } from './types'
@@ -401,6 +402,40 @@ function BranchRow({
     >
       <BranchPicker cwd={cwd} triggerRef={anchor} isOpen={open} onOpenChange={setOpen} onChanged={onChanged} />
     </RailRow>
+  )
+}
+
+function SessionGrantsRow({ sessionId, running, rail }: { sessionId: string; running: boolean; rail: RailText }): ReactElement | null {
+  const [held, setHeld] = useState<{ sessionId: string; items: SessionGrantInfo[] }>({ sessionId, items: [] })
+  // 点「本会话允许」时先记授权再关卡片，待审批的变了就重读
+  const approvals = useStore((s) => s.approvals)
+  const latest = useRef(0)
+  const read = async (): Promise<SessionGrantInfo[]> => {
+    const id = ++latest.current
+    const result = await window.yan.sessionGrants(sessionId).catch(() => [])
+    const items = Array.isArray(result) ? result : []
+    if (id === latest.current) setHeld({ sessionId, items })
+    return items
+  }
+  useEffect(() => {
+    void read()
+    return () => { latest.current++ }
+  }, [sessionId, running, approvals])
+  const items = held.sessionId === sessionId ? held.items : []
+  if (items.length === 0) return null
+  const revoke = async (): Promise<void> => {
+    const result = await window.yan.revokeSessionGrants(sessionId).catch(() => ({ ok: false }))
+    const left = await read()
+    if (!result.ok && left.length > 0) useStore.getState().notify('error', rail.revokeFailed)
+  }
+  return (
+    <RailRow
+      label={rail.grants(items.length)}
+      title={items.map((item) => [item.tool, item.what].filter(Boolean).join(' · ')).join('\n')}
+      icon={<ShieldCheck size={14} aria-hidden />}
+      action={<Button variant="ghost" size="sm" onPress={() => void revoke()} data-testid="wb-rail-grants-revoke">{rail.revoke}</Button>}
+      data-testid="wb-rail-grants"
+    />
   )
 }
 
@@ -918,6 +953,8 @@ export const OverviewPane = memo(function OverviewPane({ owner, onOpenView }: Ov
     <RailValue value={rail.local} />
   )
 
+  const grantsRow = owner?.sessionId ? <SessionGrantsRow sessionId={owner.sessionId} running={agentRunning} rail={rail} /> : null
+
   const contextOpen = isOpen('context')
   const contextShown = !isRailSectionHidden({ hidden }, 'context')
   const autoCompactLimit = useStore((s) => contextShown ? autoCompactLimitOf(s.session, s.settings) : undefined)
@@ -1089,10 +1126,12 @@ export const OverviewPane = memo(function OverviewPane({ owner, onOpenView }: Ov
               data-testid="wb-rail-branch-pending"
             />
           ) : null}
+          {grantsRow}
         </ul>
       ) : (
         <ul className="wb-ov-items">
           <RailRow label={rail.local} icon={<Monitor size={14} aria-hidden />} data-testid="wb-rail-local" />
+          {grantsRow}
         </ul>
       )
     },

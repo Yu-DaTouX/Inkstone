@@ -1,5 +1,5 @@
 import './lib/test-isolate.mjs'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { importTestBundle } from './lib/test-bundle.mjs'
@@ -97,6 +97,20 @@ await runSuite(import.meta.url, async (ok) => {
     ok(restarted.revokeSession('sess-alpha') === true, '可按 sessionId 撤销持久化授权')
     const afterRevoke = new m.ApprovalSessionGrants({ persistFile: file, now: () => now })
     ok(afterRevoke.allows('run:new', reqWrite) === false, '撤销后重启不再放行')
+
+    const other = { ...reqWrite, id: 'r9', sessionId: 'sess-other' }
+    first.grant('run:2', other)
+    const listed = first.listSession('sess-alpha')
+    ok(listed.length > 1 && listed.some((item) => item.tool === reqWrite.tool && item.what.includes(reqWrite.rememberDirs[0])), '列出会话里还有效的授权，含只驻内存的', JSON.stringify(listed))
+    ok(first.revokeSession('sess-alpha') && first.listSession('sess-alpha').length === 0, '撤销后列表清空')
+    ok(!first.allows('run:1', reqWrite) && !first.allows('run:1', reqDelete), '正在运行的会话也立即重新审批')
+    ok(first.allows('run:2', other), '不影响别的会话')
+
+    const stuck = new m.ApprovalSessionGrants({ persistFile: file, now: () => now })
+    stuck.grant('run:3', reqWrite)
+    rmSync(file, { force: true })
+    mkdirSync(file)
+    ok(!stuck.revokeSession('sess-alpha') && stuck.listSession('sess-alpha').length === 1, '写盘失败时如实报告没撤掉')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
