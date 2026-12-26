@@ -417,7 +417,7 @@ export class BrowserCommands {
       case 'download': {
         const opts = this.ctl.capabilityOpts()
         const owner = `${opts?.sessionId ?? 'host'}:${opts?.runnerGeneration ?? 0}:${this.owner}`
-        const wait = params.wait === true || params.wait === 'true' || params.wait === ''
+        const wait = flag(params.wait)
         if (wait) {
           const timeoutMs = Math.min(Math.max(this.browserNumber(params, 'timeout') ?? 30_000, 1_000), 120_000)
           const deadline = Date.now() + timeoutMs

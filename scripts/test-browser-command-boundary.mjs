@@ -148,6 +148,10 @@ const makeHost = (overrides = {}) => {
   const host = makeHost()
   const commands = new BrowserCommands({ browserHostOrNull: () => host, capabilityOpts: () => ({ sessionId: 's', runnerGeneration: 7 }) })
   await failure(commands.runBrowserCommand('download', {}))
+  let polls = 0
+  host.pendingDownloads = () => ++polls === 1 ? [{ filename: 'pending' }] : []
+  const completed = await commands.runBrowserCommand('download', { wait: '1' })
+  ok(completed.data.pending.length === 0 && polls >= 2, '下载等待接受字符串 1')
   ok(typeof host.calls.downloadOwner === 'string' && host.calls.downloadOwner.startsWith('s:7:'), '下载回执按运行身份与实例归属')
 }
 
