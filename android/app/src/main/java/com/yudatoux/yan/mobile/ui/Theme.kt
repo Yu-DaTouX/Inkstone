@@ -107,9 +107,12 @@ class Squircle(private val radius: Dp, private val bottom: Boolean = true, priva
     }
 }
 
-/** 贴底的输入框、按钮离屏幕边的距离：手势条盖在内容上，但不能压住按钮；键盘弹出时收紧 */
+/** 贴底的输入框、按钮离屏幕边的距离：和左右差不多宽，手势条正好落在缝里，不压边框；键盘弹出时收紧 */
 @Composable
-fun bottomGap(): Dp = if (WindowInsets.ime.getBottom(LocalDensity.current) > 0) 8.dp else 22.dp
+fun bottomGap(): Dp = with(LocalDensity.current) {
+    if (WindowInsets.ime.getBottom(this) > 0) 8.dp
+    else (WindowInsets.navigationBars.getBottom(this) - WindowInsets.tappableElement.getBottom(this)).toDp().coerceIn(12.dp, 16.dp)
+}
 
 /** 和电脑端 --dur-* 一致：小变化匀速、进出对称；整页滑动用 300ms 缓入缓出 */
 object Motion {

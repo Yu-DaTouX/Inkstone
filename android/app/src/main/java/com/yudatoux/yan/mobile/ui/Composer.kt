@@ -161,7 +161,7 @@ fun Composer(model: AppModel, fresh: Boolean = false, asked: Boolean = false, to
     }
 
     Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = bottomGap())) {
-        if (draft.unconfirmed != null && !draft.sending) Row(Modifier.padding(start = 6.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (draft.unconfirmed != null && !draft.sending) Row(Modifier.padding(bottom = 8.dp).clip(R.pill).background(c.muted).solid().padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Note(if (draft.needsImage && draft.images.isEmpty()) "上次发送未确认，请核对会话并重新添加图片" else "上次发送未确认，请先核对会话", Modifier.weight(1f))
             Btn("清空草稿") { model.clearRecovered() }
         }
@@ -174,7 +174,7 @@ fun Composer(model: AppModel, fresh: Boolean = false, asked: Boolean = false, to
         AnimatedVisibility(pair != null, enter = expandVertically(Motion.mid()) + fadeIn(Motion.mid()), exit = shrinkVertically(Motion.mid()) + fadeOut(Motion.mid())) {
             if (kept != null) Box(Modifier.padding(bottom = 8.dp)) { SuggestedReplies(kept, inkColor(model.suggestionInk), !model.changing, { haptic.performHapticFeedback(HapticFeedbackType.Confirm); model.replyWith(it) }) { if (idle) fill(it) } }
         }
-        Column(Modifier.fillMaxWidth().clip(R.pill).background(c.surface).border(1.dp, c.line2, R.pill).animateContentSize(Motion.mid())) {
+        Column(Modifier.fillMaxWidth().glass(R.pill, c.surface, c.bg, c.dark).border(1.dp, c.line2, R.pill).animateContentSize(Motion.mid())) {
             if (draft.images.isNotEmpty() || converting) Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 14.dp, top = 14.dp, end = 14.dp), Arrangement.spacedBy(8.dp)) {
                 draft.images.forEach { img ->
                     Box {
@@ -233,7 +233,7 @@ fun Chip(text: String, enabled: Boolean, icon: ImageVector? = null, onClick: () 
 }
 
 @Composable
-private fun QueueRow(model: AppModel, item: QueueItem, later: Boolean) = Row(Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(R.pill).background(c.muted).padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun QueueRow(model: AppModel, item: QueueItem, later: Boolean) = Row(Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(R.pill).background(c.muted).solid().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
     Text(if (later) "排队" else "插话", color = c.accentText, style = T.tiny)
     Text(item.text, Modifier.weight(1f).padding(horizontal = 10.dp), c.fg2, style = T.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
     if (item.digest != null) { if (later) IconBtn(Icons.Send, "改成插话", size = 16.dp) { model.queueOp("steer", item) }; IconBtn(Icons.Close, "撤回", size = 16.dp) { model.queueOp("remove", item) } } else Spacer(Modifier.height(44.dp))

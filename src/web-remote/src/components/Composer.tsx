@@ -39,6 +39,7 @@ interface ComposerProps {
   thinkingLevels: readonly string[]
   queue: RemoteQueue | null
   /** 输入框上方的状态条；有审批或提问在等时让位给它们 */
+  notice?: ReactNode
   strip?: ReactNode
   dock?: ReactNode
   answer?: ComposerAnswerTarget | null
@@ -157,6 +158,7 @@ export function Composer({
   thinkingLevel,
   thinkingLevels,
   queue,
+  notice,
   strip,
   dock,
   answer,
@@ -367,8 +369,21 @@ export function Composer({
     </div>
   ) : null
 
+  const rootRef = useRef<HTMLDivElement | null>(null)
+  useLayoutEffect(() => {
+    const el = rootRef.current
+    const host = el?.parentElement
+    if (!el || !host) return undefined
+    const sync = (): void => host.style.setProperty('--dock-h', `${Math.ceil(el.getBoundingClientRect().height)}px`)
+    sync()
+    const observer = new ResizeObserver(sync)
+    observer.observe(el, { box: 'border-box' })
+    return () => observer.disconnect()
+  }, [])
+
   return (
-    <div className="v3-composer rw-composer">
+    <div className="v3-composer rw-composer" ref={rootRef}>
+      {notice}
       {strip}
       {pair && idle ? <SuggestedReplies pair={pair} ink={pair.ink} disabled={changing} onSend={value => void replyWith(value)} onEdit={fill} /> : null}
       <div className="composer-v3">

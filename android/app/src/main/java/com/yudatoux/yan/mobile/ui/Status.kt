@@ -42,7 +42,7 @@ fun StatusStrip(model: AppModel, onWork: () -> Unit) {
     var open by remember(model.sessionId) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 8.dp)) {
         AnimatedVisibility(plan && open, enter = expandVertically(Motion.mid(), Alignment.Bottom) + fadeIn(Motion.mid()), exit = shrinkVertically(Motion.mid(), Alignment.Bottom) + fadeOut(Motion.mid())) {
-            Column(Modifier.padding(bottom = 8.dp).fillMaxWidth().clip(R.pill).background(c.surface).border(1.dp, c.line2, R.pill).heightIn(max = 260.dp).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp)) { todos.forEach { Step(it) } }
+            Column(Modifier.padding(bottom = 8.dp).fillMaxWidth().clip(R.pill).background(c.surface).solid().border(1.dp, c.line2, R.pill).heightIn(max = 260.dp).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp)) { todos.forEach { Step(it) } }
         }
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             if (plan) {

@@ -99,7 +99,7 @@ class ChatScroll {
 }
 
 @Composable
-fun MessageList(model: AppModel, scroll: ChatScroll, modifier: Modifier, inset: Dp, onArtifact: (Artifact) -> Unit) {
+fun MessageList(model: AppModel, scroll: ChatScroll, modifier: Modifier, space: DockSpace, inset: Dp, onArtifact: (Artifact) -> Unit) {
     val sid = model.sessionId
     val messages = model.history.messages
     val rows = remember(messages, model.running, model.models.models) { arrange(messages, model.running, model.models.models) }
@@ -142,7 +142,7 @@ fun MessageList(model: AppModel, scroll: ChatScroll, modifier: Modifier, inset: 
     LaunchedEffect(list) { list.interactionSource.interactions.filterIsInstance<DragInteraction.Start>().collect { scroll.follow = false } }
     LaunchedEffect(list) { snapshotFlow { scroll.restored && !list.isScrollInProgress && !list.canScrollForward }.collect { if (it) scroll.follow = true } }
     LaunchedEffect(list) {
-        snapshotFlow { Triple(scroll.follow, list.layoutInfo.viewportSize, list.layoutInfo.visibleItemsInfo.lastOrNull()?.let { it.index to it.size } to list.layoutInfo.totalItemsCount) }
+        snapshotFlow { Triple(scroll.follow, list.layoutInfo.viewportSize to list.layoutInfo.afterContentPadding, list.layoutInfo.visibleItemsInfo.lastOrNull()?.let { it.index to it.size } to list.layoutInfo.totalItemsCount) }
             .collect { (on, _, end) -> if (on && list.canScrollForward) list.scrollToItem((end.second - 1).coerceAtLeast(0), Int.MAX_VALUE / 2) }
     }
     // 往前翻出来的消息插在最上面：如果当时正停在顶上，把位置挪回原来那条
@@ -157,12 +157,12 @@ fun MessageList(model: AppModel, scroll: ChatScroll, modifier: Modifier, inset: 
     Box(modifier) {
         when {
             messages.isEmpty() && (model.loadingHistory || !model.pointReady) -> Loading()
-            messages.isEmpty() && model.running -> Row(Modifier.fillMaxSize().padding(24.dp), Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) { Spinner(14.dp); Note("正在处理…") }
-            messages.isEmpty() && !model.livePage -> Box(Modifier.fillMaxSize(), Alignment.Center) { Btn("重新读取") { model.retry() } }
-            messages.isEmpty() -> Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+            messages.isEmpty() && model.running -> Row(Modifier.fillMaxSize().padding(space).padding(24.dp), Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) { Spinner(14.dp); Note("正在处理…") }
+            messages.isEmpty() && !model.livePage -> Box(Modifier.fillMaxSize().padding(space), Alignment.Center) { Btn("重新读取") { model.retry() } }
+            messages.isEmpty() -> Column(Modifier.fillMaxSize().padding(space).padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
                 Logo(40.dp, c.fg3); Text("还没有内容", Modifier.padding(top = 16.dp), c.fg2)
             }
-            else -> LazyColumn(Modifier.fillMaxSize().topFade(c.bg, list::scrolled, inset), list, contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = inset + 12.dp, bottom = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            else -> LazyColumn(Modifier.fillMaxSize().topFade(c.bg, list::scrolled, inset), list, contentPadding = remember(space, inset) { object : PaddingValues by PaddingValues(start = 18.dp, end = 18.dp, top = inset + 12.dp) { override fun calculateBottomPadding() = space.calculateBottomPadding() + 20.dp } }, horizontalAlignment = Alignment.CenterHorizontally) {
                 if (model.history.hasMore) item(key = "more") {
                     Box(Modifier.fillMaxWidth().padding(8.dp), Alignment.Center) { if (model.loadingMore) Spinner() else Btn("加载更早的消息") { model.loadEarlier() } }
                 }
@@ -183,7 +183,7 @@ fun MessageList(model: AppModel, scroll: ChatScroll, modifier: Modifier, inset: 
             }
         }
         if (!scroll.follow && list.canScrollForward) Surface(
-            { scroll.follow = true; scope.launch { list.scrollToItem(Int.MAX_VALUE / 2) } }, Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp).size(40.dp), shape = R.pill, color = c.surface, shadowElevation = 4.dp
+            { scroll.follow = true; scope.launch { list.scrollToItem(Int.MAX_VALUE / 2) } }, Modifier.align(Alignment.BottomCenter).padding(space).padding(bottom = 10.dp).size(40.dp), shape = R.pill, color = c.surface, shadowElevation = 4.dp
         ) { Box(contentAlignment = Alignment.Center) { Ic(Icons.ToEnd, 18.dp, c.fg2, "回到最新") } }
     }
     viewing?.let { ImageViewer(it) { viewing = null } }

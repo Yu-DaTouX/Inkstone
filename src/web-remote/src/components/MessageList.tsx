@@ -742,7 +742,8 @@ export function MessageList({
       topRef.current = el.scrollTop
     })
     observer.observe(el)
-    observer.observe(inner)
+    // 输入框长高时变的是内边距，默认只看内容区收不到
+    observer.observe(inner, { box: 'border-box' })
     return () => observer.disconnect()
   }, [sessionId])
 

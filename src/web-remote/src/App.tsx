@@ -1429,14 +1429,16 @@ export function App(): ReactElement {
           />
         ) : null}
 
-        {compacting === activeSessionId && compacting !== null || sessionState?.isCompacting ? <div className="rw-pending-model" role="status">正在压缩上下文…</div> : null}
-        {pendingModel && <div className="rw-pending-model" role="status">模型设置待生效</div>}
         <Composer
           key={connection.id}
           recoverSend={recoverSend}
           savedDraft={savedDraft}
           onSaveDraft={saveDraft}
           sessionId={activeSessionId}
+          notice={<>
+            {compacting === activeSessionId && compacting !== null || sessionState?.isCompacting ? <div className="rw-pending-model" role="status">正在压缩上下文…</div> : null}
+            {pendingModel && <div className="rw-pending-model" role="status">模型设置待生效</div>}
+          </>}
           strip={composing ? (
             <div className="rw-strip rw-strip-row">
               <button type="button" className="rw-pill" aria-haspopup="dialog" onClick={() => setPickingProject(true)} data-testid="remote-new-project">

@@ -22,11 +22,11 @@ fun tabletopSplit(height: Int, creaseTop: Int, creaseBottom: Int): Int? =
     if (height <= 0 || creaseTop < height / 4 || creaseBottom > height * 3 / 4) null else maxOf((height * .55f).toInt(), creaseBottom)
 
 /**
- * 会话页的上下排布。平时是顶栏、消息、提问卡、输入框；半折时消息在最上面盖过折痕，其余都到下半屏。
+ * 会话页的上下排布。平时消息铺到屏幕底，提问卡和输入框浮在它上面，space 告诉消息流末尾让开多少；半折时消息在最上面盖过折痕，其余都到下半屏。
  * 两种摆法是同一棵树，只换测量和摆放：展开合上时草稿、焦点、键盘和打开的弹层都不会丢
  */
 @Composable
-fun ChatFrame(crease: IntRect?, bar: @Composable () -> Unit, messages: @Composable () -> Unit, dock: @Composable () -> Unit, foot: @Composable () -> Unit) =
+fun ChatFrame(crease: IntRect?, space: DockSpace, bar: @Composable () -> Unit, messages: @Composable () -> Unit, dock: @Composable () -> Unit, foot: @Composable () -> Unit) =
     Layout(listOf(bar, messages, dock, foot)) { (bars, lists, docks, feet), box ->
         val h = box.maxHeight
         val split = crease?.let { tabletopSplit(h, it.top, it.bottom) }
@@ -40,7 +40,9 @@ fun ChatFrame(crease: IntRect?, bar: @Composable () -> Unit, messages: @Composab
         val card = docks.fit(if (split == null) rest else maxOf(rest - crease.bottom, minOf(rest / 2, 160.dp.roundToPx())))
         val lower = card.sumOf { it.height } + end.sumOf { it.height }
         val room = if (split == null) rest - card.sumOf { it.height } else minOf(split, h - barH - lower)
-        val list = lists.map { it.measure(Constraints.fixed(box.maxWidth, room.coerceAtLeast(0))) }
+        space.density = this
+        space.px = if (split == null) lower else 0
+        val list = lists.map { it.measure(Constraints.fixed(box.maxWidth, (if (split == null) h - barH else room).coerceAtLeast(0))) }
         layout(box.maxWidth, h) {
             list.forEach { it.place(0, if (split == null) barH else 0) }
             var y = if (split == null) 0 else room
