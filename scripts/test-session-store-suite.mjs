@@ -226,6 +226,11 @@ await runSuite(import.meta.url, async (ok, compile, { compileInline }) => {
       ok((await useStore.getState().armQuotaResume()) === true && !!useStore.getState().quotaResume, '手动武装生效')
       useStore.getState().cancelQuotaResume()
       ok(useStore.getState().quotaResume === null, '取消后清空等待')
+      const arming = useStore.getState().armQuotaResume(true)
+      reset({ session: { sessionId: 's2', model: { provider: 'p', id: 'm' } }, activeRunnerId: 'r2', runners: [{ id: 'r2', runId: 'r2', sessionId: 's2', sessionFile: 'C:/s/s2.jsonl', generation: 2, running: true }] })
+      await arming
+      useStore.getState().cancelQuotaResume()
+      ok(calls.abortRetry === 1, 'A 查询额度期间切换到 B，不能终止 B 的重试')
 
       const now = 1_000_000, win = (used, resetAt) => [{ id: '5h', label: '5h', used, total: 100, resetAt }]
       const hold = shared.quotaHoldUntil(win(99, now + 3_600_000), now, 0)

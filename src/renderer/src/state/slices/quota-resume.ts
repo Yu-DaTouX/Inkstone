@@ -100,7 +100,7 @@ export function createQuotaResumeSlice({ set, get }: SliceContext): QuotaResumeS
     if (ifWindowFull) {
       if (!snapshot?.windows?.length || snapshot.staleError || !blockedQuotaWindows(snapshot.windows).length) return false
       if (get().quotaResume) return get().quotaResume?.sessionId === session.sessionId
-      await get().abortRetry()
+      if (get().session?.sessionId === session.sessionId) await get().abortRetry()
     }
     if (!snapshot) {
       set({ notices: pushNotice(get().notices, 'error', uiText('state.error.unknownError')) })
