@@ -146,6 +146,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
       ok(reopened.get(id).review === 'merged' && /按确认丢弃/.test(reopened.get(id).error ?? ''), '状态仍是已合并，记录写明丢弃了什么', JSON.stringify({ review: reopened.get(id).review, error: reopened.get(id).error }))
       ok(!/工作树已保留，没有删除|没能搬到另存目录|没能整体搬到另存目录/.test(reopened.get(id).error ?? ''), '确认丢弃并清理后，记录里不再写「工作树已保留」', reopened.get(id).error)
       const noop = await reopened.discard(id)
+      ok(/无需/.test(noop.warning ?? ''), '历史记录重复放弃时不声称本次清理', noop.warning)
       ok(noop.ok && reopened.get(id).review === 'merged', '已合并、工作树已清理时再放弃不改状态', JSON.stringify(noop))
     }
 
@@ -166,6 +167,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
       const merged = await ctrl.merge(id)
       ok(merged.ok && !existsSync(tree) && ctrl.get(id).review === 'merged', '合并并清理')
       const discarded = await ctrl.discard(id)
+      ok(/无需/.test(discarded.warning ?? ''), '当前记录重复放弃时不声称本次清理', discarded.warning)
       ok(discarded.ok && ctrl.get(id).review === 'merged' && (await readFile(join(repo, 'a.txt'), 'utf8')) === 'merge-discard change\n', '合并后再放弃：不改成已放弃', JSON.stringify(discarded))
     }
 

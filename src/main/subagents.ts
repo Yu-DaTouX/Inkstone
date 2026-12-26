@@ -400,6 +400,7 @@ function withoutKeptNotes(error: string | undefined): string | undefined {
   return lines.length ? lines.join(String.fromCharCode(10)) : undefined
 }
 const droppedOutputsNote = (saved: { skipped?: string[]; skippedSizes?: SkippedOutput[] }) => pick(`按确认丢弃了没另存的被忽略产物：${sizeList(skippedSizesOf(saved))}`, `Unsaved ignored outputs were dropped as confirmed: ${sizeList(skippedSizesOf(saved))}`)
+const mergedNoCleanupNote = () => pick('补丁早已合并，无需再次清理工作树', 'The patch was already merged. No further worktree cleanup is needed.')
 const mergedDiscardNote = () => pick('补丁早已合并，这次只清理了工作树，状态仍是已合并', 'The patch was already merged; only the worktree was cleaned up and the state stays merged')
 
 function withNote(error: string | undefined, note: string): string {
@@ -2268,7 +2269,7 @@ export class SubagentController {
     if (run.status === 'running' || run.status === 'starting') return { ok: false, error: pick('子 Agent仍在运行，先停止它', 'Subagent is still running; stop it first') }
     const previousReview = run.review
     const merged = previousReview === 'merged'
-    if (merged && run.worktreeDone) return { ok: true, warning: mergedDiscardNote() }
+    if (merged && run.worktreeDone) return { ok: true, warning: mergedNoCleanupNote() }
     try {
       const outputs = run.worktreeDone ? undefined : await this.cleanupRunWorkspace(run, options)
       if (!run.worktreeDone) {
@@ -2297,7 +2298,7 @@ export class SubagentController {
     const kept = keptWorktreeOf(record)
     const alreadyMerged = run.review === 'merged'
     const cleanupRetry = alreadyMerged && run.isolation === 'worktree' && !!kept
-    if (alreadyMerged && review === 'discarded' && !cleanupRetry) return { ok: true, warning: mergedDiscardNote() }
+    if (alreadyMerged && review === 'discarded' && !cleanupRetry) return { ok: true, warning: mergedNoCleanupNote() }
     if (run.review === review && !cleanupRetry) return { ok: true }
     const untrusted = kept && run.isolation === 'worktree' ? await verifyKeptWorktree(run.id, kept) : null
     if (untrusted) return { ok: false, error: pick(`保留的工作树没通过核对，没有合并或清理：${untrusted}`, `The kept worktree failed verification; nothing was merged or cleaned up: ${untrusted}`) }
