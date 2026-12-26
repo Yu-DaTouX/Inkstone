@@ -46,17 +46,21 @@
   .rw-stream {
     display: flex;
     flex-direction: column;
-    padding: var(--s-16) var(--col-pr) var(--s-24) var(--col-pl);
+    padding: var(--s-16) var(--col-pr) calc(var(--s-24) + var(--dock-h, 0px)) var(--col-pl);
   }
   .rw-stream > .v3-msg:last-child { margin-bottom: 0; }
 
+  /* 盖在消息上面，消息从它背后滚过；--dock-h 由 Composer 量出来，补在消息列末尾 */
   .rw-composer {
-    flex: none;
-    width: 100%;
+    position: absolute;
+    inset: auto 0 0;
+    z-index: 2;
     max-width: calc(var(--size-chat) + var(--col-pl) + var(--col-pr));
     margin: 0 auto;
-    padding: 0 var(--col-pr) calc(var(--s-12) + env(safe-area-inset-bottom)) var(--col-pl);
+    padding: 0 var(--col-pr) var(--dock-gap, var(--s-12)) var(--col-pl);
+    pointer-events: none;
   }
+  .rw-composer > * { pointer-events: auto; }
   .rw-composer .composer-text {
     display: block;
     width: 100%;
@@ -97,7 +101,7 @@
   .rw-load-more { align-self: center; margin-bottom: var(--s-16); }
   .rw-system-line { max-width: var(--size-chat); margin: 0 auto var(--s-16); color: var(--fg3); font-size: var(--t-footnote); text-align: center; }
   .rw-pending { display: flex; align-items: center; gap: var(--s-8); color: var(--fg3); font-size: var(--t-footnote); }
-  .rw-jump { position: absolute; right: var(--col-pr); bottom: var(--s-12); left: auto; }
+  .rw-jump { position: absolute; right: var(--col-pr); bottom: calc(var(--s-12) + var(--dock-h, 0px)); left: auto; }
 
   .rw-thumbs { display: flex; flex-wrap: wrap; gap: var(--s-8); }
   .v3-bubble .rw-thumbs { margin-top: var(--s-8); }
