@@ -1,3 +1,4 @@
+import { GH_PR_LIST_LIMIT } from '../../../../shared/github'
 import type { GhPrActionResult, GhPrFailure, GhPrInlineComment, GhPrListOptions, GhPrListState } from '../../../../shared/github'
 import type { PrCheckItem, PrDetail, PrTimelineItem } from './pr-model'
 
@@ -28,12 +29,16 @@ export const DEFAULT_LIST_FILTERS: PrListFilters = {
   direction: 'desc'
 }
 
+export function canLoadMorePrs(options: GhPrListOptions, hasMore?: boolean): boolean {
+  return hasMore === true && (options.limit ?? PR_PAGE_SIZE) < GH_PR_LIST_LIMIT
+}
+
 export function buildListOptions(filters: PrListFilters, page: number): GhPrListOptions {
   const options: GhPrListOptions = {
     state: filters.state,
     sort: filters.sort,
     direction: filters.direction,
-    limit: PR_PAGE_SIZE * Math.max(1, Math.floor(page))
+    limit: Math.min(GH_PR_LIST_LIMIT, PR_PAGE_SIZE * Math.max(1, Math.floor(page)))
   }
   const author = filters.author.trim()
   if (author) options.author = author

@@ -1,5 +1,5 @@
 import { pick } from '../../shared/ui-lang'
-import { isGhPrListState } from '../../shared/github'
+import { GH_PR_LIST_LIMIT, isGhPrListState } from '../../shared/github'
 import type { GhPrActionRequest, GhPrFailure, GhPrListOptions, GhPrListState } from '../../shared/github'
 import { validateBranchName } from '../../shared/git-actions'
 import { prFailure } from './command'
@@ -81,7 +81,7 @@ export function listArguments(value: GhPrListState | GhPrListOptions): { ok: tru
   if (!record(o)) return fail()
   if (o.state !== undefined && !isGhPrListState(o.state) || o.author !== undefined && o.author !== '@me' && !username(o.author) || !names(o.labels, label) || o.draft !== undefined && typeof o.draft !== 'boolean' || o.review !== undefined && (typeof o.review !== 'string' || !['none', 'required', 'approved', 'changes_requested'].includes(o.review)) || o.sort !== undefined && (typeof o.sort !== 'string' || !['created', 'updated', 'comments'].includes(o.sort)) || o.direction !== undefined && (typeof o.direction !== 'string' || !['asc', 'desc'].includes(o.direction))) return fail()
   const limit = o.limit ?? 50
-  if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > 500) return fail()
+  if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > GH_PR_LIST_LIMIT) return fail()
   const args = ['pr', 'list', '--state', String(o.state ?? 'open'), '--limit', String(limit + 1)]
   if (o.author) args.push('--author', String(o.author))
   for (const name of (o.labels ?? []) as string[]) args.push('--label', name)

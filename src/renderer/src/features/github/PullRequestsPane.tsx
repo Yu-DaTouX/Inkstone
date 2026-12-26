@@ -27,6 +27,7 @@ import {
   activeFilterCount,
   AUTHOR_ME,
   buildListOptions,
+  canLoadMorePrs,
   DEFAULT_LIST_FILTERS,
   toggleLabel,
   type PrDraftFilter,
@@ -306,7 +307,8 @@ export function PullRequestsPane({ owner }: PullRequestsPaneProps): ReactElement
         const earlyHit = earlyLists.get(listKey)
         earlyLists.delete(listKey)
         const res = await (earlyHit && Date.now() - earlyHit.at < EARLY_LIST_FRESH_MS ? earlyHit.result : github.list(cwd, options))
-        if (res.ok) remember(listMemory, listKey, { rows: res.items.map(normalizePrRow), hasMore: res.hasMore === true })
+        const more = res.ok && canLoadMorePrs(options, res.hasMore)
+        if (res.ok) remember(listMemory, listKey, { rows: res.items.map(normalizePrRow), hasMore: more })
         if (!alive) return
         if (!res.ok) {
           setListError(res.failure?.message || res.error || '')
@@ -316,7 +318,7 @@ export function PullRequestsPane({ owner }: PullRequestsPaneProps): ReactElement
         }
         setListError('')
         setRows(res.items.map(normalizePrRow))
-        setHasMore(res.hasMore === true)
+        setHasMore(more)
       } catch (cause) {
         if (alive) setListError(cause instanceof Error ? cause.message : String(cause))
       } finally {
