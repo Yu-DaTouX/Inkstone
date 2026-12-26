@@ -45,7 +45,7 @@ export function QuotaResumeNotice({ sessionId }: { sessionId: string | null | un
   const tip = known ? t('quota.resume.eta', { left }) : t('quota.resume.etaUnknown')
   const resumeNow = (): void => {
     cancel()
-    void useStore.getState().send(QUOTA_RESUME_PROMPT)
+    void useStore.getState().send(QUOTA_RESUME_PROMPT, undefined, undefined, undefined, [])
   }
 
   return (

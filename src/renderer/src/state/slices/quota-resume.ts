@@ -74,7 +74,7 @@ async function runQuotaResumeCheck(gen: number, known?: QuotaWindow[]): Promise<
   }
   if (useStore.getState().session?.isAgentRunning || useStore.getState().session?.isStreaming) return
   resumed = { sessionId: wait.sessionId, at: Date.now(), failures: resumed?.sessionId === wait.sessionId ? resumed.failures : 0 }
-  await useStore.getState().send(QUOTA_RESUME_PROMPT)
+  await useStore.getState().send(QUOTA_RESUME_PROMPT, undefined, undefined, undefined, [])
 }
 
 export type QuotaResumeSlice = Pick<Store, 'quotaResume' | 'armQuotaResume' | 'cancelQuotaResume'>

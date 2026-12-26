@@ -172,7 +172,7 @@ export function ErrorCard({ sourceIds, error, readOnly = false, recovered = fals
           useStore.setState((s) => ({ notices: pushNotice(s.notices, 'error', zh ? '原图读取失败，已取消重试' : 'Could not read the original images; retry cancelled') }))
           return
         }
-        return send(prompt.text, images.length ? images : undefined)
+        return send(prompt.text, images.length ? images : undefined, undefined, undefined, [])
       })
       return
     }
@@ -185,7 +185,7 @@ export function ErrorCard({ sourceIds, error, readOnly = false, recovered = fals
       return
     }
     if (action === 'continue') {
-      void send(tt('errorContinueMessage'))
+      void send(tt('errorContinueMessage'), undefined, undefined, undefined, [])
       return
     }
     if (action === 'modelSettings') {

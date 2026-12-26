@@ -39,7 +39,7 @@ export function DecisionBlock({ question, sourceCwd, sessionId, messageId, answe
   const quick = !answered && !readOnly && !suggestionsOn && !!title && isYesNoQuestion(title)
   const reply = (text: string): void => {
     setSending(true)
-    void useStore.getState().send(text).then((ok) => { if (!ok) setSending(false) }, () => setSending(false))
+    void useStore.getState().send(text, undefined, undefined, undefined, []).then((ok) => { if (!ok) setSending(false) }, () => setSending(false))
   }
   const result = !outcome || outcome.state === 'running' ? '' : outcome.state === 'done' ? outcome.text : tt(OUTCOME_TEXT[outcome.state])
   return (
