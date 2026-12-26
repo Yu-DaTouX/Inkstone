@@ -8,7 +8,7 @@ import { providerFavicon } from '../../patterns/provider-favicon'
 import { useStore } from '../../state/store'
 import { useUiV3 } from '../../state/ui-v3'
 import { refreshGithubAccount, useGithubAccount } from '../../state/github-account'
-import { Avatar, Button, Notice } from '../../ui'
+import { Avatar, Button, Notice, Spinner } from '../../ui'
 import { settingsText } from '../settings/settings-text'
 import { peakHourText, usageModelName, type UsageDimension } from '../settings/usage/usage-model'
 import { providerOf, tokenMillions, usageDayRows, usageModelRows } from './usage-page-data'
@@ -85,7 +85,7 @@ export function UsagePage() {
   const [shareRange, setShareRange] = useState<UsageRange>('all')
   const [dimension, setDimension] = useState<UsageDimension>('model')
   const { stats, failed, retry } = useUsageStatsState(range)
-  const shareLoaded = useUsageStatsState(shareOpen ? shareRange : range).stats
+  const { stats: shareLoaded, failed: shareFailed, retry: retryShare } = useUsageStatsState(shareOpen ? shareRange : range)
   // 弹窗里换范围时新数据还没回来，先留着上一份，免得弹窗被卸掉重置
   const lastShare = useRef<typeof shareLoaded>(null)
   if (shareLoaded) lastShare.current = shareLoaded
@@ -421,8 +421,8 @@ export function UsagePage() {
             name,
             login: github?.login ?? null,
             avatarUrl: github?.avatarUrl,
-            rangeLabel: rangeLabelOf(shareRange),
-            rangeKey: shareRange === 'all' ? 'all' : `last ${shareRange}`,
+            rangeLabel: rangeLabelOf(shareStats.range),
+            rangeKey: shareStats.range === 'all' ? 'all' : `last ${shareStats.range}`,
             tokens: shareStats.tokens,
             cost: shareStats.cost,
             savings: shareStats.parts?.sv ?? 0,
@@ -435,7 +435,12 @@ export function UsagePage() {
           money={money}
           range={shareRange}
           rangeOptions={rangeOptions}
-          rangeLabel={rangeLabelOf(shareRange)}
+          rangeLabel={rangeLabelOf(shareStats.range)}
+          placeholder={shareStats.range === shareRange ? null : shareFailed ? (
+            <Notice tone="fail" action={<Button size="sm" variant="secondary" onPress={retryShare}>{t('usage.retry')}</Button>}>
+              {t('usage.loadFailed')}
+            </Notice>
+          ) : <Spinner size="md" />}
           onRange={(value) => setShareRange(value as UsageRange)}
           onConnectGithub={() => {
             setShareOpen(false)
