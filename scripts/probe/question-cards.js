@@ -5,7 +5,7 @@
   const store = window.__yanStore
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
   if (!check(await until(() => store.getState().session && q('composer-v3'), 5000), '会话与输入框就绪')) return out.join('\n')
-  const { messages, uiRequests, uiCollapsed } = store.getState()
+  const { messages, uiRequests, uiCollapsed, uiDrafts } = store.getState()
   const time = Date.now()
   const history = () => q('v3-question-receipt') || q('v3-question-history')
   const request = {
@@ -40,6 +40,11 @@
       check(await until(() => history().querySelector('[data-chosen]')?.textContent.includes('项目组成员'), 2000), '展开记录标明原回答')
     }
     await wait(1200)
+    const editorId = 'fixture-clear-prefill'
+    store.setState({ uiRequests: [{ id: editorId, method: 'editor', title: '编辑摘要', prefill: '原摘要' }] })
+    check(await until(() => q('v3-question-editor')?.querySelector('textarea')?.value === '原摘要', 2000), '尚未编辑时显示预填内容')
+    store.getState().setUiDraft(editorId, '')
+    check(await until(() => q('v3-question-editor')?.querySelector('textarea')?.value === '', 1500), '主动清空后不再回填原摘要')
     store.setState({ uiRequests: [{ id: 'fixture-format', method: 'select', title: '希望用哪种格式交付？', options: ['Markdown 文档', 'Word 文档', '直接在对话中展示'] }] })
     check(await until(() => q('v3-question-option-2') && !options().length, 2000), '直接作答题与多选题切换')
     await wait(600)
@@ -153,7 +158,7 @@
       store.setState({ answerUi: deliver })
     }
   } finally {
-    store.setState({ messages, uiRequests, uiCollapsed })
+    store.setState({ messages, uiRequests, uiCollapsed, uiDrafts })
   }
   return out.join('\n')
 })()
