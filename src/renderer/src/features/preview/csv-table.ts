@@ -10,6 +10,7 @@ export interface CsvTable {
   rows: string[][]
   hasHeader: boolean
   rowsTruncated: boolean
+  unclosedQuote: boolean
   colsTruncated: boolean
   cellsTruncated: boolean
 }
@@ -253,7 +254,7 @@ function readRecords(text: string, delimiter: string, maxRows: number): { rows: 
     touched = true
   }
   if (!limitHit) {
-    if (field !== '' || row.length > 0) pushRow()
+    if (!quoted && (field !== '' || row.length > 0)) pushRow()
     return { rows, openQuote: quoted }
   }
   return { rows, openQuote: false }
@@ -275,23 +276,29 @@ function looksLikeHeader(rows: string[][]): boolean {
   return head.some((value, index) => labelish(value) && numericish(next[index] ?? ''))
 }
 
+export function csvDataRowCount(table: CsvTable): number {
+  return table.rows.length - (table.hasHeader ? 1 : 0)
+}
+
 export function parseCsvPreview(text: unknown, delimiter = ','): CsvParseResult {
   const source = String(text ?? '')
-  const clipped = source.length > CSV_MAX_BYTES
-  const head = clipped ? source.slice(0, CSV_MAX_BYTES) : source
+  const limit = source.length <= CSV_MAX_BYTES / 3
+    ? source.length
+    : new TextEncoder().encodeInto(source, new Uint8Array(CSV_MAX_BYTES)).read
+  const clipped = limit < source.length
+  const head = source.slice(0, limit)
   const used = sniffDelimiter(head, delimiter)
   let body = source
   if (clipped) {
-    const end = recordEnd(source, CSV_MAX_BYTES, used)
-    body = source.slice(0, end > 0 ? end : surrogateCut(source, CSV_MAX_BYTES))
+    const end = recordEnd(source, limit, used)
+    if (end <= 0) return { kind: 'failed' }
+    body = source.slice(0, end)
   }
   let { rows, openQuote } = readRecords(body, used, CSV_MAX_ROWS + 1)
   let rowsTruncated = clipped
   if (openQuote) {
     if (!rows.length) return { kind: 'failed' }
-    rows = rows.slice(0, -1)
     rowsTruncated = true
-    if (!rows.length) return { kind: 'failed' }
   }
   if (!rows.length) return { kind: 'empty' }
   if (rows.length > CSV_MAX_ROWS) {
@@ -312,6 +319,6 @@ export function parseCsvPreview(text: unknown, delimiter = ','): CsvParseResult 
   })
   return {
     kind: 'ok',
-    table: { rows: cells, hasHeader: looksLikeHeader(cells), rowsTruncated, colsTruncated, cellsTruncated }
+    table: { rows: cells, hasHeader: looksLikeHeader(cells), rowsTruncated, unclosedQuote: openQuote, colsTruncated, cellsTruncated }
   }
 }

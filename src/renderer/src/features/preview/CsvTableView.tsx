@@ -5,6 +5,7 @@ import { useI18n } from '../../i18n'
 import type { PreviewText } from './preview-text'
 import {
   csvColumnKind,
+  csvDataRowCount,
   filterCsvRowOrder,
   numericCsvColumns,
   parseCsvPreview,
@@ -23,9 +24,9 @@ function fill(text: string, values: Record<string, string | number>): string {
 }
 
 function truncationCaption(table: Extract<CsvParseResult, { kind: 'ok' }>['table'], text: PreviewText): string | null {
-  const cells = table.cellsTruncated ? text.csvLongCells : ''
+  const cells = (table.unclosedQuote ? text.csvUnclosedQuote : '') + (table.cellsTruncated ? text.csvLongCells : '')
   if (!table.rowsTruncated && !table.colsTruncated) return table.cellsTruncated ? text.csvLongCells : null
-  const values = { rows: table.rows.length, cols: table.rows[0]?.length ?? 0, cells }
+  const values = { rows: csvDataRowCount(table), cols: table.rows[0]?.length ?? 0, cells }
   if (table.rowsTruncated && table.colsTruncated) return fill(text.csvShowingBoth, values)
   if (table.rowsTruncated) return fill(text.csvShowingRows, values)
   return fill(text.csvShowingColumns, values)
