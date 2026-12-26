@@ -76,7 +76,7 @@ const GRACE_MS = 75 * 1000
 const TOOL_RUNNING_STALL_FACTOR = 6
 const DIALOG_UI_METHODS = new Set(['select', 'confirm', 'input', 'editor'])
 const PROGRESS_EVENTS = new Set(['agent_start', 'turn_start', 'turn_end', 'message_start', 'message_update', 'message_end',
-  'tool_execution_start', 'tool_execution_update', 'tool_execution_end', 'auto_compaction_start', 'auto_compaction_end',
+  'tool_execution_start', 'tool_execution_update', 'tool_execution_end', 'compaction_start', 'compaction_end',
   'agent_end', 'auto_retry_start', 'auto_retry_end'])
 
 function envMs(name: string): number | undefined {

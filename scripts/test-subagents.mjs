@@ -898,6 +898,12 @@ export async function runSubagentControllerTests(ok, SubagentController) {
       factory.created[0].emit('event', { type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: '' } })
       ctrl.onWatch(run)
       ok(!run.wrapUp && run.lastProgressAt > stale, '模型流式输出重置停滞时钟')
+      for (const type of ['compaction_start', 'compaction_end']) {
+        run.lastProgressAt = stale
+        run.awaitingBackground = true
+        factory.created[0].emit('event', { type, reason: 'threshold' })
+        ok(run.lastProgressAt > stale && !run.awaitingBackground, type + ' 重置停滞时钟及后台等待标记')
+      }
       run.lastProgressAt = Date.now() - run.idleMs - 1
       ctrl.onWatch(run)
       ok(run.wrapUp?.reason === 'timeout' && /10 分钟/.test(run.progressWarning), '默认10分钟停滞触发实际超时收尾')
