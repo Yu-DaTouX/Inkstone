@@ -1,9 +1,12 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
 import { fileURLToPath } from 'node:url'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { startPiTest } from './lib/pi-rpc-test.mjs'
 
 const computer = await import(new URL('../resources/pi-extensions/computer-tools.js', import.meta.url))
 const guide = await import(new URL('../resources/pi-extensions/capability-guide.js', import.meta.url))
@@ -14,6 +17,59 @@ const CUA_PARAMS = {
   Scroll: ['label','loc','foreground','direction','wheel_times'], Move: ['loc','from_loc','drag','duration'],
   Shortcut: ['shortcut','foreground'], Wait: ['duration'], WaitFor: ['window_name','text','timeout'],
   App: ['mode','name','executable','window_loc','window_size'], MultiSelect: ['labels'], MultiEdit: ['labels'], ControlStatus: ['release']
+}
+
+/** 真实 pi 一次收到三个电脑操作调用，返回宿主同时处理的最大数量。 */
+async function runComputerBatch(cli, root) {
+  const seen = { order: [], max: 0, results: [] }
+  let live = 0
+  const listen = (handle) => new Promise((done) => {
+    const server = createServer(async (req, res) => {
+      let raw = ''
+      for await (const part of req) raw += part
+      await handle(JSON.parse(raw), res)
+    })
+    server.listen(0, '127.0.0.1', () => done({ url: `http://127.0.0.1:${server.address().port}`, close: () => server.close() }))
+  })
+  const host = await listen(async (body, res) => {
+    live += 1
+    seen.max = Math.max(seen.max, live)
+    seen.order.push(body.params.tool)
+    await delay(80)
+    live -= 1
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, summary: { done: body.params.tool } }))
+  })
+  const model = await listen(async (body, res) => {
+    const results = body.messages.filter((message) => message.role === 'tool')
+    seen.results = results.map((message) => JSON.stringify(message.content))
+    const chunk = (delta, finish = null) => `data: ${JSON.stringify({ id: 'c', object: 'chat.completion.chunk', created: 0, model: 'model', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`
+    const batch = [['computer_click', { loc: [1, 2] }], ['computer_scroll', { loc: [1, 2], direction: 'down' }], ['computer_shortcut', { shortcut: 'enter' }]]
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    if (results.length) res.write(chunk({ role: 'assistant', content: 'done' }) + chunk({}, 'stop'))
+    else res.write(chunk({ role: 'assistant', tool_calls: batch.map(([name, args], index) => ({ index, id: `call-${index}`, type: 'function', function: { name, arguments: JSON.stringify(args) } })) }) + chunk({}, 'tool_calls'))
+    res.end('data: [DONE]\n\n')
+  })
+  const dirs = { agent: join(root, 'pi-agent'), home: join(root, 'pi-home') }
+  for (const dir of Object.values(dirs)) await mkdir(dir, { recursive: true })
+  await writeFile(join(dirs.agent, 'models.json'), JSON.stringify({ providers: { fixture: { baseUrl: `${model.url}/v1`, api: 'openai-completions', apiKey: 'local', models: [{ id: 'model', name: 'model', reasoning: false, input: ['text'], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 200000, maxTokens: 16000 }] } } }))
+  await writeFile(join(dirs.agent, 'settings.json'), JSON.stringify({ packages: [], defaultProvider: 'fixture', defaultModel: 'model', defaultThinkingLevel: 'off' }))
+  const pi = startPiTest(cli, ['--no-session', '--no-extensions', '--extension', resolve('resources/pi-extensions/computer-tools.js')], {
+    cwd: dirs.home,
+    env: {
+      SystemRoot: process.env.SystemRoot || 'C:/Windows', PATH: process.env.PATH ?? '', TEMP: root, TMP: root, HOME: dirs.home, USERPROFILE: dirs.home, APPDATA: dirs.home, LOCALAPPDATA: dirs.home,
+      PI_CODING_AGENT_DIR: dirs.agent, PI_OFFLINE: '1', YAN_MCP_SERVERS_FILE: process.env.YAN_MCP_SERVERS_FILE, ...hostEnv, YAN_CLI_URL: `${host.url}/`
+    }
+  })
+  try {
+    const sent = await pi.command('prompt', { message: '点一下再输入' })
+    assert.ok(sent.success, sent.error)
+    await pi.waitSettled(0)
+    return seen
+  } finally {
+    await pi.stop()
+    host.close()
+    model.close()
+  }
 }
 
 const hostEnv = { YAN_RUNNER_ID: 'primary', YAN_CLI_URL: 'http://127.0.0.1:1/', YAN_CLI_TOKEN: 't', YAN_SESSION_ID: 's1', YAN_PROJECT_ID: 'p1' }
@@ -36,6 +92,7 @@ try {
     'computer_shortcut', 'computer_wait', 'computer_wait_for', 'computer_app', 'computer_multi_select', 'computer_multi_edit', 'computer_control'
   ])
   assert.ok(tools.every((tool) => tool.exposure === undefined), '电脑工具常驻，不靠 tool_search 中途加载（中途加工具会让历史思考块失效、缓存整段重写）')
+  assert.ok(tools.every((tool) => tool.executionMode === 'sequential'), '同一批电脑操作按顺序执行，不互相抢桌面')
   assert.ok(tools.every((tool) => tool.parameters.type === 'object' && tool.parameters.additionalProperties === false))
 
   for (const tool of tools) {
@@ -127,6 +184,12 @@ try {
     assert.match(fallback.content[0].text, /read tool/)
   } finally {
     process.argv[1] = argv
+  }
+  if (process.platform === 'win32') {
+    const batch = await runComputerBatch(fileURLToPath(new URL(generation + '/dist/bundle/cli.js', runtime)), root)
+    assert.deepEqual(batch.order, ['Click', 'Scroll', 'Shortcut'], '真实 pi：同批电脑操作按模型给出的顺序到达宿主')
+    assert.equal(batch.max, 1, '真实 pi：同批电脑操作不重叠')
+    assert.equal(batch.results.length, 3, '真实 pi：三个结果都交回模型')
   }
   assert.doesNotMatch(toolGuide, /tool_search/, '工具常驻后不再要求先 tool_search')
   assert.match(toolGuide, /computer_snapshot \(use_vision=false\)/)

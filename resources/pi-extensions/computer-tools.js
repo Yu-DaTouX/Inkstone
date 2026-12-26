@@ -73,6 +73,8 @@ export function createComputerTools(call = callHostTool) {
     name: `computer_${action}`,
     label: `Computer ${action.replace('_', ' ')}`,
     description,
+    // 桌面只有一份，宿主按次加锁；同批并行时后面的调用等不到锁就会失败。
+    executionMode: 'sequential',
     parameters: { type: 'object', properties, ...(required ? { required } : {}), additionalProperties: false },
     async execute(toolCallId, params, signal, _onUpdate, ctx) {
       const request = { server: COMPUTER_USE_SERVER, tool, arguments: params ?? {}, via: `computer_${action}` }
