@@ -852,7 +852,7 @@ export class RunnerRegistry {
   }
 
   private refreshBlocked(runner: Runner): boolean {
-    return this.runnerHasPendingWork(runner) || this.hasBusyWorkspace(runner.cwd, runner.id)
+    return this.hasAdmission(runner.id) || this.runnerHasPendingWork(runner) || this.hasBusyWorkspace(runner.cwd, runner.id)
   }
 
   pendingRefreshIds(): string[] {

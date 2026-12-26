@@ -166,6 +166,20 @@ export async function runExecutionAdmissionTests(ok) {
 
   {
     const { reg } = make()
+    const a = await reg.select({ cwd: 'C:/checkpoint', sessionFile: 'C:/checkpoint/a.jsonl' })
+    const claim = reg.admitExecute(a.id)
+    const original = reg.agentOf(a.id)
+    const outcome = await reg.refreshInstances()
+    ok(outcome.deferred.includes(a.id), '等待检查点时设置刷新必须延后', JSON.stringify(outcome))
+    await reg.refreshStale()
+    ok(reg.agentOf(a.id) === original && reg.confirmExecute(a.id, claim.token), '后台重扫不能中断已准入的发送')
+    reg.releaseExecute(a.id, claim.token)
+    await reg.refreshStale()
+    ok(reg.agentOf(a.id) !== original && !reg.pendingRefreshIds().includes(a.id), '释放准入后补刷新')
+  }
+
+  {
+    const { reg } = make()
     const a = await reg.select({ cwd: 'C:/restart', sessionFile: 'C:/restart/a.jsonl' })
     const old = reg.admitExecute(a.id)
     ok(old.ok === true, '旧代次入场成功')
