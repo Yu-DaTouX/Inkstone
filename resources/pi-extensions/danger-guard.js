@@ -1765,7 +1765,9 @@ function contentReads(command, cwd, spec, dialect, depth = 0, fed = false, start
     const normalized = normalizePath(full).replace(/(.)\/$/, '$1')
     return /[*?[]/.test(normalized) ? normalized : physicalPath(normalized)
   })
-  const hits = (path) => files.find((file) => windowsAliases(path).some((alias) => (/[*?[]/.test(alias) ? globRegex(alias).test(file) : alias === file)))
+  // names 里只有备份名的样本；真实备份名带时间和随机后缀，要按 spec.pattern 认
+  const matches = (alias) => { const slash = alias.lastIndexOf('/'); return !!spec.pattern && spec.dirs.includes(alias.slice(0, slash)) && spec.pattern.test(alias.slice(slash + 1)) }
+  const hits = (path) => files.find((file) => windowsAliases(path).some((alias) => (/[*?[]/.test(alias) ? globRegex(alias).test(file) : alias === file))) ?? windowsAliases(path).find(matches)
   const holds = (path) => files.find((file) => spec.dirs.some((dir) => windowsAliases(path).some((alias) => file.startsWith(`${dir}/`) && (/[*?[]/.test(alias) ? dir.split('/').some((_, i, all) => globRegex(alias).test(all.slice(0, i + 1).join('/'))) || globRegex(alias).test(file) : ancestorOrEqual(alias, dir)))))
   parts.forEach((part, index) => {
     const raw = part.text
@@ -1878,7 +1880,7 @@ export function vaultCredentialAccess(toolName, input, cwd) {
     if (hostScansTerminalInput(command, toolDialect(name))) return []
     const text = slashed(command)
     const markers = [...dirs, '.inkstone/yan', '.pi/agent/yan', 'yan_data_dir']
-    const reads = contentReads(command, cwd, { dirs, names: VAULT_SAMPLES }, toolDialect(name))
+    const reads = contentReads(command, cwd, { dirs, names: VAULT_SAMPLES, pattern: VAULT_FILE }, toolDialect(name))
     if (reads.reached) return [`${VAULT_REASON}${reads.reached}`]
     const shown = slashed(reads.text.join('\n'))
     if (wildcardReaches(shown, markers, VAULT_SAMPLES)) return [`${VAULT_REASON}${dir}`]

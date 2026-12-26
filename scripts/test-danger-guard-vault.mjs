@@ -34,6 +34,13 @@ await runSuite(import.meta.url, async (ok) => {
       asks('bash', { command: `cat "${dataDir.replace(/\\/g, '/')}/relay-bridge.json"` }, `${label} bash 写全路径`)
       asks('bash', { command: `cat ${dataDir.replace(/\\/g, '/')}/api-keys.json.plaintext-*.bak` }, `${label} bash 读备份通配`)
       asks('powershell', { command: `Get-Content "${dataDir}\\search-config.json"` }, `${label} PowerShell 反斜杠路径`)
+      const backup = `${dataDir.replace(/\\/g, '/')}/api-keys.json.plaintext-20261116T000000Z-abc123.bak`
+      asks('bash', { command: `cat ${backup}` }, `${label} bash 按全路径读真实格式的备份`)
+      asks('bash', { command: `cat "${backup}"` }, `${label} bash 带引号读真实格式的备份`)
+      asks('bash', { command: `cp ${backup} C:/vaultproj/a.txt` }, `${label} bash 复制真实格式的备份`)
+      asks('powershell', { command: `Get-Content "${backup.replace(/\//g, '\\')}"` }, `${label} PowerShell 按全路径读真实格式的备份`)
+      quiet('bash', { command: `cat ${dataDir.replace(/\\/g, '/')}/desktop.json.plaintext-20261116T000000Z-abc123.bak` }, `${label} 其他文件的同格式备份`)
+      quiet('bash', { command: `cat C:/vaultproj/fixtures/api-keys.json.plaintext-20261116T000000Z-abc123.bak` }, `${label} 项目夹具里的同名备份`)
       asks('bash', { command: 'cat yan/codex-accounts.json' }, `${label} 会话目录是 pi 目录时`, agentDir)
       quiet('read', { path: join(dataDir, 'desktop.json') }, `${label} 读 desktop.json`)
       quiet('read', { path: join(dataDir, 'credential-vault.log') }, `${label} 读 credential-vault.log`)
