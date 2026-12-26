@@ -51,7 +51,7 @@ export const MENTION_KIND_HINTS: readonly MentionKindHint[] = [
 
 export function parseMentionQuery(rawQuery: string): ParsedMentionQuery {
   const match = /^([A-Za-z\u4e00-\u9fff]{1,12})[:：](.*)$/.exec(rawQuery)
-  if (!match) return { kind: null, term: rawQuery, explicitPrefix: false }
+  if (!match || /^[A-Za-z]:[\\/]/.test(rawQuery)) return { kind: null, term: rawQuery, explicitPrefix: false }
   const mapped = KIND_ALIASES[match[1].toLowerCase()]
   if (!mapped) return { kind: null, term: rawQuery, explicitPrefix: false }
   return { kind: mapped, term: match[2].trim(), explicitPrefix: true }
