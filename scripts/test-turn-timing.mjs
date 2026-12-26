@@ -456,6 +456,10 @@ export async function runTurnTimingStoreTests(ok, mod) {
     const messages = [{ id: 'm1', entryId: 'entry-new', role: 'user' }, { id: 'm2', entryId: 'a-new', role: 'assistant' }]
     const applied = applyTurnTimings(messages, records)
     ok(applied[1]?.turnTiming?.elapsedMs === 10000, '新分支的耗时不与旧分支相加', `实际 ${applied[1]?.turnTiming?.elapsedMs}`)
+    await appendTurnTiming(dir, s, { ...base, logicalTurnId: 'entry-new', anchorEntryId: 'entry-new', runId: 'r-resume', startedAt: 420000, endedAt: 423000, elapsedMs: 3000 })
+    const resumed = await readTurnTimings(dir, s)
+    const total = applyTurnTimings(messages, resumed)[1]?.turnTiming?.elapsedMs
+    ok(resumed.length === 2 && total === 13000, '跨版本同一入口的续跑必须累加，其他分支仍分开', `实际 ${resumed.length} 条，${total}ms`)
     const onlyOld = applyTurnTimings([{ id: 'm1', entryId: 'entry-x', role: 'user' }, { id: 'm2', entryId: 'a-x', role: 'assistant' }], [records[0]])
     ok(onlyOld[1]?.turnTiming === undefined, '入口对不上的旧分支记录不再回落到同序号消息')
     await appendTurnTiming(dir, s, { ...base, logicalTurnId: 'm7', anchorId: 'm7', runId: 'r-a', startedAt: 1000, endedAt: 3000, elapsedMs: 2000 })
