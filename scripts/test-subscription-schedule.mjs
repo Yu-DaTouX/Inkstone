@@ -14,6 +14,7 @@ const host = {
   dir: await mkdtemp(join(tmpdir(), 'daily-requests-')),
   load: async () => rows,
   signedIn: async () => loggedIn,
+  activeAccount: async () => 'fixture',
   send: async (model) => calls.push(model)
 }
 const { tick } = dailyRequests(host)
@@ -107,6 +108,28 @@ assert.equal(notices.length, 4)
 quota.resetAt += five
 await poll(6 * five + 10 * 60_000)
 assert.equal(calls.length, 6, '长时间休眠后不补发')
+
+for (const switchDuringRead of [false, true]) {
+  let active = 'a'
+  let reads = 0
+  const sent = []
+  const resetAlerts = []
+  const follow = dailyRequests({
+    ...host,
+    load: async () => subscriptionSchedule({ anthropic: { model: 'fixture', autoRenew: true, notifyReset: true } }),
+    activeAccount: async () => active,
+    windows: async () => {
+      if (switchDuringRead && ++reads === 2) active = 'b'
+      return [{ durationMs: five, used: active === 'a' ? 10 : 0, total: 100, resetAt: active === 'a' ? start : start + five }]
+    },
+    send: async () => sent.push(active),
+    notify: () => resetAlerts.push(active)
+  })
+  await follow.tick(new Date(start - 60_000))
+  if (!switchDuringRead) active = 'b'
+  await follow.tick(new Date(start))
+  assert.deepEqual([sent, resetAlerts], [[], []], '跟随账号切换时不能按旧账号截止时间发送续窗或通知')
+}
 
 const picked = []
 const gptRow = rows['openai-codex']

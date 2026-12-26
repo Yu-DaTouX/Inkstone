@@ -3552,6 +3552,7 @@ app.whenReady().then(async () => {
       dir: YAN_DIR,
       load: async () => (await getSettings()).subscriptionSchedule,
       signedIn: subscriptionSignedIn,
+      activeAccount: activeAccountKey,
       windows: subscriptionWindows,
       notify: async (provider, account) => {
         if (!Notification.isSupported()) return
