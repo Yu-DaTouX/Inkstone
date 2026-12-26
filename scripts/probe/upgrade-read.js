@@ -32,7 +32,7 @@
     summary.auth = auth ? { exists: auth.exists === true, count: auth.count ?? 0 } : null
 
     const info = await window.yan.piInfo().catch(() => null)
-    summary.pi = info ? { version: info.version ?? null, bundled: /pi-runtime[\\/]dist[\\/]bundle[\\/]cli\.js$/i.test(String(info.bin ?? '')) } : null
+    summary.pi = info ? { version: info.version ?? null, bundled: info.bundled === true } : null
 
     let rawTheme = null
     let rawOnboarded = null
