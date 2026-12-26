@@ -12,6 +12,7 @@ import {
   type RemoteImageInput,
   type RemoteInfo,
   type RemoteInsight,
+  type RemoteSessionDiff,
   type RemoteJob,
   type RemoteModel,
   type RemoteSpeed,
@@ -28,6 +29,7 @@ import {
   type RemoteWebPushSubscription,
   type RemoteWorkflow
 } from '@shared/remote-protocol'
+import type { SessionTodo } from '@shared/ipc'
 import { pick } from '@shared/ui-lang'
 import { newClientKey, RelayError, RelayTunnel, type RelayConfig, type RelayPairing } from './tunnel'
 import { desktopBridge } from './desktop'
@@ -137,6 +139,8 @@ export interface SnapshotData {
   projects?: ProjectItem[]
   runners?: RunnerItem[]
   questions?: RemotePendingQuestion[]
+  /** 旧电脑端不带这个字段，这时不显示未读，免得点亮了消不掉 */
+  unreadSessions?: string[]
   state?: RemoteSessionState | null
   queue?: RemoteQueue | null
 }
@@ -148,7 +152,11 @@ export interface HistoryPage {
   messages: HistoryMessage[]
   state?: RemoteSessionState | null
   queue?: RemoteQueue | null
-  todos?: Array<{ id?: string; content: string; status: string }>
+  /** stale：清单是更早某一轮留下的，和眼下的任务无关 */
+  plan?: { todos: SessionTodo[]; stale: boolean }
+  /** 猜的下一句；pair: 开头的是二选一回复 */
+  suggestion?: string
+  suggestionInk?: import('@shared/suggestion-ink').SuggestionInk
   hasMore?: boolean
   nextBefore?: string
 }
@@ -306,6 +314,13 @@ export class RemoteClient {
     }
     if (state === 'rejected') this.outbox.remove(intent.key)
     return intent
+  }
+
+  savedDraft(sessionId: string | null): string | undefined {
+    const text = this.reading.draft(sessionId)
+    // 同一句话还在等回执：交给 recoverSend，不然已经送到的会像没发过一样留在输入框里
+    if (text === undefined || !sessionId || this.outbox.latest(sessionId)?.text !== text) return text
+    this.reading.saveDraft(sessionId)
   }
 
   get via(): 'direct' | 'relay' | null {
@@ -544,6 +559,10 @@ export class RemoteClient {
 
   insight(sessionId: string): Promise<RemoteInsight> {
     return this.call('session.insight', { sessionId })
+  }
+
+  diff(sessionId: string): Promise<RemoteSessionDiff> {
+    return this.call('session.diff', { sessionId })
   }
 
   quota(): Promise<RemoteQuota> {

@@ -1,14 +1,13 @@
 // 侧边栏照桌面端 t3 侧栏的类名和结构写（T3SidebarShell / SidebarChrome / SidebarThreadHeader /
 // SidebarThreadRow / SidebarProjectFolderHeader），样式来自 desktop-look.css 引入的桌面端样式文件。
 // 手机上必须不同的地方：抽屉式打开、半屏模式、触屏下行操作常驻在当前行，写在 desktop-look.css 和 styles.css。
-import { useEffect, useMemo, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react'
+import { useMemo, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react'
 import { pick } from '@shared/ui-lang'
 import {
   Archive,
   Check,
   ChevronDownIcon,
   CircleDashed,
-  Columns2,
   FolderCog,
   EllipsisVertical,
   Layers,
@@ -27,6 +26,7 @@ import {
 } from '@icons'
 import { hashedProjectTone, projectMonogram } from '@shared/project-monogram'
 import type { Connection, ProjectItem, RunnerItem, SearchHit, SessionListItem, StreamState } from '../api/client'
+import { useBodySearch } from '../useBodySearch'
 import { useLongPress } from '../useLongPress'
 import type { SidebarLayoutPref } from '../api/storage'
 import type { RemotePendingQuestion } from '@shared/remote-protocol'
@@ -34,12 +34,9 @@ import { BrandMark, Btn, PanelToggleIcon, StatusDot, type StatusDotKind } from '
 
 interface SidebarProps {
   open: boolean
-  narrow: boolean
   width: number
-  halfMode: boolean
   layout: SidebarLayoutPref
   onToggleOpen: () => void
-  onToggleHalf: () => void
   onToggleLayout: () => void
   connection: Connection
   connections: readonly Connection[]
@@ -146,12 +143,9 @@ const CONNECTION_LABEL: Record<StreamState, string> = {
 
 export function Sidebar({
   open,
-  narrow,
   width,
-  halfMode,
   layout,
   onToggleOpen,
-  onToggleHalf,
   onToggleLayout,
   connection,
   connections,
@@ -205,21 +199,7 @@ export function Sidebar({
   const searching = q.length > 0
   const longPress = useLongPress()
 
-  // 标题在本机即时筛，正文交给电脑搜：停手 300ms 再发，结果回来时搜索词已变就丢弃
-  const [found, setFound] = useState<{ q: string; hits: SearchHit[] | null }>({ q: '', hits: [] })
-  useEffect(() => {
-    if (q.length < 2 || !onSearch) return undefined
-    let current = true
-    const timer = window.setTimeout(() => {
-      onSearch(q).then(
-        (res) => { if (current) setFound({ q, hits: res.hits ?? [] }) },
-        () => { if (current) setFound({ q, hits: null }) }
-      )
-    }, 300)
-    return () => { current = false; window.clearTimeout(timer) }
-    // onSearch 每次渲染都是新函数，只跟着搜索词和当前电脑走
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, connection.id])
+  const body = useBodySearch(q, connection.id, onSearch)
   const activeSessions = useMemo(
     () =>
       sessions
@@ -258,13 +238,8 @@ export function Sidebar({
     return [...unpinned].sort((a, b) => weight(b) - weight(a) || recency(b) - recency(a))
   }, [unpinned, askKind, runningIds])
 
-  const closeIfDrawer = (): void => {
-    if (narrow && !halfMode) onToggleOpen()
-  }
-
   const openSession = (id: string): void => {
     onSelectSession(id)
-    closeIfDrawer()
   }
 
   const rowKeyDown = (id: string) => (event: KeyboardEvent<HTMLDivElement>): void => {
@@ -497,8 +472,7 @@ export function Sidebar({
             title={manageable ? `在「${g.name}」新建会话` : '新建会话'}
             onClick={() => {
               onNewSession(g.projectId)
-              closeIfDrawer()
-            }}
+                      }}
           >
             <SquarePenIcon aria-hidden />
           </Btn>
@@ -508,11 +482,10 @@ export function Sidebar({
     ]
   }
 
-  const bodyHits = found.q === q && found.hits ? found.hits.flatMap((hit) => {
+  const bodyHits = body.hits.flatMap((hit) => {
     const session = sessions.find((s) => s.id === hit.sessionId)
     return session ? [{ hit, session }] : []
-  }) : []
-  const bodyNote = q.length < 2 || !onSearch ? '' : found.q !== q ? '正在搜索聊天正文…' : found.hits === null ? '聊天正文没搜成，请检查连接后重试。' : ''
+  })
   const highlight = (text: string): ReactNode => {
     const at = text.toLowerCase().indexOf(q)
     return at < 0 ? text : <>{text.slice(0, at)}<mark>{text.slice(at, at + q.length)}</mark>{text.slice(at + q.length)}</>
@@ -530,20 +503,19 @@ export function Sidebar({
   if (searching) listItems = [
     ...activeSessions.map((s) => renderSlimRow(s, false)),
     ...(bodyHits.length ? [<li key="hits-head" className="rw-hits-head">聊天正文</li>, ...bodyHits.map(renderHit)] : []),
-    ...(bodyNote ? [<li key="hits-note" className="rw-hits-head" role="status">{bodyNote}</li>] : [])
+    ...(body.note ? [<li key="hits-note" className="rw-hits-head" role="status">{body.note}</li>] : [])
   ]
   else if (layout === 'flat') listItems = [...pinnedSection('remote-flat-row'), ...flatItems.map((s) => renderCard(s, 'remote-flat-row'))]
   else listItems = [...pinnedSection(), ...groups.flatMap(renderFolder)]
 
-  const sideClass = ['v3w-side', !open ? 'closed' : '', narrow ? (halfMode ? 'mobile-half' : 'mobile-wide') : ''].filter(Boolean).join(' ')
   const viaLabel = via === 'direct' ? pick('内网', 'Private network') : via === 'relay' ? pick('公网中继', 'Public relay') : ''
   const hostTitle = `${connection.computerName}${viaLabel ? ` · ${viaLabel}` : ''}`
   const connectionLabel = `${CONNECTION_LABEL[streamState]}${viaLabel ? ` · ${viaLabel}` : ''}`
 
   return (
     <aside
-      className={sideClass}
-      style={!narrow && open ? { width } : undefined}
+      className={`v3w-side${open ? '' : ' closed'}`}
+      style={open ? { width } : undefined}
       data-testid="remote-sidebar"
       data-layout={layout}
       data-density-scope="comfortable"
@@ -596,21 +568,6 @@ export function Sidebar({
               >
                 {layout === 'flat' ? <FolderCog /> : <List />}
               </Btn>
-              {narrow ? (
-                <Btn
-                  variant="ghost"
-                  icon
-                  data-t3-btn
-                  className="t3-sidebar-icon-btn t3-sidebar-icon-btn--header"
-                  data-active={halfMode ? 'true' : undefined}
-                  aria-label={halfMode ? '恢复常规宽度' : '侧栏开半屏'}
-                  title={halfMode ? '恢复常规宽度' : '侧栏开半屏'}
-                  onClick={onToggleHalf}
-                  data-testid="remote-side-half"
-                >
-                  <Columns2 />
-                </Btn>
-              ) : null}
               <Btn
                 variant="ghost"
                 icon
@@ -620,8 +577,7 @@ export function Sidebar({
                 title="新建会话"
                 onClick={() => {
                   onNewSession()
-                  closeIfDrawer()
-                }}
+                              }}
                 data-testid="remote-new-session"
               >
                 <SquarePenIcon />
@@ -710,7 +666,6 @@ export function Sidebar({
                 title="设置与推送"
                 onClick={() => {
                   onOpenSettings()
-                  if (narrow) onToggleOpen()
                 }}
                 data-testid="remote-open-settings"
               >
@@ -727,7 +682,6 @@ export function Sidebar({
                 title="配额与用量"
                 onClick={() => {
                   onOpenUsage()
-                  if (narrow) onToggleOpen()
                 }}
               >
                 <Layers />

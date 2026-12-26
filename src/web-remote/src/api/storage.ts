@@ -7,6 +7,7 @@ const KEY_CONNECTIONS = 'inkstone.remote.connections.v1'
 const KEY_ACTIVE_ID = 'inkstone.remote.activeId.v1'
 const KEY_THEME = 'inkstone.remote.theme'
 const KEY_SIDEBAR_LAYOUT = 'inkstone.remote.sidebarLayout.v1'
+const KEY_HOME_BY_PROJECT = 'inkstone.remote.homeByProject.v1'
 const KEY_PANE_WIDTHS = 'inkstone.remote.paneWidths.v1'
 const KEY_HALF_FOLD = 'inkstone.remote.halfFold.v1'
 
@@ -56,6 +57,22 @@ export function loadSidebarLayout(): SidebarLayoutPref {
 export function saveSidebarLayout(layout: SidebarLayoutPref): void {
   try {
     localStorage.setItem(KEY_SIDEBAR_LAYOUT, layout)
+  } catch {}
+}
+
+/** 手机首页默认按状态排：先看等你处理的和刚做完的 */
+export function loadHomeByProject(): boolean {
+  try {
+    return localStorage.getItem(KEY_HOME_BY_PROJECT) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function saveHomeByProject(on: boolean): void {
+  try {
+    if (on) localStorage.setItem(KEY_HOME_BY_PROJECT, '1')
+    else localStorage.removeItem(KEY_HOME_BY_PROJECT)
   } catch {}
 }
 

@@ -34,11 +34,16 @@ class KeepAliveService : Service() {
 
     private fun show() {
         val model = (application as InkstoneApp).model
+        val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
+        // 有任务在跑时换成进度通知。用另一个编号，系统会收走原来那条；进程没了它也跟着消失，不会一直停在「运行中」
+        val task = model.live
+        val owner = model.connection?.id
+        if (task != null && owner != null) return ServiceCompat.startForeground(this, 2, Notifier.live(this, owner, task), type)
         val name = model.connection?.computerName ?: "电脑"
         val note = NotificationCompat.Builder(this, Notifier.KEEP).setSmallIcon(R.drawable.ic_notify).setOngoing(true).setShowWhen(false)
             .setContentTitle(if (model.unauthorized) "配对已失效，请重新配对" else if (model.link == Link.Open) "已连接 $name" else "正在重连 $name")
             .setContentIntent(Notifier.intent(this, null)).build()
-        ServiceCompat.startForeground(this, 1, note, if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0)
+        ServiceCompat.startForeground(this, 1, note, type)
     }
 
     companion object {

@@ -54,6 +54,7 @@ try {
       markRunSeen(id) { seen.push(id) },
       async history(sessionId) { calls.push(['history', sessionId]); return { ok: true, data: {} } },
       async insight(id) { calls.push(['insight', id]); return { ok: true, data: {} } },
+      async diff(id) { calls.push(['diff', id]); return { ok: true, data: {} } },
       async stopSubagent(id, run) { calls.push(['stop', id, run]); return { ok: true, data: {} } },
       async sessionFlags(id, flags) { calls.push(['flags', id, flags]); return { ok: true, data: {} } },
       async deleteSession(id) { calls.push(['delete', id]); return { ok: true, data: {} } },
@@ -100,7 +101,7 @@ try {
   const routes = [
     ['POST', callPath('session.speed'), speed],
     ['POST', callPath('info')], ['POST', callPath('status')], ['POST', callPath('sessions')], ['POST', callPath('search'), { q: 'a' }],
-    ['POST', callPath('session.insight'), { sessionId: 's' }], ['POST', callPath('session.branches'), { sessionId: 's' }], ['GET', '/remote/v1/sessions/s/images/m/0'],
+    ['POST', callPath('session.insight'), { sessionId: 's' }], ['POST', callPath('session.diff'), { sessionId: 's' }], ['POST', callPath('session.branches'), { sessionId: 's' }], ['GET', '/remote/v1/sessions/s/images/m/0'],
     ['GET', '/remote/v1/sessions/s/artifacts/a'], ['GET', '/remote/v1/events'],
     ['POST', callPath('session.delete'), { sessionId: 's', confirm: true }], ['POST', callPath('session.compact'), { sessionId: 's' }],
     ['POST', callPath('session.branch'), { sessionId: 's', branch: 'main' }], ['POST', callPath('session.flags'), { sessionId: 's', pinned: true }],
@@ -154,7 +155,7 @@ try {
   assert.equal(calls.length, 0)
 
   for (const id of ['a\nb', '\r', 'x'.repeat(201), '', 5, null]) {
-    for (const action of ['session.insight', 'session.branches', 'session.models']) {
+    for (const action of ['session.insight', 'session.diff', 'session.branches', 'session.models']) {
       const result = await act(action, phone, { sessionId: id })
       assert.equal(result.status, 400, `会话 id ${String(id).slice(0, 10)} ${action}`)
     }

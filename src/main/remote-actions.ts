@@ -118,7 +118,7 @@ function subagent(body: Record<string, unknown>): { sessionId: string; runId: st
   return validSessionId(body.sessionId) && validSubagentId(body.runId) ? { sessionId: body.sessionId, runId: body.runId } : BAD_SUBAGENT
 }
 
-type SessionRead = 'session.subagents' | 'session.jobs' | 'session.workflows' | 'session.branches' | 'session.insight' | 'session.models'
+type SessionRead = 'session.subagents' | 'session.jobs' | 'session.workflows' | 'session.branches' | 'session.insight' | 'session.diff' | 'session.models'
 
 function sessionRead<A extends SessionRead>(handler: (h: RemoteServerHandlers) => ((sessionId: string) => Promise<RemoteOperationResult>) | undefined): ActionSpec<A> {
   return {
@@ -188,6 +188,7 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
   'session.workflows': sessionRead((h) => h.workflows),
   'session.branches': sessionRead((h) => h.branches),
   'session.insight': sessionRead((h) => h.insight),
+  'session.diff': sessionRead((h) => h.diff),
   'session.models': sessionRead((h) => h.models),
   'session.new': {
     idempotency: { required: false, fingerprint: (args) => `project:${args.projectId ?? ''}${args.worktree ? ':worktree' : ''}` },

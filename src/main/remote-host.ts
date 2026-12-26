@@ -7,6 +7,8 @@ import type { BigIntStats } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { pick } from '../shared/ui-lang'
 import { remoteHistoryPage, remoteToolCall } from '../shared/remote-history-page'
+import { PROMPT_SUGGESTION_STATUS_KEY } from '../shared/prompt-suggestion'
+import { normalizeSuggestionInk } from '../shared/suggestion-ink'
 import { approvalDigest, applyHumanApproval, remoteApprovalQuestion } from './remote-approval'
 import { deliverProtectedAnswer, remoteUiQuestion } from './remote-protected-question'
 import type { PiRemoteTarget } from './pi-remote'
@@ -23,7 +25,7 @@ import { scrubRemoteError, type RemoteArtifactFile, type RemoteCommand, type Rem
 import { subagentReviewGate } from '../shared/subagent-review-gate'
 import { remoteNoticeOf } from './remote-activity'
 import { REMOTE_ARTIFACT_MAX_BYTES, REMOTE_INSIGHT_MAX_FILES } from '../shared/remote-protocol'
-import type { RemoteChangedFile, RemoteInsight, RemoteSessionChanges, RemoteSessionStats, RemoteAnswer, RemoteArtifact, RemotePendingQuestion, RemoteHumanApproval, RemoteProtectedAnswer, RemoteQueue, RemoteQueueOp } from '../shared/remote-protocol'
+import type { RemoteChangedFile, RemoteDiffFile, RemoteInsight, RemoteSessionChanges, RemoteSessionDiff, RemoteSessionStats, RemoteAnswer, RemoteArtifact, RemotePendingQuestion, RemoteHumanApproval, RemoteProtectedAnswer, RemoteQueue, RemoteQueueOp } from '../shared/remote-protocol'
 import { normalizeChainKey, isRepresentative, chainForFile } from '../shared/session-chain'
 import { YAN_DIR } from './paths'
 import { managedAttachment } from './attachment-file'
@@ -37,9 +39,11 @@ import { deleteSessionChain } from './session-delete'
 import { createHash, randomUUID } from 'node:crypto'
 import { isSubagentNotice } from '../shared/subagent-notice'
 import { isHostTextNotice } from '../shared/host-notice-text'
+import { isSecretFile, redactPatch } from '../shared/redact-patch'
 import { planQueueEditOp } from './queue-edit'
 import type { GitChangeEntry } from '../shared/git'
 import type { AssistantArtifact, QueueItem, QueueState, RunnerStatus, SessionStats, SessionState, SessionSummary, SessionTodo, SubagentRun, UIToolCall } from '../shared/ipc'
+import type { RunSnapshot } from '../shared/runs'
 import { SessionEntriesLite } from './session-entries-lite'
 import { readTaskPlanLog, taskPlanLogPath } from './task-plan-store'
 import { sameVersion } from './session-file-version'
@@ -53,6 +57,7 @@ export interface RemoteHost extends SessionHost {
   win(): BrowserWindow | null
   remoteAccess(): RemoteAccess | null
   approvals?: Pick<ApprovalBroker, 'list' | 'answer'>
+  authorizeReadCwd(cwd: string): Promise<{ ok: true; cwd: string } | { ok: false; error: string }>
 }
 
 let host: RemoteHost
@@ -278,6 +283,9 @@ export function remoteSessionChanges(result: { ok: boolean; branch: string | nul
   }
 }
 
+/** 会话自己的目录可以看；扩到整个仓库要电脑端授权过那个目录，否则子目录里的会话会带出同仓库别处的内容 */
+const sessionReadCwd = (own: string): RemoteHost['authorizeReadCwd'] => async (cwd) => cwd === own ? { ok: true, cwd } : host.authorizeReadCwd(cwd)
+
 export async function remoteInsight(sessionId: string): Promise<RemoteOperationResult> {
   const resolved = await resolveChainSession(sessionId, { allowUnsaved: true })
   if (!resolved.ok) return resolved
@@ -287,9 +295,42 @@ export async function remoteInsight(sessionId: string): Promise<RemoteOperationR
   const [stats, , changes] = await Promise.all([
     agent ? agent.refreshStats().catch(() => null) : Promise.resolve(null),
     refreshAutoCompactLimit(),
-    readChanges(summary.cwd, async (cwd) => ({ ok: true, cwd }), { scope: { kind: 'working' } }).catch(() => null)
+    readChanges(summary.cwd, sessionReadCwd(summary.cwd), { scope: { kind: 'working' } }).catch(() => null)
   ])
   const data: RemoteInsight = { stats: remoteSessionStats(stats), changes: changes ? remoteSessionChanges(changes) : null }
+  return { ok: true, data }
+}
+
+/** 手机走加密隧道，一次最多带这么多补丁正文；超出的文件只给行数 */
+const REMOTE_DIFF_MAX_CHARS = 400_000
+const REMOTE_DIFF_FILE_CHARS = 120_000
+
+export async function remoteSessionDiff(sessionId: string): Promise<RemoteOperationResult> {
+  const resolved = await resolveChainSession(sessionId, { allowUnsaved: true })
+  if (!resolved.ok) return resolved
+  const { cwd } = resolved.summary
+  const checked = await host.validateCwd(cwd)
+  if (!checked.ok) return { ok: false, status: 409, error: checked.error }
+  // 预算按字节算，中文一个字 3 字节，放宽到 3 倍再按字符卡
+  const patchBudget = { maxFiles: REMOTE_INSIGHT_MAX_FILES, singleFileBytes: REMOTE_DIFF_FILE_CHARS * 3, totalBytes: REMOTE_DIFF_MAX_CHARS * 3 }
+  const result = await readChanges(cwd, sessionReadCwd(cwd), { scope: { kind: 'working' }, patches: true, patchBudget }).catch(() => null)
+  const changes = result ? remoteSessionChanges(result) : null
+  if (!result || !changes) return { ok: false, status: 409, error: pick('读不到这个会话的改动', 'Cannot read this session\'s changes') }
+  let left = REMOTE_DIFF_MAX_CHARS
+  const files = changes.files.map((file, index): RemoteDiffFile => {
+    const { path, origPath } = result.files[index]
+    if (isSecretFile(path) || (origPath && isSecretFile(origPath))) return { ...file, omitted: 'sensitive' }
+    const found = result.patches?.[path]
+    if (found?.state === 'binary') return { ...file, omitted: 'binary' }
+    if (found?.state === 'too-large') return { ...file, omitted: 'large' }
+    if (found?.state !== 'inline') return { ...file, omitted: 'unavailable' }
+    if (!found.patch) return file
+    // 先量长度再遮蔽：注定不给的大文件不该再花时间
+    if (found.patch.length > Math.min(left, REMOTE_DIFF_FILE_CHARS)) return { ...file, omitted: 'large' }
+    left -= found.patch.length
+    return { ...file, patch: redactPatch(found.patch) }
+  })
+  const data: RemoteSessionDiff = { ...changes, files }
   return { ok: true, data }
 }
 
@@ -363,9 +404,24 @@ export function remotePushPayload(channel: string, payload: unknown): unknown {
   if (channel === 'turn-settled') return remoteTurnSettled(payload)
   if (channel === 'notify') return remoteNoticeOf(payload) ?? {}
   if (channel === 'terminal-jobs') return {}
+  if (channel === 'status') {
+    const { key, text } = asRecord(payload)
+    return key === PROMPT_SUGGESTION_STATUS_KEY ? { key, ...(typeof text === 'string' ? { text } : {}) } : {}
+  }
   if (channel === 'agent-error') return remoteModelError(payload)
   const sessionId = asRecord(payload).sessionId
   return typeof sessionId === 'string' ? { sessionId } : {}
+}
+
+/** 有没看过的结果的会话。和电脑端侧栏一样只看每个会话最近一次运行，之后被手动停掉就不算 */
+export function remoteUnreadSessions(runs: readonly RunSnapshot[]): string[] {
+  const latest = new Map<string, RunSnapshot>()
+  for (const run of runs) {
+    if (run.kind === 'subagent' || !run.sessionId) continue
+    const known = latest.get(run.sessionId)
+    if (!known || run.startedAt >= known.startedAt) latest.set(run.sessionId, run)
+  }
+  return [...latest.values()].flatMap(({ sessionId, phase }) => (phase.kind === 'done' || phase.kind === 'failed') && !phase.seen ? [sessionId] : [])
 }
 
 export async function remoteSnapshot(): Promise<Record<string, unknown>> {
@@ -676,7 +732,10 @@ export async function remoteHistory(sessionId: string, limit: number, before?: s
   }))
   const plan = before ? undefined : await remotePlan(summary.path, summary.id)
   const queue = before ? undefined : sessionQueue(summary.id)
-  const state = before ? null : remoteSessionState(sessionAgent(summary.id)?.getState() ?? null)
+  const agent = before ? null : sessionAgent(summary.id)
+  const state = remoteSessionState(agent?.getState() ?? null)
+  const settings = before ? null : await getSettings()
+  const suggestion = settings && settings.promptSuggestions !== false ? agent?.statusText(PROMPT_SUGGESTION_STATUS_KEY) : undefined
   return {
     ok: true,
     data: {
@@ -686,6 +745,8 @@ export async function remoteHistory(sessionId: string, limit: number, before?: s
       ...(state ? { state } : {}),
       ...(plan ? { plan } : {}),
       ...(queue ? { queue } : {}),
+      ...(settings ? { suggestionInk: normalizeSuggestionInk(settings.suggestionInk) ?? 'green' } : {}),
+      ...(suggestion ? { suggestion } : {}),
       total: result.total,
       returned: messages.length,
       hasMore: page.hasMore,

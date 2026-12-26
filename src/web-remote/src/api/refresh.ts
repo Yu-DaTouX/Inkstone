@@ -35,6 +35,8 @@ export async function readForSync<T>(read: () => Promise<T>, current: () => bool
 }
 
 const messageChannels = new Set(['msg-add', 'msg-update', 'tool'])
+// 这些内容历史里也带着；重连会整段重放旧事件，只认比历史新的
+const sequencedChannels = new Set([...messageChannels, 'status'])
 
 // A reply can race an event for the next question. Always replace any superseded read.
 export async function settleQuestion(
@@ -105,7 +107,7 @@ export class RemoteRefresh {
       if (this.history !== pending) return null
       this.history = undefined
       if (seq !== undefined) this.cursor = { sid, seq }
-      return pending.events.filter(event => seq === undefined || !messageChannels.has(event.channel) || event.seq > seq)
+      return pending.events.filter(event => seq === undefined || !sequencedChannels.has(event.channel) || event.seq > seq)
     }) as ((seq?: number) => RemoteEventEnvelope[] | null) & { requestedAt: number }
     finish.requestedAt = requestedAt
     return finish
@@ -118,13 +120,13 @@ export class RemoteRefresh {
     }
     if (event.channel === 'session-title' || event.channel === 'runners') this.snapshot?.push(event)
     const message = messageChannels.has(event.channel)
-    if (message && this.cursor?.sid === sid && event.seq <= this.cursor.seq) return false
+    if (sequencedChannels.has(event.channel) && this.cursor?.sid === sid && event.seq <= this.cursor.seq) return false
     if (message) {
       const payload = event.payload as Record<string, unknown> | null
       const id = typeof payload?.id === 'string' ? payload.id : typeof payload?.msgId === 'string' ? payload.msgId : ''
       if (id) this.ledger.markLiveWrite(id)
     }
-    if (this.history && this.history.sid === sid && (message || event.channel === 'state' || event.channel === 'queue')) {
+    if (this.history && this.history.sid === sid && (message || event.channel === 'state' || event.channel === 'queue' || event.channel === 'status')) {
       this.history.events.push(event)
     }
     return true

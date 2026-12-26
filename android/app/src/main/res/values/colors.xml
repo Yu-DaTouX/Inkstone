@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_bg">#FAFAFA</color>
+    <color name="widget_fg">#18181B</color>
+    <color name="widget_fg2">#62626B</color>
+    <color name="widget_press">#1A18181B</color>
+    <color name="dot_ask">#FAB219</color>
+    <color name="dot_running">#009300</color>
+    <color name="dot_unread">#2462A8</color>
+    <color name="widget_fail">#B53030</color>
+    <color name="widget_screen">#141416</color>
+    <color name="widget_screen_fg2">#A6A6AD</color>
+</resources>

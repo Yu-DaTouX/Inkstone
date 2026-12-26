@@ -119,7 +119,7 @@ function StructuredForm({
   const seed = masked ? '' : typedAnswer(current, answers)
   const placeholder = kind === 'choice' ? '选择上方选项，或在这里输入回答'
     : kind === 'multi' ? '可多选，也可以在这里补充回答'
-      : kind === 'text' ? current.placeholder || '输入回答' : '在上方填写，或在这里输入'
+      : kind === 'text' ? current.placeholder || '回答上面的问题' : '在上方填写，或在这里输入'
   useEffect(() => {
     if (!active || masked) return undefined
     onTarget({ id: `${id}:${page}`, placeholder, ready, seed, label: last ? '提交回答' : '下一步', onSubmit: async (text) => latest.current(text) })
@@ -271,6 +271,7 @@ function ApprovalCard({
   const { headline, reasons } = approvalCardText({ kind: approval?.kind, title: q.title, reasons: approval?.reasons ?? [], detail: approval?.detail })
   const title = headline || '确认操作'
   const detail = approval?.detail ?? (approval ? '' : q.message)
+  const [more, setMore] = useState(false)
   return (
     <div role="alertdialog" aria-label={title} className="ui-card ui-card--pad-md v3-approval" data-kind={approval?.kind ?? 'command'} data-testid="remote-approval-card">
       <div className="ui-card__head v3-approval-head">
@@ -304,9 +305,9 @@ function ApprovalCard({
         <div className="ui-card__actions-lead">
           <Btn disabled={busy} onClick={() => run(() => onApprove(q, false))} data-testid="remote-approval-deny">拒绝</Btn>
         </div>
-        <div className="ui-card__actions-main">
+        <div className="ui-card__actions-main" data-more={more || undefined}>
           {approval?.sessionGrant ? (
-            <Btn disabled={busy} onClick={() => run(() => onApprove(q, true, 'session'))} data-testid="remote-approval-allow-session">
+            <Btn className="rw-allow-session" disabled={busy} onClick={() => run(() => onApprove(q, true, 'session'))} data-testid="remote-approval-allow-session">
               在此会话中允许
             </Btn>
           ) : null}
@@ -314,6 +315,9 @@ function ApprovalCard({
             允许这一次
             <kbd className="ui-kbd v3-approval-kbd">Ctrl ↵</kbd>
           </Btn>
+          {approval?.sessionGrant ? (
+            <Btn variant="primary" icon className="rw-allow-more" disabled={busy} aria-label="其他允许方式" aria-expanded={more} onClick={() => setMore((v) => !v)}><ChevronDown size={16} /></Btn>
+          ) : null}
         </div>
       </div>
       <ErrorLine text={error} />
@@ -445,7 +449,6 @@ function QuestionCard({
       <div className="v3-qbody" hidden={collapsed}>
         {q.message && q.message !== title ? <div className="v3-qmsg">{q.message}</div> : null}
         {body}
-        {answersInComposer && !q.form?.length ? <span className="v3-qoption-desc rw-answer-below">{q.options?.length ? '都不合适就在下方输入框写' : '在下方输入框回答'}</span> : null}
         <ErrorLine text={error} />
       </div>
     </div>

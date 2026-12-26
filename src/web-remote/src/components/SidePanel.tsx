@@ -2,13 +2,11 @@ import { useEffect, useRef, useState, type PointerEvent, type ReactElement } fro
 import type { RemoteArtifact, RemoteInsight, RemoteJob, RemoteQuota, RemoteUsage, RemoteWorkflow } from '@shared/remote-protocol'
 import type { Connection, RemoteClient, SubagentItem, RemoteBranch } from '../api/client'
 import { PrivateText } from '@coss/private-mask'
-import { HostPreferences } from './HostPreferences'
 import { PatchSheet } from './PatchSheet'
-import { SshSection } from './SshSection'
-import { channelLabel } from '../api/channel-label'
-import { disableWebPush, enableWebPush, getPushSupportState, type PushSupportState } from '../api/push'
+import { Settings } from './Settings'
 import type { SidebarLayoutPref, ThemePref } from '../api/storage'
-import { BellIcon, CloseIcon, HalfSplitIcon, MaximizeIcon, RefreshIcon } from './Icons'
+import { ArrowLeft } from '@icons'
+import { CloseIcon, HalfSplitIcon, MaximizeIcon, RefreshIcon } from './Icons'
 
 function formatPercent(value: number | null | undefined): string {
   if (typeof value !== 'number' || !Number.isFinite(value)) return '—'
@@ -53,6 +51,8 @@ interface SidePanelProps {
   width: number
   mobileHeightPct: number
   narrow: boolean
+  /** 从手机首页打开：没有当前会话可看，只留设置和配额，整页显示 */
+  standalone: boolean
   /** 手机横屏：右栏从右侧滑出盖在消息上，不再占下半屏 */
   slide?: boolean
   onCycleHalf: () => void
@@ -80,6 +80,7 @@ export function SidePanel({
   width,
   mobileHeightPct,
   narrow,
+  standalone,
   slide = false,
   onCycleHalf,
   onToggleMax,
@@ -108,9 +109,6 @@ export function SidePanel({
   const [branchErr, setBranchErr] = useState('')
   const [quota, setQuota] = useState<RemoteQuota | null>(null)
   const [usage, setUsage] = useState<RemoteUsage | null>(null)
-  const [pushState, setPushState] = useState<PushSupportState>('unsupported')
-  const [pushMsg, setPushMsg] = useState('')
-  const [busy, setBusy] = useState(false)
 
   // 异步结果回来时会话或连接可能已切走：对不上就丢弃
   const liveRef = useRef({ client, sessionId })
@@ -182,13 +180,6 @@ export function SidePanel({
       void client.quota().then((r) => { if (current) setQuota(r) }, () => { if (current) setQuota(null) })
       void client.usage('7d').then((r) => { if (current) setUsage(r) }, () => { if (current) setUsage(null) })
     }
-    if (tab === 'settings') {
-      setPushState('unsupported')
-      void getPushSupportState(client).then(
-        state => { if (current) setPushState(state) },
-        error => { if (current) setPushMsg(String(error)) }
-      )
-    }
     return () => { current = false }
   }, [tab, client, sessionId])
 
@@ -210,37 +201,6 @@ export function SidePanel({
     window.addEventListener('pointerup', onUp)
   }
 
-  const togglePush = async (): Promise<void> => {
-    setBusy(true)
-    setPushMsg('')
-    try {
-      if (pushState === 'subscribed') {
-        await disableWebPush(client)
-        setPushState('ready')
-        setPushMsg('已关闭后台推送提醒')
-      } else {
-        const res = await enableWebPush(client)
-        setPushState(await getPushSupportState(client))
-        setPushMsg(res.ok ? '已开启后台推送提醒（锁屏/切后台时生效）' : (res.error || '开启失败'))
-      }
-    } catch (error) {
-      setPushMsg(error instanceof Error ? error.message : String(error))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const pushHint: Record<PushSupportState, string> = {
-    unsupported: '当前浏览器不支持 Web Push 推送。',
-    desktop: '这是砚主窗口里的面板：面板收起或砚不在前台时，审批和提问会用系统通知提醒你，不需要另外开启。',
-    'native-app': 'App 里的后台提醒还没做；需要锁屏提醒时，暂时请在手机浏览器里打开网页版开启。',
-    'needs-https': '当前为 HTTP 内网直连；浏览器仅在 HTTPS 下支持 PWA 与后台推送（使用中继或 Tailscale Serve HTTPS 即可开启）。',
-    'needs-ios-homescreen': 'iOS 需先点击 Safari 底部「分享 → 添加到主屏幕」，从主屏幕图标打开后即可开启锁屏提醒。',
-    denied: '通知权限已被浏览器拒绝，请在浏览器/系统设置中允许通知后重试。',
-    ready: '开启后，当电脑端等待危险操作审批、提问或任务完成时，手机后台/锁屏也能收到无明文推送。',
-    subscribed: '后台提醒已开启：切后台或锁屏时收到审批/提问/完成提醒，点击直接跳转对应会话。'
-  }
-
   const panelClass = [
     'v3w-panel',
     sizeMode === 'max' ? 'maximized' : '',
@@ -258,46 +218,53 @@ export function SidePanel({
         : { width }
 
   return (
-    <aside className={panelClass} style={panelStyle} data-testid="remote-side-panel">
-      {slide ? null : <div className="v3w-panel-dragbar" onPointerDown={onDragHandleDown} title="上下拖动调节高度" />}
+    <aside className={panelClass} style={panelStyle} data-standalone={standalone || undefined} data-testid="remote-side-panel">
+      {slide || standalone ? null : <div className="v3w-panel-dragbar" onPointerDown={onDragHandleDown} title="上下拖动调节高度" />}
 
-      <div className="v3w-panel-head">
-        <div className="v3w-panel-tabs">
-          <button type="button" className={`v3w-tab${tab === 'overview' ? ' active' : ''}`} onClick={() => onTabChange('overview')}>概览</button>
-          {artifact ? (
-            <button type="button" className={`v3w-tab${tab === 'artifact' ? ' active' : ''}`} onClick={() => onTabChange('artifact')}>成果</button>
-          ) : null}
-          <button type="button" className={`v3w-tab${tab === 'activity' ? ' active' : ''}`} onClick={() => onTabChange('activity')}>活动</button>
-          <button type="button" className={`v3w-tab${tab === 'branches' ? ' active' : ''}`} onClick={() => onTabChange('branches')}>分支</button>
-          <button type="button" className={`v3w-tab${tab === 'usage' ? ' active' : ''}`} onClick={() => onTabChange('usage')}>配额</button>
-          <button type="button" className={`v3w-tab${tab === 'settings' ? ' active' : ''}`} onClick={() => onTabChange('settings')}>设置</button>
-        </div>
-        <div className="v3w-panel-controls">
-          {narrow ? null : (
+      {standalone ? (
+        <header className="rw-bar">
+          <button type="button" className="rw-round" aria-label="返回" onClick={() => (tab === 'usage' ? onTabChange('settings') : onClose())} data-testid="remote-panel-close"><ArrowLeft size={20} /></button>
+          <h1>{tab === 'usage' ? '配额' : '设置'}</h1>
+        </header>
+      ) : (
+        <div className="v3w-panel-head">
+          <div className="v3w-panel-tabs">
+            <button type="button" className={`v3w-tab${tab === 'overview' ? ' active' : ''}`} onClick={() => onTabChange('overview')}>概览</button>
+            {artifact ? (
+              <button type="button" className={`v3w-tab${tab === 'artifact' ? ' active' : ''}`} onClick={() => onTabChange('artifact')}>成果</button>
+            ) : null}
+            <button type="button" className={`v3w-tab${tab === 'activity' ? ' active' : ''}`} onClick={() => onTabChange('activity')}>活动</button>
+            <button type="button" className={`v3w-tab${tab === 'branches' ? ' active' : ''}`} onClick={() => onTabChange('branches')}>分支</button>
+            <button type="button" className={`v3w-tab${tab === 'usage' ? ' active' : ''}`} onClick={() => onTabChange('usage')}>配额</button>
+            <button type="button" className={`v3w-tab${tab === 'settings' ? ' active' : ''}`} onClick={() => onTabChange('settings')}>设置</button>
+          </div>
+          <div className="v3w-panel-controls">
+            {narrow ? null : (
+              <button
+                type="button"
+                className={`v3w-icon-btn${sizeMode === 'half' ? ' active' : ''}`}
+                title={sizeMode === 'half' ? '恢复常规宽度' : '半屏（50%）'}
+                onClick={onCycleHalf}
+                data-testid="remote-panel-half"
+              >
+                <HalfSplitIcon size={14} />
+              </button>
+            )}
             <button
               type="button"
-              className={`v3w-icon-btn${sizeMode === 'half' ? ' active' : ''}`}
-              title={sizeMode === 'half' ? '恢复常规宽度' : '半屏（50%）'}
-              onClick={onCycleHalf}
-              data-testid="remote-panel-half"
+              className={`v3w-icon-btn${sizeMode === 'max' ? ' active' : ''}`}
+              title={sizeMode === 'max' ? '退出全屏' : '全屏'}
+              onClick={onToggleMax}
+              data-testid="remote-panel-max"
             >
-              <HalfSplitIcon size={14} />
+              <MaximizeIcon size={14} />
             </button>
-          )}
-          <button
-            type="button"
-            className={`v3w-icon-btn${sizeMode === 'max' ? ' active' : ''}`}
-            title={sizeMode === 'max' ? '退出全屏' : '全屏'}
-            onClick={onToggleMax}
-            data-testid="remote-panel-max"
-          >
-            <MaximizeIcon size={14} />
-          </button>
-          <button type="button" className="v3w-icon-btn" onClick={onClose} title="关闭" data-testid="remote-panel-close">
-            <CloseIcon size={15} />
-          </button>
+            <button type="button" className="v3w-icon-btn" onClick={onClose} title="关闭" data-testid="remote-panel-close">
+              <CloseIcon size={15} />
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="v3w-panel-body">
         {tab === 'overview' ? (
@@ -535,96 +502,9 @@ export function SidePanel({
         ) : null}
 
         {tab === 'settings' ? (
-          <>
-            <HostPreferences key={connection.deviceId} client={client} />
-            <div className="v3w-section">
-              <div className="v3w-section-head">外观与侧栏</div>
-              <div className="rw-pref-group" role="group" aria-label="外观">
-                {(['system', 'light', 'dark', 'oled'] as const).map((mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    className={`v3w-btn sm${theme === mode ? ' primary' : ''}`}
-                    onClick={() => onThemeChange(mode)}
-                  >
-                    {mode === 'system' ? '自动' : mode === 'light' ? '浅色' : mode === 'dark' ? '深色' : 'OLED'}
-                  </button>
-                ))}
-              </div>
-              <div className="rw-pref-group" role="group" aria-label="侧栏排列">
-                <button
-                  type="button"
-                  className={`v3w-btn sm${sidebarLayout === 'grouped' ? ' primary' : ''}`}
-                  onClick={() => onSidebarLayoutChange('grouped')}
-                >
-                  按项目分组
-                </button>
-                <button
-                  type="button"
-                  className={`v3w-btn sm${sidebarLayout === 'flat' ? ' primary' : ''}`}
-                  onClick={() => onSidebarLayoutChange('flat')}
-                >
-                  平铺
-                </button>
-              </div>
-            </div>
-
-            <div className="v3w-section" data-testid="remote-push-card">
-              <div className="v3w-section-head">
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><BellIcon size={14} /> 后台提醒</span>
-              </div>
-              <div className="v3w-muted">{pushHint[pushState]}</div>
-              {pushMsg ? <div className="v3w-muted" style={{ color: 'var(--accent-t)' }}>{pushMsg}</div> : null}
-              {pushState === 'ready' || pushState === 'subscribed' ? <button
-                type="button"
-                className={`v3w-btn sm${pushState === 'subscribed' ? '' : ' primary'}`}
-                disabled={busy}
-                onClick={() => void togglePush()}
-                data-testid="remote-push-toggle"
-              >
-                {pushState === 'subscribed' ? '关闭后台提醒' : '开启后台提醒'}
-              </button> : null}
-            </div>
-
-            <SshSection client={client} />
-
-            <div className="v3w-section">
-              <div className="v3w-section-head">已连接的电脑</div>
-              <div className="v3w-muted">
-                当前：{connection.computerName}
-                {connection.fingerprint ? `（指纹 ${connection.fingerprint}）` : ''}
-              </div>
-              <div className="v3w-muted">
-                {channelLabel(Boolean(connection.relay.direct?.length), Boolean(connection.relay.join))}
-              </div>
-              {connections.length > 1 ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  {connections.map((c) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      className={`v3w-btn sm${c.id === connection.id ? ' primary' : ''}`}
-                      onClick={() => onSwitchConnection(c.id)}
-                    >
-                      {c.computerName}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-              <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
-                <button type="button" className="v3w-btn sm" style={{ flex: 1 }} onClick={onAddDevice}>配对新电脑</button>
-                <button
-                  type="button"
-                  className="v3w-btn danger sm"
-                  onClick={() => {
-                    if (window.confirm('确定断开并解绑这台电脑吗？')) void onUnpair()
-                  }}
-                >
-                  解绑当前
-                </button>
-              </div>
-            </div>
-          </>
+          <Settings client={client} connection={connection} connections={connections} theme={theme} onThemeChange={onThemeChange}
+            sidebarLayout={narrow ? undefined : sidebarLayout} onSidebarLayoutChange={onSidebarLayoutChange}
+            onSwitchConnection={onSwitchConnection} onAddDevice={onAddDevice} onUnpair={onUnpair} onUsage={standalone ? () => onTabChange('usage') : undefined} />
         ) : null}
       </div>
       {patchOf && sessionId ? <PatchSheet client={client} sessionId={sessionId} runId={patchOf.runId} title={patchOf.title} onClose={() => setPatchOf(null)} /> : null}

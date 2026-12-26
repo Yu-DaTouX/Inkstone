@@ -1,10 +1,12 @@
 import { normalizePermissionMode, PERMISSION_MODES, permissionModeLoosens } from './approval'
+import { normalizeSuggestionInk, suggestionInks } from './suggestion-ink'
 
 // 只投影标量偏好；项目目录、账号、远程接入与凭据不能随整份桌面设置传输。
 export const preferenceOptions = {
   permissionMode: PERMISSION_MODES,
   responseDetail: ['brief', 'standard', 'detailed'],
-  thinkingDisplay: ['summarized', 'updates']
+  thinkingDisplay: ['summarized', 'updates'],
+  suggestionInk: suggestionInks
 } as const
 export const preferenceDefaults = {
   guardOutsideWrites: false,
@@ -47,7 +49,8 @@ export function projectPreferences(settings: Partial<RemotePreferences>): Remote
     ...preferenceDefaults,
     permissionMode: normalizePermissionMode(settings.permissionMode),
     responseDetail: settings.responseDetail === 'brief' || settings.responseDetail === 'detailed' ? settings.responseDetail : 'standard',
-    thinkingDisplay: settings.thinkingDisplay === 'updates' ? 'updates' : 'summarized'
+    thinkingDisplay: settings.thinkingDisplay === 'updates' ? 'updates' : 'summarized',
+    suggestionInk: normalizeSuggestionInk(settings.suggestionInk) ?? 'green'
   }
   for (const key of Object.keys(preferenceDefaults) as (keyof typeof preferenceDefaults)[]) {
     if (typeof settings[key] === 'boolean') result[key] = settings[key]

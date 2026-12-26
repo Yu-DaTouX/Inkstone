@@ -70,6 +70,12 @@ export class ReadingCache {
   }
   point(sid: string): Point | undefined { return this.get<Point>('point:' + sid) }
   remember(sid: string, point: Point | null): void { this.put('point:' + sid, point) }
+  /** 没发出去的文字；sid 为 null 是新任务页 */
+  draft(sid: string | null): string | undefined { return this.get<string>('draft:' + (sid ?? '')) }
+  saveDraft(sid: string | null, text?: string): void {
+    if (text) return this.put('draft:' + (sid ?? ''), text)
+    try { localStorage.removeItem(this.path('draft:' + (sid ?? ''))) } catch { /* 禁止本地存储 */ }
+  }
   evict(sid: string): void {
     if (!this.enabled) return
     try {

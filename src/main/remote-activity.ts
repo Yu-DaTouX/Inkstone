@@ -7,6 +7,7 @@ import type { UsageStatsView } from '../shared/usage-stats'
 import type { WorkflowRunView } from '../shared/workflows'
 import type { RemoteJob, RemoteNotice, RemoteSubagentPatch, RemoteQuota, RemoteUsage, RemoteWorkflow, RemoteWorkflowProgress } from '../shared/remote-protocol'
 import { redactSecretText } from '../shared/redact-diagnostic'
+import { redactPatch } from '../shared/redact-patch'
 import { redactCommandSecrets } from '../shared/command-redact'
 import { scrubRemoteError, type RemoteOperationResult } from './remote-server'
 
@@ -204,7 +205,7 @@ export async function remoteSubagentPatch(
   if (!path || !run.diff?.files) return { ok: false, status: 404, code: 'subagent_no_patch', error: pick('这个子 Agent 没有补丁', 'This subagent has no patch') }
   const patch = await read(path)
   if (!patch) return { ok: false, status: 410, code: 'subagent_patch_gone', error: pick('补丁文件已不可用', 'The patch file is no longer available') }
-  const data: RemoteSubagentPatch = { patch: redactSecretText(patch.text), truncated: patch.truncated, bytes: patch.bytes, files: run.diff.files, additions: run.diff.additions, deletions: run.diff.deletions }
+  const data: RemoteSubagentPatch = { patch: redactPatch(patch.text), truncated: patch.truncated, bytes: patch.bytes, files: run.diff.files, additions: run.diff.additions, deletions: run.diff.deletions }
   return { ok: true, data }
 }
 

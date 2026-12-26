@@ -131,9 +131,14 @@ await runSuite(import.meta.url, async (ok) => {
       const devices = new D.RemoteDeviceStore(dataDir)
       const webPush = new D.RemoteWebPush(dataDir)
       const sentMessages = []
+      let unreadSessions = ['s1']
+      const plan = { todos: [{ text: '写测试', done: false, status: 'running' }], stale: true }
+      const diff = { branch: 'main', added: 1, removed: 0, total: 2, truncated: false, files: [{ path: 'a.ts', status: 'M', added: 1, removed: 0, patch: '@@ -1 +1 @@\n+甲\n' }, { path: 'b.png', status: 'A', omitted: 'binary' }] }
+      const diffAsked = []
       const handlers = {
-        async snapshot() { return { agent: { activeSessionId: 's1', runners: [{ runId: 'run1' }] }, sessions: [{ id: 's1', title: '测试会话', updatedAt: Date.now(), messageCount: 1 }] } },
-        async history() { return { ok: true, data: { messages: [{ id: 'm1', role: 'assistant', text: '你好，砚' }] } } },
+        async snapshot() { return { agent: { activeSessionId: 's1', runners: [{ runId: 'run1' }] }, sessions: [{ id: 's1', title: '测试会话', updatedAt: Date.now(), messageCount: 1 }], ...(unreadSessions ? { unreadSessions } : {}) } },
+        async history() { return { ok: true, data: { messages: [{ id: 'm1', role: 'assistant', text: '你好，砚' }], plan } } },
+        async diff(...args) { diffAsked.push(args); return { ok: true, data: diff } },
         async command(cmd) { sentMessages.push(cmd); return { ok: true, data: { accepted: true } } },
         async pushVapidKey(deviceId) { return { ok: true, data: { publicKey: await webPush.vapidPublicKey(), endpointHash: await webPush.endpointHash(deviceId) } } },
         async pushSubscribe(deviceId, sub) { return { ok: true, data: { subscribed: await webPush.subscribe(deviceId, sub) } } },
@@ -186,6 +191,13 @@ await runSuite(import.meta.url, async (ok) => {
         ok(snap.sessions.length === 1 && snap.sessions[0].title === '测试会话', '经加密隧道拉取会话快照')
 
         ok(snap.activeSessionId === 's1' && snap.runners[0].runId === 'run1', '从桌面 agent 快照读取活动会话和实例')
+        assert.deepEqual(snap.unreadSessions, ['s1'])
+        unreadSessions = undefined
+        ok((await client.snapshot()).unreadSessions === undefined, '未读会话随快照到达；旧电脑端不带时不冒充空名单')
+        assert.deepEqual((await client.history('s1')).plan, plan)
+        ok(true, '历史带回待办清单和过期标记')
+        assert.deepEqual(await client.diff('s1'), diff)
+        ok(diffAsked.length === 1 && diffAsked[0][0] === 's1', '会话改动走 session.diff，只按传入的会话读取')
         const tunnel = W.RelayTunnel.for(conn.relay)
         const healthy = tunnel.ws
         const wake = new W.RemoteEventStream(conn, {})

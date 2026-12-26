@@ -9,7 +9,7 @@ function nextStep(state: PushSupportState): string {
   if (state === 'needs-https') return pick('现在是 HTTP 连接，浏览器不给锁屏提醒。需要的话在电脑「手机与远程 → 高级」设好 HTTPS 入口，再重新配对。', 'This is an HTTP connection, so the browser can’t alert you. Set an HTTPS address in Phone & remote → Advanced on the computer, then pair again.')
   if (state === 'needs-ios-homescreen') return pick('先点 Safari「分享 → 添加到主屏幕」，从主屏幕图标打开、重新扫码配对后再开启。', 'Tap Share → Add to Home Screen in Safari, open it from that icon, pair again, then turn alerts on.')
   if (state === 'native-app') return pick('App 里还没有锁屏提醒；需要的话用手机浏览器打开网页版。', 'The app has no lock-screen alerts yet; use the web version in your phone browser.')
-  if (state === 'denied') return pick('通知被浏览器拒绝了：在浏览器设置里允许通知后，再到侧栏「设置」里开启。', 'Notifications are blocked: allow them in the browser settings, then turn alerts on under Settings.')
+  if (state === 'denied') return pick('通知被浏览器拒绝了：在浏览器设置里允许通知后，再到「设置」里开启。', 'Notifications are blocked: allow them in the browser settings, then turn alerts on under Settings.')
   return ''
 }
 

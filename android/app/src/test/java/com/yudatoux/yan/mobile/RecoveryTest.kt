@@ -38,4 +38,18 @@ class RecoveryTest {
         assertThrows(RemoteException::class.java) { old.retry("missing", next.copy(mode = "followUp")) }
         assertFalse(old.fresh(99)); assertTrue(old.fresh(101)); assertFalse(old.fresh(86_400_100))
     }
+
+    @Test fun `只存没发出去的草稿文字`() {
+        val image = ImageInput("image/png", "image-bytes")
+        assertEquals(mapOf("pc|s1|" to "写了一半", "pc|null|" to "还在建会话", "pc|s6|" to "带图"), unsentTexts(mapOf(
+            "pc|s1|" to Draft("写了一半"),
+            "pc|null|" to Draft("还在建会话", sending = true),
+            "pc|s1|q1" to Draft("回答里可能有密钥"),
+            "pc|s2|" to Draft("正在发", sending = true),
+            "pc|s3|" to Draft("等回执", unconfirmed = "k"),
+            "pc|s4|" to Draft("  "),
+            "pc|s5|" to Draft(images = listOf(image)),
+            "pc|s6|" to Draft("带图", listOf(image))
+        )))
+    }
 }

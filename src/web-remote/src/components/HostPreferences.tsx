@@ -2,12 +2,17 @@ import { useEffect, useState, type ReactElement } from 'react'
 import {
   needsPreferenceConfirmation, preferenceOptions, type PreferenceChange, type RemotePreferences
 } from '@shared/remote-preferences'
+import { RefreshCw } from '@icons'
 import type { RemoteClient } from '../api/client'
+import { suggestionInks } from '@shared/suggestion-ink'
+import { TermSpinner } from './DesktopUi'
+import { SetChoice, SetRow, SetSection, SetToggle } from './SettingRows'
 
 const groups = {
   permissionMode: ['执行权限', '有疑问就问我', '只拦危险操作', '全部放开'],
   responseDetail: ['回复详略', '简洁', '标准', '详细'],
-  thinkingDisplay: ['思考显示', '摘要', '实时更新']
+  thinkingDisplay: ['思考显示', '摘要', '实时更新'],
+  suggestionInk: ['荧光笔颜色', '绿', '黄', '蓝', '紫', '粉']
 } as const
 
 const toggles = {
@@ -34,7 +39,7 @@ export function HostPreferences({ client }: { client: RemoteClient }): ReactElem
     setSettings(null)
     setError('')
     void client.preferences().then(next => { if (active) setSettings(next) }, () => {
-      if (active) setError('无法读取设置，请检查连接或更新电脑端。')
+      if (active) setError('无法读取设置，请检查连接或更新电脑端')
     })
     return () => { active = false }
   }, [client, refresh])
@@ -48,7 +53,7 @@ export function HostPreferences({ client }: { client: RemoteClient }): ReactElem
       setSettings(await client.preferences(change))
     } catch {
       setSettings(null)
-      setError('设置未保存或已在其他设备更改，请刷新后重试。')
+      setError('没有保存，或已在其他设备上改过')
     } finally {
       setBusy(false)
     }
@@ -64,55 +69,43 @@ export function HostPreferences({ client }: { client: RemoteClient }): ReactElem
     if (!settings) return null
     const disabled = (key === 'guardOutsideWrites' && settings.permissionMode !== 'danger') ||
       (key === 'keepAwakeOnBattery' && !settings.keepAwakeWhileWorking)
-    return (
-      <label key={key} className="rw-pref-toggle">
-        {toggles[key]}
-        <input type="checkbox" checked={!disabled && settings[key]} disabled={disabled || busy || !!pending}
-          onChange={event => choose(key, event.target.checked)} />
-      </label>
-    )
+    return <SetToggle key={key} label={toggles[key]} on={!disabled && settings[key]} disabled={disabled || busy || !!pending} onChange={on => choose(key, on)} />
   }
-  const buttons = (key: keyof typeof groups): ReactElement => (
-    <div className="rw-pref-group" role="group" aria-label={groups[key][0]}>
-      {preferenceOptions[key].map((value, index) => (
-        <button type="button" key={value} className={`v3w-btn sm${value === settings?.[key] ? ' primary' : ''}`}
-          disabled={busy || !!pending} aria-pressed={value === settings?.[key]} onClick={() => choose(key, value)}>
-          {groups[key][index + 1]}
-        </button>
-      ))}
-    </div>
+  const choice = (key: keyof typeof groups): ReactElement => (
+    <SetChoice key={key} label={groups[key][0]} title={groups[key][0]} value={settings?.[key]} disabled={busy || !!pending}
+      options={preferenceOptions[key].map((value, index) => [value, groups[key][index + 1]] as const)} onChange={value => choose(key, value)} />
   )
 
   return (
-    <div className="v3w-section rw-host-prefs" data-testid="remote-host-preferences">
-      <div className="v3w-section-head">电脑端全局设置</div>
-      <div className="v3w-muted">更改会影响这台电脑上的所有会话。</div>
-      {error ? <><div role="alert" className="v3w-msg-error">{error}</div>
-        <button type="button" className="v3w-btn sm" onClick={() => setRefresh(v => v + 1)}>刷新</button></> : !settings ? <span>读取中…</span> : <>
-        {buttons('permissionMode')}
-        {toggle('guardOutsideWrites')}
+    <SetSection title="电脑端全局设置" note="会影响这台电脑上的所有会话" testId="remote-host-preferences">
+      {error ? <SetRow label={error} detail="点按刷新" icon={<RefreshCw size={18} />} onPress={() => setRefresh(v => v + 1)} />
+        : !settings ? <div className="rw-set-row"><TermSpinner /></div> : <>
+        {choice('permissionMode')}
         {pending && <div className="rw-pref-confirm" role="alert" data-testid="remote-pref-confirm">
-          <div>{pending.key === 'permissionMode'
+          <p>{pending.key === 'permissionMode'
             ? pending.value === 'open'
               ? '切换后，所有会话里的任何操作都不再询问，包括删除整个磁盘、读取账号与 Key、安装插件。确认全部放开？'
               : '切换后，看不懂的命令和修改项目外文件不再询问，只拦确定危险的操作。确认对所有会话生效？'
-            : '关闭后，砚写入项目外文件时不再单独询问。确认关闭？'}</div>
-          <div className="rw-pref-group">
-            <button type="button" className="v3w-btn sm" onClick={() => setPending(null)}>取消</button>
-            <button type="button" className="v3w-btn sm danger" onClick={event => {
-              if (event.detail <= 1) void save({ ...pending, confirmed: true })
-            }}>{pending.key === 'permissionMode' ? pending.value === 'open' ? '确认全部放开' : '确认切换' : '确认关闭'}</button>
-          </div>
+            : '关闭后，砚写入项目外文件时不再单独询问。确认关闭？'}</p>
+          <button type="button" className="v3w-btn" onClick={() => setPending(null)}>取消</button>
+          <button type="button" className="v3w-btn danger" onClick={event => {
+            if (event.detail <= 1) void save({ ...pending, confirmed: true })
+          }}>{pending.key === 'permissionMode' ? pending.value === 'open' ? '确认全部放开' : '确认切换' : '确认关闭'}</button>
         </div>}
-        <details>
-          <summary>回复、任务与其他偏好</summary>
-          <div className="v3w-muted">回复详略</div>
-          {buttons('responseDetail')}
-          <div className="v3w-muted">思考显示</div>
-          {buttons('thinkingDisplay')}
-          {(Object.keys(toggles) as (keyof typeof toggles)[]).filter(k => k !== 'guardOutsideWrites').map(toggle)}
-        </details>
+        {toggle('guardOutsideWrites')}
+        {choice('responseDetail')}
+        {choice('thinkingDisplay')}
+        {(Object.keys(toggles) as (keyof typeof toggles)[]).filter(k => k !== 'guardOutsideWrites').map(toggle)}
+        {settings.promptSuggestions && settings.suggestionInk ? (
+          <div className="rw-set-row"><span>荧光笔颜色</span>
+            <div className="suggestion-ink-picker" role="radiogroup" aria-label="荧光笔颜色">
+              {suggestionInks.map((ink, i) => (
+                <label key={ink} data-suggestion-ink={ink}><input type="radio" name="suggestion-ink" aria-label={groups.suggestionInk[i + 1]} checked={settings.suggestionInk === ink} disabled={busy || !!pending} onChange={() => choose('suggestionInk', ink)} /></label>
+              ))}
+            </div>
+          </div>
+        ) : null}
       </>}
-    </div>
+    </SetSection>
   )
 }

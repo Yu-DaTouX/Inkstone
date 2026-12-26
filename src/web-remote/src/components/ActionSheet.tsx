@@ -13,7 +13,7 @@ export interface SheetAction {
 }
 
 /** 手机上从底部弹出、宽屏居中的对话框；返回键和点空白处都关它 */
-export function Sheet({ title, onClose, className, children }: { title: string; onClose: () => void; className?: string; children: ReactNode }): ReactElement {
+export function Sheet({ title, onClose, className, head, children }: { title: string; onClose: () => void; className?: string; head?: ReactNode; children: ReactNode }): ReactElement {
   const dialog = useRef<HTMLDialogElement>(null)
   useOverlayBack([{ open: true, close: onClose }])
   useEffect(() => {
@@ -28,7 +28,7 @@ export function Sheet({ title, onClose, className, children }: { title: string; 
       onCancel={(event) => { event.preventDefault(); onClose() }}
       onClick={(event) => { if (event.target === event.currentTarget) onClose() }}>
       <div className="rw-picker-body">
-        <header><strong className="rw-sheet-title">{title}</strong><button type="button" aria-label="关闭" onClick={onClose}><X size={18} /></button></header>
+        {head ?? <header><strong className="rw-sheet-title">{title}</strong><button type="button" aria-label="关闭" onClick={onClose}><X size={18} /></button></header>}
         {children}
       </div>
     </dialog>
@@ -46,6 +46,18 @@ export function ActionSheet({ title, actions, onClose }: { title: string; action
             <span>{action.label}{action.detail ? <small>{action.detail}</small> : null}</span>
           </button>
         ))}
+      </div>
+    </Sheet>
+  )
+}
+
+export function ConfirmSheet({ title, text, action, onConfirm, onClose }: { title: string; text: string; action: string; onConfirm: () => void; onClose: () => void }): ReactElement {
+  return (
+    <Sheet title={title} onClose={onClose}>
+      <p className="rw-confirm-text">{text}</p>
+      <div className="rw-confirm">
+        <button type="button" className="v3w-btn" onClick={onClose}>取消</button>
+        <button type="button" className="v3w-btn danger" onClick={() => { onClose(); onConfirm() }} data-testid="remote-confirm">{action}</button>
       </div>
     </Sheet>
   )
