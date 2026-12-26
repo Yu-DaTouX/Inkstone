@@ -33,6 +33,12 @@ await runSuite(import.meta.url, async (ok, compile) => {
     }
   }
 
+  const timed = harness([
+    job('live', 'still running', { state: 'timeout' }),
+    job('ended', 'already ended', { state: 'timeout', endedAt: 2000 })
+  ], 'together')
+  ok(await flow.runStopFlow(timed.deps) === 'together', '超时但未结束的命令仍须确认')
+  ok(timed.calls[0][1].ids.join() === 'live' && timed.calls.filter(([op]) => op === 'stopJob').map(([, id]) => id).join() === 'live', '只停止仍存活的超时命令')
   const none = harness([], 'together')
   ok((await flow.runStopFlow(none.deps)) === 'turn' && none.calls.length === 1 && none.calls[0][0] === 'abort', '没有后台命令：只停回合，不弹确认')
   const finished = harness([job('j1', 'a', { state: 'completed' }), job('j2', 'b', { state: 'stopping' }), job('j3', 'c', { state: 'stopped' })], 'together')
