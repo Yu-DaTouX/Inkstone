@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { ExtensionUiRequest } from '../../../../shared/ipc'
 import type { QuestionFieldKind } from '../../../../shared/question-form'
+import { composerDraftKey } from '../../state/composer-recovery'
 import { useStore } from '../../state/store'
 
 let activeId: string | null = null
@@ -99,6 +100,24 @@ export function clearComposerText(): void {
 
 export function writeComposerText(text: string): void {
   textPort?.write(text)
+}
+
+const stowed = new Set<string>()
+
+/** 提问出现前就写在输入框里的聊天草稿不是答案：先收起来，这个问题了结后放回原会话的输入框 */
+export function stowChatDraft(id: string, text: string): void {
+  if (stowed.has(id)) return
+  stowed.add(id)
+  const home = composerDraftKey(useStore.getState())
+  const off = useStore.subscribe((state) => {
+    if (state.uiRequests.some((item) => item.id === id) || composerDraftKey(state) !== home || composerQuestion()) return
+    off()
+    stowed.delete(id)
+    // 等输入框按当前会话放好自己的草稿，再决定要不要补
+    requestAnimationFrame(() => {
+      if (composerDraftKey(useStore.getState()) === home && !readComposerText().trim()) writeComposerText(text)
+    })
+  })
 }
 
 export function setComposerQuestion(id: string | null): void {

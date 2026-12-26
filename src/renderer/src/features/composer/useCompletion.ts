@@ -7,10 +7,10 @@ import { swallowsPendingCompletionKey, type ComposerKeyEvent } from './composer-
 import { replaceTextRange, type ComposerAtomSpec, type TextSelection } from './composer-text'
 import { imageRefLabel, imageRefMatches, imageRefPrefix } from './image-refs'
 import { completionRequestKey, createCompletionScopeSelector, sameFileCwd } from './completion-scope'
+import { attachSessionQuote } from './use-session-quote'
 import { COMPUTER_MENTION } from '../../../../shared/computer-mention'
 import {
   filterMentionCandidates,
-  formatMentionToken,
   matchingKindHints,
   parseMentionQuery,
   type MentionCandidate
@@ -53,6 +53,7 @@ export interface CompletionState {
   completeSlash: (command: SlashCommand) => void
   completeAt: (path: string) => void
   completeImage: (option: ImageRefOption) => void
+  completeRef: (ref: MentionCandidate) => void
   handleKey: (event: ComposerKeyEvent) => boolean
 }
 
@@ -97,7 +98,7 @@ export function useCompletion({
   const scope = useStore(selectScope)
   const { activeCwd, activeGeneration, activeProjectId } = scope
   const attachments = useStore((s) => s.attachments)
-  const { lang } = useI18n()
+  const { lang, t } = useI18n()
 
   const [menu, setMenu] = useState<{ open: boolean; index: number }>({ open: false, index: 0 })
   const [paths, setPaths] = useState<string[]>([])
@@ -139,7 +140,8 @@ export function useCompletion({
         kind: 'session',
         label: item.title || item.id,
         description: item.path,
-        insertValue: formatMentionToken('session', item.title || item.id)
+        insertValue: item.title || item.id,
+        target: item.path
       }))
       setTypedRefs(filterMentionCandidates(list, term, 12))
       return
@@ -153,7 +155,8 @@ export function useCompletion({
             kind: 'memory',
             label: item.title,
             description: item.text.slice(0, 72),
-            insertValue: formatMentionToken('memory', item.title)
+            insertValue: item.title,
+            target: item.text
           }))
           setTypedRefs(filterMentionCandidates(list, term, 12))
         })
@@ -163,12 +166,13 @@ export function useCompletion({
     void Promise.resolve(window.yan?.listArtifactLibrary?.())
       .then((res) => {
         if (!alive || !res) return
-        const list: MentionCandidate[] = res.items.map((item) => ({
+        const list: MentionCandidate[] = res.items.filter((item) => item.artifact.path && !item.artifact.unavailable).map((item) => ({
           id: `artifact:${item.artifact.id}`,
           kind: 'artifact',
           label: item.artifact.filename || item.artifact.id,
           description: item.sessionTitle || item.artifact.kind || item.artifact.mediaType,
-          insertValue: formatMentionToken('artifact', item.artifact.filename || item.artifact.id)
+          insertValue: item.artifact.filename || item.artifact.id,
+          target: item.artifact.path
         }))
         setTypedRefs(filterMentionCandidates(list, term, 12))
       })
@@ -179,7 +183,8 @@ export function useCompletion({
   const atKindRefs = useMemo<MentionCandidate[]>(() => {
     if (atQuery === null || atRange?.quoted) return []
     if (parsedMention?.kind && parsedMention.kind !== 'file') return typedRefs
-    if (parsedMention?.kind === 'file') return []
+    // 类型提示排在文件后面；文件还没查回来时先不给，免得回车选中提示
+    if (parsedMention?.kind === 'file' || atLoading) return []
     const isEn = lang === 'en-US'
     return matchingKindHints(atQuery).map((hint) => ({
       id: `kind:${hint.kind}`,
@@ -188,7 +193,7 @@ export function useCompletion({
       description: isEn ? hint.hintEn : hint.hintZh,
       insertValue: hint.prefix
     }))
-  }, [atQuery, atRange?.quoted, lang, parsedMention?.kind, typedRefs])
+  }, [atLoading, atQuery, atRange?.quoted, lang, parsedMention?.kind, typedRefs])
 
   const atImages = useMemo<ImageRefOption[]>(() => {
     if (atQuery === null || atRange?.quoted) return []
@@ -428,6 +433,25 @@ export function useCompletion({
     [cursor, insertAtom, placeCursor, setValue, value]
   )
 
+  const completeRef = useCallback(
+    (ref: MentionCandidate) => {
+      if (!ref.target) {
+        completeAt(ref.insertValue)
+        return
+      }
+      const range = findAtQuery(value, cursor ?? value.length)
+      if (!range) return
+      const next = replaceTextRange(value, { start: range.start - 1, end: range.end }, ref.kind === 'memory' ? ref.target : '')
+      setValue(next.text)
+      placeCursor(next.cursor)
+      setAtDismissed(true)
+      setMenu({ open: false, index: 0 })
+      if (ref.kind === 'session') void attachSessionQuote({ path: ref.target, title: ref.label }, t)
+      else if (ref.kind === 'artifact') void useStore.getState().addFileRefPaths([ref.target])
+    },
+    [completeAt, cursor, placeCursor, setValue, t, value]
+  )
+
   const handleKey = (event: ComposerKeyEvent): boolean => {
     const computerRows = atComputer ? 1 : 0
     const extra = computerRows + atSsh.length
@@ -469,12 +493,11 @@ export function useCompletion({
       else if (menu.index < computerRows) completeAt(COMPUTER_MENTION)
       else if (menu.index < extra) completeAt(atSsh[menu.index - computerRows].alias)
       else if (menu.index < kindOffset) completeImage(atImages[menu.index - extra])
-      else if (menu.index < kindOffset + atKindRefs.length) {
-        const ref = atKindRefs[menu.index - kindOffset]
-        if (ref) completeAt(ref.insertValue)
-      } else {
-        const path = paths[menu.index - kindOffset - atKindRefs.length] ?? paths[0]
-        if (path) completeAt(path)
+      else if (menu.index < kindOffset + paths.length) completeAt(paths[menu.index - kindOffset])
+      else {
+        const ref = atKindRefs[menu.index - kindOffset - paths.length]
+        if (ref) completeRef(ref)
+        else if (paths[0]) completeAt(paths[0])
       }
       return true
     }
@@ -502,6 +525,7 @@ export function useCompletion({
     completeSlash,
     completeAt,
     completeImage,
+    completeRef,
     handleKey
   }
 }

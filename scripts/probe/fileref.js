@@ -64,6 +64,30 @@
     store.getState().clearAttachments()
     await sleep(200)
     ok(!q('[data-testid="composer-v3"] .t3-attachment-file'), '清理后文件行消失')
+
+    out.push('')
+    out.push('=== @ 引用会话 ===')
+    const until = async (test, ms = 4000) => {
+      for (let i = 0; i < ms / 100; i++) { const hit = test(); if (hit) return hit; await sleep(100) }
+      return null
+    }
+    const input = q('[data-testid="composer-input"]')
+    const rows = () => [...document.querySelectorAll('#composer-command-menu [role="option"], [role="listbox"] [role="option"]')].map((el) => el.textContent ?? '')
+    const enter = () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true, cancelable: true }))
+    input.focus()
+    document.execCommand('insertText', false, '参考 @sess')
+    ok(!!(await until(() => rows().some((row) => row.includes('@session:')))), '输入 @sess 出现会话类型提示', rows().join(' | ').slice(0, 160))
+    const hintAt = rows().findIndex((row) => row.includes('@session:'))
+    ok(hintAt === rows().length - 1, '类型提示排在文件后面', `${hintAt + 1}/${rows().length}`)
+    const tail = 'ion:'
+    document.execCommand('insertText', false, tail)
+    ok(!!(await until(() => rows().length && !rows().some((row) => row.includes('@session:')))), '写成 @session: 后列出历史会话', rows().join(' | ').slice(0, 160))
+    await sleep(200)
+    enter()
+    const quoted = await until(() => store.getState().attachments.find((item) => item.kind === 'file' && item.path))
+    ok(!!quoted, '选中会话后加成附件，模型能读到内容', quoted?.path ?? '')
+    ok(input.textContent.trim() === '参考', '正文里不留没人认识的 @session: 文字', JSON.stringify(input.textContent))
+    store.getState().clearAttachments()
   } catch (error) {
     out.push('  探针出错: ' + (error?.message ?? String(error)))
   }

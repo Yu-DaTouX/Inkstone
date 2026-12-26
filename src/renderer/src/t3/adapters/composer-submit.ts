@@ -15,6 +15,7 @@ import { imageRefPrefix, withImageLegend } from '../../features/composer/image-r
 import { loadDraft, saveDraft } from '../../features/composer/draft-store'
 import { materializeWorktreeIntent, setWorktreeIntent, type WorktreeOutcome } from '../../features/composer/worktree-intent'
 import { answerComposerForm, composerQuestion, setComposerTextPort } from '../../features/session/question-composer'
+import { useGoalBanner } from '../../features/session/goal-banner-store'
 import { useNoUsableModel } from './composer-no-model'
 
 export type ComposerSubmitMode = 'steer' | 'followUp'
@@ -175,7 +176,10 @@ export function useComposerSubmitAdapter(ports: ComposerSubmitPorts): ComposerSu
           return
         }
         const worktree = moved.kind === 'created' ? moved : null
-        if (worktree) identity = worktree.identity
+        if (worktree) {
+          identity = worktree.identity
+          useGoalBanner.getState().movePending(worktree.origin, worktree.identity)
+        }
         const detached = !!worktree && !worktree.shown()
         const sentFrom = worktree ? worktree.identity.draftKey : runtimeKeyOf(useStore.getState())
         if (worktree) {
