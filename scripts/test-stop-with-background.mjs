@@ -130,6 +130,13 @@ await runSuite(import.meta.url, async (ok, compile) => {
 
     notices.length = 0
     const gapped = new host.BackgroundBashCommands(makeContext(owners), 30)
+    for (const [id, exitCode] of [['bg-aaaa8888', 7], ['bg-aaaa9999', 0], ['bg-abcd1234', 'oops']]) {
+      const watcher = watch(gapped, id)
+      const job = host.listTerminalJobs().find(item => item.kind === 'bash' && item.state === 'running')
+      await gapped.run({ action: 'end', id, exitCode })
+      await watcher
+      ok(tableJob(job.id).exitCode === (typeof exitCode === 'number' ? exitCode : undefined), '后台命令结束保留有效退出码：' + exitCode)
+    }
     const naturalAnswer = await watch(gapped, 'bg-bbbb2222')
     ok(naturalAnswer.summary.stop === false, '没人停止时监视到期返回 stop=false，由扩展续订')
     const naturalJob = host.listTerminalJobs().find((item) => item.kind === 'bash' && item.state === 'running')
