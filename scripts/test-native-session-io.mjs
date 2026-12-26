@@ -210,6 +210,14 @@ console.log('\n--- gh / 分享探测与执行 ---')
   process.env.PI_SHARE_VIEWER_URL = 'https://example.test/s/'
   const htmlPath = join(work, 'share.html')
   writeFileSync(htmlPath, '<html></html>', 'utf8')
+  for (const [flags, code] of [[{ timedOut: true }, 'timeout'], [{ aborted: true }, 'aborted'], [{ errorCode: 'EACCES' }, 'unavailable']]) {
+    const before = calls.length
+    pushResult({ code: null, stdout: '', stderr: '', timedOut: false, aborted: false, error: 'fixture', ...flags })
+    const failure = await io.shareViaGist({ htmlPath })
+    eq(failure.code, code, 'gh 状态探测错误分类：' + code)
+    ok(!/未安装|未登录|not installed|not signed in/.test(failure.error), '非 ENOENT 启动错误不误导安装或登录')
+    eq(calls.length, before + 1, '探测失败不上传')
+  }
   queue = []
   pushResult({ code: 0, stdout: 'ok', stderr: '', timedOut: false, aborted: false })
   pushResult({ code: 0, stdout: 'https://gist.github.com/u/abc123\n', stderr: '', timedOut: false, aborted: false })
