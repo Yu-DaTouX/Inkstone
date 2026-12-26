@@ -2590,20 +2590,9 @@ async function handleMessages(req, res) {
   let bytesReceived = 0; let lastCcEvent = ''; let fullText = '';
 
   try {
-    // 首次初始化（fingerprint + lifecycle）
-    await ensureInitialized(apiKey, abortController.signal);
-    const ccResponse = await forwardToCC(ccBody, apiKey, req.headers, abortController.signal);
-
-    if (!ccResponse.ok) {
-      const errorText = await ccResponse.text().catch(() => '');
-      const mapped = mapCcError(ccResponse.status, errorText);
-      log('error', 'CC API error (Anthropic)', { status: ccResponse.status, code: mapped.code, body: summarizeUpstreamError(errorText) });
-      sendAnthropicError(res, mapped.status, mapped.body.error.type, mapped.body.error.message);
-      return;
-    }
-
+    if (res.destroyed || res.writableEnded) return;
     // 下游断连检测：打断 CC 上游 + 记录日志
-    res.on('close', () => {
+    res.once('close', () => {
       if (res.writableEnded) return; // Normal completion, not a disconnect
       aborted = true;
       if (!abortController.signal.aborted) {
@@ -2626,6 +2615,19 @@ async function handleMessages(req, res) {
         elapsedMs: Date.now() - startTime,
       });
     });
+
+    // 首次初始化（fingerprint + lifecycle）
+    await ensureInitialized(apiKey, abortController.signal);
+    if (aborted) return;
+    const ccResponse = await forwardToCC(ccBody, apiKey, req.headers, abortController.signal);
+
+    if (!ccResponse.ok) {
+      const errorText = await ccResponse.text().catch(() => '');
+      const mapped = mapCcError(ccResponse.status, errorText);
+      log('error', 'CC API error (Anthropic)', { status: ccResponse.status, code: mapped.code, body: summarizeUpstreamError(errorText) });
+      sendAnthropicError(res, mapped.status, mapped.body.error.type, mapped.body.error.message);
+      return;
+    }
 
     if (stream) {
       // ── 流式 Anthropic SSE ──
