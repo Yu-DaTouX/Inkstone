@@ -54,7 +54,9 @@ export async function confirmComputerCall(
   let app: string | undefined
   let windowInfo = ''
   if (tool === 'App' && (String(args.mode).startsWith('launch') || args.mode === 'show')) {
-    target = shown(launchTarget(args))
+    // 路径启动不能借用同名应用的显示名，否则不同目录的程序将共用会话授权。
+    const path = args.mode === 'launch_executable' ? args.executable : args.mode === 'launch' ? args.name : undefined
+    target = typeof path === 'string' && /[\\/]/.test(path) ? path : shown(launchTarget(args))
   } else {
     windowInfo = manager.cuaApproval(connection, tool, args) ?? ''
     app = (JSON.parse(windowInfo || '{}') as { app?: string }).app || undefined
