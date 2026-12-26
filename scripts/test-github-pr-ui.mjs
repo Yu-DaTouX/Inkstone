@@ -1,6 +1,8 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
+import { readFile } from 'node:fs/promises'
+import { runInNewContext } from 'node:vm'
 import { importTestBundle } from './lib/test-bundle.mjs'
 import { fileURLToPath } from 'node:url'
 
@@ -11,6 +13,12 @@ async function load(path) {
 const m = await load('../src/renderer/src/features/github/pr-actions-model.ts')
 const model = await load('../src/renderer/src/features/github/pr-model.ts')
 const textMod = await load('../src/renderer/src/features/github/pr-action-text.ts')
+const actions = await readFile('src/renderer/src/features/github/PrDetailActions.tsx', 'utf8')
+const gate = actions.match(/\{([^{}\n]+) \? \(\s*<MenuItem id="delete-branch"/)[1]
+for (const state of ['closed', 'merged', 'open', 'draft']) {
+  assert.equal(runInNewContext(gate, { detail: { state } }), state === 'merged', '只允许已合并 PR 单独删除远端分支：' + state)
+}
+for (const lang of ['zh-CN', 'en-US']) assert.doesNotMatch(textMod.prActionText(lang).status.deleteBody, /自动合并|auto-merge/)
 
 {
   const base = m.DEFAULT_LIST_FILTERS
