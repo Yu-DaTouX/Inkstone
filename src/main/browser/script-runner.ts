@@ -79,7 +79,7 @@ page.goto(url)                         打开 http(s) 页面，返回 { url, tit
 page.url() / page.title()              当前地址 / 标题
 page.snapshot({ all, find, role, in }) 文本快照：每行「ref 角色 "名称" =值」，链接行尾带「→ 地址」（同站只写路径）；默认只列视口内，all: true 含视口外，in: ref 只看该元素内部
 page.observe({ all, in })              { url, title, text, elements: [{ ref, role, name, value, href, disabled, offscreen }] }
-page.text()                            全部可见文本；page.text({ offset, maxChars }) 分段；page.text({ find: '文字' 或 /正则/ }) 返回 [{ offset, snippet }]
+page.text()                            可见正文前 50 万个 UTF-16 码元；page.text({ offset, maxChars }) 分段；page.text({ find: '文字' 或 /正则/ }) 返回 [{ offset, snippet }]
 page.find(q) / page.findAll(q)         按文字找元素：q 是字符串（名称或值包含，不分大小写）、正则，或 { role, name, text, href, regex, exact }；
                                        name / text / href 可写字符串（包含）或正则，如 { role: 'link', href: '/job/' }；写错字段报 INVALID_QUERY
                                        find 返回 ref 或 null（最新观察里没有时自动重新观察一次），findAll 返回全部匹配的元素
@@ -280,9 +280,9 @@ export async function runBrowserScript(
     const all = raw.all === true || (typeof raw.find === 'string' && raw.find.trim() !== '')
     return all || scope ? { ...(all ? { all } : {}), ...(scope ? { scope } : {}) } : undefined
   }
-  const observe = async (value?: unknown): Promise<BrowserObservation> => {
+  const observe = async (value?: unknown, waitText = false): Promise<BrowserObservation> => {
     guard()
-    const wanted = observeOptions(value)
+    const wanted = waitText ? { waitText } : observeOptions(value)
     lastObservation = wanted ? await browser.observe(wanted) : await browser.observe()
     return lastObservation
   }
@@ -355,7 +355,7 @@ export async function runBrowserScript(
       const deadline = Date.now() + parsed.timeoutMs
       let last: BrowserObservation | null = null
       while (Date.now() <= deadline) {
-        last = await observe()
+        last = await observe(undefined, Boolean(parsed.condition.text))
         if (waitSatisfied(parsed.condition, last, matches)) return { url: last.url, title: last.title }
         await new Promise((resolve) => setTimeout(resolve, WAIT_POLL_MS))
       }

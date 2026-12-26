@@ -74,6 +74,13 @@ const makeHost = (overrides = {}) => {
 }
 
 {
+  const host = makeHost({ observe: async options => ({ ...observation(), text: options?.waitText ? 'x'.repeat(31000) + 'needle' : 'short' }) })
+  const commands = new BrowserCommands({ browserHostOrNull: () => host, capabilityOpts: () => ({ sessionId: 'long-wait' }) })
+  const result = await commands.runBrowserCommand('wait', { text: 'needle', timeout: 500 })
+  ok(result.data.text.length === 30000, '等待命中长正文，回执仍限制在原观察大小')
+}
+
+{
   const controller = new AbortController()
   let observed = 0
   const host = makeHost({ observe: async () => {

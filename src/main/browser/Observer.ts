@@ -1,3 +1,4 @@
+import { OBSERVATION_TEXT_LIMIT } from './receipt'
 import type { CdpChannel } from './CdpChannel'
 import type { ElementRegistry, RegisteredElement } from './ElementRegistry'
 import { elementBox } from './geometry'
@@ -30,6 +31,7 @@ const PAGE_TEXT_LIMIT = 500_000
 const INERT_ROLES = ['presentation', 'none', 'generic']
 
 export interface CaptureOptions {
+  waitText?: boolean
   all?: boolean
   scope?: { backendNodeId: number; sessionId?: string }
 }
@@ -220,7 +222,7 @@ export class Observer {
       this.cdp.send<{ root: DOMNode }>('DOM.getDocument', { depth: -1, pierce: true }),
       this.cdp.send<{ nodes?: Array<Record<string, unknown>> }>('Accessibility.getFullAXTree', { maxDepth: 12 }),
       this.cdp.send<{ result: { value?: { text?: string; url?: string; title?: string } } }>('Runtime.evaluate', {
-        expression: '({text:(document.body?.innerText||"").slice(0,30000),url:location.href,title:document.title})',
+        expression: `({text:(document.body?.innerText||"").slice(0,${options.waitText ? PAGE_TEXT_LIMIT : OBSERVATION_TEXT_LIMIT}),url:location.href,title:document.title})`,
         returnByValue: true,
         awaitPromise: true
       })

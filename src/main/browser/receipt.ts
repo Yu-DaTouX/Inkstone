@@ -11,7 +11,10 @@ export interface BrowserActionOptions {
   dialog?: 'accept' | 'dismiss'
 }
 
+export const OBSERVATION_TEXT_LIMIT = 30_000
+
 export interface BrowserObserveOptions {
+  waitText?: boolean
   all?: boolean
   scope?: string
 }

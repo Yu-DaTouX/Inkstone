@@ -1670,7 +1670,7 @@ export class BrowserController {
     const p = this.openParts()
     const scope = options.scope ? p.registry.resolve(options.scope) : undefined
     if (!this.control.controlled(this.focusSessionId)) await p.input.showActivity('read')
-    return this.observeTarget(p, { all: options.all === true, ...(scope ? { scope: { backendNodeId: scope.backendNodeId, sessionId: scope.sessionId } } : {}) })
+    return this.observeTarget(p, { all: options.all === true, waitText: options.waitText, ...(scope ? { scope: { backendNodeId: scope.backendNodeId, sessionId: scope.sessionId } } : {}) })
   }
 
   async evaluate(expression: string): Promise<unknown> {
