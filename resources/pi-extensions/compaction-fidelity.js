@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
+import { hostMessageKind } from './host-message.js'
 
 export const KEEP_LAST_TOOL_RESULTS = 4
 export const PROTECT_TOOL_CHARS = 32_000
@@ -18,21 +19,29 @@ const NOISE_TOKENS = new Set([
   'return', 'const', 'let', 'var', 'async', 'await', 'function', 'import', 'export'
 ])
 
+// pi 压缩代码 core/compaction/fast-compaction.ts 的 SECRET_PATTERNS 有同一份规则，历史快照也按它脱敏。
+const SECRET_PATTERNS = [
+  [/\bsk-[A-Za-z0-9_-]{16,}/g, 'sk-[REDACTED]'],
+  [/\bgh[pousr]_[A-Za-z0-9]{20,}/g, 'gh_[REDACTED]'],
+  [/\bAKIA[0-9A-Z]{16}\b/g, 'AKIA[REDACTED]'],
+  [/\b(Bearer\s+)[A-Za-z0-9._~+/-]{16,}=*/gi, '$1[REDACTED]'],
+  [/((?:api[_-]?key|secret|token|password)["']?\s*[:=]\s*["']?)[^\s"',;]{12,}/gi, '$1[REDACTED]']
+]
+
+export function redactSecrets(text) {
+  return SECRET_PATTERNS.reduce((output, [pattern, replacement]) => output.replace(pattern, replacement), text)
+}
+
 function dataDir() {
   return process.env.YAN_DATA_DIR?.trim() || join(homedir(), '.inkstone', 'yan')
 }
 
-function safeSessionKey(sessionId) {
-  const raw = String(sessionId || process.env.YAN_SESSION_ID || 'session').trim()
-  return raw.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 96) || 'session'
+function safeName(raw) {
+  return String(raw ?? '').trim().replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 96) || 'session'
 }
 
 export function archiveDirOf(sessionId, baseDir = dataDir()) {
-  return join(baseDir, 'compaction-archive', safeSessionKey(sessionId))
-}
-
-export function fidelityStateFileOf(sessionId, baseDir = dataDir()) {
-  return join(archiveDirOf(sessionId, baseDir), 'fidelity-state.json')
+  return join(baseDir, 'compaction-archive', safeName(sessionId))
 }
 
 function textOfContent(content) {
@@ -62,6 +71,7 @@ export function extractFidelitySignals(messages) {
     if (role === 'toolResult') continue
     const text = textOfContent(msg.content)
     if (!text) continue
+    const fromUser = role === 'user' && hostMessageKind(text) === null
 
     for (const rawLine of text.split(/\r?\n/)) {
       const line = rawLine.replace(/\s+/g, ' ').trim()
@@ -78,7 +88,7 @@ export function extractFidelitySignals(messages) {
       PATH_OR_VER_RE.lastIndex = 0
       for (const m of rawLine.matchAll(PATH_OR_VER_RE)) record(m[0])
 
-      if (role === 'user' && line.length >= 6 && line.length <= 160 && CONSTRAINT_RE.test(line)) {
+      if (fromUser && line.length >= 6 && line.length <= 160 && CONSTRAINT_RE.test(line)) {
         const key = line.toLowerCase()
         if (!seenConstraints.has(key)) {
           seenConstraints.add(key)
@@ -121,274 +131,187 @@ export function auditCompactionGaps(summary, signals) {
 }
 
 /**
- * 计算 Prompt Cache 友好的旧工具输出清理水位（clearedThroughToolCallId）：
- * 保留最近 KEEP_LAST_TOOL_RESULTS 条或 PROTECT_TOOL_CHARS 字符内的工具输出原样不动，
- * 仅把水位及之前的较老大输出标记为可清理。水位只在下次压缩时前移，避免每轮破坏前缀缓存。
+ * 挑出保留区里可以清理的旧工具输出：最近 KEEP_LAST_TOOL_RESULTS 条、以及从末尾起 PROTECT_TOOL_CHARS 字符内的都不动。
+ * 带图片的结果不清理，占位文字替代不了图片。
  */
-export function computeToolClearWatermark(keptMessages, options = {}) {
+export function selectClearableToolOutputs(keptMessages, options = {}) {
   const keepLast = options.keepLast ?? KEEP_LAST_TOOL_RESULTS
   const protectChars = options.protectChars ?? PROTECT_TOOL_CHARS
   const minChars = options.minChars ?? MIN_CLEARABLE_TOOL_CHARS
+  const results = (keptMessages ?? []).filter((msg) => msg?.role === 'toolResult')
 
-  const toolResults = []
-  for (const msg of keptMessages ?? []) {
-    if (!msg || msg.role !== 'toolResult') continue
-    const callId = typeof msg.toolCallId === 'string' ? msg.toolCallId : ''
-    if (!callId) continue
-    const len = textOfContent(msg.content).length
-    toolResults.push({ callId, len })
+  let tail = 0
+  let tailChars = 0
+  for (let i = results.length - 1; i >= 0; i -= 1) {
+    const length = textOfContent(results[i].content).length
+    if (tail >= keepLast && tailChars + length > protectChars) break
+    tail += 1
+    tailChars += length
   }
-  if (toolResults.length <= keepLast) return null
-
-  let protectedTail = 0
-  let protectedChars = 0
-  for (let i = toolResults.length - 1; i >= 0; i -= 1) {
-    if (protectedTail < keepLast || protectedChars + toolResults[i].len <= protectChars) {
-      protectedTail += 1
-      protectedChars += toolResults[i].len
-    } else {
-      break
-    }
-  }
-
-  const cutoffIndex = toolResults.length - protectedTail - 1
-  if (cutoffIndex < 0) return null
-  for (let i = cutoffIndex; i >= 0; i -= 1) {
-    if (toolResults[i].len >= minChars) return toolResults[i].callId
-  }
-  return null
-}
-
-/**
- * 按固定水位清理旧工具输出：遍历到 clearedThroughToolCallId（含）为止，
- * 超过阈值的工具输出替换为确定性单行占位，不改动水位之后的任何消息。
- */
-export function applyToolOutputWatermark(messages, watermarkId, archivePath, minChars = MIN_CLEARABLE_TOOL_CHARS) {
-  if (!Array.isArray(messages) || !watermarkId) return null
-  const watermarkIdx = messages.findIndex((m) => m?.role === 'toolResult' && m.toolCallId === watermarkId)
-  if (watermarkIdx < 0) return null
-
-  let changed = false
-  const note = archivePath
-    ? `[Tool output cleared at compaction; full output archived at ${archivePath}]`
-    : '[Tool output cleared at compaction]'
-
-  const out = messages.map((msg, idx) => {
-    if (idx > watermarkIdx || msg?.role !== 'toolResult') return msg
-    const text = textOfContent(msg.content)
-    if (text.length < minChars || text === note) return msg
-    changed = true
-    return {
-      ...msg,
-      content: [{ type: 'text', text: note }]
-    }
-  })
-  return changed ? out : null
+  return results.slice(0, results.length - tail).filter((msg) =>
+    typeof msg.toolCallId === 'string' && msg.toolCallId &&
+    Array.isArray(msg.content) && msg.content.every((part) => part?.type === 'text') &&
+    textOfContent(msg.content).length >= minChars)
 }
 
 export function formatFidelityBlock(state) {
   const lines = [FIDELITY_MARKER]
-  if (Array.isArray(state.archivePaths) && state.archivePaths.length > 0) {
+  if (state.transcripts.length > 0) {
     lines.push('Pre-compaction full archives (read/grep if an omitted detail is needed):')
-    for (const p of state.archivePaths) lines.push(`- ${p}`)
+    for (const p of state.transcripts) lines.push(`- ${p}`)
   }
-  if (Array.isArray(state.missingIdentifiers) && state.missingIdentifiers.length > 0) {
+  if (state.missingIdentifiers.length > 0) {
     lines.push('Identifiers audited back after compaction:')
     lines.push(state.missingIdentifiers.map((id) => `\`${id}\``).join(', '))
   }
-  if (Array.isArray(state.missingConstraints) && state.missingConstraints.length > 0) {
+  if (state.missingConstraints.length > 0) {
     lines.push('User constraints audited back after compaction:')
     for (const c of state.missingConstraints) lines.push(`- "${c}"`)
   }
   return lines.length > 1 ? lines.join('\n') : ''
 }
 
-function isCompactionSummaryMessage(msg) {
-  if (!msg || typeof msg !== 'object') return false
-  if (msg.role === 'compactionSummary' || msg.customType === 'compaction') return true
-  if (msg.role === 'user') {
-    const text = textOfContent(msg.content)
-    return text.includes('The conversation history before this point was compacted') || text.includes('<summary>')
-  }
-  return false
+// 有的模型协议会重复使用 call_0 这类 id，只认 id 会误清后来的新结果。
+const resultKey = (msg) => `${msg.toolCallId}@${msg.timestamp ?? ''}`
+
+function messagesOf(entries) {
+  return entries.flatMap((entry) => {
+    if (entry.type === 'message') return [entry.message]
+    if (entry.type === 'custom_message') return [{ role: 'custom', content: entry.content }]
+    return []
+  })
 }
 
-export function injectFidelityIntoContext(messages, state) {
-  if (!Array.isArray(messages) || !state) return null
-  let current = messages
-  let changed = false
-
-  if (state.clearedThroughToolCallId) {
-    const cleared = applyToolOutputWatermark(current, state.clearedThroughToolCallId, state.latestArchivePath)
-    if (cleared) {
-      current = cleared
-      changed = true
-    }
-  }
-
-  const block = formatFidelityBlock(state)
-  if (!block) return changed ? current : null
-
-  const summaryIdx = current.findIndex(isCompactionSummaryMessage)
-  if (summaryIdx < 0) return changed ? current : null
-
-  const target = current[summaryIdx]
-  const existingText = textOfContent(target.content)
-  if (existingText.includes(FIDELITY_MARKER)) return changed ? current : null
-
-  const next = current.slice()
-  if (typeof target.content === 'string') {
-    next[summaryIdx] = { ...target, content: `${target.content}\n\n${block}` }
-  } else if (Array.isArray(target.content)) {
-    next[summaryIdx] = { ...target, content: [...target.content, { type: 'text', text: `\n\n${block}` }] }
-  } else if (typeof target.summary === 'string') {
-    next[summaryIdx] = { ...target, summary: `${target.summary}\n\n${block}` }
-  } else {
-    return changed ? current : null
-  }
-  return next
+function activeCompaction(sessionManager) {
+  let entry = sessionManager.getLeafEntry()
+  while (entry && entry.type !== 'compaction') entry = entry.parentId ? sessionManager.getEntry(entry.parentId) : undefined
+  return entry
 }
 
-function renderArchiveMarkdown(sessionId, messages, signals, now) {
-  const lines = [
-    `# Compaction Archive (${sessionId})`,
-    '',
-    `- Archived at: ${now.toISOString()}`,
-    `- Messages: ${messages.length}`,
-    `- Identifiers: ${signals.identifiers.length}`,
-    ''
-  ]
-  if (signals.identifiers.length > 0) {
-    lines.push('## Identifiers', '')
-    for (const item of signals.identifiers) lines.push(`- \`${item.token}\` — ${item.line}`)
-    lines.push('')
-  }
-  lines.push('## Transcript', '')
-  messages.forEach((msg, idx) => {
-    const role = msg?.role ?? 'unknown'
-    lines.push(`### ${idx + 1}. ${role}`, '')
-    const text = textOfContent(msg?.content)
-    if (text.trim()) lines.push(text.trim(), '')
+/** 某次压缩在会话树上的实际边界：摘要掉的消息与原样保留的消息。提前算好的摘要可能换边界，以落盘的压缩条目为准。 */
+export function compactionRanges(sessionManager, compaction) {
+  const path = sessionManager.getBranch(compaction.id)
+  const end = path.length - 1
+  const keptAt = path.findIndex((entry) => entry.id === compaction.firstKeptEntryId)
+  const keptFrom = keptAt >= 0 ? keptAt : end
+  const previousAt = path.slice(0, end).findLastIndex((entry) => entry.type === 'compaction')
+  const previousKeptAt = previousAt < 0 ? 0 : path.findIndex((entry) => entry.id === path[previousAt].firstKeptEntryId)
+  const from = previousKeptAt >= 0 && previousKeptAt <= previousAt ? previousKeptAt : previousAt + 1
+  return { summarized: messagesOf(path.slice(from, keptFrom)), kept: messagesOf(path.slice(keptFrom, end)) }
+}
+
+// pi 的快速压缩自带历史快照；走了快速压缩却既没快照也没报错，说明用户关掉了快照。
+function needsTranscript(compaction) {
+  const details = compaction.details
+  if (details?.snapshot) return false
+  return !['prefix', 'chunked'].includes(details?.path) || !!details.snapshotError
+}
+
+function transcriptPart(msg) {
+  const calls = Array.isArray(msg.content)
+    ? msg.content.filter((part) => part?.type === 'toolCall').map((part) => `[tool call ${part.name}] ${JSON.stringify(part.arguments ?? {})}`)
+    : []
+  const shell = msg.role === 'bashExecution' ? `$ ${msg.command}\n${msg.output ?? ''}` : ''
+  return [textOfContent(msg.content).trim(), ...calls, shell].filter(Boolean).join('\n')
+}
+
+function renderTranscript(compaction, messages) {
+  const lines = [`# Compaction Archive (${compaction.id}, ${compaction.timestamp})`, '', 'Credentials are redacted.', '']
+  messages.forEach((msg, index) => {
+    const body = transcriptPart(msg)
+    if (body) lines.push(`### ${index + 1}. ${[msg.role, msg.toolName].filter(Boolean).join(' ')}`, '', body, '')
   })
   return `${lines.join('\n').trimEnd()}\n`
 }
 
-function listArchiveFiles(dir) {
-  if (!existsSync(dir)) return []
+function renderToolOutputs(compaction, results) {
+  const lines = [`Tool outputs cleared from the context at compaction ${compaction.id} (${compaction.timestamp}). Credentials are redacted.`, '']
+  results.forEach((msg, index) => lines.push(`### #${index + 1} ${msg.toolName ?? 'tool'}`, '', textOfContent(msg.content), ''))
+  return `${lines.join('\n').trimEnd()}\n`
+}
+
+// 同一次压缩的归档内容固定；分叉子代理沿用父会话 id，会和父会话共用同一份。
+function writeOnce(file, render) {
+  if (existsSync(file)) return true
+  const temp = `${file}.${process.pid}.tmp`
   try {
-    return readdirSync(dir)
-      .filter((name) => name.endsWith('.md'))
-      .sort()
-      .map((name) => join(dir, name))
+    mkdirSync(join(file, '..'), { recursive: true })
+    writeFileSync(temp, redactSecrets(render()), 'utf8')
+    renameSync(temp, file)
+    return true
   } catch {
-    return []
+    rmSync(temp, { force: true })
+    return existsSync(file)
   }
 }
 
-export function loadFidelityState(sessionId, baseDir = dataDir()) {
-  const file = fidelityStateFileOf(sessionId, baseDir)
-  if (!existsSync(file)) return null
+function listTranscripts(dir) {
   try {
-    const parsed = JSON.parse(readFileSync(file, 'utf8'))
-    return parsed && typeof parsed === 'object' ? parsed : null
+    return new Set(readdirSync(dir).filter((name) => name.endsWith('-transcript.md')))
   } catch {
-    return null
+    return new Set()
   }
 }
 
-function saveFidelityState(sessionId, state, baseDir = dataDir()) {
-  const file = fidelityStateFileOf(sessionId, baseDir)
-  try {
-    mkdirSync(dirname(file), { recursive: true })
-    const tmp = `${file}.${process.pid}.tmp`
-    writeFileSync(tmp, JSON.stringify(state, null, 2), 'utf8')
-    renameSync(tmp, file)
-  } catch {
+/**
+ * 从会话树推出这次压缩的补丁。不另存状态：切换分支、重启、分叉后按同一个压缩条目重算，
+ * 得到逐字节相同的结果，前缀缓存才接得上。
+ */
+export function deriveFidelityState(sessionManager, compaction, baseDir = dataDir()) {
+  const { summarized, kept } = compactionRanges(sessionManager, compaction)
+  const gaps = auditCompactionGaps(compaction.summary, extractFidelitySignals(summarized))
+  const state = { ...gaps, transcripts: [], cleared: new Map() }
+  if (!sessionManager.getSessionFile()) return state
+
+  const dir = archiveDirOf(sessionManager.getSessionId(), baseDir)
+  const transcriptName = (entry) => `${safeName(entry.id)}-transcript.md`
+  if (needsTranscript(compaction) && summarized.length > 0) {
+    writeOnce(join(dir, transcriptName(compaction)), () => renderTranscript(compaction, summarized))
   }
+  const existing = listTranscripts(dir)
+  state.transcripts = sessionManager.getBranch(compaction.id)
+    .filter((entry) => entry.type === 'compaction' && existing.has(transcriptName(entry)))
+    .map((entry) => join(dir, transcriptName(entry)))
+
+  const clearable = selectClearableToolOutputs(kept)
+  const outputs = join(dir, `${safeName(compaction.id)}-tool-outputs.txt`)
+  // 占位文字承诺全文在归档里，归档没写成就一条都不清。
+  if (clearable.length > 0 && writeOnce(outputs, () => renderToolOutputs(compaction, clearable))) {
+    clearable.forEach((msg, index) =>
+      state.cleared.set(resultKey(msg), `[Tool output cleared at compaction; full text is section #${index + 1} of ${outputs}]`))
+  }
+  return state
 }
 
-export function createCompactionFidelityController(options = {}) {
-  const baseDir = options.baseDir ?? dataDir()
-  const now = options.now ?? (() => new Date())
-  let pending = null
-  let cachedState = undefined
-  let cachedSessionId = ''
-
-  const resolveSessionId = (ctxOrEvent) =>
-    ctxOrEvent?.sessionId || ctxOrEvent?.session?.id || process.env.YAN_SESSION_ID || 'session'
-
-  const getState = (sessionId) => {
-    if (cachedSessionId === sessionId && cachedState !== undefined) return cachedState
-    cachedSessionId = sessionId
-    cachedState = loadFidelityState(sessionId, baseDir)
-    return cachedState
-  }
-
-  return {
-    onBeforeCompact(event, ctx) {
-      const sessionId = resolveSessionId(ctx ?? event)
-      const prep = event?.preparation ?? {}
-      const toSummarize = Array.isArray(prep.messagesToSummarize) ? prep.messagesToSummarize : []
-      const toKeep = Array.isArray(prep.messagesToKeep) ? prep.messagesToKeep : []
-      const signals = extractFidelitySignals(toSummarize)
-      let archivePath = null
-      if (toSummarize.length > 0) {
-        try {
-          const dir = archiveDirOf(sessionId, baseDir)
-          mkdirSync(dir, { recursive: true })
-          const seq = String(listArchiveFiles(dir).length + 1).padStart(3, '0')
-          const ts = now().toISOString().replace(/[:.]/g, '-').slice(0, 19)
-          archivePath = join(dir, `${seq}-${ts}.md`)
-          writeFileSync(archivePath, renderArchiveMarkdown(sessionId, toSummarize, signals, now()), 'utf8')
-        } catch {
-          archivePath = null
-        }
-      }
-      const clearedThroughToolCallId = computeToolClearWatermark(toKeep)
-      pending = { sessionId, signals, archivePath, clearedThroughToolCallId }
-    },
-
-    onCompact(event, ctx) {
-      const sessionId = pending?.sessionId || resolveSessionId(ctx ?? event)
-      const summary = event?.compactionEntry?.summary ?? ''
-      const dir = archiveDirOf(sessionId, baseDir)
-      const archivePaths = listArchiveFiles(dir)
-      const signals = pending?.signals ?? { identifiers: [], constraints: [] }
-      const gaps = auditCompactionGaps(summary, signals)
-      const prev = getState(sessionId)
-      const nextState = {
-        compactionId: event?.compactionEntry?.id ?? null,
-        archivePaths,
-        latestArchivePath: pending?.archivePath ?? archivePaths.at(-1) ?? prev?.latestArchivePath ?? null,
-        missingIdentifiers: gaps.missingIdentifiers,
-        missingConstraints: gaps.missingConstraints,
-        clearedThroughToolCallId: pending?.clearedThroughToolCallId ?? prev?.clearedThroughToolCallId ?? null,
-        updatedAt: now().toISOString()
-      }
-      pending = null
-      cachedSessionId = sessionId
-      cachedState = nextState
-      saveFidelityState(sessionId, nextState, baseDir)
-      return nextState
-    },
-
-    onContext(event, ctx) {
-      const sessionId = resolveSessionId(ctx ?? event)
-      const state = getState(sessionId)
-      if (!state) return undefined
-      const messages = injectFidelityIntoContext(event?.messages, state)
-      return messages ? { messages } : undefined
-    }
-  }
+export function applyFidelity(messages, state) {
+  const summaryAt = messages.findIndex((msg) => msg?.role === 'compactionSummary')
+  if (summaryAt < 0) return undefined
+  const block = formatFidelityBlock(state)
+  if (!block && state.cleared.size === 0) return undefined
+  return messages.map((msg, index) => {
+    if (index === summaryAt && block) return { ...msg, summary: `${msg.summary}\n\n${block}` }
+    const note = msg?.role === 'toolResult' ? state.cleared.get(resultKey(msg)) : undefined
+    return note ? { ...msg, content: [{ type: 'text', text: note }] } : msg
+  })
 }
 
 export default function compactionFidelityExtension(pi) {
-  const controller = createCompactionFidelityController()
-  pi.on('session_before_compact', (event, ctx) => {
-    controller.onBeforeCompact(event, ctx)
+  let cached
+  const stateOf = (sessionManager) => {
+    const compaction = activeCompaction(sessionManager)
+    if (!compaction) return undefined
+    const key = `${sessionManager.getSessionId()}/${compaction.id}`
+    if (cached?.key !== key) cached = { key, state: deriveFidelityState(sessionManager, compaction) }
+    return cached.state
+  }
+  // 在压缩收尾时就把归档写好，不拖慢下一次请求。
+  pi.on('session_compact', (_event, ctx) => {
+    stateOf(ctx.sessionManager)
   })
-  pi.on('session_compact', (event, ctx) => {
-    controller.onCompact(event, ctx)
+  pi.on('context', (event, ctx) => {
+    if (!event.messages.some((msg) => msg?.role === 'compactionSummary')) return undefined
+    const state = stateOf(ctx.sessionManager)
+    const messages = state && applyFidelity(event.messages, state)
+    return messages ? { messages } : undefined
   })
-  pi.on('context', (event, ctx) => controller.onContext(event, ctx))
 }

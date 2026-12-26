@@ -35,6 +35,8 @@ await runSuite(import.meta.url, async (ok, compile) => {
     mkdirSync(timing, { recursive: true })
     mkdirSync(plans, { recursive: true })
     mkdirSync(acpPrefs, { recursive: true })
+    const archive = (id) => join(yan, 'compaction-archive', id)
+    for (const id of [A, B]) { mkdirSync(archive(id), { recursive: true }); writeFileSync(join(archive(id), 'c1-tool-outputs.txt'), 'x') }
     for (const file of [fileA, fileB]) writeFileSync(join(timing, `${file.replace(/\.jsonl$/, '')}.jsonl`), '{"turn":1}\n')
     for (const id of [A, B]) writeFileSync(join(plans, `${id}.jsonl`), '{"op":"set"}\n')
     writeFileSync(join(acpPrefs, `${B}.json`), JSON.stringify({ model: { id: 'pro', name: 'Gemini Pro' } }))
@@ -57,10 +59,10 @@ await runSuite(import.meta.url, async (ok, compile) => {
       forgetSessionCode: (id) => codes.forget(id)
     }
     const result = await m.purgeSessionSideData(deps, { sessionId: B, fileName: fileB })
-    ok(result.errors.length === 0 && result.removed.slice().sort().join() === 'antigravity-sessions,approval-log,question-log,session-codes,sources,task-plans,turn-timing', '一次清掉该会话的全部旁路数据', JSON.stringify(result))
-    ok(trashed.length === 4 && trashed.every((path) => path.includes(yan)), '文件和目录交给回收站函数，不直接删除', trashed.join())
-    ok(!existsSync(join(timing, `${fileB.replace(/\.jsonl$/, '')}.jsonl`)) && !existsSync(join(plans, `${B}.jsonl`)) && !existsSync(join(acpPrefs, `${B}.json`)) && !existsSync(m.sourcesDir(B)), 'turn-timing、task-plans、antigravity-sessions、sources 已移走')
-    ok(existsSync(join(timing, `${fileA.replace(/\.jsonl$/, '')}.jsonl`)) && existsSync(join(plans, `${A}.jsonl`)) && existsSync(m.sourcesDir(A)), '其他会话的旁路数据不动')
+    ok(result.errors.length === 0 && result.removed.slice().sort().join() === 'antigravity-sessions,approval-log,compaction-archive,question-log,session-codes,sources,task-plans,turn-timing', '一次清掉该会话的全部旁路数据', JSON.stringify(result))
+    ok(trashed.length === 5 && trashed.every((path) => path.includes(yan)), '文件和目录交给回收站函数，不直接删除', trashed.join())
+    ok(!existsSync(join(timing, `${fileB.replace(/\.jsonl$/, '')}.jsonl`)) && !existsSync(join(plans, `${B}.jsonl`)) && !existsSync(join(acpPrefs, `${B}.json`)) && !existsSync(archive(B)) && !existsSync(m.sourcesDir(B)), 'turn-timing、task-plans、antigravity-sessions、compaction-archive、sources 已移走')
+    ok(existsSync(join(timing, `${fileA.replace(/\.jsonl$/, '')}.jsonl`)) && existsSync(join(plans, `${A}.jsonl`)) && existsSync(archive(A)) && existsSync(m.sourcesDir(A)), '其他会话的旁路数据不动')
     const approvalDoc = JSON.parse(readFileSync(approvalFile, 'utf8'))
     const questionDoc = JSON.parse(readFileSync(questionFile, 'utf8'))
     ok(!approvalDoc.sessions[B] && approvalDoc.sessions[A]?.[0]?.futureField === 'keep-me' && approvalDoc.note === 'top-level', '审批记录只去掉该会话，其他会话与未知字段保留', JSON.stringify(approvalDoc))
@@ -75,7 +77,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(again.removed.length === 0 && again.errors.length === 0, '重复清理是空操作')
 
     const failing = await m.purgeSessionSideData({ ...deps, trash: async () => { throw new Error('回收站不可用') } }, { sessionId: A, fileName: fileA })
-    ok(failing.errors.length === 3 && failing.removed.includes('approval-log') && existsSync(m.sourcesDir(A)), '回收站失败时保留文件并报告，其余步骤继续', JSON.stringify(failing))
+    ok(failing.errors.length === 4 && failing.removed.includes('approval-log') && existsSync(m.sourcesDir(A)), '回收站失败时保留文件并报告，其余步骤继续', JSON.stringify(failing))
     const unsafe = await m.purgeSessionSideData(deps, { sessionId: '../x', fileName: undefined })
     ok(unsafe.removed.length === 0, '不合法的会话 id 不动任何数据', JSON.stringify(unsafe))
 
