@@ -2345,6 +2345,7 @@ export class SubagentController {
           : { ok: false, error: pick(`工作树没能清理，改动仍未放弃：${cleaned.errors.join('；') || kept.worktreePath}`, `The worktree could not be cleaned up, so the changes were not discarded: ${cleaned.errors.join('; ') || kept.worktreePath}`) }
       }
       run.error = withoutKeptNotes(run.error)
+      run.resultPath = run.diff?.patchPath ?? run.savedOutputsPath
       this.afterMove(saved)
     }
     run.review = finalReview
