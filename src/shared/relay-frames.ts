@@ -69,7 +69,9 @@ export function decodeInnerFrame(
   if (!bytes.length) throw new Error('Empty inner frame')
   if (bytes[0] === INNER_FRAME_DEFLATE) {
     if (!hooks.inflateRaw) throw new Error('Compressed inner frame unsupported')
-    return decodeInnerFrame(hooks.inflateRaw(bytes.subarray(1)), hooks)
+    const inflated = hooks.inflateRaw(bytes.subarray(1))
+    if (inflated[0] === INNER_FRAME_DEFLATE) throw new Error('Nested compressed inner frame')
+    return decodeInnerFrame(inflated, hooks)
   }
   if (bytes[0] === INNER_FRAME_BINARY) {
     if (bytes.length < 5) throw new Error('Truncated binary inner frame')

@@ -69,7 +69,8 @@ export function extractFidelitySignals(messages) {
     if (!msg || typeof msg !== 'object') continue
     const role = msg.role
     if (role === 'toolResult') continue
-    const text = textOfContent(msg.content)
+    // 摘要已经脱敏：拿原文去比，密钥会被当成缺失项明文补回上下文
+    const text = redactSecrets(textOfContent(msg.content))
     if (!text) continue
     const fromUser = role === 'user' && hostMessageKind(text) === null
 
@@ -78,7 +79,7 @@ export function extractFidelitySignals(messages) {
       if (!line) continue
       const record = (token) => {
         const clean = token.trim().replace(/[.,;:!?)'"]+$/, '')
-        if (!looksLikeHandle(clean)) return
+        if (clean.includes('[REDACTED') || !looksLikeHandle(clean)) return
         idMap.set(clean, line.slice(0, 140))
       }
       CODE_SPAN_RE.lastIndex = 0

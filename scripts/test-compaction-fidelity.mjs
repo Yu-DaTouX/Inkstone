@@ -73,6 +73,10 @@ await runSuite(import.meta.url, async (ok) => {
   ok(signals.constraints.length === 1 && signals.constraints[0].includes('必须保留'), '子代理通知里的句子不会冒充用户约束', JSON.stringify(signals.constraints))
   ok(auditCompactionGaps('already has `foo/bar.ts`', { identifiers: [{ token: 'foo/bar.ts', line: '' }], constraints: [] }).missingIdentifiers.length === 0, '摘要已有的标识符不重复补回')
 
+  const keyed = extractFidelitySignals([user(`必须用 \`${SECRET}\` 这个 key 调接口`)])
+  ok(!JSON.stringify(keyed).includes(SECRET) && !keyed.identifiers.length && keyed.constraints.length === 1, '摘要里已脱敏的密钥不会当成缺失项明文补回', JSON.stringify(keyed))
+  ok(auditCompactionGaps(redactSecrets(`必须用 \`${SECRET}\` 这个 key 调接口`), keyed).missingConstraints.length === 0, '含密钥的约束按脱敏后的样子比对')
+
   const image = { type: 'image', data: 'AA==', mimeType: 'image/png' }
   const mixed = [result('a', 'x'.repeat(900)), result('b', 'x'.repeat(900), [image]), result('c', 'short'), ...Array.from({ length: 4 }, (_, i) => result(`t${i}`, 'x'.repeat(900)))]
   ok(selectClearableToolOutputs(mixed, { protectChars: 100 }).map((msg) => msg.toolCallId).join() === 'a', '最近 4 条、短输出和带图片的结果都不清理')

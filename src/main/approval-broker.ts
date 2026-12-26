@@ -117,6 +117,11 @@ export class ApprovalBroker {
     return settled
   }
 
+  /** 会话被彻底删除时，落盘的「本会话允许」一起收回 */
+  forgetSession(sessionId: string): boolean {
+    return this.grants.revokeSession(sessionId)
+  }
+
   cancel(match: (request: ApprovalRequest) => boolean): number {
     this.endReviews(match)
     return this.settleAll(this.ledger.expire(match))

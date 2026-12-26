@@ -1,6 +1,7 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
+import { deflateRawSync } from 'node:zlib'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -10,7 +11,7 @@ import { build } from 'esbuild'
 const root = await mkdtemp(join(tmpdir(), 'inkstone-relay-budget-'))
 await build({
   stdin: {
-    contents: `export { TunnelSession } from './src/main/relay-bridge/tunnel'; export { RelayLink } from './src/main/relay-bridge/link'; export * from './src/main/relay-bridge/crypto'`,
+    contents: `export { TunnelSession } from './src/main/relay-bridge/tunnel'; export { RelayLink } from './src/main/relay-bridge/link'; export * from './src/main/relay-bridge/crypto'; export * from './src/shared/relay-frames'`,
     resolveDir: process.cwd(), loader: 'ts'
   },
   outfile: join(root, 'm.mjs'), bundle: true, platform: 'node', format: 'esm', logLevel: 'silent'
@@ -88,7 +89,7 @@ const http = createServer((req, res) => {
 await new Promise((resolve) => http.listen(0, '127.0.0.1', resolve))
 const port = http.address().port
 
-async function openSession({ kind = 'phone', text = false } = {}) {
+async function openSession({ kind = 'phone', text = false, compress = false, auth } = {}) {
   const hostKey = await M.generateKeyPair()
   const pipe = {
     frames: [], bufferedBytes: 0, peak: 0, paused: 0, resumed: 0, closed: null,
@@ -109,11 +110,15 @@ async function openSession({ kind = 'phone', text = false } = {}) {
   })
   const clientStatic = await M.generateKeyPair()
   const clientEph = await M.generateKeyPair()
-  pipe.onmessage(JSON.stringify({ t: 'hi', v: M.RELAY_PROTOCOL_VERSION, ...(text ? { x: 2 } : {}), c: M.toB64u(clientStatic.raw), e: M.toB64u(clientEph.raw) }))
+  pipe.onmessage(JSON.stringify({ t: 'hi', v: M.RELAY_PROTOCOL_VERSION, ...(text ? { x: 2 } : {}), ...(compress ? { z: 1 } : {}), c: M.toB64u(clientStatic.raw), e: M.toB64u(clientEph.raw) }))
   await until(() => pipe.frames.length > 0, 5000, 'hi')
   const hi = JSON.parse(pipe.frames.shift())
   pipe.bufferedBytes = 0
   const channel = await M.clientSession({ clientStatic, clientEph, serverStaticRaw: hostKey.raw, serverEphRaw: M.fromB64u(hi.e) })
+  if (auth) {
+    pipe.onmessage(await channel.sealBytes(auth))
+    return { pipe, session }
+  }
   pipe.onmessage(await channel.seal({ t: 'auth', name: 'test' }))
   await until(() => pipe.frames.length > 0, 5000, 'welcome')
   const welcome = await channel.open(pipe.frames.shift())
@@ -136,6 +141,25 @@ async function openSession({ kind = 'phone', text = false } = {}) {
   }
   return client
 }
+
+const deflated = (bytes) => Buffer.concat([Buffer.from([1]), deflateRawSync(bytes)])
+await check('压缩帧：认证前、没协商、嵌套、解开超过单帧上限的都断开，不会撑爆内存', async () => {
+  const early = await openSession({ compress: true, auth: deflated(Buffer.from(JSON.stringify({ t: 'auth', name: 'x' }))) })
+  await until(() => early.pipe.closed, 5000, '认证前的压缩帧')
+  const ping = Buffer.from(JSON.stringify({ t: 'ping' }))
+  for (const [compress, frame] of [[false, deflated(ping)], [true, deflated(deflated(ping))], [true, deflated(Buffer.alloc(64 * MB, 32))]]) {
+    const { pipe, channel } = await openSession({ compress })
+    const before = process.memoryUsage().arrayBuffers
+    pipe.onmessage(await channel.sealBytes(frame))
+    await until(() => pipe.closed, 5000, '坏压缩帧')
+    assert.ok(process.memoryUsage().arrayBuffers - before < 40 * MB)
+  }
+  const fine = await openSession({ compress: true })
+  fine.pipe.onmessage(await fine.channel.sealBytes(deflated(Buffer.from(JSON.stringify({ t: 'req', id: 'z', method: 'GET', path: '/remote/v1/none', headers: {} })))))
+  await until(() => fine.pipe.frames.length > 0, 5000, '正常压缩帧')
+  assert.equal(M.decodeInnerFrame(await fine.channel.openBytes(fine.pipe.frames.shift())).status, 404)
+  assert.equal(fine.pipe.closed, null)
+})
 
 await check('100MB 二进制响应边收边分片：帧顺序正确、发送缓冲有界', async () => {
   const client = await openSession()
