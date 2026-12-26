@@ -21,6 +21,8 @@ import com.yudatoux.yan.mobile.core.SearchHit
 import com.yudatoux.yan.mobile.core.SessionItem
 import kotlinx.coroutines.delay
 
+internal fun sessionGroupKey(title: String, pinned: Boolean) = if (pinned) "g:pinned" else "g:group:$title"
+
 internal class SessionSearch {
     var query by mutableStateOf("")
     var hits by mutableStateOf<List<SearchHit>?>(null)
@@ -73,7 +75,7 @@ fun SessionList(model: AppModel, onOpen: (String) -> Unit, onNew: () -> Unit, on
         }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
             groups.forEach { (title, items) ->
-                if (title != null && items.isNotEmpty()) item(key = "g:$title") { Text(title, Modifier.padding(start = 14.dp, top = 14.dp, bottom = 4.dp), c.fg3, style = T.tiny, fontWeight = FontWeight.Medium) }
+                if (title != null && items.isNotEmpty()) item(key = sessionGroupKey(title, items.first().pinned)) { Text(title, Modifier.padding(start = 14.dp, top = 14.dp, bottom = 4.dp), c.fg3, style = T.tiny, fontWeight = FontWeight.Medium) }
                 items(items, key = { it.id }) { s ->
                     SessionRow(model, s, s.id == model.sessionId, { onOpen(s.id) }) { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onMenu(s) }
                 }

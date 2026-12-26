@@ -13,6 +13,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SessionScopeTest {
+    @Test fun groupKey() {
+        val pinned = com.yudatoux.yan.mobile.ui.sessionGroupKey("已置顶", true)
+        val project = com.yudatoux.yan.mobile.ui.sessionGroupKey("已置顶", false)
+        assertNotEquals(pinned, project)
+    }
+
     @Test fun searchOwner() = runBlocking {
         val recomposer = Recomposer(coroutineContext)
         val composition = Composition(object : AbstractApplier<Unit>(Unit) {
