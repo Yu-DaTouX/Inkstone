@@ -141,4 +141,28 @@ await withController('anthropic/claude-test', async ({ ctrl, id, rpc, state }) =
   ok(await waitFor(() => state.finished === 1), '停止只收口一次', String(state.finished))
 }, 200)
 
+await withController('anthropic/claude-test', async ({ ctrl, id, rpc }) => {
+  failWith(rpc, UNAUTHORIZED)
+  const run = ctrl.runs.get(id)
+  ok(await waitFor(() => run.recovery?.resumed), '已进入重试等待')
+  run.activation++
+  run.recovery = undefined
+  await sleep(300)
+  ok(promptCount(rpc) === 1, '复用同一个 run 时旧代次定时器不能向新轮发续跑')
+}, 200)
+
+await withController('anthropic/claude-test', async ({ ctrl, id, rpc }) => {
+  const run = ctrl.runs.get(id)
+  const command = rpc.command
+  try {
+    let release
+    rpc.command = () => new Promise(resolve => { release = resolve })
+    const pending = ctrl.sendModelErrorContinuation(run)
+    run.activation++
+    release({ success: false })
+    await pending
+    ok(!run.settled && run.status === 'running', '旧代次发送失败不能结束新轮')
+  } finally { rpc.command = command }
+})
+
 console.log(`subagent auth blip: ${checks} checks passed`)

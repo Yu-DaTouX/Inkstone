@@ -460,7 +460,7 @@ async function applyPatchExclusive(cwd: string, patchPath: string): ReturnType<t
 
 export class SubagentController {
   private runs = new Map<string, Run>()
-  private authBlipRuns = new Set<string>()
+  private authBlipRuns = new Set<number>()
   private pushedTranscript = new Map<string, { length: number; firstId: string; lastId: string; lastText: string; lastThinking: string }>()
   private watched = new Set<string>()
   private preparing = new Map<symbol, number>()
@@ -2843,15 +2843,16 @@ export class SubagentController {
   }
 
   private authBlipProvider(run: Run): string | undefined {
-    if (run.status !== 'running' || run.stopReason !== 'error' || run.wrapUp || run.settled || this.authBlipRuns.has(run.id)) return undefined
+    if (run.status !== 'running' || run.stopReason !== 'error' || run.wrapUp || run.settled || this.authBlipRuns.has(run.activation)) return undefined
     const provider = providerOfModelLabel(run.model)
     if (!provider || !isAuthBlip(run.lastModelErrorText, { retried: run.retryAttempt !== undefined, continued: !!run.recovery?.resumed })) return undefined
     return isAuthBlipRecoverable(run.lastModelErrorText) ? provider : undefined
   }
 
   private async resumeAfterAuthBlip(run: Run, provider: string): Promise<void> {
-    this.authBlipRuns.add(run.id)
-    const live = (): boolean => !run.settled && run.status === 'running'
+    const { activation, rpc } = run
+    this.authBlipRuns.add(activation)
+    const live = (): boolean => run.activation === activation && run.rpc === rpc && !run.settled && run.status === 'running'
     try {
       if (!(await providerUsesOAuth(provider)) || !live()) {
         if (live()) this.settle(run)
@@ -2868,7 +2869,7 @@ export class SubagentController {
       if (!live()) return
       await this.sendModelErrorContinuation(run)
     } finally {
-      this.authBlipRuns.delete(run.id)
+      this.authBlipRuns.delete(activation)
     }
   }
 
@@ -2884,8 +2885,9 @@ export class SubagentController {
   }
 
   private async sendModelErrorContinuation(run: Run): Promise<void> {
+    const { activation, rpc } = run
     const failed = (): void => {
-      if (run.settled || run.status !== 'running') return
+      if (run.activation !== activation || run.rpc !== rpc || run.settled || run.status !== 'running') return
       run.stopReason = 'error'
       run.error = modelErrorNotice(run.lastModelErrorText)
       this.settle(run)
