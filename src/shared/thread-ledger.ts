@@ -51,8 +51,8 @@ function mergeSingleMessage<T extends LedgerMessageLike>(snapshot: T, live: T, l
   if (snapshot.entryId && live.entryId && snapshot.entryId !== live.entryId) {
     return clientId && snapshot.clientId !== clientId ? { ...snapshot, clientId } : snapshot
   }
-  const keepLive = liveIsNewer && ledgerContentWeight(live) >= ledgerContentWeight(snapshot)
-  const chosen = keepLive || ledgerContentWeight(live) > ledgerContentWeight(snapshot) ? live : snapshot
+  // 长短不能说明新旧：快照会截短工具输出，只有晚于请求的实时写入才保留本地
+  const chosen = liveIsNewer && ledgerContentWeight(live) >= ledgerContentWeight(snapshot) ? live : snapshot
   const entryId = chosen.entryId ?? snapshot.entryId
   const id = snapshot.id
   if (chosen.id === id && chosen.clientId === clientId && chosen.entryId === entryId) return chosen

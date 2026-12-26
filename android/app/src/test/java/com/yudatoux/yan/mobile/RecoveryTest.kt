@@ -21,6 +21,22 @@ class RecoveryTest {
         assertTrue(accept(2)); assertFalse(cursor.replaying)
     }
 
+    @Test fun `断线期间完成的回合，重连补发时照常提醒`() {
+        val cursor = EventCursor()
+        cursor.ready("first", 8)
+        for (seq in 7L..9L) cursor.accept(seq) {}
+        cursor.ready("first", 12)
+        for (seq in 10L..12L) { assertTrue(cursor.accept(seq) {}); assertFalse(cursor.replaying) }
+    }
+
+    @Test fun `断线前的旧内容再长，也不盖住快照里已经结束的状态`() {
+        val ledger = ThreadLedger()
+        ledger.markLiveWrite("m1")
+        fun step(status: String, output: String) = Message(id = "m1", role = "assistant", toolCalls = listOf(ToolCall(id = "c1", status = status, output = output)))
+        val merged = ledger.reconcileSnapshot(listOf(step("running", "x".repeat(20_000))), listOf(step("done", "x".repeat(4000))), ledger.tick())
+        assertEquals("done", merged.messages[0].toolCalls!![0].status)
+    }
+
     @Test fun `图文待确认记录不保存图片，恢复后只复用相同目标的键`() {
         val digest = attachmentDigest(listOf(ImageInput("image/png", "image-bytes")))
         val item = SendIntent("s1", "test", digest, "steer", "run", "old", 100)

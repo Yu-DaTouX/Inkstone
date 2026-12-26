@@ -13,6 +13,7 @@ import type {
 import {
   RemoteClient,
   RemoteEventStream,
+  RemoteHttpError,
   type Connection,
   type HistoryMessage,
   type HistoryToolCall,
@@ -325,6 +326,7 @@ export function App(): ReactElement {
     document.addEventListener('visibilitychange', report)
     const onSwMessage = (ev: MessageEvent): void => {
       const data = ev.data as { type?: string; sessionId?: string; deviceId?: string } | null
+      if (data?.type === 'inkstone:which-device') report()
       if (data?.type !== 'inkstone:open-session' || desktopComputers) return
       const target = data.deviceId ? connections.find(c => c.deviceId === data.deviceId) : connections.length === 1 ? connections[0] : null
       if (!target) return
@@ -477,7 +479,7 @@ export function App(): ReactElement {
       if (!events || activeClient.current !== c || activeSessionRef.current !== sid) return
       refresh.recordRead(true)
       setHistory(previous => ({
-        ...mergeHistoryTail(previous.cached && !signalOnly ? { messages: [] } : previous, page, refresh.ledger, finish.requestedAt),
+        ...mergeHistoryTail(previous.cached && !signalOnly ? { messages: [] } : previous, page, refresh.ledger),
         unreadRunIds: page.unreadRunIds, owner: JSON.stringify([c.connection.id, sid])
       }))
       if (!signalOnly) c.reading.save(sid, page.messages)
@@ -516,9 +518,13 @@ export function App(): ReactElement {
         } else refreshQuestions(c)
       }
       if (selected !== activeSessionRef.current) return
+      // 列表里没有不等于删了：刚新建还没发过消息的、排在列表上限之外的都不在里面。确认读不到才换走
+      const gone = !!selected && !preferredSession && !snap.sessions.some(s => s.id === selected) &&
+        await c.history(selected, 1).then(() => false, err => err instanceof RemoteHttpError && err.status === 404)
+      if (activeClient.current !== c || selected !== activeSessionRef.current) return
 
       const target = preferredSession
-        ?? (snap.sessions.some(s => s.id === activeSessionRef.current) ? activeSessionRef.current : null)
+        ?? (gone ? null : selected)
         ?? snap.activeSessionId
         ?? snap.sessions?.[0]?.id
         ?? null

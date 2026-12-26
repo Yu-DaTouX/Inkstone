@@ -85,6 +85,12 @@ await runSuite(import.meta.url, async (ok) => {
   ok(cases[3].expectedIds.join(',') === 'srv-99' && cases[3].expectedSendKeys[0] === 'c:send-42', '乐观发送替换为正式消息时保持相同 SendKey')
   ok(!m.isTurnCompletionEvent({ reason: 'reset' }) && !m.isTurnCompletionEvent({ reason: 'sync' }) && m.isTurnCompletionEvent({ reason: 'completed' }), 'reset/sync 事件不触发回合完成副作用')
 
+  const stale = new m.ThreadLedger()
+  stale.markLiveWrite('m1')
+  const step = (status, output) => [{ id: 'm1', role: 'assistant', toolCalls: [{ id: 'c1', status, output }] }]
+  const settled = stale.reconcileSnapshot(step('running', 'x'.repeat(20_000)), step('done', 'x'.repeat(4000)), stale.tick())
+  ok(settled.messages[0].toolCalls[0].status === 'done', '断线前的旧内容再长，也不会盖住快照里已经结束的状态')
+
   const text = JSON.stringify({ version: 1, cases }, null, 2) + '\n'
   if (process.argv.includes('--update')) writeFileSync(file, text)
   ok(readFileSync(file, 'utf8').replaceAll('\r\n', '\n') === text, '安卓端 ledger-vector.json 与电脑端 ThreadLedger 一致')

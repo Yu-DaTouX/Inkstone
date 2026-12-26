@@ -20,7 +20,7 @@ await runSuite(import.meta.url, async (ok) => {
     registration: { scope: 'https://example.org/r/', showNotification: (_, opts) => shown.push(opts) },
     clients: { matchAll: async () => clients, openWindow(url) { target = url } }
   }
-  runInNewContext(await readFile('src/web-remote/public/sw.js', 'utf8'), { self: worker, URL })
+  runInNewContext(await readFile('src/web-remote/public/sw.js', 'utf8'), { self: worker, URL, setTimeout, clearTimeout })
   const invoke = (kind, payload) => {
     let done
     events[kind]({ ...payload, waitUntil(p) { done = p } })
@@ -40,6 +40,13 @@ await runSuite(import.meta.url, async (ok) => {
   await send('phone-b')
   await invoke('notificationclick', { notification })
   ok(shown.length === 3 && shown[2].data.deviceId === 'phone-b' && target.deviceId === 'phone-b' && target.sessionId === 's #1', '可见页面只静默当前电脑的通知，热启动仍定位到另一台设备')
+  const tab = { ...clients[0], id: 'tab-after-restart', postMessage: () => invoke('message', { source: tab, data: { type: 'inkstone:active-device', deviceId: 'phone-a' } }) }
+  clients = [tab]
+  await send('phone-a')
+  ok(shown.length === 3, 'worker 被回收后没有记录，先问可见页面，不重复弹通知')
+  clients = [{ ...tab, id: 'silent', postMessage() {} }]
+  await send('phone-a')
+  ok(shown.length === 4, '页面不回应时照常通知')
 
   // 1. Endpoint SSRF validation
   ok(mod.validatePushEndpoint('https://web.push.apple.com/Q12345') !== null, '放行 Apple Web Push 公网 HTTPS 端点')

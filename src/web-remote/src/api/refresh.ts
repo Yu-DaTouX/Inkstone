@@ -6,19 +6,15 @@ export { isTurnCompletionEvent, sendKeyOf }
 
 export type LoadedHistory = Pick<HistoryPage, 'messages' | 'hasMore' | 'nextBefore'>
 
-export function mergeHistoryTail(
-  previous: LoadedHistory,
-  page: LoadedHistory,
-  ledger?: ThreadLedger,
-  requestedAt?: number
-): LoadedHistory {
+// 读历史期间到的增量由 beginHistory 的 finish() 交回重放，这里一律以快照为准；再保留实时内容就会加两遍
+export function mergeHistoryTail(previous: LoadedHistory, page: LoadedHistory, ledger?: ThreadLedger): LoadedHistory {
   const first = page.messages[0]
   const overlap = page.hasMore && first ? previous.messages.findIndex(message => message.id === first.id) : -1
   const combined = overlap >= 0
     ? { ...previous, messages: [...previous.messages.slice(0, overlap), ...page.messages] }
     : { messages: page.messages, hasMore: page.hasMore, nextBefore: page.nextBefore }
-  if (!ledger || requestedAt === undefined) return combined
-  const reconciled = ledger.reconcileSnapshot(previous.messages, combined.messages, requestedAt)
+  if (!ledger) return combined
+  const reconciled = ledger.reconcileSnapshot(previous.messages, combined.messages, ledger.now())
   return { ...combined, messages: reconciled.messages }
 }
 
@@ -71,7 +67,7 @@ export class RemoteRefresh {
   }
 
   private snapshot?: RemoteEventEnvelope[]
-  private history?: { sid: string; events: RemoteEventEnvelope[]; requestedAt: number }
+  private history?: { sid: string; events: RemoteEventEnvelope[] }
   private cursor?: { sid: string; seq: number }
   readonly ledger = new ThreadLedger()
 
@@ -97,18 +93,15 @@ export class RemoteRefresh {
     }
   }
 
-  beginHistory(sid: string): ((seq?: number) => RemoteEventEnvelope[] | null) & { requestedAt: number } {
-    const requestedAt = this.ledger.tick()
-    const pending = { sid, events: [] as RemoteEventEnvelope[], requestedAt }
+  beginHistory(sid: string): (seq?: number) => RemoteEventEnvelope[] | null {
+    const pending = { sid, events: [] as RemoteEventEnvelope[] }
     this.history = pending
-    const finish = ((seq?: number) => {
+    return (seq) => {
       if (this.history !== pending) return null
       this.history = undefined
       if (seq !== undefined) this.cursor = { sid, seq }
       return pending.events.filter(event => seq === undefined || !messageChannels.has(event.channel) || event.seq > seq)
-    }) as ((seq?: number) => RemoteEventEnvelope[] | null) & { requestedAt: number }
-    finish.requestedAt = requestedAt
-    return finish
+    }
   }
 
   accept(event: RemoteEventEnvelope, sid: string | null, invalidate?: () => void): boolean {
