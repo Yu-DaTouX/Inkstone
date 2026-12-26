@@ -107,6 +107,15 @@ await runSuite(import.meta.url, async (ok) => {
     const file = { id: 'f', name: 'note', kind: 'file', path: 'C:/fixture/note', data: '', preview: '', size: 1, mimeType: 'text/plain' }
     {
       useStore.setState(initial, true); viewDraft('A')
+      get().addAttachments([file])
+      const paths = Array.from({ length: 21 }, (_, i) => 'C:/fixture/' + i)
+      window.yan = { describeFiles: async values => values.map(path => ({ ...file, path, ok: true })) }
+      await get().addFileRefPaths([file.path, ...paths])
+      ok(get().attachments.length === 20 && get().attachments[0].id === file.id, '已有附件占用容量且保留在前')
+      ok(get().notices.some(item => /\b20\b/.test(item.text) && /\b2\b/.test(item.text)), '提示附件上限和未附加的去重数量')
+    }
+    {
+      useStore.setState(initial, true); viewDraft('A')
       const wait = deferred()
       window.yan = { describeFiles: () => wait.promise }
       const pending = get().addFileRefPaths([file.path])

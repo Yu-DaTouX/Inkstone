@@ -1652,6 +1652,7 @@
   "state.export.done": "Exported: {path} (opened with the default app)",
   "state.copy.chars": "Copied {count} characters",
   "state.attach.imagesTooLarge": "Images exceed 20MB in total; the ones that did not fit were skipped",
+  "state.attach.limit": "Attachment limit: {max}. Skipped: {skipped}.",
   "state.attach.imageSaveFailed": "This image could not be saved to sources (it may be gone next time)",
   "state.attach.noFilePath": "Could not get the file path; cannot add to context",
   "state.attach.refEntry": "{name}: {error}",
