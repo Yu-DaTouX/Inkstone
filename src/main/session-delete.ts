@@ -38,7 +38,7 @@ export async function deleteSessionChain(host: SessionHost, path: string): Promi
       if (status.sessionId && status.sessionFile && affectedKeys.has(pathKey(status.sessionFile))) sessionIds.add(status.sessionId)
     }
     const current = host.ac()?.getState()?.sessionFile
-    if (current && affected.has(resolve(current))) {
+    if (current && affectedKeys.has(pathKey(current))) {
       return { ok: false, error: pick('不能删除当前正在使用的会话', 'Cannot delete the session in use') }
     }
     for (const target of affected) await host.runners()?.stopBySessionFile(target)

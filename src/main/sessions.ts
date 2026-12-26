@@ -707,7 +707,10 @@ export async function deleteSession(path: string, protectedPath?: string, onRest
   }
   const targets = await sessionsToDelete(resolved)
   const paths = targets.map((target) => target.path)
-  if (protectedPath && paths.includes(resolve(protectedPath))) {
+  const protectedFile = protectedPath && resolve(protectedPath)
+  if (protectedFile && paths.some((file) => process.platform === 'win32'
+    ? resolve(file).toLowerCase() === protectedFile.toLowerCase()
+    : resolve(file) === protectedFile)) {
     throw new Error(pick('不能删除当前正在使用的会话', 'Cannot delete the session in use'))
   }
 

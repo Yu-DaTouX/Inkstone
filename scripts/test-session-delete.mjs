@@ -63,6 +63,13 @@ await withTestDir('inkstone-session-delete-', async (dir) => {
   assert.match(result.error, /正在使用/, '给出明确原因')
   assert.equal(globalThis.__del.log.length, 0, '拒绝时不删除任何文件')
   assert.equal(fixture.events.length, 0, '拒绝时不停止任何运行实例')
+  if (process.platform === 'win32') {
+    fixture = makeHost({ current: 'C:/S/A.JSONL' })
+    result = await deleteSessionChain(fixture.host, 'C:/s/a.jsonl')
+    assert.equal(result.ok, false, 'Windows 大小写别名也属于当前会话')
+    assert.equal(fixture.events.length, 0, '别名拒绝不得先停止当前运行实例')
+    assert.equal(globalThis.__del.log.length, 0)
+  }
 
   reset([resolve('C:/s/child.jsonl')])
   fixture = makeHost({ current: 'C:/s/other.jsonl' })
