@@ -70,7 +70,7 @@ fun Workbench(model: AppModel, start: String, onBack: () -> Unit, onChanges: () 
                 "overview" -> Overview(client, sid!!, onChanges)
                 "activity" -> Activity(model, client, sid!!, onPatch)
                 "branches" -> Branches(model, client, sid!!)
-                else -> QuotaTab(client)
+                else -> QuotaTab(model, client)
             }
         }
     }
@@ -186,9 +186,9 @@ private fun Branches(model: AppModel, client: RemoteClient, sid: String) {
 }
 
 @Composable
-private fun QuotaTab(client: RemoteClient) {
+private fun QuotaTab(model: AppModel, client: RemoteClient) {
     Shown(load(client, "usage") { client.usage() }) { u -> Card { Note("最近 7 天"); Spacer(Modifier.height(8.dp)); Figures("费用" to "$%.2f".format(u.cost), "Tokens" to count(u.tokens), "会话" to "${u.sessions}", "消息" to "${u.messages}") } }
-    Shown(load(client, "quota") { client.quota() }) { q ->
+    Shown(load(client, "quota") { model.readQuota(client) }) { q ->
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (q.cards.isEmpty()) Note("没有可显示的账号配额", Modifier.padding(16.dp))
             q.cards.forEach { card ->

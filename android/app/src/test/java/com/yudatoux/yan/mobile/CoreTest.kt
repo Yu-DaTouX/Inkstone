@@ -1,6 +1,7 @@
 package com.yudatoux.yan.mobile
 
 import com.yudatoux.yan.mobile.core.*
+import com.yudatoux.yan.mobile.ui.addsNewline
 import com.yudatoux.yan.mobile.ui.editLines
 import com.yudatoux.yan.mobile.ui.splitPatch
 import com.yudatoux.yan.mobile.ui.tabletopSplit
@@ -265,5 +266,64 @@ class CoreTest {
         assertNull("同一段出现两次", quoteSpot(listOf("要合并吗？要合并吗？"), "要合并吗？"))
         assertNull("两段各一次", quoteSpot(listOf("要合并吗？", "要合并吗？"), "要合并吗？"))
         assertNull("跨段", quoteSpot(listOf("要合并", "吗？"), "要合并\n\n吗？"))
+    }
+
+    @Test fun `进度条目先报等你处理的，没看到开始就不计时`() {
+        val sessions = listOf(SessionItem(id = "a", title = "旧的", lastActivityAt = 1.0), SessionItem(id = "b", title = "新的", lastActivityAt = 9.0))
+        val runners = listOf(Runner(runId = "1", sessionId = "a", running = true), Runner(runId = "2", sessionId = "b", running = true), Runner(runId = "3", sessionId = "c"))
+        val plans = mapOf("b" to listOf(Todo("一", status = "done"), Todo("二", status = "active"), Todo("三")))
+        val busy = liveTask(runners, emptyList(), sessions, plans, mapOf("b" to 5L))!!
+        assertEquals(LiveTask("b", "新的", false, 1, 1, 3, "二", 5L), busy)
+        val asked = liveTask(runners, listOf(Question(id = "q", sessionId = "a")), sessions, plans, mapOf("b" to 5L))!!
+        assertTrue(asked.asking && asked.sid == "a" && asked.since == null)
+        assertNull(liveTask(runners.filter { !it.running }, emptyList(), sessions, plans, emptyMap()))
+    }
+
+    @Test fun `小组件先列要管的，归档的不出现`() {
+        val sessions = listOf("n" to 9.0, "u" to 1.0, "r" to 2.0, "q" to 0.0, "z" to 10.0).map { (id, at) -> SessionItem(id = id, title = id, lastActivityAt = at, archivedAt = if (id == "z") 1.0 else null) }
+        val rows = glanceRows(sessions, 3, { when (it.id) { "q" -> Mark.Ask; "r" -> Mark.Running; "u" -> Mark.Unread; else -> Mark.None } }) { "项目" }
+        assertEquals(listOf("q", "r", "u"), rows.map { it.sid })
+        assertEquals("项目", glanceRows(sessions, 9, { Mark.None }) { "项目" }.first().project)
+    }
+
+    @Test fun `分享的标题和正文不重复`() {
+        assertEquals("标题\nhttps://a.test", sharedText("标题", " https://a.test "))
+        assertEquals("标题 https://a.test", sharedText("标题", "标题 https://a.test"))
+        assertEquals("标题", sharedText("标题", null))
+        assertEquals(SHARED_MAX, sharedText(null, "字".repeat(SHARED_MAX + 5)).length)
+    }
+
+    @Test fun `额度小组件先给每个账号一行，有余地再展开`() {
+        val a = QuotaCard("a", windows = listOf(QuotaWindow("5 小时", 10.0, 100.0), QuotaWindow("本周", 95.0, 100.0), QuotaWindow("Opus", 50.0, 100.0)))
+        val b = QuotaCard("b", windows = listOf(QuotaWindow("本周", 1.0, 100.0)))
+        val c = QuotaCard("c", balance = Balance("余额", 1.0, "CNY"))
+        assertEquals(QuotaPlan(listOf(a), emptyList()), quotaPlan(listOf(a, b, c), 80))
+        assertEquals(QuotaPlan(listOf(a), listOf(b, c)), quotaPlan(listOf(a, b, c), 180))
+        assertEquals(QuotaPlan(listOf(a, b), listOf(c)), quotaPlan(listOf(a, b, c), 260))
+        assertEquals(listOf("本周", "Opus"), a.tightest(2).map { it.label })
+        assertEquals("即将重置", left(-5.0))
+        assertEquals("2 小时后重置", left(2.5 * 3_600_000))
+    }
+
+    @Test fun `点阵屏按比例点亮，没用完不铺满，字不出界`() {
+        fun lit(gauge: Double) = dotScreen("", 20, 10, 1, gauge, false).let { g -> (0 until g.cols).count { g[it, 9] == DotGrid.FILL } }
+        assertEquals(listOf(0, 1, 10, 19, 20), listOf(0.0, .01, .5, .999, 1.0).map(::lit))
+        // 告急时最宽的「100%」也要整个放得下，而且和旁边那块一样大
+        for ((w, h) in listOf(98 to 26, 98 to 60, 112 to 61, 144 to 60, 144 to 110)) {
+            val fit = dotFit(listOf("100%", "92%"), w, h, true)
+            val (cols, rows) = (w / fit.pitch + .01f).toInt() to (h / fit.pitch + .01f).toInt()
+            fun ink(c: Int, r: Int) = dotScreen("100%", c, r, fit.scale, 1.0, false).cells.count { it == DotGrid.INK }
+            assertEquals("$w×$h", ink(200, rows), ink(cols, rows))
+            assertEquals("$w×$h", ink(cols, 200), ink(cols, rows))
+            // 字和刻度之间空着一行
+            val full = dotScreen("100%", cols, rows, fit.scale, 1.0, false)
+            assertTrue("$w×$h", (1 until rows).none { y -> (0 until cols).any { x -> full[x, y] == DotGrid.FILL && full[x, y - 1] == DotGrid.INK } })
+        }
+        dotScreen("100%", 5, 3, 3, .5, true)
+    }
+
+    @Test fun `实体回车只在多出一个换行时算发送`() {
+        assertTrue(addsNewline("ab", "ab\n") && addsNewline("a\nb", "a\n\nb") && addsNewline("", "\n"))
+        assertFalse(addsNewline("ni", "你") || addsNewline("ab", "abc") || addsNewline("ab", "ab\nc"))
     }
 }

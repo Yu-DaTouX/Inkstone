@@ -91,7 +91,8 @@ fun Root(model: AppModel) {
         }
         val nav = remember(model.connection?.id) { Nav() }
         val home = remember(model.connection?.id) { HomeState() }
-        LaunchedEffect(model.noticeOpened) { if (model.noticeOpened > 0) { if (model.sessionId != null) nav.open(Page.Chat) else nav.open() } }
+        LaunchedEffect(model.noticeOpened) { if (model.noticeOpened > 0) { if (model.composing) nav.open(Page.New) else if (model.sessionId != null) nav.open(Page.Chat) else nav.open() } }
+        LaunchedEffect(model.quotaOpened) { if (model.quotaOpened > 0) { nav.open(); nav.push(Page.Bench("quota")) } }
         // 新任务发出去、会话建好以后换到会话页
         LaunchedEffect(model.sessionId) {
             if (model.sessionId != null) { if (nav.pages.last() == Page.New) nav.open(Page.Chat) }
@@ -259,7 +260,8 @@ private fun Chat(model: AppModel, scroll: ChatScroll, nav: Nav, wide: Boolean, c
             val tall = LocalConfiguration.current.screenHeightDp
             // 半折时只有折痕以下能放：大折叠屏横放剩不到 400，竖着折的小折叠屏够放
             if ((if (crease != null) tall / 2 >= 400 else tall >= SHORT) || model.here.none { it.isApproval }) Composer(model)
-            else Spacer(Modifier.height(bottomGap()))
+            // 审批卡下面自带 8dp，半折时高度紧，不重复留
+            else Spacer(Modifier.height(bottomGap() - 8.dp))
         } }
     }) }
 }

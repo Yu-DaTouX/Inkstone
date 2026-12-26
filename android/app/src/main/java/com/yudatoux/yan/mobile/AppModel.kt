@@ -13,6 +13,7 @@ import com.yudatoux.yan.mobile.data.Store
 import com.yudatoux.yan.mobile.data.SendJournal
 import com.yudatoux.yan.mobile.data.ReadingCache
 import com.yudatoux.yan.mobile.data.ReadingPoint
+import com.yudatoux.yan.mobile.ui.MAX_IMAGES
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -99,6 +100,26 @@ class AppModel(private val app: Application) {
     var unread by mutableStateOf(emptySet<String>()); private set
     private var tracksUnread = false
 
+    /** 最近一次从电脑读到或收到状态的时间 */
+    var syncedAt by mutableStateOf(0L); private set
+    private val plans = mutableStateMapOf<String, List<Todo>>()
+    private val since = mutableStateMapOf<String, Long>()
+    // 断开过或进程可能被冻结过：这之后看到的「在跑」不知道是什么时候开始的
+    private var gap = true
+    /** 通知被用户划掉后，这批任务结束前不再弹回来 */
+    private var liveHidden by mutableStateOf(false)
+    val focus get() = if (unauthorized || !liveIndex || stalled) null else liveTask(runners, questions, sessions, plans, since)
+    val live get() = if (liveHidden) null else focus
+    fun hideLive() { liveHidden = true }
+
+    /** 账号额度。只在桌面上有额度小组件或打开配额页时才读 */
+    var quota by mutableStateOf<Quota?>(null); private set
+    suspend fun readQuota(c: RemoteClient): Quota = c.quota().also { if (current(c)) { quota = it; cache.saveQuota(c.connection.id, it) } }
+    fun loadQuota() {
+        val c = client ?: return
+        scope.launch { try { readQuota(c) } catch (cause: CancellationException) { throw cause } catch (_: Exception) { /* 留着上一次的，画面上有时间 */ } }
+    }
+
     /** 正在写新任务：发出去才建会话，这期间刷新列表不能替用户选中别的会话 */
     var composing by mutableStateOf(false); private set
     var newProject by mutableStateOf<String?>(null)
@@ -162,7 +183,7 @@ class AppModel(private val app: Application) {
             open(connections.find { it.id == store.activeId } ?: connections.firstOrNull())
             booting = false
             launch { snapshotFlow { unsentTexts(drafts) }.collectLatest { delay(300); saveDrafts() } }
-            wanted?.let { (owner, sid) -> openFromNotice(owner, sid) }
+            wanted?.invoke()
             wanted = null
         }
     }
@@ -173,25 +194,27 @@ class AppModel(private val app: Application) {
         stream?.stop()
         stream = null
         liveIndex = false
+        gap = true; plans.clear(); since.clear(); liveHidden = false
         disconnected = false
         refresh.reset()
         val old = client?.connection
         if (old != null && old.id != next?.id) Tunnel.drop(old.relay)
         sessions = emptyList(); projects = emptyList(); runners = emptyList(); questions = emptyList(); known = null
-        unread = emptySet(); composing = false; newProject = null; beforeNew = null
+        quota = null; unread = emptySet(); composing = false; newProject = null; beforeNew = null
         unauthorized = false; error = ""; link = Link.Connecting
         client = next?.let(::RemoteClient)
         setSession(null)
         val c = client ?: return KeepAliveService.sync(app, this)
         val initial = selection
         restoreDraft(c, null)
+        scope.launch { val saved = cache.quota(c.connection.id); if (current(c) && !unauthorized && quota == null) quota = saved }
         scope.launch {
             val (index, last) = cache.directory(c.connection.id) ?: return@launch
             if (!current(c) || liveIndex || unauthorized) return@launch
             if (index != null) { sessions = index.sessions; projects = index.projects }
             if (initial == selection && last != null && sessions.any { it.id == last }) setSession(last)
         }
-        stream = EventStream(c, scope, ::onEvent, onResync = { refresh.reset(); loadSnapshot() }, onLink = ::onLink, onUnauthorized = { upgrade -> blockAccess(c, upgrade) }).also { it.start() }
+        stream = EventStream(c, scope, ::onEvent, onResync = { refresh.reset(); gap = true; loadSnapshot() }, onLink = ::onLink, onUnauthorized = { upgrade -> blockAccess(c, upgrade) }).also { it.start() }
         watchStall()
         loadSnapshot()
         KeepAliveService.sync(app, this)
@@ -205,7 +228,7 @@ class AppModel(private val app: Application) {
             if (disconnected || error.isNotEmpty()) loadSnapshot()
             disconnected = false
         } else {
-            if (next == Link.Reconnecting || was == Link.Open) disconnected = true
+            if (next == Link.Reconnecting || was == Link.Open) { disconnected = true; gap = true }
             if (was == Link.Open) watchStall()
         }
         KeepAliveService.sync(app, this)
@@ -224,6 +247,7 @@ class AppModel(private val app: Application) {
     fun onForeground(on: Boolean) {
         foreground = on
         if (!on) return saveDrafts()
+        if (keepAlive != true) gap = true
         if (livePage) clearVisibleNotices()
         stream?.wake()
         if (client != null) loadSnapshot()
@@ -305,7 +329,8 @@ class AppModel(private val app: Application) {
                 val events = finish() ?: return@launch
                 if (!current(c)) return@launch
                 liveIndex = true
-                sessions = snap.sessions; projects = snap.projects; runners = snap.agent?.runners.orEmpty()
+                sessions = snap.sessions; projects = snap.projects; track(snap.agent?.runners.orEmpty())
+                gap = false
                 tracksUnread = snap.unreadSessions != null
                 unread = snap.unreadSessions.orEmpty().toSet()
                 events.forEach(::apply)
@@ -323,6 +348,16 @@ class AppModel(private val app: Application) {
         }
     }
 
+    private fun track(next: List<Runner>) {
+        val before = runningIds(runners)
+        val now = runningIds(next)
+        (before - now).forEach { since.remove(it); plans.remove(it) }
+        if (!gap) (now - before).forEach { since[it] = System.currentTimeMillis() }
+        if (now.isEmpty()) liveHidden = false
+        runners = next
+        syncedAt = System.currentTimeMillis()
+    }
+
     fun loadQuestions() {
         val c = client ?: return
         val version = ++questionVersion
@@ -335,6 +370,7 @@ class AppModel(private val app: Application) {
 
     private fun updateQuestions(next: List<Question>) {
         questions = next
+        syncedAt = System.currentTimeMillis()
         val ids = next.map { it.id }.toSet()
         val seen = known
         known = ids
@@ -379,10 +415,10 @@ class AppModel(private val app: Application) {
         loadHistory(id)
     }
 
-    private fun restoreDraft(c: RemoteClient, sid: String?) {
+    private fun restoreDraft(c: RemoteClient, sid: String?): Job? {
         val key = "${c.connection.id}|$sid|"
-        if (key in drafts || key in savedDrafts) return
-        scope.launch {
+        if (key in drafts || key in savedDrafts) return null
+        return scope.launch {
             val text = cache.draft(c.connection.id, "$sid") ?: return@launch
             if (client !== c || unauthorized || key in drafts) return@launch
             savedDrafts = savedDrafts + (key to text)
@@ -442,14 +478,49 @@ class AppModel(private val app: Application) {
     /** 每从通知点进来一次加一，界面据此回到聊天页 */
     var noticeOpened by mutableStateOf(0); private set
     fun openFromNotice(owner: String, id: String?) {
-        if (booting) { wanted = owner to id; return }
+        if (booting) { wanted = { openFromNotice(owner, id) }; return }
         if (connections.none { it.id == owner }) return
         if (connection?.id != owner) switchTo(owner)
         pairing = false
         noticeOpened++
         if (id != null) setSession(id)
     }
-    private var wanted: Pair<String, String?>? = null
+    private var wanted: (() -> Unit)? = null
+
+    /** 从额度小组件点进来看配额 */
+    var quotaOpened by mutableStateOf(0); private set
+    fun openQuota(owner: String) {
+        if (booting) { wanted = { openQuota(owner) }; return }
+        if (connections.none { it.id == owner }) return
+        if (connection?.id != owner) switchTo(owner)
+        pairing = false
+        quotaOpened++
+    }
+
+    /** 从小组件、快捷方式、磁贴点进来写新任务 */
+    fun openNew(owner: String) {
+        if (booting) { wanted = { openNew(owner) }; return }
+        if (connections.none { it.id == owner }) return
+        if (connection?.id != owner) switchTo(owner)
+        pairing = false
+        startNew(null)
+        noticeOpened++
+    }
+
+    /** 分享来的内容接在没写完的新任务后面，不覆盖 */
+    fun receiveShared(text: String, images: List<ImageInput>) {
+        if (booting) { wanted = { receiveShared(text, images) }; return }
+        val c = client ?: return
+        if (text.isEmpty() && images.isEmpty()) return
+        openNew(c.connection.id)
+        scope.launch {
+            restoreDraft(c, null)?.join()
+            val key = "${c.connection.id}|null|"
+            val now = drafts[key] ?: Draft()
+            drafts[key] = now.copy(text = listOf(now.text, text).filter { it.isNotBlank() }.joinToString("\n"), images = (now.images + images).take(MAX_IMAGES))
+        }
+    }
+
     // 完整历史还没读成的会话：读失败后再来的尾部刷新要改读完整的，不然只剩最后几条
     private var fullDue: String? = null
 
@@ -475,6 +546,7 @@ class AppModel(private val app: Application) {
                 sessionState = page.state
                 queue = page.queue
                 todos = page.plan?.takeIf { !it.stale }?.todos.orEmpty()
+                plans[sid] = todos
                 suggestion = page.suggestion; suggestionInk = page.suggestionInk ?: "green"
                 loadingHistory = false
                 events.forEach(::apply)
@@ -627,8 +699,11 @@ class AppModel(private val app: Application) {
             "queue" -> if (here) queue = decode<Queue>(p)
             // 别的扩展也用这个频道，只认自己的 key；没写明是哪个会话的不猜
             "status" -> if (p?.str("key") == SUGGESTION_KEY && event.owner != null && event.owner == sessionId) suggestion = p.str("text")
-            "todos" -> if (here) decode<List<Todo>>(event.payload)?.let { todos = it }
-            "runners" -> decode<List<Runner>>(event.payload as? JsonArray ?: p?.get("runners"))?.let { runners = it }
+            "todos" -> decode<List<Todo>>(event.payload)?.let { next ->
+                if (here) todos = next
+                (event.sessionId ?: sessionId)?.let { plans[it] = next }
+            }
+            "runners" -> decode<List<Runner>>(event.payload as? JsonArray ?: p?.get("runners"))?.let(::track)
             "session-title" -> {
                 val id = event.sessionId ?: return
                 val title = p?.str("title")?.ifEmpty { null } ?: return

@@ -190,7 +190,9 @@ fun TextBtn(text: String, color: Color = c.fg2, style: TextStyle = T.item, enabl
 fun Modifier.topFade(color: Color, scrolled: () -> Float, inset: Dp = 0.dp) = drawWithContent {
     drawContent()
     val top = inset.toPx()
-    val h = 12.dp.toPx()
+    // 键盘弹出时消息区会被压到没有高度，这时渐变笔刷会退回纯黑
+    val h = minOf(12.dp.toPx(), size.height - top)
+    if (h <= 0f) return@drawWithContent
     val part = (scrolled() / h).coerceIn(0f, 1f)
     if (part > 0f) {
         drawRect(color, size = Size(size.width, top), alpha = part)
