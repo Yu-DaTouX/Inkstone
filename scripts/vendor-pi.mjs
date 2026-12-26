@@ -347,8 +347,15 @@ if (missing.length) {
 }
 
 const generation = `versions/${piVersion}-${randomUUID()}`
-DEST = join(runtimeRoot, generation)
-mkdirSync(DEST, { recursive: true })
+// 轮换按目录名识别可用代；未通过自检的构建不应占用保留名额。
+const staging = join(runtimeRoot, 'versions', `.pending-${randomUUID()}`)
+DEST = staging
+mkdirSync(staging, { recursive: true })
+const discardStaging = () => {
+  try { rmSync(staging, { recursive: true, force: true, maxRetries: 3 }) }
+  catch (error) { console.warn('未通过自检的暂存目录未清理：', error.message) }
+}
+process.once('exit', discardStaging)
 
 const dist = copyDist(piRoot)
 ok(`dist（bundle + 资产）：${dist.files} 个文件，${mb(dist.bytes)}`)
@@ -392,6 +399,9 @@ if (!verify('内置 pi：')) {
   process.exit(1)
 }
 
+renameSync(staging, join(runtimeRoot, generation))
+process.off('exit', discardStaging)
+DEST = join(runtimeRoot, generation)
 const nextManifest = join(runtimeRoot, `current-${randomUUID()}.json`)
 writeFileSync(nextManifest, JSON.stringify({ generation, version: piVersion }, null, 2) + '\n')
 renameSync(nextManifest, join(runtimeRoot, 'current.json'))

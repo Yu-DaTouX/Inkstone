@@ -27,6 +27,7 @@ await runSuite(import.meta.url, async (ok) => {
     }
     await fixture('source/dist/bundle/cli.js', `
       import { writeFileSync } from 'node:fs'
+      if (process.env.FIXTURE_BROKEN === '1') process.exit(1)
       if (process.argv[2] === '--version') console.log('0.98.0')
       else if (process.argv[2] === '--mode') console.log(JSON.stringify({ type: 'response', success: true }))
       else if (process.argv[2] === '--export') writeFileSync(process.argv[4], 'demo')
@@ -37,6 +38,13 @@ await runSuite(import.meta.url, async (ok) => {
     await fixture('resources/pi-runtime/versions/unrelated/keep.txt', 'keep')
     const generations = []
     for (let i = 0; i < 4; i++) {
+      if (i === 3) {
+        for (let j = 0; j < 2; j++) {
+          const failed = run('scripts/vendor-pi.mjs', { YAN_PI_SRC: join(root, 'source'), FIXTURE_BROKEN: '1' })
+          const before = JSON.parse(await readFile(join(runtime, 'current.json'), 'utf8'))
+          ok(failed.status === 1 && before.generation === 'versions/' + generations.at(-1), '失败自检不切换已有运行时')
+        }
+      }
       const result = run('scripts/vendor-pi.mjs', { YAN_PI_SRC: join(root, 'source') })
       ok(result.status === 0, '离线夹具通过运行时自检 ' + (i + 1), result.stderr)
       const manifest = JSON.parse(await readFile(join(runtime, 'current.json'), 'utf8'))
