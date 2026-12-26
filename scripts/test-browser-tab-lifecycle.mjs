@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import ts from 'typescript'
+import { EventEmitter } from 'node:events'
 
 let checks = 0
 const ok = (condition, label, detail) => {
@@ -28,8 +29,29 @@ for (const node of ast.statements) {
   for (const member of node.members) if (ts.isMethodDeclaration(member)) methods.set(member.name.getText(ast), member.getText(ast))
 }
 ok(quota.MAX_TABS_PER_SESSION === 12, '每会话标签上限常量为 12')
-const selected = ['assertTabQuota', 'handleWindowOpen', 'closeSession', 'ensureNetworkGuard', 'sessionEpoch', 'assertSessionEpoch', 'reportBackgroundTabFailure', 'openBackgroundTab']
+const selected = ['closeTab', 'assertTabQuota',  'handleWindowOpen', 'closeSession', 'ensureNetworkGuard', 'sessionEpoch', 'assertSessionEpoch', 'reportBackgroundTabFailure', 'openBackgroundTab']
 const js = ts.transpileModule(`class Harness { ${selected.map((name) => methods.get(name)).join('\n')} }`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText
+
+{
+  const { host, log } = harness()
+  delete host.closeTab
+  host.externalTargetId = () => null
+  host.detachViewFromAllWindows = host.showOnlyOwnedView = () => {}
+  const register = new Function('tab', 'view', 'id', source.slice(source.indexOf('    this.tabs.set(id, tab)'), source.indexOf('    return tab\n  }\n\n  private syncTabNavigation')))
+  for (const id of ['a', 'b']) {
+    const wc = new EventEmitter()
+    const view = { webContents: wc }
+    wc.isDestroyed = () => !view.webContents
+    wc.close = () => { view.webContents = null; wc.emit('destroyed') }
+    const tab = { id, sessionId: 'other', view, cdp: { detach: async () => {} }, observer: { dispose: () => log.closed.push(id) } }
+    register.call(host, tab, view, id)
+  }
+  host.activeBySession.set('other', 'a')
+  host.tabs.get('a').view.webContents.close()
+  ok(!host.tabs.has('a') && host.activeBySession.get('other') === 'b', '网页自关闭同步移除后台失效标签，选中同会话邻页')
+  await host.closeTab('b', { anySession: true, silent: true })
+  ok(host.tabs.size === 0 && log.closed.join() === 'a,b' && log.updates === 1, '主动静默关闭不因 destroyed 二次释放或广播')
+}
 
 function harness(options = {}) {
   const log = { errors: [], popups: [], closed: [], guardCalls: 0, externalClosed: 0, updates: 0 }
