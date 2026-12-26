@@ -73,6 +73,9 @@ export function isPartial(p: UsagePeriod, latest: boolean): boolean {
 
 export function previousValue(previous: UsagePeriod | undefined, current: UsagePeriod, partial: boolean, pick: (day: { tokens: number; cost: number }) => number): number | undefined {
   if (!previous) return undefined
+  // 范围开头可能从周中、月中截断，不能用这段尾巴代替上期或上期同期。
+  if (previous.grain === 'week' && previous.from !== previous.key) return undefined
+  if (previous.grain === 'month' && !previous.from.endsWith('-01')) return undefined
   const days = partial ? previous.daily.slice(0, current.daily.length) : previous.daily
   return days.reduce((sum, day) => sum + pick(day), 0)
 }
