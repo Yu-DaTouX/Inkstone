@@ -159,6 +159,8 @@ console.log('--- A1 切换会话后核对目标身份 ---')
     : type === 'get_state' ? { success: true, data: { sessionId: 'old', sessionFile: oldFile } } : { success: false }))
   const unchanged = await fresh.ctl.newSession()
   ok(unchanged.ok === false, '新建会话后身份没变则返回失败', unchanged.error)
+  fresh.ctl.sendAdmitted = async () => ({ ok: true })
+  ok(!(await fresh.ctl.send('not confirmed')).ok, '新建后身份不明确时禁止发送')
 
   const created = controller(state, (type) => (type === 'new_session'
     ? { success: true, data: {} }
@@ -196,6 +198,11 @@ console.log('--- A1 切换会话后核对目标身份 ---')
       ok(!result.ok && result.error && !result.path && !result.text && !reads.length, op + ' ' + failure + '：未确认不返回旧路径或草稿，不读旧历史')
       const after = await branch.send('still ambiguous')
       ok(!during.ok && !after.ok && sends === 0, op + ' ' + failure + '：确认期间及失败后不发送')
+      const unconfirmed = await branch.switchSession(oldFile)
+      if (!unconfirmed.ok) {
+        const retry = await branch.send('still unconfirmed after reopen')
+        ok(!retry.ok && sends === 0, op + ' ' + failure + '：重开仍未确认身份不能提前释放发送锁')
+      }
       recovering = true
       const reopened = await branch.switchSession(oldFile)
       ok(reopened.ok && (await branch.send('confirmed')).ok && sends === 1, op + ' ' + failure + '：重开确认后恢复发送')

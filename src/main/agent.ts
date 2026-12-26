@@ -3999,9 +3999,7 @@ export class AgentController extends EventEmitter {
           return { ok: false, error: pick('会话切换被扩展取消', 'Session switch was cancelled by an extension') }
         }
         changed()
-        this.ui.cancelPending()
-        this.resetSessionScope()
-        const hydrated = await this.hydrate({
+        const hydrated = await this.confirmBranchSwitch({
           ...(previous.sessionId ? { notSessionId: previous.sessionId } : {}),
           ...(previous.sessionFile ? { notSessionFile: previous.sessionFile } : {})
         })
@@ -4021,17 +4019,7 @@ export class AgentController extends EventEmitter {
         return { ok: false, error: pick('会话切换被扩展取消', 'Session switch was cancelled by an extension') }
       }
       changed()
-      this.ui.cancelPending()
-      this.resetSessionScope()
-      const hydrated = await this.hydrate({ sessionFile: path })
-      if (hydrated.ok) return { ok: true }
-      const current = this.state?.sessionFile
-      if (current && await sameSessionFileIdentity(current, path)) {
-        const retried = await this.hydrate({ sessionFile: current })
-        if (retried.ok) return { ok: true }
-        return { ok: false, error: retried.error ?? sessionSwitchUnconfirmed() }
-      }
-      return { ok: false, error: hydrated.error ?? sessionSwitchUnconfirmed() }
+      return this.confirmBranchSwitch({ sessionFile: path })
     })
   }
 
@@ -4061,13 +4049,20 @@ export class AgentController extends EventEmitter {
     }
   }
 
-  private async confirmBranchSwitch(previous: HydrateExpectation): Promise<HydrateResult> {
+  private async confirmBranchSwitch(expected: HydrateExpectation): Promise<HydrateResult> {
     this.resetSessionScope()
     this.ui.cancelPending()
     // resetSessionScope released the original operation. Keep sends out until
     // pi confirms the new identity, or an explicit reopen resets the scope.
     return this.operations.run<HydrateResult>('fork', this.capabilityOpts?.runnerGeneration, async lease => {
-      const result = await this.hydrate(previous).catch(() => ({ ok: false, error: sessionSwitchUnconfirmed() }))
+      const owner = this.asyncOwner()
+      const failed = () => ({ ok: false, error: sessionSwitchUnconfirmed() })
+      let result = await this.hydrate(expected).catch(failed)
+      const file = this.state?.sessionFile
+      if (!result.ok && expected.sessionFile && file && this.ownerCurrent(owner) &&
+          await sameSessionFileIdentity(file, expected.sessionFile) && this.ownerCurrent(owner)) {
+        result = await this.hydrate({ sessionFile: file }).catch(failed)
+      }
       if (result.ok && this.state?.sessionId) return result
       this.operations.markUnknown(lease)
       return { ok: false, error: result.error ?? sessionSwitchUnconfirmed() }
