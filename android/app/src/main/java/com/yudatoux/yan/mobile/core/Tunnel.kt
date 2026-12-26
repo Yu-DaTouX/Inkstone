@@ -320,7 +320,18 @@ class Tunnel(val config: RelayConfig, private val deviceName: String) {
         socket?.ws?.send(c.seal(buildJsonObject { put("t", "abort"); put("id", id) }.toString()))
     }
 
-    private suspend fun register(prefix: String, p: Pending): String = withContext(ctx) { "$prefix${++seq}".also { pending[it] = p } }
+    private suspend fun <T> registered(prefix: String, p: Pending, run: suspend (String) -> T): T {
+        var registeredId: String? = null
+        try {
+            // 返回调用方调度器时可能已取消，登记和记录清理标识必须在同一个上下文完成。
+            val id = withContext(ctx) {
+                "$prefix${++seq}".also { registeredId = it; pending[it] = p }
+            }
+            return run(id)
+        } finally {
+            registeredId?.let { abort(it) }
+        }
+    }
 
     private fun JsonObjectBuilder.request(id: String, method: String, path: String, headers: Map<String, String>) {
         put("t", "req"); put("id", id); put("method", method); put("path", path)
@@ -329,28 +340,24 @@ class Tunnel(val config: RelayConfig, private val deviceName: String) {
 
     suspend fun request(method: String, path: String, headers: Map<String, String>, body: String? = null, timeoutMs: Long = 20_000): TunnelResponse {
         val p = Pending(null, null)
-        val id = register("w", p)
-        try {
-            return withTimeout(timeoutMs) {
-                send(buildJsonObject { request(id, method, path, headers); if (body != null) put("text", body) })
-                p.done.await()
+        return registered("w", p) { id ->
+            try {
+                withTimeout(timeoutMs) {
+                    send(buildJsonObject { request(id, method, path, headers); if (body != null) put("text", body) })
+                    p.done.await()
+                }
+            } catch (error: TimeoutCancellationException) {
+                throw RelayException("请求超时：请确认电脑上的砚在运行")
             }
-        } catch (error: TimeoutCancellationException) {
-            throw RelayException("请求超时：请确认电脑上的砚在运行")
-        } finally {
-            abort(id)
         }
     }
 
     /** 一直挂起到流结束；取消协程就是停止订阅。回调都在隧道线程里按序触发 */
     suspend fun stream(path: String, headers: Map<String, String>, onStart: (Int) -> Unit, onText: (String) -> Unit) {
         val p = Pending(onStart, onText)
-        val id = register("s", p)
-        try {
+        registered("s", p) { id ->
             send(buildJsonObject { request(id, "GET", path, headers) })
             p.done.await()
-        } finally {
-            abort(id)
         }
     }
 
