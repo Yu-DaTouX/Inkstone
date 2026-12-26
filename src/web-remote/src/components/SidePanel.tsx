@@ -604,7 +604,7 @@ export function SidePanel({
                       key={c.id}
                       type="button"
                       className={`v3w-btn sm${c.id === connection.id ? ' primary' : ''}`}
-                      onClick={() => onSwitchConnection(c.id)}
+                      onClick={c.id === connection.id ? undefined : () => onSwitchConnection(c.id)}
                     >
                       {c.computerName}
                     </button>

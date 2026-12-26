@@ -35,5 +35,21 @@ await runSuite(import.meta.url, async (ok, compile) => {
     await render('s1')
     await act(async () => document.querySelector('[data-testid="remote-composer-send"]').click())
     ok(sent.length === 1 && input() === '' && !document.querySelector('[role="alert"]'), '用户手动重试后清空已确认草稿和提示')
+    const { SidePanel } = await compile('src/web-remote/src/components/SidePanel.tsx', {
+      packages: 'external', jsx: 'automatic', alias: {
+        '@icons': `${process.cwd()}/src/renderer/src/ui/icons.tsx`, '@shared': `${process.cwd()}/src/shared`, '@coss': `${process.cwd()}/src/renderer/src/ui-coss`
+      }
+    })
+    const connections = ['host-a', 'host-b'].map(id => ({ id, computerName: id, relay: {} }))
+    const switches = []
+    await act(async () => root.render(React.createElement(SidePanel, {
+      tab: 'settings', connection: connections[0], connections,
+      client: { connection: connections[0], preferences: async () => null },
+      onSwitchConnection: id => switches.push(id)
+    })))
+    const choose = id => act(async () => [...document.querySelectorAll('button')].find(button => button.textContent === id).click())
+    await choose('host-a')
+    await choose('host-b')
+    ok(switches.join() === 'host-b', '重复选择当前电脑不触发清空历史的切换，其他电脑仍可选', switches.join())
   } finally { await act(async () => root.unmount()) }
 })
