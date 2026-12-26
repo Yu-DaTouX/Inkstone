@@ -62,6 +62,43 @@ await check('stop 与在途 apply 竞争：不残留监听服务，停止后 app
   }
 })
 
+await check('身份重置撤销旧配对和共享，不再显示旧邀请', async () => {
+  const access = new M.RemoteAccess(join(root, 'data-reset'), handlers)
+  access.relay.resetIdentity = async () => 'fixture-new'
+  access.webPush.resetVapidKeys = async () => {}
+  access.startPairing()
+  access.relayPairing = { link: 'fixture-old', expiresAt: Date.now() + 60000 }
+  access.shares.set('s', { title: 'fixture', invite: 'old', startedAt: Date.now() })
+  const dropped = []
+  access.relay.dropShare = id => dropped.push(id)
+  await access.resetIdentity()
+  assert.equal(access.shareView('s'), null)
+  assert.deepEqual(dropped, ['s'])
+  assert.equal(access.devices.currentPairing(), null)
+  assert.equal(access.relayPairing, null)
+})
+
+await check('重置前发起的共享与配对不能在重置后重新出现', async () => {
+  const access = new M.RemoteAccess(join(root, 'data-reset-late'), handlers)
+  access.server = { running: true, info: { host: '127.0.0.1', port: 1234 }, disconnectAll() {} }
+  access.relayServer = { running: true, disconnectAll() {} }
+  access.relay.resetIdentity = async () => 'fixture-new'
+  access.webPush.resetVapidKeys = async () => {}
+  access.relay.prepare = async () => {}
+  let finish
+  const gate = new Promise(resolve => { finish = resolve })
+  access.relay.pairLink = async () => { await gate; return { link: 'old', expiresAt: Date.now() + 60000 } }
+  access.watchInvite = async () => { await gate; return 'old' }
+  const pairing = access.relayPair()
+  const sharing = access.startShare('s', 'fixture')
+  await access.resetIdentity()
+  finish()
+  await pairing
+  assert.equal(access.relayPairing, null)
+  assert.equal((await sharing).ok, false)
+  assert.equal(access.shareView('s'), null)
+})
+
 await check('正常 apply 后 stop 仍会关闭服务', async () => {
   const port = await freePort()
   const access = new M.RemoteAccess(join(root, 'data-normal'), handlers)
