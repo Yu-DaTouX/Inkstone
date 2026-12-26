@@ -1,8 +1,11 @@
 import { useRef, useState, type ReactElement } from 'react'
-import { useT } from '../../../i18n'
+import { useI18n } from '../../../i18n'
 import type { MarketPackage, MarketSearchResult } from '../../../../../shared/plugin-market'
-import { ChevronLeft, ChevronRight, ExternalLink, Package, Search } from '../../../ui/icons'
+import { ChevronLeft, ChevronRight, ExternalLink, Package, Puzzle, Search } from '../../../ui/icons'
 import { Button, Input, SettingsFold, SettingsLine } from '../coss/kit'
+import { useStore } from '../../../state/store'
+import { useUiV3 } from '../../../state/ui-v3'
+import { marketText } from '../../market/market-text'
 import { useCapsText } from './text'
 import { PackagesPanel } from './PackagesPanel'
 import { InkstonePluginGroup } from './InkstonePluginGroup'
@@ -10,8 +13,9 @@ import { Empty, Entry, Group, IconAction, ListSkeleton, MainAction, Panel, Warn 
 import { MARKET_PAGE_SIZE, marketRange } from './model'
 
 export function MarketSection(): ReactElement {
-  const t = useT()
+  const { t, lang } = useI18n()
   const text = useCapsText()
+  const mText = marketText(lang)
   const [query, setQuery] = useState('')
   const [applied, setApplied] = useState('')
   const [offset, setOffset] = useState(0)
@@ -67,8 +71,25 @@ export function MarketSection(): ReactElement {
         ? t('market.empty')
         : ''
 
+  const openFullMarket = (): void => {
+    useStore.getState().closeSettings()
+    useUiV3.getState().navigate({ name: 'market' })
+  }
+
   return (
     <Panel label={t('market.title')}>
+      <Group title={mText.title} desc={mText.settingsJumpDesc} settingId="caps-market-open-full">
+        <SettingsLine
+          label={mText.openFullMarket}
+          control={
+            <Button variant="default" size="sm" onClick={openFullMarket} data-testid="caps-market-open-full-btn">
+              <Puzzle className="size-3.5" aria-hidden="true" />
+              {mText.openFullMarket}
+            </Button>
+          }
+        />
+      </Group>
+
       <InkstonePluginGroup />
 
       <SettingsFold label={t('market.developer')} settingId="caps-market-developer" testId="caps-market-developer">

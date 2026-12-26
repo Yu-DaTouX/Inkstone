@@ -9,6 +9,7 @@ interface Props {
   /** 窄窗浮层抽屉：行悬停详情卡没有地方放，不弹 */
   drawer?: boolean
   onClose?: () => void
+  onMarket?: () => void
   onArtifacts?: () => void
   onSettings?: () => void
   onSearch?: () => void

@@ -1,4 +1,4 @@
-import { Archive, ChevronDownIcon, Layers, Settings, X } from '../../ui/icons'
+import { Archive, ChevronDownIcon, Layers, Puzzle, Settings, X } from '../../ui/icons'
 import {
   memo,
   useCallback,
@@ -113,6 +113,7 @@ const listedPaths = memoByReference((sessions: ReturnType<typeof useStore.getSta
 export interface T3SidebarShellProps {
   inert?: boolean
   onClose?: () => void
+  onMarket?: () => void
   onArtifacts?: () => void
   onSettings?: () => void
   onSearch?: () => void
@@ -132,7 +133,7 @@ function SidebarLooseDrafts({ ids, ...props }: { ids: readonly string[] } & Omit
 }
 
 export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShellProps): ReactElement {
-  const { onArtifacts, onClose, onSettings } = props
+  const { onArtifacts, onClose, onMarket, onSettings } = props
   const { lang } = useI18n()
   const t = useT()
   const text = v3Text(lang)
@@ -564,6 +565,7 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
   const menuDraftId = draftMenuId !== null && draftIds.has(draftMenuId) ? draftMenuId : null
   const connBannerShown = useUiV3((s) => s.route.name === 'chat')
   const profileShown = useUiV3((s) => s.route.name === 'usage')
+  const marketShown = useUiV3((s) => s.route.name === 'market')
 
   const connLabel = conn === 'ready' ? t('conn.ready') : conn === 'starting' ? t('conn.starting') : t('conn.down')
   const userName = profileName?.trim() || githubAccount?.login || own.localUser
@@ -591,6 +593,22 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
           onHome={openFeedback}
           leading={onClose ? <span className="t3-sidebar-shell__toggle-slot" aria-hidden /> : null}
         />
+
+        {onMarket ? (
+          <div className="t3-sidebar-market-nav">
+            <button
+              type="button"
+              className="t3-sidebar-market-btn"
+              aria-current={marketShown ? 'page' : undefined}
+              data-active={marketShown ? 'true' : undefined}
+              data-testid="t3-sidebar-market-btn"
+              onClick={onMarket}
+            >
+              <Puzzle aria-hidden className="t3-icon--sm" />
+              <span>{t('market.title')}</span>
+            </button>
+          </div>
+        ) : null}
 
         <div className="t3-sidebar-shell__header">
           <SidebarThreadHeader
