@@ -84,7 +84,7 @@ delete launchEnv.ELECTRON_RUN_AS_NODE
 
 if (has('--dev') || has('-d')) {
   step('开发模式（HMR）')
-  say(C.dim('  改 src/renderer/** 即时生效；改 src/main/** 需要重启（或加 --watch）'))
+  say(C.dim('  改 src/renderer/** 即时生效；改 src/main/** 需要重启（或用 npm run dev:watch）'))
   const child = spawn('npm', ['run', 'dev'], { cwd: root, stdio: 'inherit', shell: true, env: launchEnv })
   child.on('exit', (code) => process.exit(code ?? 0))
 } else {
