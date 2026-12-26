@@ -288,15 +288,15 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         )
       : [];
 
-  const jumpModelKeys = filteredModels
-    .filter((model) => !getModelDisabledReason?.(model.instanceId, model.slug))
-    .slice(0, MODEL_JUMP_LIMIT)
-    .map((model) => modelPickerModelKey(model.instanceId, model.slug));
-
   const listEntries: ModelPickerListEntry<ModelPickerItem>[] =
     isSearching || selectedInstanceId === "favorites"
       ? filteredModels.map((model) => ({ kind: "model", model }) as const)
       : groupedEntriesFor(filteredModels, legacyExpanded);
+  const jumpModelKeys = listEntries
+    .flatMap((entry) => entry.kind === "model" ? [entry.model] : [])
+    .filter((model) => !getModelDisabledReason?.(model.instanceId, model.slug))
+    .slice(0, MODEL_JUMP_LIMIT)
+    .map((model) => modelPickerModelKey(model.instanceId, model.slug));
   const filteredItemKeys = listEntries.flatMap((entry) =>
     entry.kind === "model"
       ? [modelPickerModelKey(entry.model.instanceId, entry.model.slug)]
