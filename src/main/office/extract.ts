@@ -438,11 +438,10 @@ function clamp(sections: OfficeSection[]): { sections: OfficeSection[]; truncate
   return { sections: out, truncated }
 }
 
-const NOTES: Record<OfficeFormat, string> = {
+const NOTES: Record<Exclude<OfficeFormat, 'pdf'>, string> = {
   docx: '按段落显示文字内容（表格按行），不含版式、图片与批注',
   xlsx: '按工作表列出非空单元格；公式显示为「=公式 → 上次保存的结果」，不在这里重算',
-  pptx: '按页显示文字与备注，不含版式、图片与动画',
-  pdf: '按页提取文字，不含版式与图片'
+  pptx: '按页显示文字与备注，不含版式、图片与动画'
 }
 
 export async function extractOffice(buffer: Buffer, format: OfficeFormat): Promise<OfficeDocumentView> {

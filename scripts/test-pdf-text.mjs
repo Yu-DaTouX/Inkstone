@@ -61,6 +61,10 @@ export function runPdfTextTests(ok, pdf) {
     ok(twoPages.text?.includes('First page') && twoPages.text?.includes('Second page'), 'PDF：两页正文都在', twoPages.text)
     ok(twoPages.text?.indexOf('First page') < twoPages.text?.indexOf('Second page'), 'PDF：正文按页顺序拼接')
 
+    const limit = pdf.MAX_PDF_PAGES
+    const capped = await pdf.parsePdfBuffer(makePdf(Array.from({ length: limit + 1 }, (_, i) => ['Page number ' + (i + 1)])))
+    ok(capped.pages === limit + 1 && capped.note.includes('已处理 ' + limit + ' 页，共 ' + (limit + 1) + ' 页') && !capped.text?.includes('Page number ' + (limit + 1)), '截断时区分实际处理和原始总页数', capped.note)
+
     const notPdf = await pdf.parsePdfBuffer(Buffer.from('this is not a pdf at all, just text'))
     ok(notPdf.status === 'failed' && /不是 PDF/.test(notPdf.note), '不是 PDF → failed', notPdf.note)
 
