@@ -213,6 +213,7 @@ function DevicesSettingsInner(): ReactElement {
   const [status, setStatus] = useState<RemoteAccessStatus | null>(null)
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
+  const [pollError, setPollError] = useState('')
   const [notice, setNotice] = useState('')
   const [copied, setCopied] = useState(false)
   const [firewallCopied, setFirewallCopied] = useState(false)
@@ -230,9 +231,9 @@ function DevicesSettingsInner(): ReactElement {
       const remote = await window.yan.remote.status()
       if (!alive.current) return
       setStatus(remote)
-      setError('')
+      setPollError('')
     } catch (cause) {
-      if (alive.current) setError(cause instanceof Error ? cause.message : String(cause))
+      if (alive.current) setPollError(cause instanceof Error ? cause.message : String(cause))
     }
   }, [])
 
@@ -288,6 +289,7 @@ function DevicesSettingsInner(): ReactElement {
 
   const run = (action: () => Promise<RemoteAccessStatus | null>): void => {
     setBusy(true)
+    setError('')
     void action()
       .then((value) => {
         if (alive.current) setStatus(value)
@@ -455,7 +457,7 @@ function DevicesSettingsInner(): ReactElement {
 
   return (
     <section className="flex min-w-0 flex-col gap-6" data-testid="v3-devices-settings">
-      {error ? <SettingsAlert tone="error">{error}</SettingsAlert> : null}
+      {error || pollError ? <SettingsAlert tone="error">{error || pollError}</SettingsAlert> : null}
       {notice ? <SettingsAlert tone="success" testId="v3-devices-identity-reset-done">{notice}</SettingsAlert> : null}
 
       <SettingsCard title={labels.groupDevicesAccess}>
