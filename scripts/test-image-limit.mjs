@@ -95,11 +95,17 @@ export default (pi) => {
 
   const requests = []
   let call
+  let blind = false
   const server = createServer(async (req, res) => {
     const chunks = []
     for await (const part of req) chunks.push(part)
     const raw = Buffer.concat(chunks)
     requests.push({ bytes: raw.length, body: JSON.parse(raw.toString()) })
+    if (blind && imagesIn(requests.at(-1).body).length) {
+      res.writeHead(400, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ error: { message: 'this model does not support image input' } }))
+      return
+    }
     const now = call
     call = undefined
     const delta = now ? { tool_calls: [{ index: 0, id: `c${requests.length}`, type: 'function', function: { name: now.name, arguments: JSON.stringify(now.args) } }] } : { content: 'ok' }
@@ -183,6 +189,17 @@ export default (pi) => {
       let after = 0
       for (let i = 0; i < 5; i++) after = (await turn([big])).bytes
       ok(after < before / 2, `连发 5 张后的请求体积 ${(before / MIB).toFixed(1)} MB → ${(after / MIB).toFixed(1)} MB`)
+    })
+    await withPi({ extension: 'image-labels.js' }, async (turn) => {
+      blind = true
+      try {
+        ok(imagesIn((await turn([small])).body).length === 1, '端点拒收图片的那一次确实带了图')
+        const { body } = await turn(undefined, undefined, '只发文字')
+        ok(imagesIn(body).length === 0 && textsIn(body).includes('只发文字'), '拒收之后只发文字，历史里的图不再重发，不会一直失败')
+      } finally {
+        blind = false
+      }
+      ok(imagesIn((await turn([small])).body).length === 1, '端点修好后，新发的图照常带上')
     })
     await withPi({ extension: 'image-labels.js' }, async (turn) => {
       const sent = imagesIn((await turn([clear, glass])).body)

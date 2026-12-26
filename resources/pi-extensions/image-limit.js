@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path'
 import { hasTransparentArea } from './image-alpha.js'
 import { imageSize, isTall, labelParts, partInfo, splitTallImage } from './image-split.js'
 import { loadPiCore, modelSeesImages } from './pi-core.js'
+import { stripRejectedImages } from './vision-rejection.mjs'
 
 // 按 base64 后的字节算，和 pi 的 maxBytes 同口径
 export const IMAGE_MAX_BYTES = 1024 * 1024
@@ -105,8 +106,9 @@ async function readParts(event, ctx) {
 }
 
 export function registerImageLimit(pi) {
-  pi.on('context', (event) => {
-    const messages = labelParts(event.messages)
+  pi.on('context', (event, ctx) => {
+    const sent = stripRejectedImages(event.messages, ctx?.model)
+    const messages = labelParts(sent ?? event.messages) ?? sent
     return messages ? { messages } : undefined
   })
   pi.on('input', async (event, ctx) => {

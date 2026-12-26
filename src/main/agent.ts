@@ -3215,7 +3215,7 @@ export class AgentController extends EventEmitter {
     provider: string | undefined,
     modelId: string | undefined
   ): Promise<boolean> {
-    sessionVisionRejections.remember(provider, modelId)
+    sessionVisionRejections.remember(scope.sessionId, provider, modelId)
     recordQuickTrace([['turn', '✓'], ['provider', '!'], ['vision-strip', '✓']], '✓')
     if (!this.canAutoContinue(scope) || this.autoContinue.spent) return false
     const label = [provider, modelId].filter(Boolean).join('/') || pick('当前模型', 'current model')
@@ -3231,8 +3231,10 @@ export class AgentController extends EventEmitter {
         )
       }
     })
+    // 历史里的图由 vision-rejection.mjs 摘掉；只发了图片时补一句，空消息发不出去
+    const retry = text.trim() ? text : pick('（图片没能发出：当前模型端点不接受图片）', '(The image could not be sent: this model endpoint does not accept images)')
     try {
-      const result = await this.send(text, undefined, undefined, scope)
+      const result = await this.send(retry, undefined, undefined, scope)
       return result.ok
     } catch {
       return false
@@ -3403,7 +3405,7 @@ export class AgentController extends EventEmitter {
     const modelProvider = this.state?.model?.provider
     const modelId = this.state?.model?.id
     let effectiveImages = images
-    if (effectiveImages?.length && sessionVisionRejections.has(modelProvider, modelId)) {
+    if (effectiveImages?.length && sessionVisionRejections.has(this.state?.sessionId, modelProvider, modelId)) {
       effectiveImages = undefined
       recordQuickTrace([['turn', '✓'], ['vision-strip', '✓']], '✓')
       this.push({
