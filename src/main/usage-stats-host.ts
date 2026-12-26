@@ -52,14 +52,16 @@ const worker = createUtilityWorker({
   }
 })
 
-export async function exportMagpieUsage(roots: string[], out: string): Promise<void> {
+import type { MagpieSyncOptions } from './magpie-usage'
+
+export async function exportMagpieUsage(roots: string[], out: string, options?: MagpieSyncOptions): Promise<void> {
   const proc = await worker.ensure()
   worker.cancelIdle()
   return new Promise<void>((settle, fail) => {
     const id = randomUUID()
     exportsPending.add(id, { owner: proc, settle, fail })
     try {
-      proc.postMessage({ id, magpie: { roots, out } })
+      proc.postMessage({ id, magpie: { roots, out, options } })
     } catch (error) {
       exportsPending.take(id)
       worker.armIdle()

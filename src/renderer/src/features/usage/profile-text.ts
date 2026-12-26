@@ -2,10 +2,10 @@ import { defineLabels } from '../../i18n/define-labels'
 export type ProfileText = typeof zh
 
 const [zh, en] = defineLabels({
-  magpie: ['启动 Magpie', 'Launch Magpie'],
-  magpieHint: ['将主会话和子 Agent 的用量提供给本机 Magpie，不含聊天正文。', 'Share local usage for chats and subagents with Magpie, without message content.'],
-  magpieBusy: ['正在整理用量…', 'Preparing usage…'],
-  magpieStarted: ['已启动用量同步。请在 Magpie 允许读取 Pi 会话，并在用量页刷新。两款应用同时运行时每 30 秒更新一次。', 'Usage sync started. Allow Pi session reads in Magpie and refresh Usage. Updates every 30 seconds while both apps run.'],
+  magpie: ['同步到 Magpie', 'Sync to Magpie'],
+  magpieHint: ['将砚的主会话和子 Agent 会话同步到本机 Magpie（Pi 会话目录），查看完整用量与会话详情。', 'Sync Inkstone main and subagent sessions to local Magpie (Pi sessions folder) for full usage and session details.'],
+  magpieBusy: ['正在同步会话…', 'Syncing sessions…'],
+  magpieStarted: ['已同步会话到 Magpie。请在 Magpie 允许读取 Pi 会话，并在用量页刷新查看详情；砚运行期间会自动增量同步，无需从这里重启 Magpie。', 'Sessions synced to Magpie. Allow Pi session reads in Magpie and refresh Usage for details. Inkstone keeps syncing automatically while running—no need to relaunch Magpie from here.'],
   magpieRunning: ['请从系统托盘完全退出 Magpie，再从这里启动，以便加载砚的用量。', 'Quit Magpie from the system tray, then launch it here to include Inkstone usage.'],
   magpieMissing: ['未在当前用户的默认安装目录找到 Magpie。', 'Magpie was not found in the default per-user installation folder.'],
   magpieFailed: ['无法整理用量或启动 Magpie，请检查目录权限后重试。', 'Could not prepare usage or launch Magpie. Check folder permissions and try again.'],
