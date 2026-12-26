@@ -1441,6 +1441,13 @@ export class SubagentController {
     return undefined
   }
 
+  private activeRunGuard(run: Run): () => boolean {
+    // 续派会原地复用 Run，不能只比较对象或任务编号。
+    const { activation, rpc } = run
+    return () => this.runs.get(run.id) === run && run.activation === activation && run.rpc === rpc &&
+      run.status === 'running' && !run.settled && !run.settling
+  }
+
   private async applyLiveModelChange(
     live: Run,
     model: string | undefined,
@@ -1560,13 +1567,17 @@ export class SubagentController {
       return { ok: false, error: pick('快速模式在启动时生效，请等子代理结束或停止后再用 send 续接切换。', 'Fast mode is set at startup. Wait for the subagent to finish or stop it, then resume with send.') }
     }
     if (live.wrapUp || live.settling || live.finalizing) return { ok: false, error: pick('子 Agent正在收尾，等它结束后再发即可续接', 'Subagent is wrapping up; send again after it finishes to resume it') }
-    if (live.quotaRecovery) {
+    const current = this.activeRunGuard(live)
+    const changed = () => ({ ok: false as const, error: pick('子 Agent状态已变化，请重新发送', 'Subagent state changed; resend the message') })
+    const recovery = live.quotaRecovery
+    if (recovery) {
       if ((model && model !== live.model) || (thinkingLevel && thinkingLevel !== live.thinkingLevel)) {
         return { ok: false, error: pick('子 Agent正在等待额度恢复，暂不能在排队时切换模型；请先停止后再换模型续派', 'Subagent is waiting for quota recovery and cannot switch models while queued; stop it first and resume with the new model') }
       }
       if (from === 'user') {
         recordDirectUserMessage(live, text)
         await this.writeMetadata(live)
+        if (!current() || live.quotaRecovery !== recovery) return changed()
       }
       const queued = live.queued ?? (live.queued = [])
       queued.push({ text, mode, from })
@@ -1576,18 +1587,18 @@ export class SubagentController {
       this.emit(live)
       return { ok: true, run: this.snapshot(live), delivery: 'queued' }
     }
-    const activation = live.activation
-    const current = (): boolean => this.runs.get(id) === live && live.activation === activation && live.status === 'running' && !live.settled && !live.settling
     try {
       if (model || thinkingLevel) {
         const switched = await this.applyLiveModelChange(live, model, thinkingLevel, current)
         if (!switched.ok) return switched
         await this.writeMetadata(live)
+        if (!current() || live.quotaRecovery) return changed()
       }
       if (from === 'user') {
         recordDirectUserMessage(live, text)
         await this.writeMetadata(live)
       }
+      if (!current() || live.quotaRecovery) return changed()
       const beforeSeq = live.msgSeq
       const res = await live.rpc.command('prompt', { message: forwardedMessage(text, mode, from), streamingBehavior: mode }, { timeoutMs: 10_000 })
       if (!res.success) return { ok: false, error: res.error ?? pick('追加信息没有送达', 'Message was not delivered') }
@@ -2415,12 +2426,14 @@ export class SubagentController {
     run.latestActivity = pick(`${text}，正在收尾…`, `${text}; wrapping up…`)
     this.emit(run)
     clearTimeout(run.timer)
-    run.timer = setTimeout(() => void this.fail(run.id, text, 'timeout'), run.graceMs)
+    const current = this.activeRunGuard(run)
+    const timeout = () => current() ? this.fail(run.id, text, 'timeout') : undefined
+    run.timer = setTimeout(() => void timeout(), run.graceMs)
     try {
       const res = await run.rpc.command('steer', { message: wrapUpMessage(text) }, { timeoutMs: 5000 })
-      if (!res.success) await this.fail(run.id, text, 'timeout')
+      if (!res.success) await timeout()
     } catch {
-      await this.fail(run.id, text, 'timeout')
+      await timeout()
     }
   }
 
@@ -2800,6 +2813,7 @@ export class SubagentController {
   }
 
   private async resumeAfterQuota(run: Run, account?: { label?: string }): Promise<void> {
+    const current = this.activeRunGuard(run)
     const waited = run.quotaWait ? Date.now() - run.quotaWait.since : 0
     const message = account ? continuationPrompt('account-switch', 'subagent') : SUBAGENT_QUOTA_RESUME_PROMPT
     run.activeSince += waited
@@ -2820,6 +2834,7 @@ export class SubagentController {
     this.emit(run)
     try {
       const res = await run.rpc.command('prompt', { message }, { timeoutMs: 10_000 })
+      if (!current() || run.quotaRecovery) return
       if (!res.success) {
         await this.fail(run.id, res.error ?? pick('额度恢复后续跑失败', 'Could not continue after quota recovery'))
         return
@@ -2828,6 +2843,7 @@ export class SubagentController {
         if (run.status !== 'running' || run.settled) return
         const item = run.queued[0]
         const sent = await run.rpc.command('prompt', { message: forwardedMessage(item.text, item.mode, item.from), streamingBehavior: item.mode }, { timeoutMs: 10_000 })
+        if (!current() || run.quotaRecovery) return
         if (!sent.success) {
           await this.fail(run.id, sent.error ?? pick('额度恢复后送出排队的追加信息失败', 'Could not deliver a queued message after quota recovery'))
           return
@@ -2835,7 +2851,7 @@ export class SubagentController {
         run.queued.shift()
       }
     } catch (error) {
-      await this.fail(run.id, error instanceof Error ? error.message : String(error))
+      if (current() && !run.quotaRecovery) await this.fail(run.id, error instanceof Error ? error.message : String(error))
     }
   }
 
