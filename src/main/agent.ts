@@ -45,8 +45,6 @@ import { StreamProjection, streamGenerationTiming, streamSpeed, type StreamingSt
 import { GENERATION_MISMATCH_ERROR, SessionOperationGate, generationMatches, type SessionOperation } from './session-operation-gate'
 import { apiKeyLooksUnusable, isOAuthRefreshFailure, isTransientModelError, modelErrorNotice, modelErrorText } from '../shared/model-errors'
 import { isVisionRejectionError, sessionVisionRejections } from '../shared/vision-rejection'
-import { formatCompactionArchiveHint } from '../shared/compaction-archive'
-import { listCompactionArchives, writeCompactionArchive } from './compaction-archive-store'
 import { recordQuickTrace } from './run-trace-store'
 import { accountLogId, logMainEvent, logModelEvent, modelErrorLogFields } from './main-log'
 import { isAuthBlip, providerUsesOAuth, waitAuthBlip } from './auth-blip'
@@ -2663,9 +2661,6 @@ export class AgentController extends EventEmitter {
       }
 
       case 'compaction_start': {
-        if (this.state?.sessionId && this.messages.length > 0) {
-          writeCompactionArchive(this.state.sessionId, this.messages)
-        }
         recordQuickTrace([['compact', '✓']], '✓')
         this.setCompaction(this.compactionState, evt)
         this.markStreaming(true)
@@ -4156,14 +4151,7 @@ export class AgentController extends EventEmitter {
     if (this.acp.connection) return this.acp.compact('manual', customInstructions)
     if (!this.rpc) return { ok: false, error: pick('pi 尚未就绪', 'pi is not ready') }
     const trimmed = typeof customInstructions === 'string' ? customInstructions.trim() : ''
-    let mergedInstructions = trimmed
-    if (this.state?.sessionId && this.messages.length > 0) {
-      const archived = writeCompactionArchive(this.state.sessionId, this.messages)
-      const allArchives = listCompactionArchives(this.state.sessionId)
-      const hint = formatCompactionArchiveHint(allArchives, archived?.identifiers ?? [])
-      if (hint) mergedInstructions = trimmed ? `${trimmed}\n\n${hint}` : hint
-    }
-    const payload: Record<string, unknown> = mergedInstructions ? { customInstructions: mergedInstructions } : {}
+    const payload: Record<string, unknown> = trimmed ? { customInstructions: trimmed } : {}
     const admission = this.operations.acquire('compact', this.capabilityOpts?.runnerGeneration)
     if (!admission.ok) return { ok: false, error: admission.error }
     const execution = this.claimExecutionAdmission()

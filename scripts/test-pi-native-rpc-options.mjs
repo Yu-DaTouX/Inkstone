@@ -1,5 +1,6 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -189,6 +190,13 @@ try {
 
     deepEqual(await agent.compact('   '), { ok: true }, '纯空白：成功')
     deepEqual(lastCall(rpc, 'compact').payload, {}, '纯空白：视作无指令')
+
+    agent.state = { sessionId: 'archived' }
+    agent.messages = [{ id: 'm1', role: 'user', text: '密钥 sk-test 与 `src/main/agent.ts`' }]
+    deepEqual(await agent.compact(), { ok: true }, '有历史消息：成功')
+    deepEqual(lastCall(rpc, 'compact').payload, {}, '有历史消息：不往压缩指令里塞归档路径或标识符')
+    agent.handleEvent({ type: 'compaction_start', reason: 'threshold' })
+    check(!existsSync(join(temp, 'data', 'compaction-archive')), '手动和自动压缩都不由宿主另写未脱敏全文')
   }
   {
     const { agent } = fresh({ reject: { compact: '命令 compact 超时（300000ms）' } })
