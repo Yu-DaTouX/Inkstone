@@ -500,6 +500,125 @@ check('统一托底控制器：后台隐藏切回、virtua 测量追平与无振
   }
 })
 
+function floorFixture(run) {
+  const keys = ['document', 'window', 'matchMedia', 'requestAnimationFrame', 'cancelAnimationFrame']
+  const prev = Object.fromEntries(keys.map((key) => [key, globalThis[key]]))
+  const listeners = new Map()
+  const rafs = new Map()
+  const fixture = { hidden: false, clock: 1000, size: 5000, tailHidden: false, running: true, writes: 0 }
+  let seq = 0
+  let top = 4100
+  globalThis.document = {
+    get visibilityState() { return fixture.hidden ? 'hidden' : 'visible' },
+    hasFocus: () => true,
+    documentElement: { dataset: {} },
+    addEventListener(type, fn) { listeners.set(type, fn) },
+    removeEventListener(type) { listeners.delete(type) }
+  }
+  globalThis.window = { addEventListener() {}, removeEventListener() {} }
+  globalThis.matchMedia = () => ({ matches: false })
+  globalThis.requestAnimationFrame = (fn) => { rafs.set(++seq, fn); return seq }
+  globalThis.cancelAnimationFrame = (id) => { rafs.delete(id) }
+  const tail = {
+    parentElement: { style: { get visibility() { return fixture.tailHidden ? 'hidden' : '' } } },
+    getBoundingClientRect: () => ({ top: fixture.size - 100 - top, bottom: fixture.size - top, height: 100 })
+  }
+  const box = {
+    isConnected: true,
+    clientWidth: 900,
+    clientHeight: 900,
+    get scrollTop() { return top },
+    set scrollTop(value) { fixture.writes += 1; top = value },
+    get scrollHeight() { return fixture.size },
+    getBoundingClientRect: () => ({ top: 0, bottom: 900, height: 900 }),
+    querySelector: (selector) => selector === '.v3-stream-row--tail' ? tail : null,
+    querySelectorAll: () => []
+  }
+  const handle = {
+    get scrollOffset() { return top },
+    get scrollSize() { return fixture.size },
+    viewportSize: 900,
+    findItemIndex: () => 0,
+    getItemOffset: () => 0,
+    scrollToIndex() { top = fixture.size - 900 }
+  }
+  const controller = streamFloor.createStreamFloorController({
+    getScroller: () => box,
+    getVirtualList: () => handle,
+    getItemIds: () => ['u-1', 'a-1'],
+    isVirtual: () => true,
+    isEmpty: () => false,
+    isRunning: () => fixture.running,
+    isHidden: () => fixture.hidden,
+    now: () => fixture.clock,
+    onStateChange: () => {},
+    onCancelNavigation: () => {},
+    onPageHideNavigation: () => {}
+  })
+  fixture.controller = controller
+  fixture.gap = () => fixture.size - 900 - top
+  fixture.show = (visible) => { fixture.hidden = !visible; listeners.get('visibilitychange')() }
+  fixture.frames = (count) => {
+    for (let i = 0; i < count && !fixture.hidden; i++) {
+      fixture.clock += 16
+      const batch = [...rafs.values()]
+      rafs.clear()
+      batch.forEach((fn) => fn(fixture.clock))
+    }
+  }
+  try {
+    controller.setIdentity('floor-fixture')
+    const detach = controller.attachVisibility()
+    run(fixture)
+    detach()
+    controller.dispose()
+  } finally {
+    for (const [key, value] of Object.entries(prev)) {
+      if (value === undefined) delete globalThis[key]
+      else globalThis[key] = value
+    }
+  }
+}
+
+check('托底控制器：恢复途中再次切走不锁死贴底，切回后重新恢复', () => {
+  floorFixture((f) => {
+    f.show(false)
+    f.controller.restoreSession({ identity: 'floor-fixture', virtual: true, switchLoading: false })
+    assert.equal(f.controller.settling, false, '隐藏时只记下待恢复，不进入恢复态')
+    f.show(true)
+    assert.equal(f.controller.settling, true)
+    f.show(false)
+    assert.equal(f.controller.settling, false, '取消恢复时必须一并解除恢复态')
+    f.size += 700
+    f.show(true)
+    assert.equal(f.controller.settling, true, '没做完的恢复要重新来')
+    f.frames(120)
+    assert.equal(f.controller.settling, false)
+    for (let i = 0; i < 3; i++) {
+      f.size += 400
+      f.controller.onVirtualResize()
+      f.frames(120)
+      assert.ok(Math.abs(f.gap()) < 1, `第 ${i + 1} 次增高后仍贴底，实际差 ${f.gap()}`)
+    }
+  })
+})
+
+check('托底控制器：新尾行量好高度前不按估算值贴底，量好后立即跟上', () => {
+  floorFixture((f) => {
+    f.tailHidden = true
+    f.size += 240
+    f.writes = 0
+    f.controller.onTurnsRendered()
+    f.frames(5)
+    assert.equal(f.writes, 0)
+    f.tailHidden = false
+    f.size -= 151
+    f.controller.onVirtualResize()
+    f.frames(120)
+    assert.ok(Math.abs(f.gap()) < 1)
+  })
+})
+
 check('分屏：滚动位置跨视图实例共享，Windows 路径大小写与斜杠一致', () => {
   const snapshot = { top: 420, bottom: false, anchor: { turnId: 'turn-b', offset: 20 } }
   position.saveScrollSnapshot('C:/Sessions/Chat.jsonl', snapshot)

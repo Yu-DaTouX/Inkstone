@@ -33,6 +33,7 @@ import {
   saveScrollSnapshot,
   settleAnchor,
   tailGap,
+  tailUnmeasured,
   type SettleAnchor
 } from './scroll-position'
 import { holdStreamTail } from './stream-tail-hold'
@@ -102,6 +103,15 @@ export interface StreamFloorController {
   dispose(): void
 }
 
+interface RestoreTarget {
+  identity: string
+  virtual: boolean
+}
+
+interface ActiveRestore extends RestoreTarget {
+  cancel: () => void
+}
+
 function defaultHidden(): boolean {
   return typeof document !== 'undefined' && document.visibilityState === 'hidden'
 }
@@ -146,7 +156,8 @@ export function createStreamFloorController(host: StreamFloorHost): StreamFloorC
   let virtualAnchorTimer: ReturnType<typeof setTimeout> | undefined
   let nonVirtualObserver: ResizeObserver | null = null
   let tailHoldCleanup: (() => void) | null = null
-  let pendingVisibleRestore: { identity: string; virtual: boolean } | null = null
+  let pendingVisibleRestore: RestoreTarget | null = null
+  let activeRestore: ActiveRestore | null = null
 
   const emitState = (): void => {
     host.onStateChange(stick, showJump)
@@ -393,6 +404,8 @@ export function createStreamFloorController(host: StreamFloorHost): StreamFloorC
       box.scrollTop = 0
       return () => undefined
     }
+    // 新尾行量好后 virtua 必发 onResize，那时再贴底；现在按估算高度写会先冲过头再退回来
+    if (host.isVirtual() && tailUnmeasured(box)) return () => undefined
     followBottom(false)
     return () => undefined
   }
@@ -588,6 +601,8 @@ export function createStreamFloorController(host: StreamFloorHost): StreamFloorC
     const box = host.getScroller()
     if (!anchor || !box || isHidden()) return () => undefined
     if (stick) {
+      // 按估算位置算出的归位位移是错的，滑动时会和新答复叠在一起
+      if (host.isVirtual() && tailUnmeasured(box)) return () => undefined
       if (!userScrollActive(intentAt, now())) {
         const target = bottomTarget(anchor.tailGap ?? 0)
         if (target !== null) {
@@ -626,6 +641,14 @@ export function createStreamFloorController(host: StreamFloorHost): StreamFloorC
     }
   }
 
+  const suspendRestore = (): void => {
+    const run = activeRestore
+    if (!run) return
+    run.cancel()
+    settling = false
+    pendingVisibleRestore = { identity: run.identity, virtual: run.virtual }
+  }
+
   const runSessionRestore = (targetIdentity: string, virtual: boolean): () => void => {
     const snap = readScrollSnapshot(targetIdentity)
     const bottom = !snap || snap.bottom
@@ -643,14 +666,25 @@ export function createStreamFloorController(host: StreamFloorHost): StreamFloorC
 
     pendingVisibleRestore = null
     settling = true
+    let raf = 0
     let settleRaf = 0
-    if (virtual && bottom) openVirtualAtBottom()
-    const raf = requestAnimationFrame(() => {
-      if (isHidden()) {
-        settling = false
-        pendingVisibleRestore = { identity: targetIdentity, virtual }
-        return
+    const run: ActiveRestore = {
+      identity: targetIdentity,
+      virtual,
+      cancel: () => {
+        cancelAnimationFrame(raf)
+        cancelAnimationFrame(settleRaf)
+        if (activeRestore === run) activeRestore = null
       }
+    }
+    const finish = (): void => {
+      if (activeRestore === run) activeRestore = null
+      settling = false
+    }
+    activeRestore = run
+    if (virtual && bottom) openVirtualAtBottom()
+    raf = requestAnimationFrame(() => {
+      if (isHidden()) return suspendRestore()
       const anchor = snap?.anchor ?? null
       const box = host.getScroller()
       if (virtual) {
@@ -678,10 +712,8 @@ export function createStreamFloorController(host: StreamFloorHost): StreamFloorC
         let frames = 0
         let stable = 0
         const restore = (): void => {
-          if (isHidden() || userScrollActive(intentAt, now())) {
-            settling = false
-            return
-          }
+          if (isHidden()) return suspendRestore()
+          if (userScrollActive(intentAt, now())) return finish()
           const currentBox = host.getScroller()
           if (currentBox) {
             const previous = currentBox.scrollTop
@@ -693,25 +725,23 @@ export function createStreamFloorController(host: StreamFloorHost): StreamFloorC
           }
           const elapsed = now() - started
           if (++frames >= RESTORE_MAX_FRAMES || elapsed > RESTORE_MAX_MS || (stable >= RESTORE_STABLE_FRAMES && elapsed >= RESTORE_MIN_MS)) {
-            settling = false
+            finish()
           } else {
             settleRaf = requestAnimationFrame(restore)
           }
         }
         settleRaf = requestAnimationFrame(restore)
       } else {
-        settling = false
+        finish()
         if (bottom) pinBottomNow()
       }
     })
-    return () => {
-      cancelAnimationFrame(raf)
-      cancelAnimationFrame(settleRaf)
-    }
+    return run.cancel
   }
 
   const restoreSession = (opts: { identity: string; virtual: boolean; switchLoading: boolean }): () => void => {
     // 切换占位会把复用的滚动容器压回顶部，加载期间保护原会话阅读位置
+    activeRestore?.cancel()
     settling = opts.switchLoading
     if (!opts.identity || opts.switchLoading) return () => undefined
     return runSessionRestore(opts.identity, opts.virtual)
@@ -744,15 +774,13 @@ export function createStreamFloorController(host: StreamFloorHost): StreamFloorC
   const attachVisibility = (): () => void => {
     if (typeof document === 'undefined') return () => undefined
     let resumeRaf = 0
-    let resumeCleanup: (() => void) | null = null
 
     const onVisibility = (): void => {
       cancelAnimationFrame(resumeRaf)
       resumeRaf = 0
-      resumeCleanup?.()
-      resumeCleanup = null
 
       if (isHidden()) {
+        suspendRestore()
         cancelGlide()
         cancelScrollFrame()
         clearAnchorTimer()
@@ -766,7 +794,7 @@ export function createStreamFloorController(host: StreamFloorHost): StreamFloorC
       if (pendingVisibleRestore && pendingVisibleRestore.identity === identity) {
         const pending = pendingVisibleRestore
         pendingVisibleRestore = null
-        resumeCleanup = runSessionRestore(pending.identity, pending.virtual)
+        runSessionRestore(pending.identity, pending.virtual)
         return
       }
 
@@ -786,7 +814,7 @@ export function createStreamFloorController(host: StreamFloorHost): StreamFloorC
     document.addEventListener('visibilitychange', onVisibility)
     return () => {
       cancelAnimationFrame(resumeRaf)
-      resumeCleanup?.()
+      activeRestore?.cancel()
       document.removeEventListener('visibilitychange', onVisibility)
     }
   }

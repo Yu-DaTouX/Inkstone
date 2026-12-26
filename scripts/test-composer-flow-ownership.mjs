@@ -15,6 +15,7 @@ await build({ stdin: { resolveDir: process.cwd(), contents: `
   export { answerStopConfirm, stopConfirmSummary } from './src/renderer/src/features/session/stop-with-background'
   export { isWorktreeStarting, materializeWorktreeIntent, setWorktreeIntent } from './src/renderer/src/features/composer/worktree-intent'
   export { useWorktreeLaunches } from './src/renderer/src/state/worktree-setups'
+  export { withSubmittingMessages, SUBMISSION_HANDOFF_MS } from './src/renderer/src/state/submitting-messages'
   export { useQueueAdapter } from './src/renderer/src/t3/adapters/composer-queue'
 ` }, outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent', alias: { '@/state/store': './src/renderer/src/state/store' }, define: { 'import.meta.env.DEV': 'false', 'import.meta.env.PROD': 'true' }, plugins: [{ name: 'adapter-ports', setup(b) {
   b.onResolve({ filter: /^@\/state\/store$/ }, (a) => a.importer.endsWith('composer-queue.ts') ? { path: 'store-proxy', namespace: 'queue-port' } : undefined)
@@ -22,7 +23,7 @@ await build({ stdin: { resolveDir: process.cwd(), contents: `
   b.onResolve({ filter: /^(react|\.\.\/\.\.\/i18n|\.\.\/\.\.\/ui)$/ }, (a) => a.importer.endsWith('composer-queue.ts') ? { path: a.path, namespace: 'queue-port' } : undefined)
   b.onLoad({ filter: /.*/, namespace: 'queue-port' }, (a) => ({ contents: a.path === 'store-proxy' ? `import { useStore as real } from 'audit-real-store'; export { pendingSendsForView } from 'audit-real-store'; export const useStore = Object.assign(fn => fn(real.getState()), { getState: real.getState, setState: real.setState })` : a.path === 'react' ? 'export const useCallback = f=>f, useMemo = f=>f()' : a.path.endsWith('i18n') ? 'export const useT = () => key => key' : 'export const showToast = (_, options) => { globalThis.undoClear = options.action.onAction }' }))
 }}] })
-const { useStore, pendingSendsForView, useTerminalJobs, answerStopConfirm, stopConfirmSummary, useQueueAdapter, isWorktreeStarting, materializeWorktreeIntent, setWorktreeIntent, useWorktreeLaunches } = await import(pathToFileURL(outfile).href)
+const { useStore, pendingSendsForView, useTerminalJobs, answerStopConfirm, stopConfirmSummary, useQueueAdapter, isWorktreeStarting, materializeWorktreeIntent, setWorktreeIntent, useWorktreeLaunches, withSubmittingMessages, SUBMISSION_HANDOFF_MS } = await import(pathToFileURL(outfile).href)
 const get = useStore.getState
 const baseline = get()
 const runtime = (id) => ({ sessionId: id, runId: `run-${id}`, generation: 1 })
@@ -259,4 +260,36 @@ const record = (name, data) => console.log(name, JSON.stringify(data))
   assert.equal(get().pendingSends.length, 0)
   assert.equal(get().queueRestore, null)
   record('QUEUE_UNDO_IDLE_IMAGE', { sent: sent.length, attachments: get().attachments.length, pending: get().pendingSends.length, draft: get().queueRestore })
+}
+
+{
+  const idle = { session: session('A', { isAgentRunning: false, isStreaming: false }), runners: [{ ...runner('A'), running: false }] }
+  const old = { id: 'u0', role: 'user', text: '同一句话' }
+  const shown = () => withSubmittingMessages(get().messages, get().submittingMessages).map(item => item.id.startsWith('submitting-') ? '占位' : item.id)
+  const sendWith = (reply) => { window.yan = { send: async () => reply } }
+
+  sendWith({ ok: true })
+  reset({ ...idle, messages: [old] })
+  assert.equal(await get().send('同一句话'), true)
+  assert.deepEqual(shown(), ['u0', '占位'], '主进程收下后、正式消息到达前，占位必须还在')
+  useStore.setState({ messages: [old, { id: 'u1', role: 'user', text: '同一句话（被扩展改写）' }] })
+  assert.deepEqual(shown(), ['u0', 'u1'], '正式消息一到就在同一次渲染里顶替占位，文字被改写也一样')
+  await new Promise(resolve => setTimeout(resolve, SUBMISSION_HANDOFF_MS + 50))
+  assert.equal(get().submittingMessages.length, 0, '到时限后占位必须清掉')
+
+  reset({ ...idle, messages: [old], ensureActivated: async () => { useStore.setState({ messages: [{ ...old, id: 'u0-live' }] }); return true } })
+  assert.equal(await get().send('预览里直接发'), true)
+  assert.deepEqual(shown(), ['u0-live', '占位'], '激活后旧消息换了 id，不能被当成刚发出的那条')
+
+  const dropsNow = async (name, args, state = {}, reply = { ok: true }) => {
+    sendWith(reply)
+    reset({ ...idle, messages: [old], ...state })
+    await get().send(...args)
+    assert.equal(get().submittingMessages.length, 0, `${name}：不会有正式消息，占位立即撤下`)
+  }
+  await dropsNow('斜杠命令', ['/compact'])
+  await dropsNow('排队', ['稍后再做', undefined, 'followUp'])
+  await dropsNow('运行中插话', ['插一句'], { session: session('A'), runners: [runner('A')] })
+  await dropsNow('发送失败', ['发不出去'], {}, { ok: false, error: 'fixture' })
+  record('SUBMISSION_HANDOFF', { holdMs: SUBMISSION_HANDOFF_MS })
 }

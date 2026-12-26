@@ -5,7 +5,7 @@ import type { QueueOp } from '../../features/composer/queue-plan'
 import { markStopRequested } from '../../features/session/stop-intent'
 import { requestStopConfirm, runStopFlow } from '../../features/session/stop-with-background'
 import { composerSubmitIdentity, recoveryRuntimeFor, sameComposerView, type ComposerSubmitIdentity } from '../composer-recovery'
-import type { SubmittingMessage } from '../submitting-messages'
+import { awaitsUserMessage, SUBMISSION_HANDOFF_MS, type SubmittingMessage } from '../submitting-messages'
 import { terminalJobsForView, useTerminalJobs } from '../terminal-jobs'
 import { viewIdentityOf } from '../view-identity'
 import type { Store } from '../store'
@@ -161,6 +161,9 @@ export function createSendSlice({ set, get }: SliceContext): SendSlice {
       previousIds: get().messages.map((message) => message.id)
     }
     set({ submittingMessages: [...get().submittingMessages, submission] })
+    const dropSubmission = (): void => set({ submittingMessages: get().submittingMessages.filter((item) => item.message.id !== submission.message.id) })
+    let handOff = false
+    let sentAfter = submission.previousIds
     try {
       const guardView = !owner && hasComposerIdentity(target)
       const earlySessionId = !owner && attachments.length && !get().pendingActivation ? get().session?.sessionId : undefined
@@ -181,6 +184,10 @@ export function createSendSlice({ set, get }: SliceContext): SendSlice {
       if (sourceIds.length && sessionId && expected !== null) {
         set({ pendingSourceLinks: [...get().pendingSourceLinks, { sessionId, text: text.trim(), sourceIds }] })
       }
+      // 从预览直接发送会先激活会话并重载消息，提交时记下的 id 可能已经作废
+      sentAfter = (owner ? get().sessionRuntimes[owner.expected.sessionId ?? '']?.messages ?? [] : get().messages).map((message) => message.id)
+      const live = owner ? null : get().session
+      const startsTurn = awaitsUserMessage(text, mode, !!live?.isAgentRunning || !!live?.isStreaming)
       const res = expected === null
         ? { ok: false, error: uiText('state.error.sessionNotActivated') }
         : await piCall(() => window.yan.send(text, images, mode, expected))
@@ -191,9 +198,14 @@ export function createSendSlice({ set, get }: SliceContext): SendSlice {
         set({ notices: pushNotice(get().notices, 'error', res.error ?? uiText('state.error.sendFailed')) })
         return false
       }
+      handOff = startsTurn
       return true
     } finally {
-      set({ submittingMessages: get().submittingMessages.filter((item) => item !== submission) })
+      // 回执先于正式消息推送到达，此刻撤下占位会让列表短几帧，贴底跟着来回弹
+      if (handOff) {
+        set({ submittingMessages: get().submittingMessages.map((item) => item.message.id === submission.message.id ? { ...item, accepted: true, previousIds: sentAfter } : item) })
+        setTimeout(dropSubmission, SUBMISSION_HANDOFF_MS)
+      } else dropSubmission()
     }
   },
   holdSend: (text, images) => {

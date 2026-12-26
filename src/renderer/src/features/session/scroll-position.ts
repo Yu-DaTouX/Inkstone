@@ -151,6 +151,11 @@ export interface SettleAnchor {
 const TAIL_ROW = '.v3-stream-row--tail'
 const PROCESS_AREA = '[data-testid="v3-spread"]'
 
+/** virtua 给还没量到高度的行挂 visibility: hidden，此时行位与总高都是估算值。 */
+export function tailUnmeasured(box: HTMLElement): boolean {
+  return box.querySelector<HTMLElement>(TAIL_ROW)?.parentElement?.style?.visibility === 'hidden'
+}
+
 export function readTailBottomInView(box: HTMLElement): number | null {
   const tail = box.querySelector<HTMLElement>(TAIL_ROW)
   if (!tail) return null
