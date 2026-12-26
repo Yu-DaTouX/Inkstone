@@ -250,8 +250,7 @@ setInterval(checkProtocolDrift, CC_VERSION_REFRESH_MS);
 //    实测峰值 ≈ body 大小 × 5.1~7.4（7MB→+52MB，20MB→+116MB；而 413 拒绝路径只要 ×1.05）。
 //    故 100MB 上限意味着「单个请求」最坏可吃 ~550MB，且该上限是每请求的、不是全局的。
 //    正因为阈值必须留足，#20 的第二半必须补齐：并发侧要有约束。
-//    进程内可用 CC_MAX_INFLIGHT，边缘侧用反向代理 limit_conn
-//    （见 README「内存与部署」）。
+//    进程内可用 CC_MAX_INFLIGHT，边缘侧用反向代理 limit_conn。
 const MAX_BODY_SIZE = (() => {
   const mb = Number.parseInt(process.env.CC_MAX_BODY_MB ?? '', 10);
   return Number.isFinite(mb) && mb > 0 ? mb * 1024 * 1024 : 100 * 1024 * 1024;
@@ -309,7 +308,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // 内存 = 在途数 × (0.13MB + 5.5 × body_MB)：body 上限只管住单请求量级，乘数由本项封顶。
 // 超限返回 503 + Retry-After（SDK 会自行退避重试），而不是放任进程被 OOM 杀掉。
 // 默认 0 = 关闭，不限制并发（既有的反代层定位不变，行为零变化）；需要时按需开启：
-//   CC_MAX_INFLIGHT=32 npm start
+//   CC_MAX_INFLIGHT=32 node integrations/commandcode-proxy/proxy.mjs
 // 注意：body 上限只管住单请求量级，乘数由本项封顶。默认 body 上限 100MB 时，
 // N × 最坏 550MB —— 要硬性内存上界需同时下调 CC_MAX_BODY_MB。
 const MAX_INFLIGHT = (() => {
@@ -402,7 +401,7 @@ function isWireUuid(v) {
 
 // ── 每 Key 独立状态（fingerprint + 初始化节流） ──
 // 指纹现在是确定性派生的，所以这个 Map 只是缓存：淘汰它不会改变该 key 的设备身份，
-// 只是下次多算一次 HMAC。淘汰按「空闲」而非「session 过期」判定，
+// 只是下次重新派生一次指纹。淘汰按「空闲」而非「session 过期」判定，
 // 这样活跃 key 的 nextInitAt 不会被重置（否则会重复发送指纹/lifecycle 预请求）。
 const KEY_STATE_IDLE_MS = 24 * 60 * 60 * 1000; // 24h 未活动即淘汰
 const keyStateStore = new Map(); // apiKey → { fingerprint, nextInitAt, lastSeen }
@@ -625,7 +624,7 @@ function getDateStr() {
  */
 
 /**
- * /alpha/generate 的 9 键信封（threadId 由 forwardToCC 重排时插入）。
+ * /alpha/generate 的基础信封（threadId 由 forwardToCC 按需插入）。
  * @typedef {Object} CcRequestBody
  * @property {{ workingDir: string, date: string, environment: string, structure: string[],
  *   isGitRepo: boolean, currentBranch: string, mainBranch: string, gitStatus: string,
@@ -647,7 +646,7 @@ function buildCcRequest(openaiReq) {
   // 提取系统提示：OpenAI 的 system / developer 都映射为系统提示。
   // 形态对齐 CLI 的 toWireSystem —— **块数组**，非最后一块补 \n，cache_control 逐块保留。
   // （CLI 的 composeSystemPrompt：基础提示词是字符串时发字符串、是 sections 时发块数组；
-  //   真机验证两种形态服务端都接受，见 PROTOCOL-FACTS-1.53.1.md。这里统一用块数组，
+  //   这里统一用块数组，
   //   才能把客户端标在 system 上的缓存断点原样送上去。）
   const systemMsgs = messages.filter(m => m.role === 'system' || m.role === 'developer');
   const systemBlocks = [];
@@ -1435,12 +1434,11 @@ function getApiKey(headers) {
 // 零依赖实现：自己建立 CONNECT 隧道，再用 node:https 复用同一个 socket，
 // 因此不需要 undici / https-proxy-agent，engines >=18 也能用。
 // 注意 Node 原生 fetch 不读 HTTPS_PROXY/HTTP_PROXY；官方的环境变量方案需要
-// Node >= 22.21 / 24.5 并设 NODE_USE_ENV_PROXY=1（README 有说明）。
+// Node >= 22.21 / 24.5 并设 NODE_USE_ENV_PROXY=1。
 const UPSTREAM_PROXY = CFG.upstreamProxy || '';
 const PROXY_CONNECT_TIMEOUT_MS = 15000;
 
 // 代理 URL 可能带 user:pass —— 任何日志/错误消息都只允许出现 host:port。
-// （README 承诺「隐私保护日志」，把口令打进启动横幅是直接违反。）
 function redactProxyUrl(raw) {
   if (!raw) return '(direct)';
   try {
@@ -2076,7 +2074,7 @@ const OPENAI_FINISH_REASONS = new Set(['stop', 'length', 'tool_calls', 'content_
 //     词汇表里：AI SDK 把不认识的 finish_reason 归成 other，而「一个完成信号都没
 //     收到」在同一实现里归成 error，两者不是一回事。本代理另外两条协议面本来也
 //     就是这么判的（/v1/messages 的 mapAnthropicStopReason 默认 end_turn、
-//     /v1/responses 在 3152 行只拦 no finish / upstream_error，其余走
+//     /v1/responses 只拦 no finish / upstream_error，其余走
 //     response.completed），这里对齐成 stop；以前 chat 路径把它折成可重试 502 并
 //     写 response was truncated，既把「完成了但原因不认识」说成「没完成」，又白丢
 //     一轮回答（provider 若稳定返回 other 会重试到上限后整轮失败）。
@@ -2325,8 +2323,7 @@ async function* createAnthropicSseTranslator(response, model, messageId, ctx) {
   let stopReason = null;
   // 归一化后的 finishReason（mapAnthropicStopReason 之前的值），用于判定「是否正常结束」
   let finishNorm = null;
-  // 是否见过终态 finish 事件。CLI 用同一个标志判定流是否被截断 —— 它只认 'finish'，
-  // 'finish-step' 不在 CLI 的事件集里，故这里同样只认 'finish'。
+  // 兼容 finish 和 finish-step 两种完成信号。
   let sawFinish = false;
   let hasError = false;
   let currentThinkingText = ''; // accumulated thinking text for the open block
@@ -2875,8 +2872,7 @@ async function fetchModels(apiKey) {
 // ── OpenAI Responses API（/v1/responses）──────────────
 // 供 Codex 等使用 Responses 协议的客户端接入。代理仍是无状态转换层：
 // 把 input 翻译成内部 Chat 格式，复用同一套 CC 转发管线。
-// 不支持 previous_response_id / store（需要服务端保存会话，与无状态定位冲突），
-// 收到直接 400，避免静默降级成错误答案。
+// 无状态代理拒绝 previous_response_id；不持久化请求，响应始终标记 store: false。
 
 function responsesTextOf(content) {
   if (typeof content === 'string') return content;
@@ -2955,7 +2951,7 @@ function splitToolOutput(output) {
   return { text: texts.filter(Boolean).join('\n'), images };
 }
 // 单条请求内"工具截图"的总字节预算。工具截图会随每一轮请求全量重传，是内存与首字延迟的
-// 头号杀手：真机实测一个 Codex 会话里 11 张截图 ≈5.5MB base64，配合 README 记录的内存放大
+// 头号杀手：真机实测一个 Codex 会话里 11 张截图 ≈5.5MB base64，配合请求体解析的内存放大
 // ×5.1~7.4，把 1GB 的机器打到 global OOM（node anon-rss 532MB，内核把整机拖死）。
 // 策略：从**最新**往回保留，预算内照发，超预算的老图替换成占位说明 —— 让模型知道有图被丢，
 // 而不是以为历史里本来就没图。CC_MAX_TOOL_IMAGE_MB=0 关闭该行为。
@@ -3837,7 +3833,7 @@ server.listen(CFG.port, CFG.host, () => {
     url: `http://${CFG.host}:${CFG.port}`,
     api: CFG.apiBase,
     models: MODELS.length,
-    session: 'content-derived x-session-id',
+    session: 'client session headers or prompt cache key first, content-derived x-session-id otherwise',
     zdr: CFG.zdr ? 'enabled (x-cmd-zdr: 1 on generation/init requests)' : 'off (CMD_ZDR=1 or per-request x-cmd-zdr: 1 to enable)',
     emptySystemPlaceholder: CFG.emptySystemPlaceholder ? 'on (space placeholder for requests without system prompt, issue #17)' : 'off',
     logFile: CFG.logFile || '(console only)',
@@ -3847,7 +3843,7 @@ server.listen(CFG.port, CFG.host, () => {
     maxInflight: MAX_INFLIGHT > 0 ? `${MAX_INFLIGHT} (global, /health exempt)` : 'unlimited (CC_MAX_INFLIGHT=0)',
     upstreamProxy: redactProxyUrl(UPSTREAM_PROXY),
     upstreamRetry: UPSTREAM_RETRY_MAX > 0
-      ? `${UPSTREAM_RETRY_MAX} retries, base ${UPSTREAM_RETRY_BASE_MS}ms (only before first byte)`
+      ? `${UPSTREAM_RETRY_MAX} retries, base ${UPSTREAM_RETRY_BASE_MS}ms (/v1/chat/completions only, before first byte)`
       : 'disabled (CC_UPSTREAM_RETRY_MAX=0)',
     fingerprint: `derived from API key (salt: ${CFG.fingerprintSalt ? 'set' : 'unset'})`,
   });
@@ -3861,10 +3857,8 @@ server.listen(CFG.port, CFG.host, () => {
     log('warn', 'Request body limit implies high per-request worst-case memory', {
       maxBodyMB: bodyCapMB,
       worstCaseRSSPerRequestMB: worstCaseMB,
-      hint: 'lower CC_MAX_BODY_MB, set CC_MAX_INFLIGHT, and/or cap in-flight requests at the reverse proxy (see README)',
+      hint: 'lower CC_MAX_BODY_MB, set CC_MAX_INFLIGHT, and/or cap in-flight requests at the reverse proxy',
     });
   }
-  if (!CFG.apiKey) {
-    log('info', 'No API key in config. API key must be sent in Authorization: Bearer <key> header per request.');
-  }
+  log('info', 'Send the API key per request via Authorization: Bearer <key> or x-api-key.');
 });
