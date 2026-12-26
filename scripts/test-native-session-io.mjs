@@ -115,6 +115,11 @@ console.log('\n--- 活动分支（buildActiveBranch / serializeSessionBranch）-
 console.log('\n--- JSONL 导出（exportSessionJsonl）---')
 {
   const outBranch = join(work, 'out-branch.jsonl')
+  const tooLarge = await io.exportSessionJsonl({ sourcePath: sessionPath, outputPath: outBranch, maxBytes: 1 })
+  eq(tooLarge.code, 'too_large', '导出先检查源文件大小')
+  for (const failure of [tooLarge, io.parseSessionJsonl(''), io.parseSessionJsonl('{'), io.parseSessionJsonl('{}')]) {
+    ok(!failure.ok && failure.error && !/导入|import/i.test(failure.error), '共享读取错误不误指为导入：' + failure.code)
+  }
   const r1 = await io.exportSessionJsonl({ sourcePath: sessionPath, outputPath: outBranch })
   ok(r1.ok && r1.scope === 'branch' && r1.entryCount === 3, '默认导出活动分支（3 条）')
   const outLines = readFileSync(outBranch, 'utf8').trimEnd().split('\n').map((l) => JSON.parse(l))

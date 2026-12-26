@@ -144,7 +144,7 @@ export class LookupCommands {
       const query = this.searchString(params, ['query-text', 'queryText', 'query', 'text'])
       const library = this.searchString(params, ['library', 'lib'])
       const libraryId = this.searchString(params, ['library-id', 'libraryId'])
-      if (!query) throw new CapabilityCommandError('search_query_required', 'search docs 需要要查的问题（--query-text）')
+      if (!query) throw new CapabilityCommandError('search_query_required', 'search docs 需要查询内容（--query-text）')
       if (!library && !libraryId) {
         throw new CapabilityCommandError('search_library_required', 'search docs 需要库名（--library react）或库 ID（--library-id /owner/repo）')
       }

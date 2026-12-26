@@ -217,11 +217,11 @@ export function parseSessionJsonl(
     try {
       parsed = JSON.parse(line)
     } catch {
-      return fail('invalid_json', pick(`第 ${index + 1} 行不是合法 JSON，拒绝导入`, `Line ${index + 1} is not valid JSON; import refused`))
+      return fail('invalid_json', pick(`第 ${index + 1} 行不是合法 JSON`, `Line ${index + 1} is not valid JSON`))
     }
     const entry = asEntry(parsed)
     if (!entry) {
-      return fail('invalid_line', pick(`第 ${index + 1} 行缺少字符串 type 字段，拒绝导入`, `Line ${index + 1} has no string type field; import refused`))
+      return fail('invalid_line', pick(`第 ${index + 1} 行缺少字符串 type 字段`, `Line ${index + 1} has no string type field`))
     }
     if (!header) {
       if (entry.type !== 'session' || typeof (entry as { id?: unknown }).id !== 'string') {
@@ -232,7 +232,7 @@ export function parseSessionJsonl(
     }
     entries.push(entry)
   }
-  if (!header) return fail('empty', pick('文件里没有 pi 会话头，拒绝导入', 'No pi session header in the file; import refused'))
+  if (!header) return fail('empty', pick('文件里没有 pi 会话头', 'No pi session header in the file'))
   let leafId: string | null = null
   for (const entry of entries) {
     if (typeof entry.id === 'string') leafId = entry.id
@@ -263,7 +263,7 @@ export async function readSessionFile(
   }
   if (!stats.isFile()) return fail('invalid_path', pick(`不是一个文件：${source}`, `Not a file: ${source}`))
   if (stats.size > maxBytes) {
-    return fail('too_large', pick(`会话文件 ${stats.size} 字节，超过上限 ${maxBytes} 字节，拒绝导入`, `Session file is ${stats.size} bytes, over the ${maxBytes}-byte limit; import refused`))
+    return fail('too_large', pick(`会话文件 ${stats.size} 字节，超过上限 ${maxBytes} 字节`, `Session file is ${stats.size} bytes, over the ${maxBytes}-byte limit`))
   }
   let text: string
   try {
