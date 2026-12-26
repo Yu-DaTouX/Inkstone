@@ -103,6 +103,31 @@ try {
   release.resolve()
   await old
   ok(!ctrl.get(late.id).dismissedAt, '旧失败的处理标记不能写回新一轮')
+  const historic = await fail('history')
+  const dir = join(archive, 'sessions', historic.id)
+  await mkdir(dir, { recursive: true })
+  await writeFile(join(dir, 'a.jsonl'), '{}\n')
+  const restoredController = make()
+  await restoredController.loadHistory()
+  const history = restoredController.history, full = history.full.bind(history)
+  const ready = Promise.withResolvers(), resumeRead = Promise.withResolvers()
+  let paused = 0
+  history.full = async id => {
+    const record = await full(id)
+    if (++paused <= 2) {
+      if (paused === 2) ready.resolve()
+      await resumeRead.promise
+    }
+    return record
+  }
+  const stale = restoredController.getFull(historic.id)
+  const switching = restoredController.setModel(historic.id, { thinkingLevel: 'low', from: 'user' })
+  await ready.promise
+  const next = await restoredController.send(historic.id, 'resume', 'steer', { from: 'user' })
+  assert.ok(next.ok, next.error)
+  resumeRead.resolve()
+  const [view, applied] = await Promise.all([stale, switching])
+  assert.deepEqual([view.status, applied.ok, history.get(historic.id).run.status], ['running', false, 'running'])
   const pending = await fail('pending review fixture')
   pending.review = 'pending'
   ok(!(await ctrl.dismiss(pending.id)).ok && !ctrl.get(pending.id).dismissedAt, 'pending review cannot bypass discard or merge')

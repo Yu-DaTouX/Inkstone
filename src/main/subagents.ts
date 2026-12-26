@@ -920,6 +920,8 @@ export class SubagentController {
     const run = this.runs.get(id)
     if (run) return this.snapshot(run)
     const record = await this.history.full(id)
+    const resumed = this.runs.get(id)
+    if (resumed) return this.snapshot(resumed)
     return record ? this.historic(record) : undefined
   }
 
@@ -1518,7 +1520,11 @@ export class SubagentController {
 
     if (this.retiring.has(id)) return { ok: false, error: retiringError() }
     if (this.reviewing.has(id)) return { ok: false, error: pick('这个子 Agent的改动正在合并或放弃，请处理完再切换模型', 'This subagent\'s changes are being merged or discarded; try again afterwards') }
-    const record = live ? this.history.get(id) : await this.history.full(id)
+    const entry = this.history.get(id)
+    const record = live ? entry : await this.history.full(id)
+    if (!live && (this.runs.has(id) || this.resuming.has(id) || this.reviewing.has(id) || this.retiring.has(id) || this.history.get(id) !== entry)) {
+      return { ok: false, error: pick('子 Agent状态已变化，请重新切换模型', 'Subagent state changed; switch models again') }
+    }
     const target = live ? this.snapshot(live) : record?.run
     if (!target) return { ok: false, error: pick('找不到这个子 Agent', 'Subagent not found') }
     if (target.resumable && !target.resumable.ok) {
