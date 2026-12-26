@@ -101,6 +101,12 @@ await runSuite(import.meta.url, async (ok) => {
     ok(m.parseBatchModelOutput('<M_0>\n第一段\n</M_0>\n\n<M_1>\n第二段\n</M_1>', 2, 'M')?.join('|') === '第一段|第二段', '批量标签解析正确')
     ok(m.parseBatchModelOutput('模型漏掉了标签', 2, 'M') === null, '标签缺失返回 null')
 
+    for (const invalid of [
+      '<M_0>甲<M_1>乙</M_1></M_0>',
+      '<M_0>甲</M_0><M_0>重复</M_0><M_1>乙</M_1>',
+      '<M_1>乙</M_1><M_0>甲</M_0>'
+    ]) ok(m.parseBatchModelOutput(invalid, 2, 'M') === null, '标签嵌套、重复或乱序不能被当作可靠译文：' + invalid)
+
     globalThis.__piPromptHandler = (prompt) => {
       const tag = /<(YAN_T_[a-f0-9]+)_0>/.exec(prompt)?.[1]
       if (!tag) return prompt.includes('First paragraph.') ? '第一段补译' : '第二段补译'

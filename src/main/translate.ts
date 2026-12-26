@@ -160,18 +160,22 @@ function buildBatchModelPrompt(texts: readonly string[], target: Exclude<Transla
 
 export function parseBatchModelOutput(raw: string, count: number, marker: string): string[] | null {
   const out: string[] = []
+  const prefix = `${marker}_`
+  let cursor = 0
   for (let i = 0; i < count; i += 1) {
-    const open = `<${marker}_${i}>`
-    const close = `</${marker}_${i}>`
-    const start = raw.indexOf(open)
-    if (start < 0) return null
-    const end = raw.indexOf(close, start + open.length)
-    if (end < 0) return null
-    const body = raw.slice(start + open.length, end).trim()
+    const open = `<${prefix}${i}>`
+    const close = `</${prefix}${i}>`
+    const start = raw.indexOf(open, cursor)
+    if (start < 0 || raw.indexOf(prefix, cursor) !== start + 1) return null
+    const bodyStart = start + open.length
+    const end = raw.indexOf(close, bodyStart)
+    if (end < 0 || raw.indexOf(prefix, bodyStart) !== end + 2) return null
+    const body = raw.slice(bodyStart, end).trim()
     if (!body) return null
     out.push(body)
+    cursor = end + close.length
   }
-  return out
+  return raw.includes(prefix, cursor) ? null : out
 }
 
 async function runPiPromptOnSession(rpc: PiRpc, prompt: string): Promise<string> {
