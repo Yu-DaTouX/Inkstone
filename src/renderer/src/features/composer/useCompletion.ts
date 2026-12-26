@@ -345,7 +345,7 @@ export function useCompletion({
   useEffect(() => {
     if (typedComposing) return
     setMenu((m) => (m.open ? { ...m, index: 0 } : m))
-  }, [slashQuery, typedComposing])
+  }, [atQuery, slashQuery, typedComposing])
 
   useEffect(() => {
     setSlashDismissed(false)
@@ -435,11 +435,13 @@ export function useCompletion({
     [cursor, insertAtom, placeCursor, setValue, value]
   )
 
+  const computerRows = atComputer ? 1 : 0
+  const extra = computerRows + atSsh.length
+  const kindOffset = extra + atImages.length
+  const count = slashMatches.length > 0 ? slashMatches.length : kindOffset + atKindRefs.length + paths.length
+  const index = Math.max(0, Math.min(menu.index, count - 1))
+
   const handleKey = (event: ComposerKeyEvent): boolean => {
-    const computerRows = atComputer ? 1 : 0
-    const extra = computerRows + atSsh.length
-    const kindOffset = extra + atImages.length
-    const count = slashMatches.length > 0 ? slashMatches.length : kindOffset + atKindRefs.length + paths.length
     if (typedPending && !atDismissed && swallowsPendingCompletionKey(event.key)) {
       event.preventDefault()
       return true
@@ -476,15 +478,15 @@ export function useCompletion({
     }
     if (event.key === 'Enter' || event.key === 'Tab') {
       event.preventDefault()
-      if (slashMatches.length > 0) completeSlash(slashMatches[menu.index] ?? slashMatches[0])
-      else if (menu.index < computerRows) completeAt(COMPUTER_MENTION)
-      else if (menu.index < extra) completeAt(atSsh[menu.index - computerRows].alias)
-      else if (menu.index < kindOffset) completeImage(atImages[menu.index - extra])
-      else if (menu.index < kindOffset + atKindRefs.length) {
-        const ref = atKindRefs[menu.index - kindOffset]
+      if (slashMatches.length > 0) completeSlash(slashMatches[index] ?? slashMatches[0])
+      else if (index < computerRows) completeAt(COMPUTER_MENTION)
+      else if (index < extra) completeAt(atSsh[index - computerRows].alias)
+      else if (index < kindOffset) completeImage(atImages[index - extra])
+      else if (index < kindOffset + atKindRefs.length) {
+        const ref = atKindRefs[index - kindOffset]
         if (ref) completeAt(ref.insertValue)
       } else {
-        const path = paths[menu.index - kindOffset - atKindRefs.length] ?? paths[0]
+        const path = paths[index - kindOffset - atKindRefs.length] ?? paths[0]
         if (path) completeAt(path)
       }
       return true
@@ -509,7 +511,7 @@ export function useCompletion({
     atTruncated,
     cwd: activeCwd,
     open: menu.open,
-    index: menu.index,
+    index,
     completeSlash,
     completeAt,
     completeImage,

@@ -28,14 +28,17 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
   const reply = title => act(async () => pending.shift()({ items: [{ id: title, title, text: title }] }))
   try {
     await render('@memory:old')
-    await reply('old')
+    await act(async () => pending.shift()({ items: ['old', 'older'].map(title => ({ id: title, title, text: title })) }))
     ok(completion.atKindRefs[0]?.label === 'old', '已返回的当前查询显示候选')
+    await act(async () => { completion.handleKey({ key: 'ArrowDown', preventDefault() {} }) })
+    ok(completion.index === 1, '可将高亮移到第二个候选')
     await render('@memory:new')
     ok(completion.atKindRefs.length === 0 && completion.atLoading, '新查询未返回时旧候选立即失效')
     let prevented = false
     await act(async () => { completion.handleKey({ key: 'Enter', preventDefault() { prevented = true } }) })
     ok(prevented && !inserted.length, '加载中回车既不插入旧候选也不提交')
     await reply('new')
+    ok(completion.index === 0, '修改查询后高亮回到首项')
     await act(async () => { useStore.setState({ session: { sessionId: 'other', cwd: 'C:/other' } }) })
     ok(!completion.atKindRefs.length && completion.atLoading && pending.length === 1, '同一查询跨项目不能复用旧候选')
     await render('@artifact:report')
