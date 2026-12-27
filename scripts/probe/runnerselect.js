@@ -7,7 +7,7 @@
 
   try {
     for (let i = 0; i < 80; i++) {
-      if (q('.rail') && store.getState().settings) break
+      if (q('[data-testid="v3-sidebar"]') && store.getState().settings) break
       await sleep(250)
     }
     localStorage.setItem('yan.onboarded', '1')

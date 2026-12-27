@@ -133,6 +133,7 @@ function runElevated(file: string, cwd: string): Promise<number> {
 export class AndroidSdkService {
   private progress: AndroidInstallProgress | null = null
   private abort: AbortController | null = null
+  private javaCache: { at: number; path: string | undefined; found: boolean } | null = null
   private accelCache: { at: number; status: AndroidComponentStatus } | null = null
 
   constructor() {
@@ -153,6 +154,14 @@ export class AndroidSdkService {
     return status
   }
 
+  private hasPathJava(): boolean {
+    const path = process.env.PATH
+    if (!this.javaCache || this.javaCache.path !== path || Date.now() - this.javaCache.at >= 30_000) {
+      this.javaCache = { found: javaOnPath(), at: Date.now(), path }
+    }
+    return this.javaCache.found
+  }
+
   async status(): Promise<AndroidSdkStatus> {
     const { root, source } = resolveSdkRoot()
     const image = installedSystemImage(root)
@@ -161,7 +170,7 @@ export class AndroidSdkService {
       adbPath(root) ? { id: 'platformTools', state: 'installed', path: adbPath(root)! } : { id: 'platformTools', state: 'missing' },
       emulatorPath(root) ? { id: 'emulator', state: 'installed', path: join(root, 'emulator') } : { id: 'emulator', state: 'missing' },
       image ? { id: 'systemImage', state: 'installed', path: image } : { id: 'systemImage', state: 'missing' },
-      javaHome ? { id: 'jdk', state: 'installed', path: javaHome } : javaOnPath() ? { id: 'jdk', state: 'installed', detail: 'path' } : { id: 'jdk', state: 'missing' },
+      javaHome ? { id: 'jdk', state: 'installed', path: javaHome } : this.hasPathJava() ? { id: 'jdk', state: 'installed', detail: 'path' } : { id: 'jdk', state: 'missing' },
       this.accelStatus(root)
     ]
     return { sdkRoot: root, sdkSource: source, components, avds: listAvds(), install: this.progress }

@@ -32,8 +32,10 @@ globalThis.window = {
     }
   }
 }
+let sessionId = 'A'
 globalThis.__canvasShareStore = {
   getState: () => ({
+    session: { sessionId }, runners: [],
     addAttachments: (items) => added.push(...items),
     insertIntoComposer: (text) => inserted.push(text),
     requestComposerFocus: (request) => focused.push(request)
@@ -211,16 +213,22 @@ await withTestDir('inkstone-canvas-share-', async (dir) => {
   captureResult = { ok: true, data: 'aGVsbG8=', width: 200, height: 100, scaleFactor: 2 }
   ok(true, '区域截图接线')
 
-  assert.equal(share.sendToChat({ text: '看图' }), false, '没有输入框时返回 false')
+  const owner = share.canvasChatTarget()
+  assert.equal(share.sendToChat({ text: '看图' }, owner), false, '没有输入框时返回 false')
   composerNode = { getClientRects: () => [] }
-  assert.equal(share.sendToChat({ text: '看图' }), false, '输入框不可见时返回 false')
+  assert.equal(share.sendToChat({ text: '看图' }, owner), false, '输入框不可见时返回 false')
   assert.equal(added.length + inserted.length, 0, '未送达时不加附件也不写文字')
 
   composerNode = { getClientRects: () => [{}] }
-  assert.equal(share.sendToChat({ text: '  这个卡片偏色  ', images: [shot] }), true, '输入框可见时返回 true')
+  const capturePending = share.captureElementRegion(element)
+  sessionId = 'B'
+  assert.equal(share.sendToChat({ text: '给 A 的评论', images: [await capturePending] }, owner), false, '截图返回前切走，不能将评论记成已发送')
+  assert.equal(added.length + inserted.length, 0, '新会话不会收到原会话的截图和文字')
+  sessionId = 'A'
+  assert.equal(share.sendToChat({ text: '  这个卡片偏色  ', images: [shot] }, owner), true, '输入框可见时返回 true')
   assert.deepEqual(inserted, ['这个卡片偏色'], '文本去空白后写入输入框')
   assert.deepEqual(added.map((item) => item.name), [shot.name], '图片附件进 store')
-  assert.equal(share.sendToChat({ images: [shot] }), true, '只有图片也能发送')
+  assert.equal(share.sendToChat({ images: [shot] }, owner), true, '只有图片也能发送')
   assert.equal(focused.length, 1, '只有图片时把焦点交给输入框')
   ok(true, '发送到聊天')
 

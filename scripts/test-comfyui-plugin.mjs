@@ -45,13 +45,17 @@ try {
     '2': { class_type: 'KSampler', inputs: { positive: ['1', 0], seed: 123 } },
     '3': { class_type: 'SaveImage', inputs: { images: ['2', 0], filename_prefix: 'fixture' } }
   }
-  let calls = [], cloud = false, editing = false
+  let calls = [], cloud = false, editing = false, failInfo = false
   globalThis.fetch = async (url, init = {}) => {
     const href = String(url); calls.push({ href, init })
     if (href.endsWith('/system_stats')) return Response.json({ system: {} })
     if (href.includes('/api/userdata?')) return Response.json([cloud ? 'cloud.json' : editing ? 'edit.json' : 'fixture.json'])
     if (href.includes('/api/userdata/')) return Response.json(cloud ? { ...workflow, '4': { class_type: 'FluxProTextNode', inputs: { prompt: 'saved' } } } : editing ? { ...workflow, '0': { class_type: 'LoadImage', inputs: { image: 'saved.png' } } } : workflow)
-    if (href.includes('/object_info/')) return Response.json(href.endsWith('/FluxProTextNode') ? { FluxProTextNode: { api_node: true, input: { required: { prompt: ['STRING'] } } } } : {})
+    if (href.includes('/object_info/')) {
+      const type = decodeURIComponent(href.split('/').at(-1))
+      if (type === 'FluxProTextNode' && failInfo) return new Response(null, { status: 503 })
+      return Response.json({ [type]: { api_node: type === 'FluxProTextNode', input: { required: {} } } })
+    }
     if (href.endsWith('/upload/image')) return Response.json({ name: 'uploaded.png' })
     if (href.endsWith('/prompt')) return Response.json({ prompt_id: 'owned-prompt' })
     if (href.includes('/history/')) return Response.json({ 'owned-prompt': { status: { completed: true }, outputs: { '3': { images: [{ filename: 'fixture.png', type: 'output' }] } } } })
@@ -64,6 +68,9 @@ try {
   ok((await readFile(generated.path)).equals(PNG) && generated.workflow === 'fixture.json', 'plugin service saves local workflow output')
   const body = JSON.parse(calls.find(call => call.href.endsWith('/prompt')).init.body)
   ok(body.prompt['1'].inputs.text === 'bamboo', 'plugin updates the positive prompt')
+  calls = []
+  await assert.rejects(service('generate', { input: { prompt: 'x', workflow: 'missing.json' }, context: { cwd: project } }), { code: 'local_workflow_missing' })
+  ok(!calls.some(call => call.href.endsWith('/prompt')), '显式名称不存在时不能改跑其他工作流')
   editing = true; calls = []
   const edited = await service('generate', { input: { prompt: 'edit', sourcePaths: ['normal.png'] }, context: { cwd: project } })
   const editPrompt = JSON.parse(calls.find(call => call.href.endsWith('/prompt')).init.body).prompt
@@ -74,6 +81,10 @@ try {
   cloud = true; calls = []
   await assert.rejects(service('generate', { input: { prompt: 'x', workflow: 'cloud.json' }, context: { cwd: project } }), { code: 'local_workflow_unsupported' }); checks++
   ok(!calls.some(call => call.href.endsWith('/prompt')), 'named cloud workflow cannot bypass approval')
+  failInfo = true; calls = []
+  await assert.rejects(service('generate', { input: { prompt: 'x', workflow: 'cloud.json' }, context: { cwd: project } }), { code: 'local_workflow_unsupported' })
+  ok(!calls.some(call => call.href.endsWith('/prompt')), '节点定义查询失败时不能绕过云端确认')
+  failInfo = false
   let confirmed = 0
   const allowedService = createComfyService({ artifactDir, confirm: async () => { confirmed++; return true } })
   const allowedCloud = await allowedService('generate', { input: { prompt: 'x', workflow: 'cloud.json' }, context: { cwd: project } })

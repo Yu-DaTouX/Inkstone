@@ -46,6 +46,7 @@ export class UiRequests {
   readonly payloads = new Map<string, ExtensionUiRequest>()
   private readonly pendingHostUi = new Map<string, PendingHostUi>()
   private readonly piExpiry = new Map<string, ReturnType<typeof setTimeout>>()
+  private readonly writing = new WeakSet<ExtensionUiRequest>()
 
   requestHostUi(request: {
     method: 'select' | 'input'
@@ -70,7 +71,7 @@ export class UiRequests {
         resolve,
         reject,
         timeout: request.timeout,
-        deadline: request.packageConsentIds ? Date.now() + UI_TIMEOUT_HARD : 0,
+        deadline: Date.now() + UI_TIMEOUT_HARD,
         started: false,
         timer: null,
         hardTimer: setTimeout(() => this.expireHostUi(id), UI_TIMEOUT_HARD)
@@ -104,7 +105,7 @@ export class UiRequests {
   private liveHostUi(id: string): PendingHostUi | undefined {
     const pending = this.pendingHostUi.get(id)
     // 系统休眠或事件循环阻塞后，答复和续时可能先于超时回调到达。
-    if (pending && this.payloads.get(id)?.packageConsentIds && Date.now() >= pending.deadline) {
+    if (pending && Date.now() >= pending.deadline) {
       this.expireHostUi(id)
       return undefined
     }
@@ -275,13 +276,19 @@ export class UiRequests {
       this.pending.delete(res.id)
       hostPending.resolve(res)
     } else {
+      const request = this.payloads.get(res.id)
+      if (!wasPending || !request || this.writing.has(request)) return { ok: false, code: 'not_pending' }
+      this.writing.add(request)
       let written = false
       try {
         written = (await this.host.respondToPi(res)) === true
       } catch {
         written = false
+      } finally {
+        this.writing.delete(request)
       }
-      if (!written) return { ok: false, code: wasPending ? 'pi_down' : 'not_pending' }
+      if (this.payloads.get(res.id) !== request) return { ok: false, code: 'not_pending' }
+      if (!written) return { ok: false, code: 'pi_down' }
       if (res.id) { this.pending.delete(res.id); this.clearPiExpiry(res.id) }
     }
     if (res.id) this.payloads.delete(res.id)
@@ -291,10 +298,10 @@ export class UiRequests {
 
   cancelPending(): void {
     for (const id of [...this.pending]) this.deliverUi({ id, cancelled: true }, 'desktop')
-    this.pending.clear()
+    // 原生写入可能晚于下一会话的同号问题；在旧会话内完成撤卡。
+    this.discardPending()
     this.payloads.clear()
     this.seen.clear()
-    for (const id of [...this.piExpiry.keys()]) this.clearPiExpiry(id)
   }
 
   rejectPendingHostUi(reason: string): void {

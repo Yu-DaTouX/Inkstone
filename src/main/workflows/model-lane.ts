@@ -346,8 +346,11 @@ export class WorkflowModelLane {
       if (this.opts.signal.aborted) return { ready: false, reason: pick('已停止', 'Stopped') }
       if (!decision) return { ready: false, reason: pick('查不到这个模型的额度信息，没有排队等待', 'no quota information for this model, so it did not wait') }
       if (decision.ready) return { ready: true }
-      const remaining = decision.resetAt === undefined ? Number.POSITIVE_INFINITY : decision.resetAt - this.opts.now()
-      if (remaining > MODEL_QUOTA_WAIT_LIMIT_MS) return { ready: false, reason: pick(`额度${resetText(decision.resetAt)}，超过 30 分钟，没有排队等待；额度恢复或换号后用 yan workflow resume 续跑，或给 model() 换模型`, `quota: ${resetText(decision.resetAt)}, more than 30 minutes away, so it did not wait; resume with yan workflow resume after the quota resets or after switching accounts, or give model() another model`) }
+      const reset = decision.resetAt
+      if (reset === undefined || reset - this.opts.now() > MODEL_QUOTA_WAIT_LIMIT_MS) {
+        const detail = resetText(reset) + (reset === undefined ? '' : pick('，超过 30 分钟', ', more than 30 minutes away'))
+        return { ready: false, reason: pick(`额度${detail}，没有排队等待；额度恢复或换号后用 yan workflow resume 续跑，或给 model() 换模型`, `quota: ${detail}, so it did not wait; resume with yan workflow resume after the quota resets or after switching accounts, or give model() another model`) }
+      }
       const until = Math.max(this.opts.now() + 10, decision.nextCheckAt)
       this.holds.set(model, Math.max(this.holds.get(model) ?? 0, until))
       this.waiting += 1

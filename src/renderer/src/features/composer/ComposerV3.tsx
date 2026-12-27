@@ -314,7 +314,7 @@ export function ComposerV3(): JSX.Element {
     setValue(text)
     placeCursor(text.length)
   })
-  const editing = queueEditor.edit
+  const { edit: editing, draftText: ordinaryDraft } = queueEditor
   const setSessionDraft = useStore((s) => s.setSessionDraft)
   const [hydratedDraftKey, setHydratedDraftKey] = useState<string | null>(null)
   const hydratedConversation = useRef<string | null>(null)
@@ -337,6 +337,18 @@ export function ComposerV3(): JSX.Element {
     }
   }, [conversationKey, draftKey])
   const draftReady = !!draftKey && hydratedDraftKey === draftKey && hydratedConversation.current === conversationKey
+  // 组字期间只合并到持久化草稿；等上屏后再写编辑器，避免回放组字前的全文快照。
+  const [deferredBlocks, setDeferredBlocks] = useState<Array<{ key: typeof draftKey; apply: (text: string) => string }>>([])
+  const draftText = deferredBlocks.reduce((text, block) => block.key === draftKey ? block.apply(text) : text, value)
+  const insertBlock = useCallback((apply: (text: string) => string): void => {
+    if (composing) setDeferredBlocks((blocks) => [...blocks, { key: draftKey, apply }])
+    else setValue(apply)
+  }, [composing, draftKey])
+  useEffect(() => {
+    if (!deferredBlocks.length || (composing && deferredBlocks.every((block) => block.key === draftKey))) return
+    setDeferredBlocks([])
+    if (deferredBlocks.some((block) => block.key === draftKey)) setValue(draftText)
+  }, [composing, deferredBlocks, draftKey, draftText])
   const pendingDraft = useRef<{ key: string; text: string; attachments: typeof storeAttachments } | null>(null)
   const flushDraft = useCallback((): void => {
     const pending = pendingDraft.current
@@ -345,10 +357,10 @@ export function ComposerV3(): JSX.Element {
   }, [])
   useEffect(() => {
     if (!draftReady || editing) return undefined
-    pendingDraft.current = { key: draftKey, text: value, attachments: storeAttachments }
+    pendingDraft.current = { key: draftKey, text: draftText, attachments: storeAttachments }
     const timer = setTimeout(flushDraft, 250)
     return () => clearTimeout(timer)
-  }, [draftReady, draftKey, value, storeAttachments, flushDraft, editing])
+  }, [draftReady, draftKey, draftText, storeAttachments, flushDraft, editing])
   useEffect(() => {
     window.addEventListener('pagehide', flushDraft)
     return () => {
@@ -361,33 +373,43 @@ export function ComposerV3(): JSX.Element {
       skipSessionDraft.current = false
       return
     }
-    if (draftReady && !editing) setSessionDraft(value, draftKey)
-  }, [draftReady, draftKey, setSessionDraft, value, editing])
+    if (draftReady && !editing) setSessionDraft(draftText, draftKey)
+  }, [draftReady, draftKey, setSessionDraft, draftText, editing])
 
   useEffect(() => {
     const pending = useStore.getState().composerInsert
     if (pending === null) return
     useStore.getState().clearComposerInsert()
-    setValue((draft) => appendBlock(draft, pending))
+    insertBlock((draft) => appendBlock(draft, pending))
     armStrayEnter()
     requestAnimationFrame(() => editorRef.current?.focus({ preventScroll: true }))
-  }, [composerInsert, armStrayEnter])
+  }, [composerInsert, armStrayEnter, insertBlock])
 
   useEffect(() => {
-    if (editorInject === null) return
+    if (editorInject === null || editorInject !== useStore.getState().editorInject) return
     useStore.getState().consumeEditorInject()
-    setValue((draft) => (editorInject.mode === 'append' ? appendBlock(draft, editorInject.text) : editorInject.text))
+    insertBlock((draft) => (editorInject.mode === 'append' ? appendBlock(draft, editorInject.text) : editorInject.text))
     armStrayEnter()
     requestAnimationFrame(() => editorRef.current?.focus({ preventScroll: true }))
-  }, [editorInject, armStrayEnter])
+  }, [editorInject, armStrayEnter, insertBlock])
 
   useEffect(() => {
-    if (queueRestore === null) return
+    if (queueRestore === null || queueRestore !== useStore.getState().queueRestore || (editing && editing.key !== draftKey)) return
     useStore.getState().consumeQueueRestore()
-    setValue((draft) => prependBlock(draft, queueRestore))
+    if (editing) {
+      const text = prependBlock(ordinaryDraft.current, queueRestore)
+      ordinaryDraft.current = text
+      if (draftKey) {
+        setSessionDraft(text, draftKey)
+        pendingDraft.current = { key: draftKey, text, attachments: editing.attachments }
+        flushDraft()
+      }
+      return
+    }
+    insertBlock((draft) => prependBlock(draft, queueRestore))
     armStrayEnter()
     requestAnimationFrame(() => editorRef.current?.focus({ preventScroll: true }))
-  }, [queueRestore, armStrayEnter])
+  }, [queueRestore, armStrayEnter, editing, draftKey, ordinaryDraft, setSessionDraft, flushDraft, insertBlock])
 
   const placeCursor = useCallback((position: number): void => {
     setCursor(position)

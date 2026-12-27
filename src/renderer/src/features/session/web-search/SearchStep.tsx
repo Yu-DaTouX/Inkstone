@@ -137,7 +137,7 @@ export function SearchStepView({ call, step, children, glow = true }: { call: UI
   const blocked = !!page && isBlockedPage(page)
   const label = settled ? (fetching ? (blocked ? tt('fetchBlocked') : tt('fetched')) : tt('searched')) : fetching ? tt('fetching') : tt('searching')
   const name = fetching ? pageName(page, step.command.url) : ''
-  const targets = fetching ? [blocked ? `${tt('fetchBlocked')} · ${domainOf(step.command.url) || name}` : name] : step.command.queries
+  const targets = fetching ? [blocked ? `${tt('fetchBlocked')} · ${domainOf(step.command.url) || name}` : name || label] : step.command.queries
   const missingSources = settled && !fetching && (call.serverSide ? sources.length === 0 : !fromDetails && state.status !== 'ready') ? tt('sourcesUnavailable') : undefined
   const count = settled && !fetching && !call.serverSide && !missingSources ? sources.length : null
   const summary = [label, fetching ? name : `“${searchStepLabel(step.command)}”`, count !== null ? `· ${tt('results', { n: count })}` : '', missingSources ? `· ${missingSources}` : '', fetching && name !== step.command.url ? step.command.url : ''].filter(Boolean).join(' ')
@@ -212,7 +212,7 @@ export function WebGroupView({ calls, glow = true, renderFallback }: { calls: re
   const missingSources = !loading && !sources.length && queries.some(({ call }) => call.serverSide) ? tt('sourcesUnavailable') : undefined
   const count = searched && !loading && queries.every(({ call, step }) => !call.serverSide && (step.sources !== undefined || !!step.operationId)) ? sources.length : null
   const label = [searched ? tt('groupSearched', { n: searched }) : '', fetched ? tt('groupFetched', { n: fetched }) : '', count !== null ? tt('results', { n: count }) : '', missingSources].filter(Boolean).join(' · ')
-  const targets = [...new Set(entries.flatMap(({ running: active, step }) => step.command.action === 'fetch' ? [pageName(active ? undefined : stepSources(step)[0], step.command.url)] : step.command.queries))]
+  const targets = [...new Set(entries.flatMap(({ running: active, step }) => step.command.action === 'fetch' ? [pageName(active ? undefined : stepSources(step)[0], step.command.url) || tt(active ? 'fetching' : 'fetched')] : step.command.queries))]
   const first = groups[0]
   const keys = first?.steps[0] ? searchExpansionKeys(first.call.id, first.steps[0]) : { stable: `web:${first?.call.id ?? ''}`, tagged: `web:${first?.call.id ?? ''}` }
   const [stableOpen, setStableOpen] = useToolExpansion(keys.stable)

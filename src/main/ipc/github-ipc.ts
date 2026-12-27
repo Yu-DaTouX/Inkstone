@@ -107,7 +107,7 @@ export function registerGithubIpc(ipc: IpcRegistrar, deps: GithubIpcDeps): void 
 
   handle('yan:github:createProject', async (name: unknown, parentDir?: unknown): Promise<GithubCreateProjectResult> => {
     try {
-      return await createLocalProject(name, await cloneParent(parentDir), { addProject })
+      return await createLocalProject(name, await cloneParent(parentDir), { addProject, trusted: async (cwd) => (await trustStatus(cwd)).trusted })
     } catch (error) {
       return { ok: false, error: message(error) }
     }

@@ -115,6 +115,11 @@ console.log('\n--- 活动分支（buildActiveBranch / serializeSessionBranch）-
 console.log('\n--- JSONL 导出（exportSessionJsonl）---')
 {
   const outBranch = join(work, 'out-branch.jsonl')
+  const tooLarge = await io.exportSessionJsonl({ sourcePath: sessionPath, outputPath: outBranch, maxBytes: 1 })
+  eq(tooLarge.code, 'too_large', '导出先检查源文件大小')
+  for (const failure of [tooLarge, io.parseSessionJsonl(''), io.parseSessionJsonl('{'), io.parseSessionJsonl('{}')]) {
+    ok(!failure.ok && failure.error && !/导入|import/i.test(failure.error), '共享读取错误不误指为导入：' + failure.code)
+  }
   const r1 = await io.exportSessionJsonl({ sourcePath: sessionPath, outputPath: outBranch })
   ok(r1.ok && r1.scope === 'branch' && r1.entryCount === 3, '默认导出活动分支（3 条）')
   const outLines = readFileSync(outBranch, 'utf8').trimEnd().split('\n').map((l) => JSON.parse(l))
@@ -205,6 +210,14 @@ console.log('\n--- gh / 分享探测与执行 ---')
   process.env.PI_SHARE_VIEWER_URL = 'https://example.test/s/'
   const htmlPath = join(work, 'share.html')
   writeFileSync(htmlPath, '<html></html>', 'utf8')
+  for (const [flags, code] of [[{ timedOut: true }, 'timeout'], [{ aborted: true }, 'aborted'], [{ errorCode: 'EACCES' }, 'unavailable']]) {
+    const before = calls.length
+    pushResult({ code: null, stdout: '', stderr: '', timedOut: false, aborted: false, error: 'fixture', ...flags })
+    const failure = await io.shareViaGist({ htmlPath })
+    eq(failure.code, code, 'gh 状态探测错误分类：' + code)
+    ok(!/未安装|未登录|not installed|not signed in/.test(failure.error), '非 ENOENT 启动错误不误导安装或登录')
+    eq(calls.length, before + 1, '探测失败不上传')
+  }
   queue = []
   pushResult({ code: 0, stdout: 'ok', stderr: '', timedOut: false, aborted: false })
   pushResult({ code: 0, stdout: 'https://gist.github.com/u/abc123\n', stderr: '', timedOut: false, aborted: false })

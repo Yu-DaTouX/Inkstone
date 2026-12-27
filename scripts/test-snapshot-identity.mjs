@@ -134,6 +134,24 @@ export async function runSnapshotIdentityTests(ok) {
     context.runners = registry
     registryRef = registry
     const first = await registry.select({ cwd: 'C:/fixture', sessionFile: 'C:/fixture/A.jsonl' })
+    if (opts.duringSwitch) {
+      const agent = registry.agentOf(first.id)
+      const original = agent.switchSession.bind(agent)
+      const entered = Promise.withResolvers()
+      agent.switchSession = async file => {
+        entered.resolve()
+        await gate
+        return original(file)
+      }
+      agent.flushLiveOutput = noop
+      const changing = registry.select({ cwd: 'C:/fixture', sessionFile: 'C:/fixture/B.jsonl' })
+      await entered.promise
+      ok(registry.isSwitching(first.id), '前置：切 B 的请求在途')
+      await context.testPushRunnerSnapshot(first.id, { resync: true })
+      release()
+      ok((await changing).ok, '切换仍能完成')
+      return { frames }
+    }
     const pending = context.testPushRunnerSnapshot(first.id, opts.chainHistory ? { chainHistory: true } : {})
     await begun
     if (opts.switchDuring) await opts.switchDuring(registry)
@@ -142,6 +160,10 @@ export async function runSnapshotIdentityTests(ok) {
     return { frames, registry, firstId: first.id }
   }
 
+  {
+    const { frames } = await runCase({ duringSwitch: true, noReadDelay: true })
+    ok(!frames.some(f => ['state', 'sync', 'sync-delta'].includes(f.ch)), '切换中手动重同步不以新代次发送旧会话')
+  }
   {
     const { frames, registry, firstId } = await runCase({
       switchDuring: (reg) => reg.select({ cwd: 'C:/fixture', sessionFile: 'C:/fixture/B.jsonl' })

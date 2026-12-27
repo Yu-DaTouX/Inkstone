@@ -126,7 +126,7 @@ if (badBrace) {
   console.log(`✗ 有 ${badBrace} 个文件的花括号不平衡 —— 那里之后的所有规则都会**静默失效**`)
 }
 if (badFr) {
-  console.log(`✗ 发现 ${badFr} 处裸 1fr —— 换成 minmax(0, 1fr)（原因见 DESIGN.md §8）`)
+  console.log(`✗ 发现 ${badFr} 处裸 1fr —— 换成 minmax(0, 1fr)，避免内容撑宽网格`)
 }
 if (badTail) {
   console.log(`✗ 有 ${badTail} 个文件末尾有残留文本`)

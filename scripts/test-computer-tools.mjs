@@ -128,6 +128,18 @@ try {
 
   const serversFile = join(root, 'mcp-servers.json')
   process.env.YAN_MCP_SERVERS_FILE = serversFile
+  for (const [config, projectId, expected] of [
+    [{ enabled: true, projectEnabled: { p1: false } }, 'p1', false],
+    [{ enabled: false, projectEnabled: { p1: true } }, 'p1', true],
+    [{ enabled: false, projectEnabled: { p1: true } }, 'p2', false],
+    [{ projectScope: 'p1' }, 'p2', false],
+    [{ projectScope: 'p1' }, undefined, false],
+    [{ projectScope: 'p1', enabled: false, projectEnabled: { p1: true } }, 'p1', false],
+    [{ projectScope: 'p1' }, 'p1', true]
+  ]) {
+    await writeFile(serversFile, JSON.stringify([{ id: 'windows-mcp', ...config }]))
+    assert.equal(computer.computerUseEnabled({ YAN_MCP_SERVERS_FILE: serversFile, YAN_PROJECT_ID: projectId }), expected, '电脑工具注册应与当前项目开关一致')
+  }
   await writeFile(serversFile, JSON.stringify({ servers: [{ id: 'windows-mcp', enabled: false }] }))
   assert.equal(computer.computerUseEnabled(), false, '停用的条目不算启用')
   await writeFile(serversFile, JSON.stringify([{ id: 'windows-mcp' }]))

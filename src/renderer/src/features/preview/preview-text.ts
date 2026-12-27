@@ -148,6 +148,7 @@ const [ZH, EN] = defineLabels({
   csvShowingRows: ['只显示前 {rows} 行。{cells}切换到源码查看全部。', 'Showing the first {rows} rows.{cells} Switch to the source to see more.'],
   csvShowingColumns: ['只显示前 {cols} 列。{cells}切换到源码查看全部。', 'Showing the first {cols} columns.{cells} Switch to the source to see more.'],
   csvShowingBoth: ['只显示前 {rows} 行、前 {cols} 列。{cells}切换到源码查看全部。', 'Showing the first {rows} rows and {cols} columns.{cells} Switch to the source to see more.'],
+  csvUnclosedQuote: ['末条记录的引号未闭合，已跳过。', ' Skipped the last record because of an unclosed quote.'],
   csvLongCells: ['过长的单元格已截短。', ' Long cells are shortened.'],
   csvMissingEnd: ['预览可能缺少文件结尾。', 'This preview may be missing its end.'],
   revealInTree: ['在文件树中显示', 'Reveal in file tree'],

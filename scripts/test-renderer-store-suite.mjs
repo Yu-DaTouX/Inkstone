@@ -36,6 +36,79 @@ await runSuite(import.meta.url, async (ok) => {
   }
 
   try {
+    for (const mode of ['complete', 'lost', 'replaced', 'append', 'file']) {
+      resetBoot()
+      const runtime = { runId: 'r1', sessionId: 'A', generation: 1 }
+      const target = runner('r1', 'A', 1)
+      const base = { id: 'one', role: 'user', text: 'first' }
+      const tail = { id: 'two', role: 'assistant', text: 'last' }
+      useStore.setState({ session: session('A'), activeRunnerId: 'r1', runners: [target] })
+      const state = deferred()
+      let reads = 0
+      window.yan = fakeApi({ getState: () => state.promise, getMessages: async () => {
+        reads++
+        return mode === 'replaced' ? [tail] : [base]
+      } })
+      const starting = get().bootstrap()
+      if (mode === 'file') useStore.setState({ session: { ...session('A'), sessionFile: 'copy' } })
+      if (mode !== 'lost') get().applyPush({ ch: 'sync', runtime, payload: [base] })
+      if (mode === 'replaced') useStore.setState({ runners: [{ ...target, generation: 2 }] })
+      if (mode === 'append') get().applyPush({ ch: 'msg-add', runtime, payload: tail })
+      if (mode === 'file') useStore.setState({ session: session('A') })
+      state.resolve(session('A'))
+      await starting
+      assert.equal(reads, Number(mode === 'lost' || mode === 'replaced' || mode === 'file'), '启动仅在缺少同代全量时拉历史：' + mode)
+      assert.deepEqual(get().messages.map(m => m.id), mode === 'replaced' ? ['two'] : mode === 'append' ? ['one', 'two'] : ['one'])
+    }
+    for (const mode of ['generation', 'full', 'duplicate']) {
+      resetBoot()
+      const runtime = { runId: 'r1', sessionId: 'A', generation: 1 }
+      const target = runner('r1', 'A', 1)
+      const current = { id: 'fresh', role: 'assistant', text: 'live' }
+      useStore.setState({ session: session('A'), activeRunnerId: 'r1', runners: [target] })
+      const wait = deferred()
+      let reads = 0
+      window.yan = fakeApi({ getMessages: () => { reads++; return wait.promise } })
+      const gap = { ch: 'sync-delta', runtime, payload: { anchorId: 'missing', anchorIndex: 1, anchorSignature: 'x', messages: [] } }
+      get().applyPush(gap)
+      assert.equal(reads, 1)
+      if (mode === 'generation') useStore.setState({ runners: [{ ...target, generation: 2 }], messages: [current] })
+      if (mode === 'full') get().applyPush({ ch: 'sync', runtime, payload: [current] })
+      if (mode === 'duplicate') get().applyPush({ ...gap, payload: { ...gap.payload } })
+      wait.resolve([{ id: 'old', role: 'user', text: 'old' }])
+      await sleep(0)
+      assert.equal(reads, 1, '同一缺口只读一次')
+      assert.deepEqual(get().messages.map(m => m.id), [mode === 'duplicate' ? 'old' : 'fresh'], '过期回退不得覆盖更新：' + mode)
+    }
+    const settledBoot = []
+    for (const mode of ['missing', 'late', 'navigation']) {
+      resetBoot()
+      const runtime = { runId: 'r1', sessionId: 'A', generation: 1 }
+      useStore.setState({ session: session('A'), activeRunnerId: 'r1', runners: [runner('r1', 'A', 1)] })
+      const state = deferred(), entered = deferred(), release = deferred()
+      const first = { id: 'one', role: 'user', text: 'first' }
+      const latest = { id: 'two', role: 'assistant', text: 'live' }
+      window.yan = fakeApi({ getState: () => state.promise, getMessages: async () => {
+        entered.resolve()
+        return release.promise
+      } })
+      const boot = get().bootstrap()
+      if (mode === 'missing') {
+        get().applyPush({ ch: 'sync', runtime, payload: [first] })
+        get().applyPush({ ch: 'msg-update', runtime, payload: { id: 'two', patch: { text: 'live' } } })
+        get().applyPush({ ch: 'state', runtime, payload: session('A') })
+      }
+      state.resolve(session('A'))
+      if (mode !== 'missing') {
+        await entered.promise
+        if (mode === 'late') get().applyPush({ ch: 'sync', runtime, payload: [first, latest] })
+        else useStore.setState({ session: session('B'), activeRunnerId: 'r2', runners: [runner('r2', 'B', 2)], messages: [latest] })
+      }
+      release.resolve(mode === 'missing' ? [first, latest] : [first])
+      await boot
+      settledBoot.push([mode, get().messages.at(-1)?.text, get().session.sessionId])
+    }
+    assert.deepEqual(settledBoot, [['missing', 'live', 'A'], ['late', 'live', 'A'], ['navigation', 'live', 'B']])
     // 1. bootstrap-guard
     {
       resetBoot()
@@ -105,6 +178,15 @@ await runSuite(import.meta.url, async (ok) => {
     // 2. renderer-async-ownership
     const viewDraft = (id) => useStore.setState({ session: session(id), peekedPath: null, peekedSessionId: null, attachments: [], runners: [], activeRunnerId: null })
     const file = { id: 'f', name: 'note', kind: 'file', path: 'C:/fixture/note', data: '', preview: '', size: 1, mimeType: 'text/plain' }
+    {
+      useStore.setState(initial, true); viewDraft('A')
+      get().addAttachments([file])
+      const paths = Array.from({ length: 21 }, (_, i) => 'C:/fixture/' + i)
+      window.yan = { describeFiles: async values => values.map(path => ({ ...file, path, ok: true })) }
+      await get().addFileRefPaths([file.path, ...paths])
+      ok(get().attachments.length === 20 && get().attachments[0].id === file.id, '已有附件占用容量且保留在前')
+      ok(get().notices.some(item => /\b20\b/.test(item.text) && /\b2\b/.test(item.text)), '提示附件上限和未附加的去重数量')
+    }
     {
       useStore.setState(initial, true); viewDraft('A')
       const wait = deferred()

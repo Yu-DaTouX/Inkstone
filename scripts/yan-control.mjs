@@ -2,13 +2,15 @@
 import { createServer } from 'node:http'
 import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { createRequire } from 'node:module'
 import { mkdir, readFile, unlink } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
-const electron = join(root, 'node_modules', 'electron', 'dist', 'electron.exe')
+const require = createRequire(import.meta.url)
 const CONTROL_ARG_PREFIX = '--yan-control='
 const CONTROL_DIR = join(tmpdir(), 'yan-control')
 const CONTROL_ACTIONS = new Set(['status', 'focus', 'click', 'type', 'key', 'send'])
@@ -56,12 +58,13 @@ async function invoke(action, payload = {}) {
   const command = { requestId, action, ...payload }
   const env = { ...process.env }
   delete env.ELECTRON_RUN_AS_NODE
-  const child = spawn(electron, ['.', encodeControlCommand(command)], {
+  const child = spawn(require('electron'), ['.', encodeControlCommand(command)], {
     cwd: root,
     env,
     stdio: 'ignore',
     windowsHide: true
   })
+  await once(child, 'spawn')
   child.unref()
   return waitForResponse(requestId)
 }
@@ -227,7 +230,14 @@ const command = process.argv[2]
 if (command === '--server') {
   await runServer()
 } else if (command) {
-  const { payload } = parseCommand({ action: command, ...Object.fromEntries(process.argv.slice(3).map((arg) => arg.split('='))) })
+  const args = Object.fromEntries(process.argv.slice(3).map((arg) => {
+    const split = arg.indexOf('=')
+    if (split < 1) throw new Error('参数格式应为 key=value')
+    const key = arg.slice(0, split)
+    const value = arg.slice(split + 1)
+    return [key, command === 'click' && (key === 'x' || key === 'y') && value.trim() ? Number(value) : value]
+  }))
+  const { payload } = parseCommand({ ...args, action: command })
   console.log(JSON.stringify(await invoke(command, payload), null, 2))
 } else {
   console.error('用法：node scripts/yan-control.mjs --server | status | focus | key')

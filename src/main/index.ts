@@ -264,7 +264,7 @@ const resyncActiveView = createViewResync({
   registry: () => runners && {
     activeRunnerId: runners.activeRunnerId,
     runtimeOf: (id) => runners?.runtimeOf(id),
-    hasAgent: (id) => !!runners?.agentOf(id)
+    hasAgent: (id) => !!runners?.agentOf(id) && !runners.isSwitching(id)
   },
   pushSnapshot: (id) => pushRunnerSnapshot(id, { resync: true }),
   log: (text) => logMainEvent('视图重同步', text)
@@ -725,7 +725,10 @@ function askBrowserSiteApproval(origin: string, url: string): Promise<boolean> {
       clearTimeout(timer)
       resolve(allowed)
     }
-    const timer = setTimeout(() => settle(false), 120_000)
+    const timer = setTimeout(() => {
+      settle(false)
+      push({ ch: 'browser-site-ask', payload: { id, expired: true } })
+    }, 120_000)
     browserSiteAsks.set(id, settle)
     push({ ch: 'browser-site-ask', payload: { id, origin, url } })
   })
@@ -1211,6 +1214,7 @@ async function syncKeepAwake(working: boolean): Promise<void> {
 }
 
 async function pushRunnerSnapshot(id: string, opts: { chainHistory?: boolean; resync?: boolean } = {}): Promise<void> {
+  if (runners?.isSwitching(id)) return
   const ag = runners?.agentOf(id)
   if (!ag) return
   const expected = runners?.runtimeOf(id)
@@ -3570,6 +3574,7 @@ app.whenReady().then(async () => {
       dir: YAN_DIR,
       load: async () => (await getSettings()).subscriptionSchedule,
       signedIn: subscriptionSignedIn,
+      activeAccount: activeAccountKey,
       windows: subscriptionWindows,
       notify: async (provider, account) => {
         if (!Notification.isSupported()) return

@@ -1,4 +1,5 @@
 import { pick } from '../shared/ui-lang'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { execFile, spawn } from 'node:child_process'
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -201,6 +202,7 @@ export function validatePackageSource(source: string): string | null {
   if (s.startsWith('-')) return pick('来源不能以 - 开头（那会被当成命令行选项）', 'Source cannot start with - (it would be read as a CLI option)')
   if (/\s/.test(s)) return pick('来源里不能有空格', 'Source cannot contain spaces')
   const ok =
+    (process.platform !== 'win32' && /^\/[^/\\]/.test(s)) ||
     /^npm:[^\s]+$/.test(s) ||
     /^git:[^\s]+$/.test(s) ||
     /^https?:\/\/[^\s]+$/.test(s) ||
@@ -242,8 +244,14 @@ export interface PackageContext {
   agentDir?: () => string
 }
 
+// 安装、内容审查、试跑和回滚必须沿用同一次请求的权限与 pi 目录。
+const packageAction = new AsyncLocalStorage<PackageContext>()
+function actionContext(): PackageContext {
+  return packageAction.getStore() ?? ctx
+}
+
 function agentDirNow(): string {
-  return ctx.agentDir?.() ?? PI_AGENT_DIR
+  return actionContext().agentDir?.() ?? PI_AGENT_DIR
 }
 
 let ctx: PackageContext = {}
@@ -256,7 +264,7 @@ function runPi(
   cwd: string,
   envOverrides: Record<string, string | undefined> = {}
 ): Promise<{ ok: boolean; output: string }> {
-  const bin = ctx.bin?.() ?? null
+  const bin = actionContext().bin?.() ?? null
   if (!bin) {
     return Promise.resolve({ ok: false, output: pick('找不到 pi 的可执行入口（resolvePi 没解析出来）', 'Cannot find the pi executable (resolvePi failed)') })
   }
@@ -396,7 +404,12 @@ function scriptPolicyEnv(request: PackageActionRequest): Record<string, string |
   return { npm_config_ignore_scripts: request.allowLifecycleScripts === true ? 'false' : 'true' }
 }
 
-export async function runPackageAction(request: PackageActionRequest): Promise<PackageActionResult> {
+export function runPackageAction(request: PackageActionRequest, context: PackageContext = ctx): Promise<PackageActionResult> {
+  return packageAction.run(context, runAction, request)
+}
+
+async function runAction(request: PackageActionRequest): Promise<PackageActionResult> {
+  const ctx = actionContext()
   const cwd = String(request.cwd ?? '')
   const source = String(request.source ?? '').trim()
   const invalid = validatePackageSource(source)
@@ -533,6 +546,7 @@ async function verifyInstalled(input: {
   existed: boolean
 }): Promise<PackageActionResult> {
   const { request, source, local, cwd, runCwd, previous } = input
+  const ctx = actionContext()
   const smoke = ctx.smoke!
   const listing = listPackages(cwd)
   const targets = listing.ok ? targetEntries(listing, source, request.kind, local) : []

@@ -180,6 +180,11 @@ await check('脚本：取消信号立即结束，语法错误报 script_error', 
 
 await check('脚本：waitFor 轮询观察直到文本出现，scroll 返回位置，task 管理标签', async () => {
   const fake = fakeBrowser()
+  const observe = fake.browser.observe
+  fake.browser.observe = async options => {
+    const result = await observe(options)
+    return options?.waitText ? result : { ...result, text: '' }
+  }
   setTimeout(() => fake.setText('Hello World!'), 300)
   const out = await runBrowserScript(`
     await page.waitFor({ text: 'Hello World!', timeout: 3000 })

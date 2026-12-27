@@ -1,4 +1,4 @@
-import { type TerminalJob } from '../../../../shared/terminal-jobs'
+import { terminalJobStoppable, type TerminalJob } from '../../../../shared/terminal-jobs'
 
 export type StopChoice = 'together' | 'turn' | 'cancel'
 export type StopFlowResult = 'turn' | 'together' | 'cancelled'
@@ -21,7 +21,7 @@ export interface StopFlowDeps {
 }
 
 export function runningBackgroundJobs(jobs: readonly TerminalJob[]): TerminalJob[] {
-  return jobs.filter((job) => job.state === 'running')
+  return jobs.filter(terminalJobStoppable)
 }
 
 export function commandPreview(command: string, max = STOP_COMMAND_CHARS): string {

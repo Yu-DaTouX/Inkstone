@@ -160,19 +160,22 @@ function buildBatchModelPrompt(texts: readonly string[], target: Exclude<Transla
 
 export function parseBatchModelOutput(raw: string, count: number, marker: string): string[] | null {
   const out: string[] = []
+  const prefix = `${marker}_`
+  let cursor = 0
   for (let i = 0; i < count; i += 1) {
-    const open = `<${marker}_${i}>`
-    const close = `</${marker}_${i}>`
-    const start = raw.indexOf(open)
-    if (start < 0) return null
-    const end = raw.indexOf(close, start + open.length)
-    if (end < 0) return null
-    const body = raw.slice(start + open.length, end).trim()
-    // 标签齐了但里面是空的也算没译出来，交给逐段回退，不能把缺段的译文写进缓存
+    const open = `<${prefix}${i}>`
+    const close = `</${prefix}${i}>`
+    const start = raw.indexOf(open, cursor)
+    if (start < 0 || raw.indexOf(prefix, cursor) !== start + 1) return null
+    const bodyStart = start + open.length
+    const end = raw.indexOf(close, bodyStart)
+    if (end < 0 || raw.indexOf(prefix, bodyStart) !== end + 2) return null
+    const body = raw.slice(bodyStart, end).trim()
     if (!body) return null
     out.push(body)
+    cursor = end + close.length
   }
-  return out
+  return raw.includes(prefix, cursor) ? null : out
 }
 
 async function runPiPromptOnSession(rpc: PiRpc, prompt: string): Promise<string> {
@@ -218,7 +221,9 @@ async function runPiPromptOnSession(rpc: PiRpc, prompt: string): Promise<string>
     const timer = setTimeout(() => finish(new TranslateError(pick('模型翻译超时，请重试', 'The model took too long to translate. Try again.'))), MODEL_TIMEOUT_MS)
     rpc.on('event', onEvent)
     rpc.on('exit', onExit)
-    void rpc.command('prompt', { message: prompt }).catch((error: unknown) => {
+    void rpc.command('prompt', { message: prompt }).then((response) => {
+      if (!response.success) finish(new TranslateError(pick('模型未接受翻译请求，请检查登录或换一个模型', 'The model rejected the translation request. Check its sign-in or pick another model.')))
+    }).catch((error: unknown) => {
       finish(error instanceof Error ? error : new TranslateError(String(error)))
     })
   })

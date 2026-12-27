@@ -1,5 +1,6 @@
 export type GhPrListState = 'open' | 'closed' | 'merged' | 'all'
 
+export const GH_PR_LIST_LIMIT = 500
 export const GH_PR_LIST_STATES: readonly GhPrListState[] = ['open', 'closed', 'merged', 'all']
 
 export function isGhPrListState(value: unknown): value is GhPrListState {
@@ -313,6 +314,7 @@ export interface GithubCloneResult {
 
 export interface GithubCreateProjectResult {
   ok: boolean
+  trusted?: boolean
   cwd?: string
   projectId?: string
   error?: string

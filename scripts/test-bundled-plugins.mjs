@@ -427,6 +427,23 @@ process.send({ type: 'ready' })
       ok(typeof reply.pid === 'number' && existsSync(join(dataDir, 'plugins', 'lazy-idle', 'booted.txt')), 'startup=lazy 插件在首次 invoke 时按需启动')
       await new Promise(resolve => setTimeout(resolve, 1400))
       ok(!alive(reply.pid), '配置 idleTimeoutMs 的插件在空闲超时后自动退出释放内存')
+
+      const prior = await restarted.invoke('lazy-idle', 'status')
+      let releaseScan
+      const scanned = new Promise(resolve => {
+        restarted.trackDescendants = () => new Promise(finish => {
+          releaseScan = () => finish([])
+          resolve()
+        })
+      })
+      await Promise.race([scanned, new Promise(resolve => setTimeout(resolve, 2000))])
+      delete restarted.trackDescendants
+      ok(!!releaseScan, '空闲关闭开始扫描')
+      const request = restarted.invoke('lazy-idle', 'status')
+      await new Promise(resolve => setTimeout(resolve, 100))
+      releaseScan()
+      const next = await request
+      ok(next.pid !== prior.pid && alive(next.pid), '扫描期间的请求由新连接处理，不再发给即将关闭的旧进程')
     } finally {
       await restarted.close()
     }

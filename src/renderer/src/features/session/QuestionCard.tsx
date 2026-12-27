@@ -92,7 +92,7 @@ function PanelBody({ req, fallbackStart, collapsed, setCollapsed, page, onPrev, 
   const t = useT()
   const tt = useSessionText()
   const reqId = req.id
-  const draft = useStore((s) => s.uiDrafts[reqId] ?? '')
+  const draft = useStore((s) => s.uiDrafts[reqId])
   const setUiDraft = useStore((s) => s.setUiDraft)
   const answerUi = useStore((s) => s.answerUi)
   const dismissRequest = useStore((s) => s.dismissRequest)
@@ -202,7 +202,7 @@ function PanelBody({ req, fallbackStart, collapsed, setCollapsed, page, onPrev, 
     || fieldTitle
     || (req.method === 'select' ? t('q.select') : req.method === 'confirm' ? t('q.confirm') : req.method === 'editor' ? t('q.editor') : t('q.input'))
 
-  const text = draft || req.prefill || ''
+  const text = draft ?? req.prefill ?? ''
   const trimmed = text.trim()
   const canSubmit = req.method === 'select' ? trimmed.length > 0 : req.method === 'input' || req.method === 'editor' ? trimmed.length > 0 : false
   const known = INTERACTIVE.has(req.method) || !!req.form?.length

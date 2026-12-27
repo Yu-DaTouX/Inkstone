@@ -21,6 +21,18 @@ try {
     const result = ui.requestHostUi({ method: 'input', title: 'question', message: 'test', timeout: 100 }).catch((error) => error)
     return { id: events.at(-1).payload.id, result }
   }
+  for (const action of ['answer', 'extend', 'start']) {
+    const paused = new UiRequests({ push() {}, respondToPi: () => false })
+    const result = paused.requestHostUi({ method: 'select', purpose: 'approval', message: 'approve?', options: ['Allow', 'Deny'], timeout: 100 }).catch(error => error)
+    const id = paused.pendingUiRequests()[0].id
+    if (action !== 'start') paused.startHostUiTimer(id)
+    mock.timers.setTime(Date.now() + (action === 'start' ? UI_TIMEOUT_HARD : 100))
+    const late = action === 'answer' ? await paused.respondUi({ id, confirmed: true })
+      : action === 'extend' ? paused.extendHostUi(id) : paused.startHostUiTimer(id)
+    assert.equal(late.ok, false, '定时器尚未执行也不能在审批过期后操作：' + action)
+    assert.equal((await result).code, 'question_timeout')
+    assert.equal(paused.pendingUiRequests().length, 0)
+  }
   const first = ask(), second = ask()
   ui.startHostUiTimer(first.id)
   mock.timers.tick(100)

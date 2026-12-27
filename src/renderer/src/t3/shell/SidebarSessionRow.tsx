@@ -73,9 +73,9 @@ export const SidebarSessionRow = memo(function SidebarSessionRow({ view, id, arc
       onArchive={archived ? undefined : () => void sidebarActions.archive(ref)}
       onUnarchive={archived ? () => void sidebarActions.unarchive(ref) : undefined}
       onDelete={() => void sidebarActions.remove(ref)}
-      onSnooze={(until) => {
-        void sidebarActions.snooze(ref, until)
-        onAnnounce(t('sidebar.t3.snooze'))
+      onSnooze={async (until) => {
+        const saved = await sidebarActions.snooze(ref, until).catch(() => false)
+        onAnnounce(t(saved ? 'sidebar.t3.snoozed' : 'state.error.snoozeFailed'))
       }}
       onUnsnooze={snoozedUntil === null ? undefined : () => void sidebarActions.unsnooze(ref)}
       onUnpin={() => void sidebarActions.unpin(ref)}

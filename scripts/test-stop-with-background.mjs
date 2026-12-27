@@ -33,6 +33,12 @@ await runSuite(import.meta.url, async (ok, compile) => {
     }
   }
 
+  const timed = harness([
+    job('live', 'still running', { state: 'timeout' }),
+    job('ended', 'already ended', { state: 'timeout', endedAt: 2000 })
+  ], 'together')
+  ok(await flow.runStopFlow(timed.deps) === 'together', '超时但未结束的命令仍须确认')
+  ok(timed.calls[0][1].ids.join() === 'live' && timed.calls.filter(([op]) => op === 'stopJob').map(([, id]) => id).join() === 'live', '只停止仍存活的超时命令')
   const none = harness([], 'together')
   ok((await flow.runStopFlow(none.deps)) === 'turn' && none.calls.length === 1 && none.calls[0][0] === 'abort', '没有后台命令：只停回合，不弹确认')
   const finished = harness([job('j1', 'a', { state: 'completed' }), job('j2', 'b', { state: 'stopping' }), job('j3', 'c', { state: 'stopped' })], 'together')
@@ -124,6 +130,13 @@ await runSuite(import.meta.url, async (ok, compile) => {
 
     notices.length = 0
     const gapped = new host.BackgroundBashCommands(makeContext(owners), 30)
+    for (const [id, exitCode] of [['bg-aaaa8888', 7], ['bg-aaaa9999', 0], ['bg-abcd1234', 'oops']]) {
+      const watcher = watch(gapped, id)
+      const job = host.listTerminalJobs().find(item => item.kind === 'bash' && item.state === 'running')
+      await gapped.run({ action: 'end', id, exitCode })
+      await watcher
+      ok(tableJob(job.id).exitCode === (typeof exitCode === 'number' ? exitCode : undefined), '后台命令结束保留有效退出码：' + exitCode)
+    }
     const naturalAnswer = await watch(gapped, 'bg-bbbb2222')
     ok(naturalAnswer.summary.stop === false, '没人停止时监视到期返回 stop=false，由扩展续订')
     const naturalJob = host.listTerminalJobs().find((item) => item.kind === 'bash' && item.state === 'running')

@@ -33,15 +33,13 @@ import {
   ageOf,
   normalizePrDetail,
   threadsForPath,
-  parseViewed,
-  serializeViewed,
-  toggleViewed,
   viewedCount,
   type PrChecks,
   type PrDetail,
   type PrState,
   type PrTimelineItem
 } from './pr-model'
+import { useViewedFiles } from './use-viewed-files'
 import { prDetailText } from './pr-detail-text'
 import { prActionText } from './pr-action-text'
 import { addPendingComment, inferCommentSide, mergeVerdict, nextCondensed, parsePending, pendingStorageKey, removePendingComment, type PendingComment } from './pr-actions-model'
@@ -54,7 +52,6 @@ import { prMemoryKey, readPrMemory, writePrMemory } from './pr-detail-memory'
 import './pull-requests.css'
 import './pr-actions.css'
 
-const VIEWED_KEY = 'inkstone.github.pr.viewed'
 const TABS: readonly PrDetailTab[] = ['summary', 'timeline', 'code']
 
 function readStored(key: string): string | null {
@@ -139,10 +136,6 @@ function DetailSkeleton(): ReactElement {
   )
 }
 
-function readViewedRaw(): string | null {
-  return readStored(VIEWED_KEY)
-}
-
 export interface PullRequestDetailProps {
   cwd: string
   number: number
@@ -166,7 +159,7 @@ export function PullRequestDetail({ cwd, number, seedTitle, tab, onTabChange, on
   const [reload, setReload] = useState(0)
   const [diffNote, setDiffNote] = useState<{ kind: 'truncated' | 'error'; message?: string } | null>(remembered.snapshot?.diffNote ?? null)
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
-  const [viewed, setViewed] = useState<string[]>(() => parseViewed(readViewedRaw()))
+  const [viewed, changeViewed] = useViewedFiles()
   const [notice, setNotice] = useState('')
   const diffPatch = useRef(remembered.snapshot?.diffPatch ?? '')
   const rawPr = useRef<{ key: string; pr: GhPrDetailJson; repo: string } | null>(null)
@@ -348,10 +341,6 @@ export function PullRequestDetail({ cwd, number, seedTitle, tab, onTabChange, on
       setDiffLoading(false)
     }
   }, [cwd, number, memoryKey])
-
-  useEffect(() => {
-    writeStored(VIEWED_KEY, serializeViewed(viewed))
-  }, [viewed])
 
   const viewedSet = useMemo(() => new Set(viewed), [viewed])
   const files = detail?.files ?? []
@@ -559,7 +548,7 @@ export function PullRequestDetail({ cwd, number, seedTitle, tab, onTabChange, on
                       actions={
                         <Checkbox
                           isSelected={read}
-                          onChange={(on) => setViewed((prev) => toggleViewed(prev, file.key, on))}
+                          onChange={(on) => changeViewed(file.key, on)}
                           data-testid={`gh-pr-file-read-${file.path}`}
                         >
                           {t('github.pr.detail.read')}

@@ -28,8 +28,6 @@ export interface SidebarThreadHeaderProps {
   onSearchQueryChange: (value: string) => void;
   onSearchKeyDown: (event: ReactKeyboardEvent<HTMLInputElement>) => void;
   isSearching: boolean;
-  searchResultCount: number;
-  activeSearchResultIndex: number;
   onClearSearch: () => void;
 }
 
@@ -48,13 +46,9 @@ export function SidebarThreadHeader({
   onSearchQueryChange,
   onSearchKeyDown,
   isSearching,
-  searchResultCount,
-  activeSearchResultIndex,
   onClearSearch,
 }: SidebarThreadHeaderProps) {
   const t = useT();
-  const resultsVisible = isSearching && searchResultCount > 0;
-  const activeResultExists = resultsVisible && activeSearchResultIndex < searchResultCount;
   const newThreadLabel = newThreadShortcutLabel
     ? t("sidebar.t3.newThreadWithShortcut", { keys: newThreadShortcutLabel })
     : t("sidebar.t3.newThread");
@@ -74,13 +68,6 @@ export function SidebarThreadHeader({
           onKeyDown={onSearchKeyDown}
           placeholder={t("sidebar.t3.search")}
           aria-label={t("sidebar.t3.searchThreads")}
-          role="combobox"
-          aria-autocomplete="list"
-          aria-expanded={resultsVisible}
-          aria-controls={resultsVisible ? "sidebar-thread-search-results" : undefined}
-          aria-activedescendant={
-            activeResultExists ? `sidebar-thread-search-result-${activeSearchResultIndex}` : undefined
-          }
           className="t3-sidebar-search__input"
         />
         {isSearching ? (

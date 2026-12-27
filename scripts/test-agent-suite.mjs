@@ -41,8 +41,73 @@ await runSuite(import.meta.url, async (ok, _compile, { tempDir, withEnv, compile
       return { ctl, pushed, releases }
     }
 
+    {
+      const { ctl } = makeCtl()
+      ctl.refreshState = ctl.refreshStats = ctl.attachLiveEntryIds = async () => {}
+      const image = { type: 'image', mimeType: 'image/png', data: 'aGVsbG8=' }
+      const pending = new Map()
+      ctl.queue.submit = async (_command, text) => { pending.set('q', text); return { success: true } }
+      ctl.queue.editItem = async id => ({ ok: pending.delete(id) })
+      ctl.handleEvent({ type: 'agent_start' })
+      ctl.handleEvent({ type: 'message_start', message: { role: 'user', content: [{ type: 'text', text: '当前请求' }, image] } })
+      assert.ok((await ctl.sendAdmitted('已撤回请求', [image], 'followUp')).ok)
+      assert.ok((await ctl.removeQueued('q')).ok)
+      let retry
+      ctl.continueAfterVisionRejection = async (_scope, text) => { retry = text; return false }
+      ctl.pendingModelError = { text: 'HTTP 400: model does not support image input' }
+      ctl.handleEvent({ type: 'agent_settled' })
+      ok(retry === '当前请求', `拒图重试只能使用已消费的图片消息，实际：${retry}`)
+    }
+
+    {
+      const model = { provider: 'fixture', id: 'vision' }
+      const counts = []
+      const makeSession = sessionId => {
+        const { ctl } = makeCtl()
+        ctl.state = stateData({ sessionId, model })
+        ctl.refreshState = async () => {}
+        ctl.queue.submit = async (_cmd, _text, images) => { counts.push(images?.length ?? 0); return { success: true } }
+        ctl.send = async () => ({ ok: true })
+        return ctl
+      }
+      const first = makeSession('first')
+      const second = makeSession('second')
+      const scope = { sessionId: 'first', rpc: first.rpc, generation: 1, version: first.autoContinue.version, runId: first.turn.runId }
+      assert.ok(await first.continueAfterVisionRejection(scope, '当前请求', model.provider, model.id))
+      const send = ctl => ctl.sendAdmitted('下一条', [{ mimeType: 'image/png', data: 'aGVsbG8=' }])
+      await send(first)
+      await send(second)
+      first.resetSessionScope()
+      first.state = stateData({ sessionId: 'third', model })
+      await send(first)
+      assert.deepEqual(counts, [0, 1, 1], '视觉拒绝记忆仅作用于当前会话，不能串到其他控制器或复用后的新会话')
+    }
+
     // 1. agent-async-owner: hydrate / refreshState / refreshStats / thinking levels / turn-settled / stop
     {
+      const staleHydrates = []
+      for (const phase of ['state', 'reclaim', 'history-file']) {
+        const gate = deferred(), entered = deferred()
+        const pause = async () => { entered.release(); await gate.promise }
+        const target = stateData({ sessionId: phase === 'state' ? 's' : 'new' })
+        const { ctl } = makeCtl({ commands: { get_state: async () => {
+          if (phase === 'state') await pause()
+          return { success: true, data: target }
+        } } })
+        ctl.reclaimSavedQueue = async () => { if (phase === 'reclaim') await pause() }
+        ctl.readHistoryOf = async () => {
+          if (phase === 'history-file') await pause()
+          return { messages: [{ id: 'stale', role: 'user', text: '过期内容' }] }
+        }
+        const result = ctl.hydrate(phase === 'state' ? { sessionId: 's' } : undefined)
+        await entered.promise
+        const next = stateData({ sessionId: phase === 'history-file' ? 'new' : 'other', sessionFile: join(root, 'next.jsonl') })
+        ctl.state = next
+        gate.release()
+        const refreshed = await result
+        if (refreshed.ok || !refreshed.changed || ctl.state !== next || ctl.messages[0]?.text !== '旧内容') staleHydrates.push(phase)
+      }
+      assert.deepEqual(staleHydrates, [], 'hydrate 等待期间会话变化不覆盖')
       const g1 = deferred()
       const { ctl, pushed } = makeCtl({ commands: { get_state: async () => { await g1.promise; return { success: true, data: stateData({ sessionName: '新名字' }) } } } })
       ctl.readHistoryOf = async () => { throw new Error('不应读取历史') }
@@ -80,6 +145,67 @@ await runSuite(import.meta.url, async (ok, _compile, { tempDir, withEnv, compile
       c6.ctl.readHistoryOf = async () => ({ messages: [{ id: 'history:1', role: 'user', text: '新历史', createdAt: 1 }], total: 1, truncated: 0, bytes: 1 })
       const r6 = await c6.ctl.hydrate({ sessionId: 's', sessionFile: file })
       ok(r6.ok && c6.ctl.messages[0]?.text === '新历史' && channels(c6.pushed, 'sync').length + channels(c6.pushed, 'sync-delta').length > 0, 'hydrate 归属不变正常提交与推送')
+    }
+    {
+      const outcomes = []
+      for (const kind of ['input', 'form', 'approve', 'permission']) {
+        const { ctl } = makeCtl()
+        const delayed = deferred()
+        const logged = []
+        ctl.pushQuestionLog = () => logged.push(ctl.state.sessionId)
+        ctl.getPermissionMode = () => delayed.promise
+        const task = kind === 'approve' || kind === 'permission'
+          ? ctl.requestApprovalChoice({ title: 'fixture', options: ['Allow', 'Deny'], placeholder: '', message: 'approve?', timeout: 5000, ...(kind === 'permission' ? { autoAccept: 'Allow' } : {}) })
+          : ctl.runQuestionCommand({ question: 'fixture', ...(kind === 'form' ? { fields: [{ name: 'note', label: 'Note', kind: 'text' }] } : {}) })
+        if (kind !== 'permission') {
+          const req = ctl.pendingUiRequests()[0]
+          assert.ok(req)
+          void ctl.respondUiResult({ id: req.id, value: kind === 'form' ? '{"note":"sample"}' : 'Allow' })
+        }
+        ctl.state = stateData({ sessionId: 'other' })
+        ctl.capabilityOpts.runnerGeneration++
+        delayed.release('open')
+        const result = await task.catch(error => {
+          assert.equal(error.code, 'session_changed')
+          return null
+        })
+        if (kind === 'approve' || kind === 'permission') assert.equal(result?.cancelled, true)
+        outcomes.push([kind, logged, result?.value ?? result?.data?.answer ?? null])
+      }
+      assert.deepEqual(outcomes, ['input', 'form', 'approve', 'permission'].map(kind => [kind, [], null]), '旧问题不得向新会话记日志、交付答案或自动同意')
+    }
+    {
+      const outcomes = []
+      for (const mode of ['list', 'running', 'between', 'thinking']) {
+        const entered = deferred(), resume = deferred()
+        const calls = []
+        const models = ['a', 'b', 'c'].map(id => ({ id, provider: 'fixture', name: id }))
+        const pause = async () => { entered.release(); await resume.promise }
+        const { ctl } = makeCtl({ commands: {
+          get_available_models: async () => {
+            if (mode === 'list' || mode === 'running') await pause()
+            return { success: true, data: { models } }
+          },
+          cycle_model: async () => {
+            calls.push('cycle')
+            if (mode === 'between') await pause()
+            return { success: true, data: { model: models[1] } }
+          },
+          set_model: async () => { calls.push('model'); await pause(); return { success: true } },
+          set_thinking_level: async () => { calls.push('thinking'); return { success: true } }
+        } })
+        ctl.agentRunning = mode === 'running' || mode === 'thinking'
+        ctl.state.model = models[0]
+        ctl.nativeRuntime = { getScopedModels: async () => ({ scopedModels: models.map(m => ({ key: 'fixture/' + m.id, thinkingLevel: 'high' })) }) }
+        ctl.refreshStateWithThinkingLevels = ctl.refreshStats = async () => {}
+        const change = ctl.cycleModelBack()
+        await entered.promise
+        ctl.capabilityOpts.runnerGeneration++
+        if (mode !== 'between') ctl.state = stateData({ sessionId: 'next', model: models[0] })
+        resume.release()
+        outcomes.push([(await change).ok, calls])
+      }
+      assert.deepEqual(outcomes, [[false, []], [false, []], [false, ['cycle']], [false, ['model']]], '切换会话或代次后不继续循环模型或补写思考档')
     }
     {
       for (const mode of ['gen', 'rpc']) {
@@ -201,6 +327,30 @@ await runSuite(import.meta.url, async (ok, _compile, { tempDir, withEnv, compile
       ok(c5.releases.length === 0 && armed(c5.ctl), '尚未运行保留宽限释放'); disarm(c5.ctl)
     }
 
+    {
+      const { ctl } = makeCtl()
+      ctl.refreshState = ctl.refreshStats = ctl.attachLiveEntryIds = async () => {}
+      const entered = deferred(), release = deferred()
+      ctl.readHistoryOf = async () => {
+        entered.release()
+        await release.promise
+        return { messages: [{ id: 'stale', role: 'user', text: '旧历史' }] }
+      }
+      const loading = ctl.hydrate({ sessionId: 's', sessionFile: file })
+      await entered.promise
+      ctl.handleEvent({ type: 'agent_start' })
+      const message = { role: 'assistant', content: [{ type: 'text', text: '实时末条' }], timestamp: Date.now(), stopReason: 'stop' }
+      ctl.handleEvent({ type: 'message_start', message })
+      ctl.handleEvent({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: '实时末条' } })
+      ctl.handleEvent({ type: 'message_end', message })
+      ctl.handleEvent({ type: 'agent_end', willRetry: false })
+      ctl.handleEvent({ type: 'agent_settled' })
+      assert.equal(ctl.messages.at(-1)?.text, '实时末条')
+      release.release()
+      await loading
+      assert.equal(ctl.messages.at(-1)?.text, '实时末条', '回合已结束也不能把读取前的旧历史盖到实时消息上')
+      assert.equal(ctl.hydrateDeferred, null)
+    }
     // 3. agent-hydrate-live (live event deferral + sessionSpeed fastMode env sync)
     {
       const { ctl } = makeCtl()

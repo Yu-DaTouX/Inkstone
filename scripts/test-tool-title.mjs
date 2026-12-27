@@ -39,6 +39,14 @@ async function run() {
     const zh = (key, vars) => m.sessionText('zh-CN', key, vars)
     const en = (key, vars) => m.sessionText('en-US', key, vars)
 
+    for (const [status, denied, label, english] of [
+      ['ok', false, '删除', 'Deleted'], ['running', false, '正在删除', 'Deleting'],
+      ['error', false, '删除失败', 'Failed to delete'], ['error', true, '已拒绝删除', 'Denied']
+    ]) {
+      const deletion = call('acp', { path: 'src/a.ts' }, status, { denied, details: { antigravity: true, kind: 'delete' } })
+      ok(m.toolStepTitle(deletion, zh).label === label && m.toolStepTitle(deletion, en).label === english, 'ACP 删除单步：' + label)
+    }
+
     group('六类常用工具的单步标题：完成 / 进行中 / 失败三种时态，中英各一份')
     {
       const cases = [

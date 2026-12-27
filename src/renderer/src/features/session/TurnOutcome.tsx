@@ -39,7 +39,7 @@ export function DecisionBlock({ question, sourceCwd, sessionId, messageId, answe
   const quick = !answered && !readOnly && !suggestionsOn && !!title && isYesNoQuestion(title)
   const reply = (text: string): void => {
     setSending(true)
-    void useStore.getState().send(text).then((ok) => { if (!ok) setSending(false) }, () => setSending(false))
+    void useStore.getState().send(text, undefined, undefined, undefined, []).then((ok) => { if (!ok) setSending(false) }, () => setSending(false))
   }
   const result = !outcome || outcome.state === 'running' ? '' : outcome.state === 'done' ? outcome.text : tt(OUTCOME_TEXT[outcome.state])
   return (
@@ -84,14 +84,13 @@ function plainTitle(title: string): string {
 
 const NO_PATHS: readonly string[] = []
 
-export function TurnResult({ turn, changes, cwd, readOnly, rewindOwner, text, sourceCwd, arrive = false }: { turn: AssistantTurn; changes: TurnChangeSet | null; cwd?: string; readOnly: boolean; rewindOwner: string | null; text: string; sourceCwd?: string; arrive?: boolean }): JSX.Element {
-  const sessionCwd = useStore((s) => s.session?.cwd)
+export function TurnResult({ turn, changes, cwd, readOnly, rewindOwner, text, arrive = false }: { turn: AssistantTurn; changes: TurnChangeSet | null; cwd?: string; readOnly: boolean; rewindOwner: string | null; text: string; arrive?: boolean }): JSX.Element {
   const changedPaths = useMemo(() => changes?.files.map((file) => file.path) ?? NO_PATHS, [changes])
   const hasTools = turn.tools.length > 0
   const deliverables = useMemo(() => (hasTools ? outcomeFiles(replyFileLinks(text), changedPaths) : []), [hasTools, text, changedPaths])
   return (
     <div className="v3-result" data-testid="v3-turn-result" data-arrive={arrive ? '' : undefined}>
-      <TurnChanges turn={turn} changes={changes} deliverables={deliverables} cwd={cwd} previewCwd={sourceCwd || sessionCwd || undefined} readOnly={readOnly} rewindOwner={rewindOwner} />
+      <TurnChanges turn={turn} changes={changes} deliverables={deliverables} cwd={cwd} previewCwd={cwd} readOnly={readOnly} rewindOwner={rewindOwner} />
     </div>
   )
 }

@@ -25,6 +25,8 @@ const outcome = {}
 const attempt = async (name, run) => {
   try { await run(); outcome[name] = 'allowed' } catch (error) { outcome[name] = error.code === 'EINKSTONE_TEST_REAL_DATA' ? 'blocked' : 'other:' + error.code }
 }
+await attempt('inkstoneData', () => mkdirSync(join(homedir(), '.inkstone', 'yan', 'fixture'), { recursive: true }))
+await attempt('releaseData', () => mkdirSync(join(homedir(), '.inkstone-release', 'fixture'), { recursive: true }))
 await attempt('writeFileSync', () => writeFileSync(target, '{}'))
 await attempt('mkdirSync', () => mkdirSync(join(real, 'yan', 'x'), { recursive: true }))
 await attempt('openSyncWrite', () => openSync(target, 'w'))
@@ -72,7 +74,7 @@ await runSuite(import.meta.url, async (ok) => {
     const run = spawnSync(process.execPath, [script], { env, encoding: 'utf8', timeout: 30_000 })
     ok(run.status === 0, '探针进程正常退出', run.stderr)
     const result = JSON.parse(run.stdout.trim().split(/\r?\n/).pop())
-    const blocked = ['writeFileSync', 'mkdirSync', 'openSyncWrite', 'createWriteStream', 'writeFile', 'appendFile', 'mkdir', 'openAppend', 'renameInto', 'rm', 'fsCallback']
+    const blocked = ['inkstoneData', 'releaseData', 'writeFileSync', 'mkdirSync', 'openSyncWrite', 'createWriteStream', 'writeFile', 'appendFile', 'mkdir', 'openAppend', 'renameInto', 'rm', 'fsCallback']
     for (const name of blocked) ok(result.outcome[name] === 'blocked', `写入真实数据目录被拦：${name}`, result.outcome[name])
     if (process.platform === 'win32') {
       for (const name of ['verbatimPrefix', 'junctionAlias', 'userDataWrite', 'userDataMkdir']) ok(result.outcome[name] === 'blocked', `换写法也拦得住：${name}`, result.outcome[name])

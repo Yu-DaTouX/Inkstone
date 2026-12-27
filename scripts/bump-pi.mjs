@@ -46,9 +46,20 @@ export function resolvePushedCommit(dir, ref, { fetch = true } = {}) {
     const all = '+refs/heads/*:refs/remotes/origin/*'
     git(dir, ['fetch', '--quiet', ...(shallow ? ['--unshallow'] : []), 'origin', all])
   }
+  // 子模块本地分支可能长期停在旧指针，裸分支名优先取刚抓取的远端引用。
+  let target = ref
+  if (!/^(?:origin\/|refs\/|HEAD$|[a-f\d]{40}$)/i.test(ref)) {
+    const remote = `refs/remotes/origin/${ref}`
+    try {
+      git(dir, ['show-ref', '--verify', '--quiet', remote])
+      target = remote
+    } catch {
+      // 短提交号、标签或只有本地的引用仍交给下方的提交解析和远端包含检查。
+    }
+  }
   let sha
   try {
-    sha = git(dir, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`])
+    sha = git(dir, ['rev-parse', '--verify', '--quiet', `${target}^{commit}`])
   } catch {
     throw new Error(`${PI_SUBMODULE} 里找不到 ${ref}`)
   }

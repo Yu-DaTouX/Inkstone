@@ -115,10 +115,10 @@ const ERROR_KEYS: Record<BridgeError, MessageKey> = {
   source: 'artifact.htmlRead',
   generation: 'artifact.htmlRead',
   shape: 'artifact.htmlRead',
-  size: 'artifact.htmlSize',
+  size: 'artifact.htmlBridgeSize',
   limit: 'artifact.htmlBridgeLimit',
   unsupported: 'artifact.htmlBridgeUnsupported',
-  url: 'artifact.htmlOutside'
+  url: 'artifact.htmlBridgeUrl'
 }
 
 function isPreviewRuntimeMessage(data: unknown): boolean {

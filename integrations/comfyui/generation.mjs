@@ -177,7 +177,7 @@ export function comfyCandidates(entries, wanted, kind) {
         const hit = entries.find((entry) => compatibleKind(entry.kind, kind) && (entry.name === named || normalize(entry.name) === normalize(named)));
         if (hit)
             return [hit];
-        if (wanted && entries.some((entry) => entry.name === named || normalize(entry.name) === normalize(named)))
+        if (wanted)
             return [];
     }
     return entries.filter((entry) => entry.kind === kind);
@@ -222,7 +222,7 @@ async function comfyObjectInfo(server, types, cache, signal) {
     return cache;
 }
 async function buildComfyPrompt(server, candidates, named, request, signal, confirmCloudNodes) {
-    const cache = {};
+    const cache = Object.create(null);
     const problems = [];
     for (const candidate of candidates) {
         try {
@@ -230,6 +230,12 @@ async function buildComfyPrompt(server, candidates, named, request, signal, conf
             const workflow = (await waitForImage(fetchComfyWorkflow(server.baseUrl, candidate.name), signal));
             const info = await comfyObjectInfo(server, workflowNodeTypes(workflow), cache, signal);
             const converted = toApiPrompt(workflow, info);
+            // API 格式不依赖定义即可转换，但缺少定义就不能判定节点是否需要云端确认。
+            for (const { class_type } of Object.values(converted)) {
+                const definition = info[class_type];
+                if (!definition?.input || typeof definition.input !== 'object' || Array.isArray(definition.input))
+                    throw new WorkflowError('local_workflow_unsupported', `无法核实节点定义：${class_type}`);
+            }
             if (usesApiNodes(converted, info) && !(named && confirmCloudNodes && await waitForImage(confirmCloudNodes(candidate.name), signal))) {
                 problems.push(`${candidate.name}：用到 ComfyUI 云端 API 节点${named ? '，未获得确认' : ''}`);
                 continue;

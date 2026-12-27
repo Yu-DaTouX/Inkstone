@@ -37,6 +37,7 @@ export interface ShareData {
 
 interface ShareProps {
   data: ShareData
+  placeholder?: ReactNode
   own: ProfileText
   money: (usd: number, compact?: boolean) => string
   range: string
@@ -235,7 +236,7 @@ function useFit(stage: RefObject<HTMLDivElement | null>, art: RefObject<HTMLDivE
   return fit
 }
 
-export function ShareDialog({ data, own, money, range, rangeOptions, rangeLabel, onRange, days, modelLabel, onConnectGithub, onClose }: ShareProps) {
+export function ShareDialog({ data, placeholder, own, money, range, rangeOptions, rangeLabel, onRange, days, modelLabel, onConnectGithub, onClose }: ShareProps) {
   const [look, setLook] = useState<ShareLook>('receipt')
   const [withId, setWithId] = useState(Boolean(data.login))
   // 费用是估算，别人看了容易当成账单，默认不带
@@ -300,7 +301,7 @@ export function ShareDialog({ data, own, money, range, rangeOptions, rangeLabel,
   // 用砚已有的截屏通道截下预览这一块，所见即所得，深浅色跟着主题。
   const capture = async (): Promise<string | null> => {
     const el = art.current
-    if (!el) return null
+    if (!el || placeholder) return null
     const r = el.getBoundingClientRect()
     const res = await window.yan.canvas.capture({ x: r.left, y: r.top, width: r.width, height: r.height })
     if (!res.ok) {
@@ -342,9 +343,9 @@ export function ShareDialog({ data, own, money, range, rangeOptions, rangeLabel,
         <div ref={stage} className="share-stage" data-look={look}>
           <div className="share-fit" style={fit ? { width: fit.width, height: fit.height } : undefined}>
           <div ref={art} className="share-art" data-testid="usage-share-art" style={fit && fit.scale < 1 ? { transform: `scale(${fit.scale})` } : undefined}>
-            {look === 'receipt'
+            {placeholder || (look === 'receipt'
               ? <Receipt data={shown} own={own} money={money} withId={withId} withCost={withCost} withRepo={withRepo} when={when} />
-              : <NameCard data={shown} own={own} money={money} withId={withId} withCost={withCost} accent={accent} />}
+              : <NameCard data={shown} own={own} money={money} withId={withId} withCost={withCost} accent={accent} />)}
           </div>
           </div>
         </div>
@@ -400,8 +401,8 @@ export function ShareDialog({ data, own, money, range, rangeOptions, rangeLabel,
             </div>
           ) : null}
           <div className="share-actions">
-            <Button variant="primary" icon={<Copy />} isDisabled={busy} onPress={() => void copy()}>{own.shareCopy}</Button>
-            <Button variant="secondary" icon={<Download />} isDisabled={busy} onPress={() => void save()}>{own.shareSave}</Button>
+            <Button variant="primary" icon={<Copy />} isDisabled={busy || !!placeholder} onPress={() => void copy()}>{own.shareCopy}</Button>
+            <Button variant="secondary" icon={<Download />} isDisabled={busy || !!placeholder} onPress={() => void save()}>{own.shareSave}</Button>
           </div>
         </div>
       </div>

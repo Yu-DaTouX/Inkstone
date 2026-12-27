@@ -280,6 +280,7 @@ export class TunnelSession {
   private async auth(msg: Record<string, unknown>): Promise<void> {
     if (msg.t !== 'auth') throw new Error('应先认证')
     const result = await this.hooks.authenticate(this.clientKey, typeof msg.name === 'string' ? msg.name : '', typeof msg.pair === 'string' ? msg.pair : undefined, declaredKind(msg.kind))
+    if (this.state !== 'auth') return
     if (!result.ok) {
       let replacedProof: string | undefined
       try {

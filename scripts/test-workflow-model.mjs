@@ -83,7 +83,21 @@ function modelHost(answer = (req) => ({ text: `译:${req.prompt}` })) {
 await runSuite(import.meta.url, async (ok, compile) => {
   const { WorkflowRunner } = await compile('src/main/workflows/runner.ts')
   const { SlotGate } = await compile('src/main/workflows/slots.ts')
-  const { readJournal, readModelJournal } = await compile('src/main/workflows/journal.ts')
+  const { readJournal, readModelJournal, ModelReplay } = await compile('src/main/workflows/journal.ts')
+  {
+    const saved = { kind: 'model', seq: 0, hash: 'A', status: 'done', result: '完成', attempt: 1, at: 1 }
+    const moved = new ModelReplay(readModelJournal([saved, { ...saved, cached: true, seq: 1, attempt: 2, at: 3 }]))
+    ok(moved.take(1, 'A')?.result === '完成' && !moved.take(0, 'A'), '移位命中记录不能凭空增加可用结果')
+    const displaced = new ModelReplay(readModelJournal([saved, { ...saved, hash: 'B', result: '新结果', attempt: 2 }]))
+    ok(displaced.take(0, 'B')?.result === '新结果' && displaced.take(1, 'A')?.result === '完成', '同一序号被新结果占用后，旧结果可按哈希复用')
+    const duplicate = new ModelReplay(readModelJournal([saved, { ...saved, seq: 1 }]))
+    ok(duplicate.take(0, 'A') && duplicate.take(1, 'A') && !duplicate.take(2, 'A'), '真实执行两次的相同请求仍可分别复用')
+    for (const status of ['running', 'failed', 'stopped']) {
+      const interrupted = { kind: 'model', seq: 0, hash: 'B', status, attempt: 2, at: 2 }
+      const replay = new ModelReplay(readModelJournal([saved, interrupted]))
+      ok(!replay.take(0, 'B') && replay.take(1, 'A')?.result === '完成' && !replay.take(2, 'A'), '续跑同序号 ' + status + ' 不覆盖旧结果，也不重复命中')
+    }
+  }
   const { checkWorkflowScript } = await compile('src/main/workflows/script.ts')
   const { normalizeModelCall, modelPromptHash } = await compile('src/main/workflows/model-options.ts')
   const dir = await mkdtemp(join(tmpdir(), 'yan-workflow-model-'))
@@ -239,6 +253,14 @@ await runSuite(import.meta.url, async (ok, compile) => {
       const { outcome } = await start({ model, body: `return await model('q', { retries: 0 })` })
       const result = await outcome
       ok(result.status === 'done' && JSON.parse(result.json) === 'ok' && model.quotaChecks.length >= 2 && model.calls.length === 2, '额度用尽且 30 分钟内重置：排队等额度恢复后再调，不消耗 retries', JSON.stringify({ result, checks: model.quotaChecks.length, calls: model.calls.length }))
+    }
+
+    {
+      const model = modelHost(() => ({ error: 'You have hit your usage limit.' }))
+      model.quotaPlan = () => ({ ready: false, nextCheckAt: Date.now() + 60_000 })
+      const { outcome } = await start({ model, body: `return await model('q')` })
+      const result = await outcome
+      ok(result.status === 'failed' && /查不到重置时间/.test(result.error) && !/30 分钟/.test(result.error) && model.calls.length === 1, '未知重置时间不虚报超过 30 分钟', JSON.stringify(result))
     }
 
     {

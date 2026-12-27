@@ -5,7 +5,7 @@ import { useComposerTraits } from '../../adapters/composer-thinking'
 import { usePermissionAdapter } from '../../adapters/composer-permissions'
 import { useStore } from '../../../state/store'
 import { sessionActionTarget } from '../../../state/slices/runtime'
-import { trackSessionSetting } from '../../../state/session-setting-changes'
+import { sessionSettingKey, trackSessionSetting } from '../../../state/session-setting-changes'
 import { ListBoxItem, Select } from '../../../ui'
 import { activeSpeed, fastModeSupported, sessionSpeed, type SpeedMode } from '../../../../../shared/fast-mode'
 import { cx } from '../../../ui/cx'
@@ -69,7 +69,7 @@ export function ComposerControlsBar(props: {
   const changeAcpMode = async (mode: string) => {
     if (changingAcpMode || mode === acpMode) return
     setChangingAcpMode(true)
-    await trackSessionSetting(useStore.getState().activeRunnerId, (async () => {
+    await trackSessionSetting(sessionSettingKey(useStore.getState()), (async () => {
       try {
         const target = await sessionActionTarget(useStore.getState)
         if (!target) return
@@ -115,7 +115,7 @@ export function ComposerControlsBar(props: {
         void patchSettings({ defaultSessionSpeed: mode }).catch((error) => notify('error', String(error)))
         return
       }
-      void trackSessionSetting(useStore.getState().activeRunnerId, patchSettings({ sessionSpeeds: { [sessionId]: mode } }))
+      void trackSessionSetting(sessionSettingKey(useStore.getState()), patchSettings({ sessionSpeeds: { [sessionId]: mode } }))
         .catch((error) => notify('error', String(error)))
     },
     [notify, patchSettings, sessionId, ultrafastSupported]

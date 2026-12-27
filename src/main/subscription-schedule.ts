@@ -11,13 +11,14 @@ interface ScheduleHost {
   load: () => Promise<SubscriptionSchedule | undefined>
   // account 不传表示跟随当前账号
   signedIn: (provider: Subscription, account?: string) => Promise<boolean>
+  activeAccount: (provider: Subscription) => Promise<string | undefined>
   windows: (provider: Subscription, account?: string) => Promise<QuotaWindow[] | undefined>
   notify: (provider: Subscription, account?: string) => void | Promise<void>
   send: (model: string, signal: AbortSignal, account?: string) => Promise<unknown>
 }
 
 const minute = 60_000
-interface Watch { nextCheck: number; resetAt?: number }
+interface Watch { nextCheck: number; resetAt?: number; owner?: string }
 interface Target { id: string; provider: Subscription; account?: string }
 
 const targetsOf = (provider: Subscription, accounts: string[]): Target[] =>
@@ -82,16 +83,32 @@ export function dailyRequests(host: ScheduleHost) {
         watches.delete(id)
         return
       }
-      const reset = check ? await checkReset(target, watch, now).catch(() => undefined) : undefined
+      const owner = async () => account ?? await host.activeAccount(provider).catch(() => undefined)
+      let reset: { renew: boolean } | undefined
+      if (check) {
+        const key = await owner()
+        if (!key || watch.owner !== key) {
+          watch.resetAt = undefined
+          watch.owner = key
+        }
+        if (key) reset = await checkReset(target, watch, now).catch(() => undefined)
+        else watch.nextCheck = now + minute
+      }
       if (signal.aborted) return
       const latest = subscriptionSchedule(await host.load())[provider]
       if (!targetsOf(provider, latest.accounts).some(item => item.id === id)) return
+      if (check && watch.owner && watch.owner !== await owner()) {
+        watches.delete(id)
+        reset = undefined
+      }
+      if (signal.aborted) return
       if (reset && latest.notifyReset) {
         try { await host.notify(provider, account) } catch { console.warn(`[daily-request] ${provider} notification failed`) }
       }
       const sendDaily = daily && latest.enabled && latest.time === time && await claimDay(target, day)
       if (!sendDaily && !(reset?.renew && latest.autoRenew)) return
       if (signal.aborted || !await host.signedIn(provider, account) || signal.aborted) return
+      if ((!sendDaily && watch?.owner !== await owner()) || signal.aborted) return
       // 两个触发条件同一分钟只发一次；发送前已消耗本次触发，超时不重试。
       if (watch) watch.nextCheck = now + minute
       await host.send(`${provider}/${latest.model}`, signal, account)

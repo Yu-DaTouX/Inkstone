@@ -183,6 +183,7 @@ await runSuite(import.meta.url, async (ok, compile, { compileInline }) => {
       answerApproval: async (id) => { calls.approvals.push(id); if (host.answerThrows) throw new Error('ipc broke'); return { ok: host.answerOk } },
       respondUi: async (res) => { calls.respond.push(res); if (host.respondThrows) throw new Error('ipc broke'); return host.respondResult },
       providerQuota: async () => { calls.quota++; return { supported: true, windows: host.windows } },
+      sources: { verifyFiles: async () => [{ sourceId: 'file:draft' }] },
       abortRetry: async () => { calls.abortRetry++; return { ok: true } },
       send: async (text) => { calls.send.push(text); return { ok: true } }
     })
@@ -226,6 +227,24 @@ await runSuite(import.meta.url, async (ok, compile, { compileInline }) => {
       ok((await useStore.getState().armQuotaResume()) === true && !!useStore.getState().quotaResume, '手动武装生效')
       useStore.getState().cancelQuotaResume()
       ok(useStore.getState().quotaResume === null, '取消后清空等待')
+      const arming = useStore.getState().armQuotaResume(true)
+      reset({ session: { sessionId: 's2', model: { provider: 'p', id: 'm' } }, activeRunnerId: 'r2', runners: [{ id: 'r2', runId: 'r2', sessionId: 's2', sessionFile: 'C:/s/s2.jsonl', generation: 2, running: true }] })
+      await arming
+      useStore.getState().cancelQuotaResume()
+      ok(calls.abortRetry === 1, 'A 查询额度期间切换到 B，不能终止 B 的重试')
+      host.windows = [{ label: '5h', total: 100, used: 5 }]
+      useStore.setState({ attachments: [{ kind: 'file', path: 'C:/draft.txt' }] })
+      const { mock } = await import('node:test')
+      mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
+      try {
+        await useStore.getState().armQuotaResume()
+        mock.timers.tick(6 * 60_000)
+        await new Promise(resolve => setImmediate(resolve))
+      } finally {
+        mock.timers.reset()
+      }
+      ok(calls.send[0] === shared.QUOTA_RESUME_PROMPT, '额度恢复后发出续跑提示')
+      ok(!useStore.getState().pendingSourceLinks.length && useStore.getState().attachments.length === 1, '续跑提示不关联未发送的草稿文件且保留附件')
 
       const now = 1_000_000, win = (used, resetAt) => [{ id: '5h', label: '5h', used, total: 100, resetAt }]
       const hold = shared.quotaHoldUntil(win(99, now + 3_600_000), now, 0)

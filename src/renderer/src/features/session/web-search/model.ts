@@ -323,8 +323,9 @@ function directSearchCommand(name: string, args: unknown): SearchCommand | null 
   if (!args || typeof args !== 'object') return null
   const record = args as Record<string, unknown>
   if (name === 'web_fetch') {
-    const url = httpDetailUrl(record.url) || (typeof record.pageRef === 'string' ? record.pageRef : '')
-    return url ? { action: 'fetch', queries: [], url } : null
+    const url = httpDetailUrl(record.url)
+    const continuation = typeof record.pageRef === 'string' && record.pageRef.trim() !== ''
+    return url || continuation ? { action: 'fetch', queries: [], url } : null
   }
   if (name !== 'web_search') return null
   const queries = Array.isArray(record.queries) ? record.queries.filter((query): query is string => typeof query === 'string' && !!query.trim()) : typeof record.query === 'string' && record.query.trim() ? [record.query.trim()] : []
@@ -348,7 +349,13 @@ export function searchStepsOf(call: UIToolCall): SearchStep[] {
   if (call.cancelled || call.denied) return []
   if (call.status === 'error') return []
   const direct = directSearchCommand(call.name, call.args)
-  if (direct) return [{ command: direct, operationId: null, fromTool: true, sources: searchSourcesFromDetails(call.details) }]
+  if (direct) {
+    const sources = searchSourcesFromDetails(call.details)
+    const command = direct.action === 'fetch' && !direct.url && sources?.[0]
+      ? { ...direct, url: sources[0].url }
+      : direct
+    return [{ command, operationId: null, fromTool: true, sources }]
+  }
   if (call.name !== 'bash' && call.name !== 'powershell' && call.name !== 'shell' && call.name !== 'run' && call.name !== 'exec') return []
   const args = call.args as Record<string, unknown> | undefined
   if (!args || typeof args !== 'object') return []

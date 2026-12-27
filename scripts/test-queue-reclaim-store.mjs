@@ -153,5 +153,17 @@ console.log('\n## 空回填不打扰：没有排队内容不提示也不写状�
   ok(useStore.getState().queueRestore === null, '切到该会话也没有假回填')
 }
 
+{
+  const entry = 'src/renderer/src/state/slices/queue-recovery.ts'
+  const { holdQueueReclaim, heldQueueReclaims } = await rendererStoreBundle(temp)(entry, 'before-restart.mjs')
+  for (const [id, data] of [['small', 'AAAA'], ['large', 'B'.repeat(1_000_000)]]) {
+    holdQueueReclaim(id, { text: id, images: [{ data, mimeType: 'image/png' }], idPrefix: id, notice: '' })
+  }
+  const restarted = await rendererStoreBundle(temp)(entry, 'after-restart.mjs')
+  ok(restarted.heldQueueReclaims.get('small')?.images[0]?.data === 'AAAA', '一个会话超限不能清空其他会话落盘的小图')
+  ok(restarted.heldQueueReclaims.get('large')?.text === 'large' && heldQueueReclaims.get('large')?.images.length === 1, '超限时仍保留落盘文字和内存中的原图')
+  ok(localStorage.getItem('yan.heldQueueReclaims.v1').length <= 1_000_000, '图片回填不超出原有存储预算')
+}
+
 console.log(`\n${report.fail === 0 ? 'PASS' : 'FAIL'}: ${report.pass} passed, ${report.fail} failed`)
 if (report.fail > 0 || report.pass === 0) process.exitCode = 1

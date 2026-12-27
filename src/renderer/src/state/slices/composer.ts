@@ -47,7 +47,8 @@ export function createComposerSlice({ set, get }: SliceContext): ComposerSlice {
     }
     if (fresh.length === 0) return
 
-    let next = [...existing, ...fresh].slice(0, MAX_ATTACHMENTS)
+    const remaining = Math.max(0, MAX_ATTACHMENTS - existing.length)
+    let next = [...existing, ...fresh.slice(0, remaining)]
 
     const imgBytes = next.filter((x) => x.kind !== 'file').reduce((n, x) => n + x.size, 0)
     if (imgBytes > MAX_IMAGE_BYTES) {
@@ -67,6 +68,9 @@ export function createComposerSlice({ set, get }: SliceContext): ComposerSlice {
     }
 
     const after: Partial<Store> = sameView ? { attachments: next } : {}
+    if (sameView && fresh.length > remaining) {
+      after.notices = pushNotice(get().notices, 'info', uiText('state.attach.limit', { max: MAX_ATTACHMENTS, skipped: fresh.length - remaining }))
+    }
     if (draftKey) after.sessionRuntimes = writeDraftAttachments(get(), draftKey, next)
     set(after)
 

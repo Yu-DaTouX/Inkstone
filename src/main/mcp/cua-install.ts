@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { YAN_DIR } from '../paths'
@@ -53,9 +53,24 @@ async function install(): Promise<string> {
     )
     const from = join(stage, folder)
     if (!(await verified(from))) throw new Error('Cua Driver binary verification failed')
-    await rename(from, dest).catch(async (error) => {
-      if (!(await verified(dest))) throw error
-    })
+    try {
+      await rename(from, dest)
+    } catch (error) {
+      if (await verified(dest)) return exe
+      const existing = await lstat(dest).catch(() => null)
+      if (!existing?.isDirectory()) throw error
+      const quarantine = await mkdtemp(join(base, '.cua-invalid-'))
+      const previous = join(quarantine, folder)
+      await rename(dest, previous)
+      try {
+        await rename(from, dest)
+      } catch (failure) {
+        if (!(await verified(dest))) {
+          await rename(previous, dest)
+          throw failure
+        }
+      }
+    }
     return exe
   } finally {
     await rm(stage, { recursive: true, force: true }).catch(() => undefined)

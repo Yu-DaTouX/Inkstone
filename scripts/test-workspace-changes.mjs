@@ -434,6 +434,12 @@ export async function runGitWorkspaceChangesTests(ok, mod) {
     const crlfFile = crlfCommitted?.files.find((f) => f.path === 'crlf.txt')
     ok(!crlfFile || crlfFile.status !== 'modified' || (crlfFile.added ?? 0) <= 1, 'autocrlf：只差换行不算整篇改写', JSON.stringify(crlfFile))
     repo.run(['config', 'core.autocrlf', 'false'])
+    repo.write('literal.txt', 'x\ny\n')
+    repo.commit('literal lf')
+    repo.write('literal.txt', 'x\r\ny\r\n')
+    const converted = await endGitSnapshotFor(mod, repo.root, () => repo.write('literal.txt', 'x\ny\n'))
+    const literal = converted?.files.find(f => f.path === 'literal.txt')
+    ok(literal?.status === 'modified' && literal.beforeSize === 6 && literal.afterSize === 4, '关闭换行转换时 CRLF 恢复为 LF 是真实修改', JSON.stringify(literal))
 
     repo.run(['rm', '-q', 'keep.txt'])
     const recreated = await endGitSnapshotFor(mod, repo.root, () => {

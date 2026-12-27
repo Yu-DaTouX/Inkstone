@@ -341,6 +341,9 @@ async function runShortcutRegistry() {
   assert.equal(pressed({ key: '1', alt: true, inTerminal: true }), 'workspaceTab1', '终端里 Alt+1 仍切页签')
   assert.equal(pressed({ key: '/', ctrl: true, inTerminal: true }), 'shortcutSheet', '终端里 Ctrl+/ 仍开快捷键表')
 
+  const shifted = { commandPalette: ['Shift', 'A'] }
+  assert.equal(resolveV3Shortcut(key({ key: 'A', shift: true }), shifted), 'commandPalette', '非输入区仍响应 Shift+A')
+  assert.equal(resolveV3Shortcut(key({ key: 'A', shift: true, editing: true }), shifted), null, '输入大写字母不被自定义快捷键拦截')
   const overrides = { stopRun: ['Ctrl', 'Alt', '.'], workspaceTab1: ['Ctrl', 'Alt', '1'], cycleModel: ['Ctrl', 'Alt', 'P'] }
   assert.equal(resolveV3Shortcut(key({ key: '.', ctrl: true, alt: true }), { stopRun: ['Ctrl', 'Alt', '.'] }), 'stopRun', '覆盖后 Ctrl+Alt+. 生效')
   assert.equal(resolveV3Shortcut(key({ key: '.', ctrl: true }), { stopRun: ['Ctrl', 'Alt', '.'] }), null, '旧键位被覆盖后不再触发')

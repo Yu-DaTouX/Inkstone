@@ -101,8 +101,8 @@ export function useCompletion({
   const { lang, t } = useI18n()
 
   const [menu, setMenu] = useState<{ open: boolean; index: number }>({ open: false, index: 0 })
-  const [paths, setPaths] = useState<string[]>([])
-  const [atLoading, setAtLoading] = useState(false)
+  const [filePaths, setPaths] = useState<string[]>([])
+  const [fileLoading, setAtLoading] = useState(false)
   const [atError, setAtError] = useState(false)
   const [atStatus, setAtStatus] = useState<FileListingStatus>('empty')
   const [atTruncated, setAtTruncated] = useState(false)
@@ -122,17 +122,22 @@ export function useCompletion({
   const slashQuery = typedComposing ? frozen.current.slash : slashRange?.query ?? null
   const atQuery = typedComposing ? frozen.current.at : atRange?.query ?? null
   const parsedMention = useMemo(() => (atQuery !== null && !atRange?.quoted ? parseMentionQuery(atQuery) : null), [atQuery, atRange?.quoted])
-  const [typedRefs, setTypedRefs] = useState<MentionCandidate[]>([])
   const fileAtQuery = parsedMention?.kind === 'file' ? parsedMention.term : parsedMention?.kind ? null : atQuery
+  const request = useMemo(() => parsedMention?.kind && parsedMention.kind !== 'file'
+    ? { kind: parsedMention.kind, term: parsedMention.term, scope }
+    : null, [parsedMention, scope])
+  const [result, setResult] = useState<{ request: NonNullable<typeof request>; refs: MentionCandidate[] }>()
+  const typedPending = !!request && result?.request !== request
+  const atLoading = request ? typedPending : fileLoading
+  const paths = request ? [] : filePaths
 
   useEffect(() => {
-    if (!parsedMention?.kind || parsedMention.kind === 'file') {
-      setTypedRefs([])
-      return
-    }
+    if (!request) return
     let alive = true
-    const kind = parsedMention.kind
-    const term = parsedMention.term
+    const { kind, term } = request
+    const setTypedRefs = (refs: MentionCandidate[]): void => {
+      if (alive) setResult({ request, refs })
+    }
     if (kind === 'session') {
       const sessions = useStore.getState().sessions
       const list: MentionCandidate[] = sessions.map((item) => ({
@@ -149,7 +154,8 @@ export function useCompletion({
     if (kind === 'memory') {
       void Promise.resolve(window.yan?.projectMemory?.())
         .then((view) => {
-          if (!alive || !view) return
+          if (!view) return setTypedRefs([])
+          if (!alive) return
           const list: MentionCandidate[] = view.items.map((item) => ({
             id: `memory:${item.id}`,
             kind: 'memory',
@@ -165,7 +171,8 @@ export function useCompletion({
     }
     void Promise.resolve(window.yan?.listArtifactLibrary?.())
       .then((res) => {
-        if (!alive || !res) return
+        if (!alive) return
+        if (!res) return setTypedRefs([])
         const list: MentionCandidate[] = res.items.filter((item) => item.artifact.path && !item.artifact.unavailable).map((item) => ({
           id: `artifact:${item.artifact.id}`,
           kind: 'artifact',
@@ -178,12 +185,11 @@ export function useCompletion({
       })
       .catch(() => { if (alive) setTypedRefs([]) })
     return () => { alive = false }
-  }, [parsedMention?.kind, parsedMention?.term])
+  }, [request])
 
   const atKindRefs = useMemo<MentionCandidate[]>(() => {
     if (atQuery === null || atRange?.quoted) return []
-    if (parsedMention?.kind && parsedMention.kind !== 'file') return typedRefs
-    // 类型提示排在文件后面；文件还没查回来时先不给，免得回车选中提示
+    if (request) return result?.request === request ? result.refs : []
     if (parsedMention?.kind === 'file' || atLoading) return []
     const isEn = lang === 'en-US'
     return matchingKindHints(atQuery).map((hint) => ({
@@ -193,7 +199,7 @@ export function useCompletion({
       description: isEn ? hint.hintEn : hint.hintZh,
       insertValue: hint.prefix
     }))
-  }, [atLoading, atQuery, atRange?.quoted, lang, parsedMention?.kind, typedRefs])
+  }, [atLoading, atQuery, atRange?.quoted, lang, parsedMention?.kind, request, result])
 
   const atImages = useMemo<ImageRefOption[]>(() => {
     if (atQuery === null || atRange?.quoted) return []
@@ -343,7 +349,7 @@ export function useCompletion({
   useEffect(() => {
     if (typedComposing) return
     setMenu((m) => (m.open ? { ...m, index: 0 } : m))
-  }, [slashQuery, typedComposing])
+  }, [atQuery, slashQuery, typedComposing])
 
   useEffect(() => {
     setSlashDismissed(false)
@@ -451,12 +457,17 @@ export function useCompletion({
     },
     [completeAt, cursor, placeCursor, setValue, t, value]
   )
+  const computerRows = atComputer ? 1 : 0
+  const extra = computerRows + atSsh.length
+  const kindOffset = extra + atImages.length
+  const count = slashMatches.length > 0 ? slashMatches.length : kindOffset + atKindRefs.length + paths.length
+  const index = Math.max(0, Math.min(menu.index, count - 1))
 
   const handleKey = (event: ComposerKeyEvent): boolean => {
-    const computerRows = atComputer ? 1 : 0
-    const extra = computerRows + atSsh.length
-    const kindOffset = extra + atImages.length
-    const count = slashMatches.length > 0 ? slashMatches.length : kindOffset + atKindRefs.length + paths.length
+    if (typedPending && !atDismissed && swallowsPendingCompletionKey(event.key)) {
+      event.preventDefault()
+      return true
+    }
     if (!menu.open) return false
     if (event.key === 'Escape') {
       event.preventDefault()
@@ -489,13 +500,13 @@ export function useCompletion({
     }
     if (event.key === 'Enter' || event.key === 'Tab') {
       event.preventDefault()
-      if (slashMatches.length > 0) completeSlash(slashMatches[menu.index] ?? slashMatches[0])
-      else if (menu.index < computerRows) completeAt(COMPUTER_MENTION)
-      else if (menu.index < extra) completeAt(atSsh[menu.index - computerRows].alias)
-      else if (menu.index < kindOffset) completeImage(atImages[menu.index - extra])
-      else if (menu.index < kindOffset + paths.length) completeAt(paths[menu.index - kindOffset])
+      if (slashMatches.length > 0) completeSlash(slashMatches[index] ?? slashMatches[0])
+      else if (index < computerRows) completeAt(COMPUTER_MENTION)
+      else if (index < extra) completeAt(atSsh[index - computerRows].alias)
+      else if (index < kindOffset) completeImage(atImages[index - extra])
+      else if (index < kindOffset + paths.length) completeAt(paths[index - kindOffset])
       else {
-        const ref = atKindRefs[menu.index - kindOffset - paths.length]
+        const ref = atKindRefs[index - kindOffset - paths.length]
         if (ref) completeRef(ref)
         else if (paths[0]) completeAt(paths[0])
       }
@@ -521,7 +532,7 @@ export function useCompletion({
     atTruncated,
     cwd: activeCwd,
     open: menu.open,
-    index: menu.index,
+    index,
     completeSlash,
     completeAt,
     completeImage,

@@ -1,3 +1,10 @@
+import type { Store } from './store'
+
+// 预览激活前 activeRunnerId 仍指向上一会话，也可能为空。
+export function sessionSettingKey(state: Pick<Store, 'peekedPath' | 'activeRunnerId'>): string | null {
+  return state.peekedPath ? 'preview:' + state.peekedPath : state.activeRunnerId
+}
+
 const pending = new Map<string, Set<Promise<void>>>()
 
 export function trackSessionSetting<T>(runId: string | null | undefined, task: Promise<T>): Promise<T> {

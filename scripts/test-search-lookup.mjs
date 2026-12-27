@@ -61,6 +61,8 @@ export async function runSearchLookupTests(ok) {
     await cache.getOrLoad('reject', load, { accept: () => false })
     eq(cache.get('reject'), undefined, 'accept=false 不缓存')
     const fresh = () => new LookupCommands({ cwd: () => temp, capabilityOpts: () => undefined })
+    const missingQuery = await fresh().runSearchCommand('docs', {}).catch(error => error)
+    ok(missingQuery.message?.includes('--query-text') && !missingQuery.message.includes('需要要'), '缺少文档查询时给出清晰参数提示', missingQuery.message)
     const query = { query: 'fixture', sources: 'ddg' }
     let lookup = fresh()
     state.calls = []

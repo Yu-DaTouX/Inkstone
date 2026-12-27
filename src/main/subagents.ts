@@ -76,7 +76,7 @@ const GRACE_MS = 75 * 1000
 const TOOL_RUNNING_STALL_FACTOR = 6
 const DIALOG_UI_METHODS = new Set(['select', 'confirm', 'input', 'editor'])
 const PROGRESS_EVENTS = new Set(['agent_start', 'turn_start', 'turn_end', 'message_start', 'message_update', 'message_end',
-  'tool_execution_start', 'tool_execution_update', 'tool_execution_end', 'auto_compaction_start', 'auto_compaction_end',
+  'tool_execution_start', 'tool_execution_update', 'tool_execution_end', 'compaction_start', 'compaction_end',
   'agent_end', 'auto_retry_start', 'auto_retry_end'])
 
 function envMs(name: string): number | undefined {
@@ -401,6 +401,7 @@ function withoutKeptNotes(error: string | undefined): string | undefined {
   return lines.length ? lines.join(String.fromCharCode(10)) : undefined
 }
 const droppedOutputsNote = (saved: { skipped?: string[]; skippedSizes?: SkippedOutput[] }) => pick(`按确认丢弃了没另存的被忽略产物：${sizeList(skippedSizesOf(saved))}`, `Unsaved ignored outputs were dropped as confirmed: ${sizeList(skippedSizesOf(saved))}`)
+const mergedNoCleanupNote = () => pick('补丁早已合并，无需再次清理工作树', 'The patch was already merged. No further worktree cleanup is needed.')
 const mergedDiscardNote = () => pick('补丁早已合并，这次只清理了工作树，状态仍是已合并', 'The patch was already merged; only the worktree was cleaned up and the state stays merged')
 
 function withNote(error: string | undefined, note: string): string {
@@ -461,7 +462,7 @@ async function applyPatchExclusive(cwd: string, patchPath: string): ReturnType<t
 
 export class SubagentController {
   private runs = new Map<string, Run>()
-  private authBlipRuns = new Set<string>()
+  private authBlipRuns = new Set<number>()
   private pushedTranscript = new Map<string, { length: number; firstId: string; lastId: string; lastText: string; lastThinking: string }>()
   private watched = new Set<string>()
   private preparing = new Map<symbol, number>()
@@ -920,6 +921,8 @@ export class SubagentController {
     const run = this.runs.get(id)
     if (run) return this.snapshot(run)
     const record = await this.history.full(id)
+    const resumed = this.runs.get(id)
+    if (resumed) return this.snapshot(resumed)
     return record ? this.historic(record) : undefined
   }
 
@@ -1052,12 +1055,14 @@ export class SubagentController {
         return { ok: false, error: pick('请先审阅并合并或明确放弃该子 Agent的改动', 'Review and merge or discard this subagent\'s changes first') }
       }
       if (typeof snapshot.dismissedAt === 'number' && Number.isFinite(snapshot.dismissedAt)) return { ok: true }
+      const activation = run?.activation
       const next = { ...snapshot, dismissedAt: Date.now() }
       await this.history.save(next, run?.workspace.rootCwd ?? entry?.rootCwd ?? snapshot.cwd, {
         ...(run ? { limits: { totalMs: run.totalMs, stallTimeoutMs: run.idleMs, graceMs: run.graceMs } } : {}),
         patchPath: snapshot.diff?.patchPath
       })
-      if (run && this.runs.get(id) === run) {
+      if (this.runs.get(id) !== run || run?.activation !== activation) return { ok: true }
+      if (run) {
         run.dismissedAt = next.dismissedAt
         this.emit(run)
       } else {
@@ -1194,14 +1199,17 @@ export class SubagentController {
 
     this.runs.set(id, run)
     releasePreparing()
+    const activation = run.activation
+    const current = () => this.runs.get(id) === run && run.rpc === rpc && run.activation === activation
     await this.writeMetadata(run)
+    if (!current()) return this.startupAbort(run)
     this.emit(run)
 
     try {
-      if (run.status !== 'starting') return this.startupAbort(run)
+      if (!current() || run.status !== 'starting') return this.startupAbort(run)
       rpc.spawn()
       const ready = await this.waitReady(rpc, 20_000)
-      if (run.status !== 'starting') return this.startupAbort(run)
+      if (!current() || run.status !== 'starting') return this.startupAbort(run)
       if (!ready.ok) {
         await this.fail(id, pick('子 Agent启动超时', 'Subagent startup timed out'), 'startup')
         return { ok: false, error: this.runs.get(id)?.error ?? pick('子 Agent启动超时', 'Subagent startup timed out') }
@@ -1213,9 +1221,9 @@ export class SubagentController {
       }
       if (model && ready.model) {
         const expectedApi = await ctx.resolveModelApi?.(ready.model, { sessionId: ctx.parentSessionId, runId: ctx.parentRunId })
-        if (run.status !== 'starting') return this.startupAbort(run)
+        if (!current() || run.status !== 'starting') return this.startupAbort(run)
         const selectionError = await confirmRegisteredModel(rpc, ready.model, { readOnly: isolation === 'controlled-cwd', expectedApi })
-        if (run.status !== 'starting') return this.startupAbort(run)
+        if (!current() || run.status !== 'starting') return this.startupAbort(run)
         if (selectionError) {
           await this.fail(id, selectionError, 'startup')
           return { ok: false, error: selectionError }
@@ -1231,12 +1239,13 @@ export class SubagentController {
       run.status = 'running'
       run.latestActivity = pick('已启动', 'Started')
       await this.writeMetadata(run)
-      if (run.status !== 'running') return this.startupAbort(run)
+      if (!current() || run.status !== 'running') return this.startupAbort(run)
       if (invalidated()) { await this.fail(id, pick('派发已取消', 'Delegation was cancelled'), 'startup'); return this.startupAbort(run) }
       this.emit(run)
 
       this.noteQuotaAccount(run)
       const res = await rpc.command('prompt', { message: fork?.sideQuestion ? sideQuestionPrompt(text) : fork ? forkPrompt(briefPrompt(brief, text)) : briefPrompt(brief, text) })
+      if (!current() || this.runs.get(id)?.status === 'cancelled') return this.startupAbort(run)
       if (!res.success) {
         await this.fail(id, res.error ?? pick('启动任务失败', 'Could not start the task'))
         return { ok: false, error: res.error ?? pick('启动任务失败', 'Could not start the task') }
@@ -1244,6 +1253,7 @@ export class SubagentController {
       return { ok: true, run: this.snapshot(run) }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
+      if (!current()) return this.startupAbort(run)
       const realReason = run.status === 'error' && run.endReason === 'exited' ? run.error : undefined
       if (!realReason) await this.fail(id, message)
       return { ok: false, error: realReason ?? message }
@@ -1441,6 +1451,13 @@ export class SubagentController {
     return undefined
   }
 
+  private activeRunGuard(run: Run): () => boolean {
+    // 续派会原地复用 Run，不能只比较对象或任务编号。
+    const { activation, rpc } = run
+    return () => this.runs.get(run.id) === run && run.activation === activation && run.rpc === rpc &&
+      run.status === 'running' && !run.settled && !run.settling
+  }
+
   private async applyLiveModelChange(
     live: Run,
     model: string | undefined,
@@ -1504,7 +1521,11 @@ export class SubagentController {
 
     if (this.retiring.has(id)) return { ok: false, error: retiringError() }
     if (this.reviewing.has(id)) return { ok: false, error: pick('这个子 Agent的改动正在合并或放弃，请处理完再切换模型', 'This subagent\'s changes are being merged or discarded; try again afterwards') }
-    const record = live ? this.history.get(id) : await this.history.full(id)
+    const entry = this.history.get(id)
+    const record = live ? entry : await this.history.full(id)
+    if (!live && (this.runs.has(id) || this.resuming.has(id) || this.reviewing.has(id) || this.retiring.has(id) || this.history.get(id) !== entry)) {
+      return { ok: false, error: pick('子 Agent状态已变化，请重新切换模型', 'Subagent state changed; switch models again') }
+    }
     const target = live ? this.snapshot(live) : record?.run
     if (!target) return { ok: false, error: pick('找不到这个子 Agent', 'Subagent not found') }
     if (target.resumable && !target.resumable.ok) {
@@ -1560,13 +1581,17 @@ export class SubagentController {
       return { ok: false, error: pick('快速模式在启动时生效，请等子代理结束或停止后再用 send 续接切换。', 'Fast mode is set at startup. Wait for the subagent to finish or stop it, then resume with send.') }
     }
     if (live.wrapUp || live.settling || live.finalizing) return { ok: false, error: pick('子 Agent正在收尾，等它结束后再发即可续接', 'Subagent is wrapping up; send again after it finishes to resume it') }
-    if (live.quotaRecovery) {
+    const current = this.activeRunGuard(live)
+    const changed = () => ({ ok: false as const, error: pick('子 Agent状态已变化，请重新发送', 'Subagent state changed; resend the message') })
+    const recovery = live.quotaRecovery
+    if (recovery) {
       if ((model && model !== live.model) || (thinkingLevel && thinkingLevel !== live.thinkingLevel)) {
         return { ok: false, error: pick('子 Agent正在等待额度恢复，暂不能在排队时切换模型；请先停止后再换模型续派', 'Subagent is waiting for quota recovery and cannot switch models while queued; stop it first and resume with the new model') }
       }
       if (from === 'user') {
         recordDirectUserMessage(live, text)
         await this.writeMetadata(live)
+        if (!current() || live.quotaRecovery !== recovery) return changed()
       }
       const queued = live.queued ?? (live.queued = [])
       queued.push({ text, mode, from })
@@ -1576,18 +1601,18 @@ export class SubagentController {
       this.emit(live)
       return { ok: true, run: this.snapshot(live), delivery: 'queued' }
     }
-    const activation = live.activation
-    const current = (): boolean => this.runs.get(id) === live && live.activation === activation && live.status === 'running' && !live.settled && !live.settling
     try {
       if (model || thinkingLevel) {
         const switched = await this.applyLiveModelChange(live, model, thinkingLevel, current)
         if (!switched.ok) return switched
         await this.writeMetadata(live)
+        if (!current() || live.quotaRecovery) return changed()
       }
       if (from === 'user') {
         recordDirectUserMessage(live, text)
         await this.writeMetadata(live)
       }
+      if (!current() || live.quotaRecovery) return changed()
       const beforeSeq = live.msgSeq
       const res = await live.rpc.command('prompt', { message: forwardedMessage(text, mode, from), streamingBehavior: mode }, { timeoutMs: 10_000 })
       if (!res.success) return { ok: false, error: res.error ?? pick('追加信息没有送达', 'Message was not delivered') }
@@ -1768,7 +1793,7 @@ export class SubagentController {
         ...(rebased ? { review: 'pending', savedOutputsPath: undefined, outputsOverflow: undefined, pendingOutputs: undefined } : {}),
         fastMode: fastModeFromEnv(protocolEnv.PI_PROVIDER_FAST_MODE),
         model: nextModel, thinkingLevel: nextThinking, mcp: ctx.mcp && !snapshot.fork ? true : undefined,
-        rpc, activation, status: 'starting', settled: false, resumed: true, activeSince: now, activeMs: priorActiveMs, lastProgressAt: now, followUp: text, quotaWait: undefined, queued: undefined,
+        rpc, activation, status: 'starting', settled: false, awaitingBackground: false, resumed: true, activeSince: now, activeMs: priorActiveMs, lastProgressAt: now, followUp: text, quotaWait: undefined, queued: undefined,
         latestActivity: pick('正在续接…', 'Resuming…'), stderrTail: [], runningTools: new Set<string>(),
         contextRevision: (run.contextRevision ?? 0) + 1, diff: undefined, resultPath: undefined,
         ...(workspace.isolation === 'worktree' && (snapshot.worktreeNeedsReview || subagentEndedAbnormally(snapshot)) ? { worktreeNeedsReview: true, review: 'none' } : {}),
@@ -1868,6 +1893,7 @@ export class SubagentController {
     const endReason: SubagentEndReason = interrupted ? 'interrupted' : 'stopped'
     run.quotaRecovery = undefined
     run.status = 'cancelled'
+    run.awaitingBackground = false
     run.endReason = endReason
     run.error = undefined
     const settling = (async () => {
@@ -2269,7 +2295,7 @@ export class SubagentController {
     if (run.status === 'running' || run.status === 'starting') return { ok: false, error: pick('子 Agent仍在运行，先停止它', 'Subagent is still running; stop it first') }
     const previousReview = run.review
     const merged = previousReview === 'merged'
-    if (merged && run.worktreeDone) return { ok: true, warning: mergedDiscardNote() }
+    if (merged && run.worktreeDone) return { ok: true, warning: mergedNoCleanupNote() }
     try {
       const outputs = run.worktreeDone ? undefined : await this.cleanupRunWorkspace(run, options)
       if (!run.worktreeDone) {
@@ -2298,7 +2324,7 @@ export class SubagentController {
     const kept = keptWorktreeOf(record)
     const alreadyMerged = run.review === 'merged'
     const cleanupRetry = alreadyMerged && run.isolation === 'worktree' && !!kept
-    if (alreadyMerged && review === 'discarded' && !cleanupRetry) return { ok: true, warning: mergedDiscardNote() }
+    if (alreadyMerged && review === 'discarded' && !cleanupRetry) return { ok: true, warning: mergedNoCleanupNote() }
     if (run.review === review && !cleanupRetry) return { ok: true }
     const untrusted = kept && run.isolation === 'worktree' ? await verifyKeptWorktree(run.id, kept) : null
     if (untrusted) return { ok: false, error: pick(`保留的工作树没通过核对，没有合并或清理：${untrusted}`, `The kept worktree failed verification; nothing was merged or cleaned up: ${untrusted}`) }
@@ -2345,6 +2371,7 @@ export class SubagentController {
           : { ok: false, error: pick(`工作树没能清理，改动仍未放弃：${cleaned.errors.join('；') || kept.worktreePath}`, `The worktree could not be cleaned up, so the changes were not discarded: ${cleaned.errors.join('; ') || kept.worktreePath}`) }
       }
       run.error = withoutKeptNotes(run.error)
+      run.resultPath = run.diff?.patchPath ?? run.savedOutputsPath
       this.afterMove(saved)
     }
     run.review = finalReview
@@ -2368,10 +2395,11 @@ export class SubagentController {
 
   private backgroundIdle(id: string): void {
     const run = this.runs.get(id)
-    if (!run?.awaitingBackground) return
+    if (!run?.awaitingBackground || run.status !== 'running') return
+    const current = this.activeRunGuard(run)
     const since = run.lastProgressAt
     setTimeout(() => {
-      if (this.runs.get(id) !== run || !run.awaitingBackground || run.settled || run.lastProgressAt !== since) return
+      if (!current() || !run.awaitingBackground || run.lastProgressAt !== since) return
       run.awaitingBackground = false
       this.settle(run)
     }, BACKGROUND_NOTICE_GRACE_MS).unref?.()
@@ -2414,12 +2442,14 @@ export class SubagentController {
     run.latestActivity = pick(`${text}，正在收尾…`, `${text}; wrapping up…`)
     this.emit(run)
     clearTimeout(run.timer)
-    run.timer = setTimeout(() => void this.fail(run.id, text, 'timeout'), run.graceMs)
+    const current = this.activeRunGuard(run)
+    const timeout = () => current() ? this.fail(run.id, text, 'timeout') : undefined
+    run.timer = setTimeout(() => void timeout(), run.graceMs)
     try {
       const res = await run.rpc.command('steer', { message: wrapUpMessage(text) }, { timeoutMs: 5000 })
-      if (!res.success) await this.fail(run.id, text, 'timeout')
+      if (!res.success) await timeout()
     } catch {
-      await this.fail(run.id, text, 'timeout')
+      await timeout()
     }
   }
 
@@ -2799,6 +2829,7 @@ export class SubagentController {
   }
 
   private async resumeAfterQuota(run: Run, account?: { label?: string }): Promise<void> {
+    const current = this.activeRunGuard(run)
     const waited = run.quotaWait ? Date.now() - run.quotaWait.since : 0
     const message = account ? continuationPrompt('account-switch', 'subagent') : SUBAGENT_QUOTA_RESUME_PROMPT
     run.activeSince += waited
@@ -2819,6 +2850,7 @@ export class SubagentController {
     this.emit(run)
     try {
       const res = await run.rpc.command('prompt', { message }, { timeoutMs: 10_000 })
+      if (!current() || run.quotaRecovery) return
       if (!res.success) {
         await this.fail(run.id, res.error ?? pick('额度恢复后续跑失败', 'Could not continue after quota recovery'))
         return
@@ -2827,6 +2859,7 @@ export class SubagentController {
         if (run.status !== 'running' || run.settled) return
         const item = run.queued[0]
         const sent = await run.rpc.command('prompt', { message: forwardedMessage(item.text, item.mode, item.from), streamingBehavior: item.mode }, { timeoutMs: 10_000 })
+        if (!current() || run.quotaRecovery) return
         if (!sent.success) {
           await this.fail(run.id, sent.error ?? pick('额度恢复后送出排队的追加信息失败', 'Could not deliver a queued message after quota recovery'))
           return
@@ -2834,7 +2867,7 @@ export class SubagentController {
         run.queued.shift()
       }
     } catch (error) {
-      await this.fail(run.id, error instanceof Error ? error.message : String(error))
+      if (current() && !run.quotaRecovery) await this.fail(run.id, error instanceof Error ? error.message : String(error))
     }
   }
 
@@ -2844,15 +2877,16 @@ export class SubagentController {
   }
 
   private authBlipProvider(run: Run): string | undefined {
-    if (run.status !== 'running' || run.stopReason !== 'error' || run.wrapUp || run.settled || this.authBlipRuns.has(run.id)) return undefined
+    if (run.status !== 'running' || run.stopReason !== 'error' || run.wrapUp || run.settled || this.authBlipRuns.has(run.activation)) return undefined
     const provider = providerOfModelLabel(run.model)
     if (!provider || !isAuthBlip(run.lastModelErrorText, { retried: run.retryAttempt !== undefined, continued: !!run.recovery?.resumed })) return undefined
     return isAuthBlipRecoverable(run.lastModelErrorText) ? provider : undefined
   }
 
   private async resumeAfterAuthBlip(run: Run, provider: string): Promise<void> {
-    this.authBlipRuns.add(run.id)
-    const live = (): boolean => !run.settled && run.status === 'running'
+    const { activation, rpc } = run
+    this.authBlipRuns.add(activation)
+    const live = (): boolean => run.activation === activation && run.rpc === rpc && !run.settled && run.status === 'running'
     try {
       if (!(await providerUsesOAuth(provider)) || !live()) {
         if (live()) this.settle(run)
@@ -2869,7 +2903,7 @@ export class SubagentController {
       if (!live()) return
       await this.sendModelErrorContinuation(run)
     } finally {
-      this.authBlipRuns.delete(run.id)
+      this.authBlipRuns.delete(activation)
     }
   }
 
@@ -2885,8 +2919,9 @@ export class SubagentController {
   }
 
   private async sendModelErrorContinuation(run: Run): Promise<void> {
+    const { activation, rpc } = run
     const failed = (): void => {
-      if (run.settled || run.status !== 'running') return
+      if (run.activation !== activation || run.rpc !== rpc || run.settled || run.status !== 'running') return
       run.stopReason = 'error'
       run.error = modelErrorNotice(run.lastModelErrorText)
       this.settle(run)

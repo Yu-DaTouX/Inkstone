@@ -65,7 +65,7 @@ function VisibleTrace({ owner }: { owner: WorkspaceOwner }) {
   const mode = controls.anchor === anchor ? controls.mode : 'all'
   const needle = useDeferredValue(query.trim().toLowerCase())
   const list = useRef<VListHandle>(null)
-  const [toggled, setToggled] = useState<ReadonlySet<string>>(() => new Set())
+  const [toggled, setToggled] = useState<ReadonlyMap<string, boolean>>(() => new Map())
   const [turning, setTurning] = useState<string | null>(null)
   useEffect(() => {
     if (!turning) return undefined
@@ -84,7 +84,7 @@ function VisibleTrace({ owner }: { owner: WorkspaceOwner }) {
       return [text.row[event.kind], event.kind === 'thinking' ? text.thinking : event.text, tool?.label, tool?.meta].some((value) => value?.toLowerCase().includes(needle))
     })
     if (!events.length) return []
-    const open = filtering || (round.id === lastId || round.id === targetRound?.id) !== toggled.has(round.id)
+    const open = filtering || (toggled.get(round.id) ?? (round.id === lastId || round.id === targetRound?.id))
     return [{ id: `round:${round.id}`, round, open }, ...(open ? events.map((event) => ({ id: event.id, round, event, open })) : [])]
   }), [all, mode, needle, text, tt, toggled, filtering, lastId, targetRound?.id])
   const targetIndex = targetRound ? lines.findIndex((line) => line.round.id === targetRound.id) : -1
@@ -115,7 +115,7 @@ function VisibleTrace({ owner }: { owner: WorkspaceOwner }) {
             <RoundHeader key={line.id} round={line.round} text={text} open={line.open} locked={filtering} selected={line.round.id === targetRound?.id} turning={line.round.id === turning}
               onToggle={() => {
                 setTurning(line.round.id)
-                setToggled((prev) => { const next = new Set(prev); if (!next.delete(line.round.id)) next.add(line.round.id); return next })
+                setToggled((prev) => new Map(prev).set(line.round.id, !line.open))
               }} />
           )}
         </VList>

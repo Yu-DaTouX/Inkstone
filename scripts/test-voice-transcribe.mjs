@@ -46,6 +46,11 @@ function wav16k(samples) {
 }
 
 await runSuite(import.meta.url, async (ok) => {
+  const source = readFileSync('integrations/voice-input/engine.mjs', 'utf8')
+  const callback = source.split('\n').find(line => line.includes('(error, out, err) => error ? reject'))
+  const simulate = new Function('reject', 'resolve', 'return ' + callback)(error => error.message, out => out)
+  ok(simulate(new Error('fallback'), '', 'one\r\ntwo\r\nthree\r\nfour\r\n') === 'two\nthree\nfour', '本地转写失败只保留最后三行')
+  ok(simulate(null, 'ok', 'noise') === 'ok', '成功输出不变')
   const root = mkdtempSync(join(tmpdir(), 'yan-voice-transcribe-'))
   const previous = process.env.YAN_SPEECH_DIR
   process.env.YAN_SPEECH_DIR = join(root, 'speech')

@@ -60,6 +60,27 @@ const remoteOk = await ui.answerUiRemotely('ext-remote', { value: 'A' })
 ok(remoteOk.ok === true, '远程答复送达后返回成功')
 ok(!ui.pendingUiRequests().some((item) => item.id === 'ext-remote'), '远程答复送达后移除待答复')
 
+{
+  const events = [], writes = []
+  const delayed = new UiRequests({
+    push: event => events.push(event),
+    respondToPi: response => new Promise(resolve => writes.push({ response, resolve }))
+  })
+  delayed.handleUi({ id: 'native', method: 'input', message: 'A' })
+  const firstWrite = delayed.respondUi({ id: 'native', value: 'first' })
+  const secondWrite = delayed.answerUiRemotely('native', { value: 'second' })
+  delayed.cancelPending()
+  delayed.handleUi({ id: 'native', method: 'input', message: 'B' })
+  for (const write of writes) write.resolve(true)
+  const [firstResult, secondResult] = await Promise.all([firstWrite, secondWrite])
+  assert.deepEqual([writes.length, firstResult.ok, secondResult.ok, delayed.pendingUiRequests()[0]?.message],
+    [1, false, false, 'B'], '旧写回不删除新请求，并发答复与切换取消不能重复投递')
+  assert.equal(events.filter(event => event.ch === 'ui-resolved').length, 1)
+  delayed.discardPending()
+  const late = await ui.respondUi({ id: 'ext-1', value: 'late' })
+  ok(!late.ok && late.code === 'not_pending' && !written.some(r => r.value === 'late'), '原生题不再待答时禁止写入')
+}
+
 const answer = []
 globalThis.setTimeout = ((fn, ms) => (answer.push({ fn, ms }), 0))
 const pending = ui.requestHostUi({ method: 'input', message: '输入', timeout: 1000 })

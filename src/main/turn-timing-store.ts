@@ -242,7 +242,8 @@ export async function readTurnTimings(
     const record = parseRecord(line)
     if (!record) continue
     if (liveRunId && record.runId === liveRunId && record.final === false) continue
-    const key = record.anchorEntryId ? `${record.logicalTurnId}\u0000${record.anchorEntryId}` : record.logicalTurnId
+    // 升级前 logicalTurnId 是投影序号，升级后是入口 ID；同一入口的续跑不能因此拆开。
+    const key = record.anchorEntryId ? `entry:${record.anchorEntryId}` : `turn:${record.logicalTurnId}`
     const list = byId.get(key)
     if (list) list.push(record)
     else byId.set(key, [record])

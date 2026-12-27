@@ -11,6 +11,8 @@ import { claimDigitKeys, digitChoiceIndex } from './question-keys'
 import { isTypingKey } from './typing-guard'
 import { OptionCopy, OptionPreviews } from './QuestionOption'
 import { useAskDrafts } from './ask-drafts'
+import { composerSubmitIdentity } from '../../state/composer-recovery'
+import { useStore } from '../../state/store'
 import { initialFormValues, isBlankAnswer, isMaskedField, keepTyped, stepForm, typedAnswer, type FormValue } from '../../../../shared/question-answers'
 import { keyYieldsToModal } from '../../lib/modalLayer'
 
@@ -47,7 +49,6 @@ export function QuestionForm({ requestId, fields, question, titled, onPage, busy
   const current = fields[page]
   // 密文页让出主输入框，在卡片的密码框里填
   const masked = isMaskedField(current, plain)
-  const leftMasked = useRef(false)
   // 提问出现时输入框里已有的字是聊天草稿，不当成答案
   const [chatDraft] = useState(() => ({ text: saved || masked ? '' : readComposerText() }))
   const stowDraft = (): boolean => {
@@ -56,6 +57,13 @@ export function QuestionForm({ requestId, fields, question, titled, onPage, busy
     chatDraft.text = ''
     clearComposerText()
     return true
+  }
+  const chat = useRef(saved?.chat)
+  const keepChat = (): void => {
+    const text = readComposerText()
+    const identity = composerSubmitIdentity(useStore.getState())
+    chat.current = text ? { text, restore: () => useStore.getState().recoverComposerInput({ identity, text, attachments: [] }) } : undefined
+    edited.current = true
   }
   useEffect(() => {
     if (masked) return undefined
@@ -71,7 +79,7 @@ export function QuestionForm({ requestId, fields, question, titled, onPage, busy
       setValues(kept.values)
       setOther(kept.other)
     }
-    leftMasked.current = masked
+    if (masked) keepChat()
     turned.current = true
     setPeek(null)
     setPage(next)
@@ -81,10 +89,8 @@ export function QuestionForm({ requestId, fields, question, titled, onPage, busy
   useEffect(() => {
     if (!turned.current) return undefined
     turned.current = false
-    const own = masked ? '' : typedAnswer(current, { values, other, plain })
-    // 密文页期间输入框归还给聊天，那时写的字不能抹掉
-    if (own || !leftMasked.current) writeComposerText(own)
-    else chatDraft.text = readComposerText()
+    writeComposerText(masked ? chat.current?.text ?? '' : typedAnswer(current, { values, other, plain }))
+    if (masked) chat.current = undefined
     const field = rootRef.current?.querySelector('.v3-qfield')
     const target = field?.querySelector<HTMLElement>('.v3-qoption.on') ?? field?.querySelector<HTMLElement>('.v3-qoption, input, textarea')
     if (!target) {
@@ -102,7 +108,7 @@ export function QuestionForm({ requestId, fields, question, titled, onPage, busy
     if (!edited.current) return
     // 密文不进草稿：切回来要重新输入
     const kept = Object.fromEntries(Object.entries(values).filter(([name]) => !fields.some((f) => f.name === name && f.kind === 'secret' && !plain.includes(name))))
-    useAskDrafts.getState().saveForm(requestId, { values: kept, other, plain, page })
+    useAskDrafts.getState().saveForm(requestId, { values: kept, other, plain, page, chat: chat.current })
   }, [requestId, fields, values, other, plain, page])
 
   const set = (name: string, value: Value): void => {
@@ -311,7 +317,7 @@ export function QuestionForm({ requestId, fields, question, titled, onPage, busy
                     {f.detected ? <Button size="xs" variant="ghost" isDisabled={busy} onPress={() => {
                       edited.current = true
                       turned.current = true
-                      leftMasked.current = true
+                      keepChat()
                       setPlain((prev) => [...prev, f.name])
                     }} data-testid="v3-question-secret-plain">{t('qf.secretPlain')}</Button> : null}
                   </div>

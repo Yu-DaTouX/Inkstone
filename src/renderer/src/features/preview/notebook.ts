@@ -86,7 +86,7 @@ function outputsOf(cell: Record<string, unknown>): { outputs: NotebookOutput[]; 
       if (text) push({ kind: 'text', text: clip(text) })
       continue
     }
-    if (type === 'error') {
+    if (type === 'error' || type === 'pyerr') {
       const name = asText(output.ename)
       const value = asText(output.evalue)
       const trace = Array.isArray(output.traceback)
@@ -178,7 +178,7 @@ function cellOf(raw: unknown): NotebookCell | null {
     const level = Math.min(6, Math.max(1, Number(cell.level) || 1))
     source = `${'#'.repeat(level)} ${source.trim()}`
   }
-  const count = cell.execution_count
+  const count = cell.execution_count ?? cell.prompt_number
   const executionCount = typeof count === 'number' && Number.isFinite(count) ? count : null
   const outputs = kind === 'code' ? outputsOf(cell) : { outputs: [] as NotebookOutput[], hidden: 0 }
   return { kind, source, markdown: kind === 'markdown' ? notebookMarkdown(source) : '', executionCount, outputs: outputs.outputs, hiddenOutputs: outputs.hidden }

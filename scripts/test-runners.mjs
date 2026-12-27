@@ -473,12 +473,44 @@ export function runRunnerTests(ok, RunnerRegistry) {
         }
       }
 
+      for (const mode of ['rollback', 'throw', 'queue']) {
+        const { reg, agents } = make()
+        const cwd = 'C:/recover', sessionFile = cwd + '/A.jsonl'
+        const first = await reg.select({ cwd, projectId: 'a', sessionFile })
+        const agent = agents[0]
+        const reuse = reg.reuseIdle.bind(reg)
+        reg.reuseIdle = (idle, target) => {
+          if (mode !== 'throw') agent.queue = { steering: ['A only'], followUp: [] }
+          return reuse(idle, target)
+        }
+        const switchBack = agent.switchSession.bind(agent)
+        agent.switchSession = path => mode === 'rollback' ? Promise.resolve({ ok: false, error: 'rollback failed' }) : switchBack(path)
+        if (mode === 'queue') agent.restoreResult = { ok: false, error: 'queue refused' }
+        reg.opts.prepareNewSession = async () => {
+          if (mode === 'throw') throw new Error('prepare rejected')
+          return { ok: false, error: 'prepare failed' }
+        }
+        const result = await reg.select({ cwd, projectId: 'b' })
+        ok(!result.ok, mode + '：准备问题明确返回失败')
+        if (mode === 'rollback') ok(!agent.calls.restoredQueues.length && !reg.size, '不能向未核实的会话恢复 A 的队列')
+        if (mode === 'throw') ok(agent.state.sessionFile === sessionFile && reg.runtimeOf(first.id)?.projectId === 'a', '准备抛错也回滚到原会话及项目')
+        if (mode === 'queue') ok(result.error?.includes('queue refused'), '队列未恢复必须明确报告')
+        await reg.stopAll()
+      }
+
       {
         const { reg, agents } = make()
         const first = await reg.select({ cwd: 'C:/epoch', sessionFile: 'C:/epoch/A.jsonl' })
         const agent = agents[0]
         const before = reg.runtimeOf(first.id)
-        agent.queue = { steering: ['旧队列一'], followUp: ['旧队列二'] }
+        // 筛选前已有队列不再允许复用；这里模拟筛选之后、切换快照之前的迟到队列。
+        const reuse = reg.reuseIdle.bind(reg)
+        const lateQueue = { steering: ['旧队列一'], followUp: ['旧队列二'] }
+        reg.reuseIdle = (idle, target) => {
+          reg.reuseIdle = reuse
+          agent.queue = structuredClone(lateQueue)
+          return reuse(idle, target)
+        }
         ok(before?.generation === first.generation, '前置：初始代次与注册表一致')
         const switchingSeen = []
         agent.switchSession = async (p) => {
@@ -509,6 +541,8 @@ export function runRunnerTests(ok, RunnerRegistry) {
         ok(changes >= 1, '失败也要通知宿主用新代次重发权威快照')
         const hit = await reg.select({ cwd: 'C:/epoch', sessionFile: 'C:/epoch/A.jsonl' })
         ok(hit.ok && hit.id === first.id, '失败后原会话仍可命中，选择队列可继续使用', JSON.stringify(hit))
+        ok(JSON.stringify(agent.queue) === JSON.stringify(lateQueue), '两条迟到消息恢复到 A，顺序及种类不变')
+        agent.queue = { steering: [], followUp: [] }
         switchingAtChange.length = 0
         const moved = await reg.select({ cwd: 'C:/epoch', sessionFile: 'C:/epoch/C.jsonl' })
         ok(moved.ok && moved.via === 'reuse' && switchingAtChange[0] === true && switchingAtChange.at(-1) === false && rolledBack.length === 1,

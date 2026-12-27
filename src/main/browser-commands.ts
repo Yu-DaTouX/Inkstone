@@ -1,5 +1,6 @@
 import type { BrowserCommandHost, BrowserObservationResult, CapabilityRunOptions } from './agent'
 import { randomUUID } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
 import { readFile, stat } from 'node:fs/promises'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -10,7 +11,7 @@ import { WAIT_POLL_MS, describeWait, parseWaitCondition, sameWaitElement, waitSa
 import { YAN_DIR } from './paths'
 import type { BrowserObservation, BrowserNetworkSnapshot, BrowserState } from '../shared/ipc'
 import { browserLocks } from './browser/browser-locks'
-import { receiptSummary, type BrowserActionOptions } from './browser/receipt'
+import { OBSERVATION_TEXT_LIMIT, receiptSummary, type BrowserActionOptions, type BrowserObserveOptions } from './browser/receipt'
 import { ALL_ITEM_LIMIT, ITEM_LIMIT, diffObservations, elementLine, filterElements, textMatches, type ObservedPage } from './browser/observation-format'
 import { hostname } from 'node:os'
 import { normalizeConsentParts, type ConsentAnswer, type ConsentKeyParts, type ConsentVerdict } from '../shared/tool-consent'
@@ -329,7 +330,7 @@ export class BrowserCommands {
       }
 
       case 'wait': {
-        const observation = await this.browserWaitCommand(params)
+        const observation = await this.browserWaitCommand(params, signal)
         return { data: observation, summary: this.observeSummary(action, observation, {}) }
       }
 
@@ -416,7 +417,7 @@ export class BrowserCommands {
       case 'download': {
         const opts = this.ctl.capabilityOpts()
         const owner = `${opts?.sessionId ?? 'host'}:${opts?.runnerGeneration ?? 0}:${this.owner}`
-        const wait = params.wait === true || params.wait === 'true' || params.wait === ''
+        const wait = flag(params.wait)
         if (wait) {
           const timeoutMs = Math.min(Math.max(this.browserNumber(params, 'timeout') ?? 30_000, 1_000), 120_000)
           const deadline = Date.now() + timeoutMs
@@ -536,7 +537,7 @@ export class BrowserCommands {
     return value
   }
 
-  async browserWaitCommand(params: Record<string, unknown>): Promise<BrowserObservation> {
+  async browserWaitCommand(params: Record<string, unknown>, signal?: AbortSignal): Promise<BrowserObservation> {
     const parsed = parseWaitCondition(params)
     if (!parsed.ok) throw new CapabilityCommandError(parsed.code, parsed.message)
     const { condition, timeoutMs } = parsed
@@ -547,9 +548,11 @@ export class BrowserCommands {
     let last: BrowserObservation | null = null
 
     while (Date.now() <= deadline) {
-      last = await this.browserObserve('wait')
-      if (waitSatisfied(condition, last, matches)) return last
-      await new Promise((resolve) => setTimeout(resolve, WAIT_POLL_MS))
+      signal?.throwIfAborted()
+      last = await this.browserObserve('wait', condition.text ? { waitText: true } : undefined)
+      signal?.throwIfAborted()
+      if (waitSatisfied(condition, last, matches)) return { ...last, text: last.text.slice(0, OBSERVATION_TEXT_LIMIT) }
+      await delay(WAIT_POLL_MS, undefined, { signal })
     }
 
     const seen = last
@@ -613,7 +616,7 @@ export class BrowserCommands {
     return dialog ? { dialog } : {}
   }
 
-  async browserObserve(action: string, options?: { all?: boolean; scope?: string }): Promise<BrowserObservation> {
+  async browserObserve(action: string, options?: BrowserObserveOptions): Promise<BrowserObservation> {
     try {
       return await (options ? this.browserHost().observe(options) : this.browserHost().observe())
     } catch (err) {

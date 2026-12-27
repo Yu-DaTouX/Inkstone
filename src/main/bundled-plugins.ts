@@ -174,6 +174,7 @@ export function pluginRunEvent(payload: unknown): unknown {
 export class BundledPlugins {
   private connections = new Map<string, Connection>()
   private connecting = new Map<string, Promise<Connection>>()
+  private disconnecting = new Map<string, Promise<void>>()
   private queues = new Map<string, Promise<unknown>>()
   private sequence = 0
   private closed = false
@@ -442,6 +443,9 @@ export class BundledPlugins {
   }
 
   private async connect(manifest: PluginManifest): Promise<Connection> {
+    const closing = this.disconnecting.get(manifest.id)
+    if (closing) await closing
+    if (this.closed) throw new Error(pick('插件宿主已关闭', 'Plugin host is closed'))
     const existing = this.connections.get(manifest.id)
     if (existing) { await existing.ready; return existing }
     const pending = this.connecting.get(manifest.id)
@@ -555,8 +559,19 @@ export class BundledPlugins {
   }
 
   private async disconnect(id: string): Promise<void> {
+    const closing = this.disconnecting.get(id)
+    if (closing) return closing
     const connection = this.connections.get(id)
     if (!connection) return
+    const task = this.stopConnection(connection)
+    this.disconnecting.set(id, task)
+    try { await task } finally {
+      if (this.connections.get(id) === connection) this.connections.delete(id)
+      this.disconnecting.delete(id)
+    }
+  }
+
+  private async stopConnection(connection: Connection): Promise<void> {
     this.clearIdleTimer(connection)
     for (const controller of connection.completions.values()) controller.abort()
     const child = connection.child
@@ -568,7 +583,6 @@ export class BundledPlugins {
       else { clearTimeout(timer); killProcessTree(child, resolve) }
     })
     await this.killSurvivors(tracked)
-    if (this.connections.get(id) === connection) this.connections.delete(id)
   }
 
   private async trackDescendants(child: ChildProcess): Promise<ProcessRow[]> {
@@ -594,7 +608,7 @@ export class BundledPlugins {
   }
 
   private async finishClose(): Promise<void> {
-    const pending = [...this.connecting.values(), ...this.queues.values()]
+    const pending = [...this.connecting.values(), ...this.disconnecting.values(), ...this.queues.values()]
     await Promise.all([...this.connections.keys()].map(id => this.disconnect(id).catch(() => undefined)))
     await Promise.allSettled(pending)
     await Promise.all([...this.connections.keys()].map(id => this.disconnect(id).catch(() => undefined)))

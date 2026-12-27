@@ -118,7 +118,7 @@ export interface SelectResult {
   generation?: number
   via?: 'hit' | 'reuse' | 'new'
   deferred?: boolean
-  deferredReason?: 'cwd-busy' | 'limit' | 'pending-work' | 'preview'
+  deferredReason?: 'stopping' | 'limit' | 'pending-work' | 'preview'
   selection?: SessionSelection
   error?: string
 }
@@ -388,7 +388,7 @@ export class RunnerRegistry {
     for (const runner of this.runners.values()) {
       if (runner.agent.pendingUiRequests().some((item) => item.id === res.id)) return await runner.agent.respondUiResult(res, by ?? 'desktop')
     }
-    return await this.active()?.respondUiResult(res, by ?? 'desktop')
+    return { ok: false, code: 'not_pending' }
   }
 
   startHostUiTimer(id: string): { ok: boolean; timeout?: number; deadline?: number; error?: string } {
@@ -651,9 +651,9 @@ export class RunnerRegistry {
 
   private async selectNow(target: SelectTarget): Promise<SelectResult> {
     if (this.stoppingFor(target).length > 0) {
-      if (target.preview) return { ok: true, deferred: true, deferredReason: 'cwd-busy', sessionId: target.sessionId }
+      if (target.preview) return { ok: true, deferred: true, deferredReason: 'stopping', sessionId: target.sessionId }
       if (!(await this.waitForStopping(target))) {
-        return { ok: false, error: pick('该会话或同一工作目录的运行实例仍在停止中，请稍后再试', 'A runtime for this session or working folder is still stopping; try again shortly') }
+        return { ok: false, error: pick('这条会话的运行实例仍在停止中，请稍后再试', 'This session’s runtime is still stopping; try again shortly') }
       }
     }
 
@@ -678,10 +678,9 @@ export class RunnerRegistry {
         (runner) =>
           !target.hidden &&
           !runner.hidden &&
-          !this.busy(runner) &&
+          !this.runnerHasPendingWork(runner) &&
+          !runner.agent.hasSessionOperationInFlight?.() &&
           !this.hasAdmission(runner.id) &&
-          !this.awaitingSubagents(runner) &&
-          !this.awaitingTerminal(runner) &&
           !this.restartOperations.has(runner.id) &&
           !(this.opts.isParentProtected?.(runner.agent.getState()?.sessionId, runner.id) ?? false) &&
           (target.activate !== false || runner.id !== this.activeId)
@@ -732,10 +731,10 @@ export class RunnerRegistry {
         res = target.sessionFile
           ? await idle.agent.switchSession(target.sessionFile)
           : await idle.agent.newSession()
+        if (res.ok && !target.sessionFile && this.opts.prepareNewSession) res = await this.opts.prepareNewSession(idle.agent)
       } catch (error) {
         res = { ok: false, error: error instanceof Error ? error.message : String(error) }
       }
-      if (res.ok && !target.sessionFile && this.opts.prepareNewSession) res = await this.opts.prepareNewSession(idle.agent)
       if (this.disposed || this.runners.get(idle.id) !== idle) {
         return { ok: false, error: pick('运行实例在切换会话过程中被停止', 'Runtime was stopped while switching sessions') }
       }
@@ -750,8 +749,13 @@ export class RunnerRegistry {
             console.warn('[runners] 回滚到原会话失败，请重新选择会话', error)
           }
         }
-        if ((oldQueue.steering.length || oldQueue.followUp.length) && typeof idle.agent.restoreQueueSnapshot === 'function') {
-          try { await idle.agent.restoreQueueSnapshot(oldQueue) } catch { }
+        if (restored && (oldQueue.steering.length || oldQueue.followUp.length) && typeof idle.agent.restoreQueueSnapshot === 'function') {
+          try {
+            const queued = await idle.agent.restoreQueueSnapshot(oldQueue)
+            if (!queued.ok) res.error = queued.error ?? pick('未能恢复原会话的排队消息', 'Could not restore the original session queue')
+          } catch (error) {
+            res.error = error instanceof Error ? error.message : String(error)
+          }
         }
         idle.projectId = oldProjectId
         if (!restored) {
@@ -852,7 +856,7 @@ export class RunnerRegistry {
   }
 
   private refreshBlocked(runner: Runner): boolean {
-    return this.runnerHasPendingWork(runner) || this.hasBusyWorkspace(runner.cwd, runner.id)
+    return this.hasAdmission(runner.id) || this.runnerHasPendingWork(runner) || this.hasBusyWorkspace(runner.cwd, runner.id)
   }
 
   pendingRefreshIds(): string[] {
@@ -1038,6 +1042,7 @@ export class RunnerRegistry {
       const pending = this.findStoppingBySessionFile(sessionFile)
       if (!pending) return false
       await pending.done
+      if (pending.error) throw pending.error
       return true
     }
     return this.stopOne(hit.id)

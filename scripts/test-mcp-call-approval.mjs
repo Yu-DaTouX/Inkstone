@@ -18,14 +18,36 @@ const { report, check } = createTestReport()
 const outfile = fileURLToPath(new URL('../out/test/mcp-call-approval.mjs', import.meta.url))
 const entry = join(root, 'entry.ts')
 const sourceOf = (relative) => fileURLToPath(new URL(relative, import.meta.url)).replace(/\\/g, '/')
-await writeFile(entry, `export { AgentController } from '${sourceOf('../src/main/agent.ts')}'
+await writeFile(entry, `export { confirmComputerCall } from '${sourceOf('../src/main/agent-commands/computer-approval.ts')}'
+export { sessionGrantKey } from '${sourceOf('../src/main/approval-session-grants.ts')}'
+export { AgentController } from '${sourceOf('../src/main/agent.ts')}'
 export { confirmMcpCall, runMcpCommand } from '${sourceOf('../src/main/agent-commands/mcp-command.ts')}'`)
-const { AgentController, confirmMcpCall, runMcpCommand } = await importTestOutput({
+const { AgentController, confirmMcpCall, runMcpCommand, confirmComputerCall, sessionGrantKey } = await importTestOutput({
   entryPoints: [entry],
   outfile,
   logLevel: 'warning',
   external: ['@modelcontextprotocol/*'],
   plugins: [agentElectronStub]
+})
+
+await check('同一会话启动不同路径的同名程序，不能复用启动审批', async () => {
+  for (const mode of ['danger', 'all']) {
+    const keys = []
+    const host = {
+      permissionMode: async () => mode, cwd: () => 'C:/project', approvalOwner: () => undefined,
+      computerAppNames: () => new Map([['editor', 'Editor']]),
+      confirmDanger: async request => {
+        keys.push(sessionGrantKey({ ...request, kind: 'danger' }))
+        return { decision: 'allow' }
+      }
+    }
+    for (const executable of ['C:/a/editor.exe', 'C:/b/editor.exe', 'C:/a/editor.exe']) {
+      await confirmComputerCall(host, {}, undefined, 'App', { mode: 'launch_executable', executable })
+    }
+    assert.ok(keys[0] && keys[1])
+    assert.notEqual(keys[0], keys[1])
+    assert.equal(keys[0], keys[2])
+  }
 })
 
 function fakeManager(tool) {

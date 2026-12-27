@@ -217,11 +217,11 @@ export function parseSessionJsonl(
     try {
       parsed = JSON.parse(line)
     } catch {
-      return fail('invalid_json', pick(`第 ${index + 1} 行不是合法 JSON，拒绝导入`, `Line ${index + 1} is not valid JSON; import refused`))
+      return fail('invalid_json', pick(`第 ${index + 1} 行不是合法 JSON`, `Line ${index + 1} is not valid JSON`))
     }
     const entry = asEntry(parsed)
     if (!entry) {
-      return fail('invalid_line', pick(`第 ${index + 1} 行缺少字符串 type 字段，拒绝导入`, `Line ${index + 1} has no string type field; import refused`))
+      return fail('invalid_line', pick(`第 ${index + 1} 行缺少字符串 type 字段`, `Line ${index + 1} has no string type field`))
     }
     if (!header) {
       if (entry.type !== 'session' || typeof (entry as { id?: unknown }).id !== 'string') {
@@ -232,7 +232,7 @@ export function parseSessionJsonl(
     }
     entries.push(entry)
   }
-  if (!header) return fail('empty', pick('文件里没有 pi 会话头，拒绝导入', 'No pi session header in the file; import refused'))
+  if (!header) return fail('empty', pick('文件里没有 pi 会话头', 'No pi session header in the file'))
   let leafId: string | null = null
   for (const entry of entries) {
     if (typeof entry.id === 'string') leafId = entry.id
@@ -263,7 +263,7 @@ export async function readSessionFile(
   }
   if (!stats.isFile()) return fail('invalid_path', pick(`不是一个文件：${source}`, `Not a file: ${source}`))
   if (stats.size > maxBytes) {
-    return fail('too_large', pick(`会话文件 ${stats.size} 字节，超过上限 ${maxBytes} 字节，拒绝导入`, `Session file is ${stats.size} bytes, over the ${maxBytes}-byte limit; import refused`))
+    return fail('too_large', pick(`会话文件 ${stats.size} 字节，超过上限 ${maxBytes} 字节`, `Session file is ${stats.size} bytes, over the ${maxBytes}-byte limit`))
   }
   let text: string
   try {
@@ -558,6 +558,7 @@ export async function importSessionJsonl(
 }
 
 export interface GhStatus {
+  failure?: 'timeout' | 'aborted' | 'unavailable'
   installed: boolean
   authenticated: boolean
   detail: string
@@ -568,10 +569,12 @@ export async function checkGhStatus(options: CommandRunOptions = {}): Promise<Gh
     timeoutMs: options.timeoutMs ?? DEFAULT_GH_TIMEOUT_MS,
     ...(options.signal ? { signal: options.signal } : {})
   })
-  if (result.errorCode === 'ENOENT' || (result.code === null && result.error)) {
+  if (result.aborted) return { installed: true, authenticated: false, failure: 'aborted', detail: pick('分享已取消', 'Share canceled') }
+  if (result.timedOut) return { installed: true, authenticated: false, failure: 'timeout', detail: pick('gh auth status 超时', 'gh auth status timed out') }
+  if (result.errorCode === 'ENOENT') {
     return { installed: false, authenticated: false, detail: result.error ?? pick('gh 未安装', 'gh is not installed') }
   }
-  if (result.timedOut) return { installed: true, authenticated: false, detail: pick('gh auth status 超时', 'gh auth status timed out') }
+  if (result.code === null) return { installed: true, authenticated: false, failure: 'unavailable', detail: result.error || pick('无法检查 gh 登录状态', 'Could not check gh authentication') }
   if (result.code === 0) return { installed: true, authenticated: true, detail: pick('gh 已登录', 'gh is signed in') }
   return {
     installed: true,
@@ -608,6 +611,7 @@ export async function shareViaGist(
     ...(request.timeoutMs !== undefined ? { timeoutMs: request.timeoutMs } : {}),
     ...(request.signal ? { signal: request.signal } : {})
   })
+  if (status.failure) return fail(status.failure, status.detail)
   if (!status.installed) return fail('unavailable', pick('未安装 GitHub CLI（gh）。请先安装：https://cli.github.com/', 'GitHub CLI (gh) is not installed. Install it first: https://cli.github.com/'))
   if (!status.authenticated) {
     return fail('unavailable', pick(`GitHub CLI 未登录。请先运行 gh auth login（${status.detail}）`, `GitHub CLI is not signed in. Run gh auth login first (${status.detail})`))

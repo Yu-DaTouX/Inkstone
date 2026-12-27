@@ -105,7 +105,7 @@ async function runRemoteStyle(flags, deps) {
 
 export async function runArtifactStyle(flags, deps = {}) {
   const deck = loadDeck()
-  if (!deck?.length) return { ok: false, error: 'style_deck_missing', message: '找不到风格牌（resources/skills/artifact/styles.json）' }
+  if (!deck?.length) return { ok: false, error: 'style_deck_missing', message: `找不到风格牌，已检查：${deckCandidates(dirname(fileURLToPath(import.meta.url))).join('、')}` }
   if (flags.remote !== undefined) return runRemoteStyle(flags, deps)
   const projectDesign = projectDesignFile(flags, deps)
   if (flags.list) {

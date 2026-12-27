@@ -1,4 +1,5 @@
 import type { Attachment } from '../../../../shared/ipc'
+import { composerSubmitIdentity, sameComposerView, type ComposerSubmitIdentity } from '../../state/composer-recovery'
 import { useStore } from '../../state/store'
 import type { CanvasElementInfo } from './canvas-tools/types'
 import { pick } from '../../../../shared/ui-lang'
@@ -113,13 +114,18 @@ export async function composeAnnotatedImage(base: Attachment, overlaySvg: string
   return imageAttachment(base64, name ?? attachmentName('canvas-annotated', 'png'))
 }
 
-export function sendToChat(input: CanvasSendToChatInput): boolean {
+export function canvasChatTarget(): ComposerSubmitIdentity {
+  return composerSubmitIdentity(useStore.getState())
+}
+
+export function sendToChat(input: CanvasSendToChatInput, target: ComposerSubmitIdentity): boolean {
   const composer = document.querySelector('[data-testid="composer-input"]')
   if (!composer || composer.getClientRects().length === 0) return false
   const text = (input.text ?? '').trim()
   const images = input.images ?? []
   const store = useStore.getState()
-  if (images.length) store.addAttachments(images)
+  if (!target.draftKey || !sameComposerView(store, target)) return false
+  if (images.length) store.addAttachments(images, target)
   if (text) store.insertIntoComposer(text)
   else store.requestComposerFocus({})
   return true

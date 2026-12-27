@@ -15,8 +15,8 @@ const withThemeAndDensity: Decorator = (Story, context) => {
     root.style.background = 'var(--bg)'
     root.style.color = 'var(--fg)'
     root.style.fontFamily = 'var(--font-ui)'
-    root.style.fontSize = 'var(--t-ui)'
-    root.style.lineHeight = 'var(--t-ui-lh)'
+    root.style.fontSize = 'var(--t-body)'
+    root.style.lineHeight = 'var(--t-body-lh)'
   }
   return Story()
 }

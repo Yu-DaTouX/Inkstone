@@ -31,7 +31,7 @@ export function SubscriptionAccounts({ provider, name, accounts, selected, onOpe
   accounts: Account[] | undefined
   selected: string[]
   onOpen: () => void
-  onChange: (keys: string[]) => void
+  onChange: (change: (keys: string[]) => string[]) => void
 }): ReactElement | null {
   const t = useT()
   const en = useI18n().lang === 'en-US'
@@ -43,7 +43,7 @@ export function SubscriptionAccounts({ provider, name, accounts, selected, onOpe
   const summary = !selected.length ? follow
     : only >= 0 ? subscriptionAccountName(known[only], only, en)
       : en ? `${selected.length} account${selected.length > 1 ? 's' : ''}` : `${selected.length} 个账号`
-  const toggle = (key: string, on: boolean): void => onChange(on ? [...selected, key] : selected.filter((item) => item !== key))
+  const toggle = (key: string, on: boolean): void => onChange((keys) => on ? [...new Set([...keys, key])] : keys.filter((item) => item !== key))
   const row = 'flex min-h-(--size-menu-row) items-center gap-2 rounded-(--r-ctl) px-2 py-1 text-sm hover:bg-accent'
   return (
     <Popover onOpenChange={(open) => { if (open) onOpen() }}>
@@ -53,7 +53,7 @@ export function SubscriptionAccounts({ provider, name, accounts, selected, onOpe
       </PopoverTrigger>
       <PopoverPopup align="end" padding="compact" className="min-w-56" aria-label={`${name} ${en ? 'accounts' : '账号'}`} testId={`subscription-accounts-${provider}-list`}>
         <label className={row} data-account="current">
-          <Checkbox checked={!selected.length} disabled={!selected.length} className="data-disabled:opacity-100" onCheckedChange={() => onChange([])} />
+          <Checkbox checked={!selected.length} disabled={!selected.length} className="data-disabled:opacity-100" onCheckedChange={() => onChange(() => [])} />
           {follow}
         </label>
         <div className="mx-2 my-1 h-px bg-border" role="separator" />

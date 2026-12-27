@@ -44,6 +44,30 @@
     check(saved?.anthropic.notifyReset && !saved.anthropic.autoRenew && !saved['openai-codex'].notifyReset, 'Claude 只通知，GPT 只续窗')
     check(!saved?.anthropic.enabled && !saved?.['openai-codex'].enabled, '每日请求保持关闭')
     check(saved?.['openai-codex'].time === '14:27', '切换功能后保留已保存的时间')
+    const row = { ...saved['openai-codex'], autoRenew: false, accounts: ['fixture-a', 'fixture-b'] }
+    await state().patchSettings({ subscriptionSchedule: { ...saved, 'openai-codex': row } })
+    const account = id => document.querySelector(`[data-account="${id}"] [role=checkbox]`)
+    await until(() => q('subscription-accounts-openai-codex'), 2000)
+    q('subscription-accounts-openai-codex')?.click()
+    if (!check(await until(() => account('fixture-a') && account('fixture-b'), 2000), '显示两个已移除的模拟账号')) return out.join('\n')
+    const patchSettings = state().patchSettings
+    let release
+    const held = new Promise(resolve => { release = resolve })
+    let writes = 0
+    store.setState({ patchSettings: async patch => {
+      await held
+      await patchSettings(patch)
+      writes++
+    } })
+    try {
+      account('fixture-a').click()
+      account('fixture-b').click()
+      release()
+      check(await until(() => writes === 2, 3000) && schedule().accounts.length === 0, '保存未返回时连续移除两个账号，后一次不能恢复前一项')
+    } finally {
+      release()
+      store.setState({ patchSettings })
+    }
   } finally {
     await state().patchSettings({ subscriptionSchedule: original })
   }

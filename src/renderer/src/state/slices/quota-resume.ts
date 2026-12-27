@@ -74,7 +74,7 @@ async function runQuotaResumeCheck(gen: number, known?: QuotaWindow[]): Promise<
   }
   if (useStore.getState().session?.isAgentRunning || useStore.getState().session?.isStreaming) return
   resumed = { sessionId: wait.sessionId, at: Date.now(), failures: resumed?.sessionId === wait.sessionId ? resumed.failures : 0 }
-  await useStore.getState().send(QUOTA_RESUME_PROMPT)
+  await useStore.getState().send(QUOTA_RESUME_PROMPT, undefined, undefined, undefined, [])
 }
 
 export type QuotaResumeSlice = Pick<Store, 'quotaResume' | 'armQuotaResume' | 'cancelQuotaResume'>
@@ -100,7 +100,7 @@ export function createQuotaResumeSlice({ set, get }: SliceContext): QuotaResumeS
     if (ifWindowFull) {
       if (!snapshot?.windows?.length || snapshot.staleError || !blockedQuotaWindows(snapshot.windows).length) return false
       if (get().quotaResume) return get().quotaResume?.sessionId === session.sessionId
-      await get().abortRetry()
+      if (get().session?.sessionId === session.sessionId) await get().abortRetry()
     }
     if (!snapshot) {
       set({ notices: pushNotice(get().notices, 'error', uiText('state.error.unknownError')) })

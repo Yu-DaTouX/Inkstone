@@ -1,6 +1,6 @@
 import type { IpcRegistrar } from './registrar'
 import { getSettings } from '../settings'
-import { configurePackageContext, listPackages, runPackageAction, type PackageActionRequest, type PackageActionResult } from '../packages'
+import { listPackages, runPackageAction, type PackageActionRequest, type PackageActionResult } from '../packages'
 import { trustStatus } from '../project-trust'
 import { resolvePi } from '../protocol'
 import { smokeInstalledPiPackage } from '../capabilities/pi-package-smoke'
@@ -103,7 +103,7 @@ export async function runPiPackageAction(request: PackageActionRequest, deps: Pa
   const { hasBusyCwd, hasAnyBusy, isKnownProject, skipReview } = deps
   const st = await getSettings()
   const piBin = resolvePi(st.piBin ? { override: st.piBin } : {}).args.at(-1) ?? null
-  configurePackageContext({
+  return runPackageAction(request, {
     bin: () => piBin,
     agentDir: () => PI_AGENT_DIR,
     hasRunningTask: hasBusyCwd,
@@ -113,7 +113,6 @@ export async function runPiPackageAction(request: PackageActionRequest, deps: Pa
     isKnownProject,
     isProjectTrusted: async (projectCwd) => (await trustStatus(projectCwd)).trusted
   })
-  return runPackageAction(request)
 }
 
 export async function minecraftPluginInstalled(): Promise<boolean> {

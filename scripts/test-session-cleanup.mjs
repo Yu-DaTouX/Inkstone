@@ -92,6 +92,10 @@ await check('超过 7 天的回收站条目在删除时清掉，别的保留', a
   const fresh = join(trashDir, 'fresh-0-0-note.txt')
   await writeFile(fresh, 'x')
   const file = await writeSession('trash-1')
+  if (process.platform === 'win32') {
+    await assert.rejects(deleteSession(file, file.toUpperCase()), /正在使用|in use/)
+    assert.equal(existsSync(file), true, '大小写别名不得移走受保护文件')
+  }
   await deleteSession(file)
   assert.equal(existsSync(stale), false, '过期条目应被删掉')
   assert.equal(existsSync(fresh), true, '未过期条目应保留')

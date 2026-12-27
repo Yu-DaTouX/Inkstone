@@ -74,6 +74,27 @@ const makeHost = (overrides = {}) => {
 }
 
 {
+  const host = makeHost({ observe: async options => ({ ...observation(), text: options?.waitText ? 'x'.repeat(31000) + 'needle' : 'short' }) })
+  const commands = new BrowserCommands({ browserHostOrNull: () => host, capabilityOpts: () => ({ sessionId: 'long-wait' }) })
+  const result = await commands.runBrowserCommand('wait', { text: 'needle', timeout: 500 })
+  ok(result.data.text.length === 30000, '等待命中长正文，回执仍限制在原观察大小')
+}
+
+{
+  const controller = new AbortController()
+  let observed = 0
+  const host = makeHost({ observe: async () => {
+    observed++
+    if (observed === 1) controller.abort()
+    return observation()
+  } })
+  const commands = new BrowserCommands({ browserHostOrNull: () => host, capabilityOpts: () => ({ sessionId: 'cancel-wait' }) })
+  const error = await failure(commands.runBrowserCommand('wait', { text: 'missing', timeout: 500 }, controller.signal))
+  ok(error?.name === 'AbortError' && observed === 1, '等待中取消后不再观察页面，不等到超时')
+  ok(await failure(commands.runBrowserCommand('observe', {})) === null, '取消释放浏览器锁')
+}
+
+{
   const host = makeHost()
   host.state.userControl = true
   const commands = new BrowserCommands({ browserHostOrNull: () => host, capabilityOpts: () => ({ sessionId: 's' }) })
@@ -127,6 +148,10 @@ const makeHost = (overrides = {}) => {
   const host = makeHost()
   const commands = new BrowserCommands({ browserHostOrNull: () => host, capabilityOpts: () => ({ sessionId: 's', runnerGeneration: 7 }) })
   await failure(commands.runBrowserCommand('download', {}))
+  let polls = 0
+  host.pendingDownloads = () => ++polls === 1 ? [{ filename: 'pending' }] : []
+  const completed = await commands.runBrowserCommand('download', { wait: '1' })
+  ok(completed.data.pending.length === 0 && polls >= 2, '下载等待接受字符串 1')
   ok(typeof host.calls.downloadOwner === 'string' && host.calls.downloadOwner.startsWith('s:7:'), '下载回执按运行身份与实例归属')
 }
 

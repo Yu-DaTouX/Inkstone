@@ -142,6 +142,7 @@ export class RemoteAccess {
   readonly relay: RelayBridge
   private relayServer: RemoteServer | null = null
   private relayToken = ''
+  private identityVersion = 0
   private relayPairing: { link: string; expiresAt: number } | null = null
   private readonly outgoing: RemotePushCoalescer
   private readonly direct: DirectTunnelEndpoint
@@ -320,7 +321,9 @@ export class RemoteAccess {
       webBaseUrl = `http://${formattedHost}:${info.port}/`
     }
 
+    const version = this.identityVersion
     const { link, expiresAt } = await this.relay.pairLink('phone', direct, webBaseUrl)
+    if (version !== this.identityVersion) return
     this.relayPairing = { link, expiresAt }
   }
 
@@ -359,9 +362,11 @@ export class RemoteAccess {
     const existing = this.shares.get(sessionId)
     if (existing) return { ok: true, share: this.shareView(sessionId)! }
     try {
+      const version = this.identityVersion
       await this.relay.prepare()
       const code = randomBytes(24).toString('base64url')
       const invite = await this.watchInvite(direct, code, title, sessionId)
+      if (version !== this.identityVersion) throw new Error(pick('配对身份已更换，请重新共享', 'Pairing identity changed. Start sharing again.'))
       this.relay.allowShare(code, sessionId)
       this.devices.allowShare(code, sessionId)
       this.shares.set(sessionId, { title: title.slice(0, 200), invite, startedAt: Date.now() })
@@ -590,6 +595,9 @@ export class RemoteAccess {
     this.relayServer?.disconnectAll()
     await this.webPush.resetVapidKeys().catch(() => undefined)
     const hostFingerprint = await this.relay.resetIdentity()
+    this.identityVersion++
+    this.cancelRelayPairing()
+    for (const sessionId of [...this.shares.keys()]) this.stopShare(sessionId)
     this.log(pick('已更换本机配对身份：主机密钥已更换，旧连接失效，所有设备需要重新配对', 'Host identity replaced: the host key changed, old connections no longer work and every device must pair again'))
     return { revokedDevices, hostFingerprint }
   }

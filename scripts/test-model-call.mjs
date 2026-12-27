@@ -157,6 +157,12 @@ await runSuite(import.meta.url, async (ok, compile) => {
   }
 
   {
+    const { runtime: rt, factory } = runtime({ events: [start(), delta('半截内容')], exitAfter: true })
+    const error = await callModel({ model: 'fake/m1', prompt: 'p' }, rt).then(() => null, e => e)
+    ok(error instanceof ModelCallError && error.kind === 'model' && factory.made[0].closed, '未收到结算事件就退出不能把半截输出当成成功结果')
+  }
+
+  {
     const { runtime: rt } = runtime({ events: [], exitAfter: true })
     rt.createRpc = ((create) => (opts) => {
       const rpc = create(opts)

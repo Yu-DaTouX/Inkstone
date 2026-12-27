@@ -42,7 +42,7 @@ async function runCodexAuthIpcTests(ok, build) {
         state.calls.push([${JSON.stringify(name)}, ...args]);
         const result = state.results[${JSON.stringify(name)}];
         return typeof result === 'function' ? result(...args) : result ?? { ok: true };
-      };`).join('\n') + '\nexport const isRestoredReadonly = () => false\nexport const restoredReadonlyMessage = () => \'\'' }))
+      };`).join('\n') + '\nexport const isRestoredReadonly = () => globalThis.__codexIpcTest.readonly\nexport const restoredReadonlyMessage = () => \'\'' }))
     } }]
   })
   const { registerAuthIpc } = await import(pathToFileURL(join(process.cwd(), 'out/test/codex-auth-ipc.mjs')).href + `?t=${Date.now()}`)
@@ -56,6 +56,24 @@ async function runCodexAuthIpcTests(ok, build) {
     restartAgent: async (reason) => { state.calls.push(['restartAgent', reason]) }, sendOAuthEvent: () => {}
   })
   try {
+    state.readonly = true
+    for (const name of ['oauthAccountRemove', 'codexAccountRemove', 'oauthAccountRename', 'accountResetCredit', 'removeCredentialBackups']) {
+      reset()
+      const result = await handlers.get('yan:' + name)('fixture', 'id', 'test')
+      ok(!result.ok && state.calls.length === 0, '恢复只读：不得触发 ' + name, JSON.stringify(state.calls))
+      if (name.endsWith('Remove')) ok(result.wasActive === false, '只读拒绝不更改活动账号')
+    }
+    for (const name of ['saveCustomProvider', 'removeCustomProvider']) {
+      reset()
+      const result = await handlers.get('yan:' + name)('fixture')
+      ok(!result.ok && result.errors?.length === 1 && state.calls.length === 0, '恢复只读：不得触发 ' + name)
+    }
+    for (const name of ['saveLocalLauncher', 'addLocalModel', 'renameLocalModel', 'removeLocalModel']) {
+      reset()
+      const rejected = await handlers.get('yan:' + name)('fixture', {}).then(() => false, () => true)
+      ok(rejected && state.calls.length === 0, '恢复只读：不得触发 ' + name)
+    }
+    state.readonly = false
     const views = [{ key: 'chatgpt:a:u', email: 'a@example.com', active: true }]
     reset({ listCodexAccounts: views })
     ok(await handlers.get('yan:codexAccounts')() === views, 'IPC：账号管理读取安全账号列表')

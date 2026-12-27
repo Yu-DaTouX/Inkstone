@@ -640,8 +640,11 @@ export function ChangesPane({ owner, gitSource, loadPatch, lang, className, visi
     await runner.run({ kind: 'push', remote: null, setUpstream: kind === 'publish' || !repo?.upstream, branch: repo?.branch ?? null })
   }
 
+  const commitAttempt = useRef<{ input: object; andPush: boolean; ownerId: string; branch?: string | null } | null>(null)
   const commitNow = async (andPush: boolean): Promise<void> => {
-    const res = await runner.run({ kind: 'commit', message: message.trim() })
+    const input = { kind: 'commit' as const, message: message.trim() }
+    commitAttempt.current = { input, andPush, ownerId, branch: repo?.branch }
+    const res = await runner.run(input)
     if (!res?.ok) return
     setMessage('')
     if (andPush) await pushNow(repo?.upstream ? 'push' : 'publish')
@@ -1047,7 +1050,11 @@ export function ChangesPane({ owner, gitSource, loadPatch, lang, className, visi
           busy={runner.busy !== null}
           onRetry={() => {
             const input = runner.failure?.input
-            if (input) void runner.run(input)
+            if (input?.kind === 'commit') {
+              const attempt = commitAttempt.current
+              if (attempt?.input === input && attempt.ownerId === ownerId && attempt.branch === repo?.branch &&
+                  canAct && visible && scope.kind === 'working' && message.trim()) requestCommit(attempt.andPush)
+            } else if (input) void runner.run(input)
           }}
           onRefresh={refresh}
           onNext={(next) => (next === 'fetch' ? fetchNow() : requestPush('publish'))}

@@ -154,6 +154,13 @@ await check('键盘：组合键按 按下修饰键 → 主键 → 抬起 顺序�
   assert.equal(calls[0].params.text, 'A')
   assert.equal(calls[0].params.unmodifiedText, 'A')
 
+  for (const [key, code, vk] of [['$', 'Digit4', 52], ['%', 'Digit5', 53], ['!', 'Digit1', 49], ['?', 'Slash', 191], ['+', 'Equal', 187]]) {
+    calls.length = 0
+    await keyboard.pressKey(services, key)
+    assert.deepEqual(calls.map(({ params }) => [params.key, params.code, params.windowsVirtualKeyCode]), [[key, code, vk], [key, code, vk]])
+    assert.equal(calls[0].params.text, key)
+  }
+
   calls.length = 0
   const failing = {
     async cdp(_method, params) {

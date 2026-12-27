@@ -89,6 +89,23 @@ check('行上限 500、列上限 64，超限标记截断', () => {
   assert.equal(cols.table.colsTruncated, true)
 })
 
+check('CSV：按 UTF-8 字节限制完整记录，截断统计不含表头', () => {
+  const line = '中文,1\n'
+  const result = csv.parseCsvPreview('name,count\n' + line + '😀'.repeat(262144) + ',2\n')
+  assert.equal(result.table.rows.length, 2)
+  assert.equal(result.table.rowsTruncated, true)
+  assert.equal(csv.csvDataRowCount(result.table), 1)
+  assert.equal(csv.csvDataRowCount(csv.parseCsvPreview('1,2\n3,4').table), 2)
+  assert.equal(csv.parseCsvPreview('中'.repeat(400000) + ',x').kind, 'failed')
+  assert.equal(csv.parseCsvPreview('a'.repeat(csv.CSV_MAX_BYTES - 4) + '😀').table.rowsTruncated, false)
+})
+
+check('CSV：残缺的空引号字段不应连累上一行', () => {
+  const result = csv.parseCsvPreview('a,b\n1,2\n"')
+  assert.deepEqual(result.table.rows, [['a', 'b'], ['1', '2']])
+  assert.equal(result.table.unclosedQuote, true)
+})
+
 check('超过 1 MiB 时在最后一条完整记录后截断', () => {
   const line = `${'x'.repeat(90)},1\n`
   const big = line.repeat(Math.ceil((1024 * 1024) / line.length) + 40)

@@ -49,6 +49,8 @@ await runSuite(import.meta.url, async (ok) => {
     git(clone, 'push', '--quiet', 'origin', 'HEAD:main')
     ok(resolvePushedCommit(clone, local) === local, '推送后同一提交可以升级')
 
+    ok(resolvePushedCommit(seed, 'main') === local, '显式分支解析到远端最新提交，而不是落后的同名本地分支')
+    ok(resolvePushedCommit(seed, pushed) === pushed, '仍允许精确固定远端历史中的旧提交')
     assertCleanCheckout(clone)
     writeFileSync(join(clone, 'a.txt'), '3\n')
     ok(throwsWith(() => assertCleanCheckout(clone), /未提交的改动/), '子模块里有未提交改动时不升级')

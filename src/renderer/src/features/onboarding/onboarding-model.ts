@@ -58,13 +58,16 @@ export function stepProgress(index: number): { n: number; total: number } {
 
 export type OnboardingTheme = 'light' | 'dark' | 'oled'
 
-export function themeChoiceOf(settings: { theme?: string; darkStyle?: string } | null | undefined): OnboardingTheme {
+export function themeChoiceOf(settings: { theme?: string; darkStyle?: string; themeFollowSystem?: boolean } | null | undefined): OnboardingTheme | null {
+  if (settings?.themeFollowSystem) return null
   if (settings?.theme === 'light') return 'light'
   return settings?.darkStyle === 'oled' ? 'oled' : 'dark'
 }
 
-export function themePatch(choice: OnboardingTheme): { theme: 'light' } | { theme: 'dark'; darkStyle: 'gray' | 'oled' } {
-  return choice === 'light' ? { theme: 'light' } : { theme: 'dark', darkStyle: choice === 'oled' ? 'oled' : 'gray' }
+export function themePatch(choice: OnboardingTheme) {
+  return choice === 'light'
+    ? { theme: 'light', themeFollowSystem: false } as const
+    : { theme: 'dark', darkStyle: choice === 'oled' ? 'oled' : 'gray', themeFollowSystem: false } as const
 }
 
 export const FEATURED_KEY_PROVIDERS: Record<'zh-CN' | 'en-US', readonly string[]> = {

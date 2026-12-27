@@ -120,6 +120,20 @@ const registry = {
   }
 }
 
+const longPage = new Observer({
+  ...cdp,
+  async send(method, params) {
+    if (method !== 'Runtime.evaluate') return cdp.send(method, params)
+    const evaluate = new Function('document', 'location', 'return ' + params.expression)
+    return { result: { value: evaluate({ body: { innerText: 'x'.repeat(31000) + 'needle' + 'y'.repeat(500000) } }, {}) } }
+  }
+}, registry)
+assert.equal((await longPage.capture('', '')).text.length, 30000)
+const waiting = await longPage.capture('', '', { waitText: true })
+assert.ok(waiting.text.includes('needle') && waiting.text.length === 500000, '等待观察与正文读取的范围一致')
+longPage.dispose()
+calls.length = 0
+
 const observer = new Observer(cdp, registry)
 const observation = await observer.capture('https://example.test/', '标题')
 observer.dispose()

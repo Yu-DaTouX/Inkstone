@@ -337,6 +337,16 @@ check('Notebook：stream、text/plain、image/png 与其他 mime 输出', () => 
   assert.ok(!outputs[5].text.includes('\u001b'))
 })
 
+check('Notebook：旧版执行序号和 pyerr 回溯', () => {
+  const parsed = notebook.parseNotebook(JSON.stringify({ nbformat: 3, worksheets: [{ cells: [
+    { cell_type: 'code', input: '1/0', prompt_number: 7, outputs: [{ output_type: 'pyerr', ename: 'Error', evalue: 'bad', traceback: ['at cell 7'] }] },
+    { cell_type: 'code', input: '2', execution_count: 0, prompt_number: 9 }
+  ] }] }))
+  assert.equal(parsed.cells[0].executionCount, 7)
+  assert.equal(parsed.cells[1].executionCount, 0)
+  assert.deepEqual(parsed.cells[0].outputs, [{ kind: 'text', text: 'Error: bad\nat cell 7' }])
+})
+
 check('Notebook：坏 JSON、空文件与非 notebook 结构', () => {
   assert.deepEqual(notebook.parseNotebook('   '), { kind: 'empty' })
   assert.deepEqual(notebook.parseNotebook('{oops'), { kind: 'failed', reason: 'json' })

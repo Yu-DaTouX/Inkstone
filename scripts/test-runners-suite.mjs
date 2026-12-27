@@ -52,6 +52,17 @@ await runSuite(import.meta.url, async (ok, compile) => {
     return { registry, agents, controls, holdNextStart: (g) => { nextStartGate = g } }
   }
 
+  {
+    const { registry, agents } = harness()
+    await registry.select({ cwd: 'C:/A', sessionFile: 'C:/A/a.jsonl' })
+    const writes = []
+    agents[0].pendingUiRequests = () => []
+    agents[0].respondUiResult = async response => { writes.push(response); return { ok: true } }
+    const answer = await registry.respondUiResult({ id: 'expired-from-B', value: 'late' })
+    ok(!answer?.ok && !writes.length, '找不到原问题时不向当前实例投递迟到答复')
+    await registry.stopAll()
+  }
+
   const settled = async (promise, ms = 30) => {
     let done = false
     void promise.then(() => { done = true }, () => { done = true })
@@ -245,6 +256,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const preview = await registry.select({ cwd: 'C:/p/a', sessionFile: 'C:/s/one.jsonl', preview: true })
     const other = registry.select({ cwd: 'c:\\P\\A', sessionFile: 'C:/s/two.jsonl' })
     await sleep(30)
+    ok(preview.deferredReason === 'stopping', '停止占位不是同目录写冲突')
     ok(preview.ok && preview.deferred && agents.length === 2 && (await other).ok, '停止期间同会话预览延后、同目录另一会话不受阻')
     agents[0].stopGate.release(); await stopping; await registry.stopAll()
   }
@@ -254,6 +266,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     agents[0].stopGate = deferred()
     const stopping = registry.stopOne(first.id)
     const result = await registry.select({ cwd: 'C:/p/a', sessionFile: 'C:/s/one.jsonl' })
+    ok(!/工作目录|working folder/.test(result.error), '停止超时不误指同目录其他任务')
     ok(!result.ok && !!result.error && agents.length === 1 && registry.hasBusyCwd('C:/p/a'), '等待停止超时报错并保留占位')
     agents[0].stopGate.release(); await stopping
     ok(!registry.hasBusyCwd('C:/p/a'), '真正停止后释放占位')
@@ -269,6 +282,19 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(!(await settled(again)), '重复 stopBySessionFile 等待进行中的停止')
     agents[0].stopGate.release()
     ok((await stopping) === true && (await again) === true && agents[0].calls.stop === 1, 'stopBySessionFile 路径别名去重只停一次')
+    await registry.stopAll()
+  }
+  {
+    const { registry, agents } = harness({ limit: 3 })
+    const file = 'C:/s/pending.jsonl'
+    const first = await registry.select({ cwd: 'C:/p/a', sessionFile: file })
+    const gate = deferred()
+    const error = new Error('final queue flush failed')
+    agents[0].stop = async () => { await gate.promise; throw error }
+    const stopping = registry.stopOne(first.id).catch(e => e)
+    const deleting = registry.stopBySessionFile(file).catch(e => e)
+    gate.release()
+    ok(await stopping === error && await deleting === error, '删除等待并发停止时必须收到同一失败，不可继续移走会话')
     await registry.stopAll()
   }
   {

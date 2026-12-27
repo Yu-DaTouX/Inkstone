@@ -787,10 +787,13 @@ export class BrowserController {
     }
     void cdp.attach().catch((error) => {
       const message = error instanceof Error ? error.message : String(error)
-      if (tab.view.webContents.isDestroyed() || /target closed|closed|destroyed/i.test(message)) return
+      if (!tab.view.webContents || tab.view.webContents.isDestroyed() || /target closed|closed|destroyed/i.test(message)) return
       this.pushError(pick(`浏览器 CDP 启动失败：${message}`, `Browser CDP failed to start: ${message}`))
     })
     this.tabs.set(id, tab)
+    view.webContents.once('destroyed', () => {
+      if (this.tabs.get(id) === tab) void this.closeTab(id, { anySession: true }).catch((error) => this.pushError(String(error)))
+    })
     return tab
   }
 
@@ -823,9 +826,10 @@ export class BrowserController {
   async openFromUser(url?: string, sessionId = 'workspace'): Promise<BrowserState> {
     const key = this.focusSessionId
     const open = async (): Promise<BrowserState> => {
-      await this.open(url, false)
+      // 导航本身就可能开始下载，不能等页面打开后才清除上次自动化的归属。
       this.control.clearAgent(key)
       if (this.lastAgentSessionId === key) this.lastAgentSessionId = undefined
+      await this.open(url, false)
       this.updateState()
       return this.getState()
     }
@@ -981,8 +985,6 @@ export class BrowserController {
     if (!options.anySession && tab.sessionId !== this.focusSessionId) throw new TabNotFoundError()
     this.detachViewFromAllWindows(tab.view)
     tab.observer.dispose()
-    await tab.cdp.detach().catch(() => undefined)
-    if (!tab.view.webContents.isDestroyed()) tab.view.webContents.close()
     const sameSession = [...this.tabs.values()].filter((candidate) => candidate.sessionId === tab.sessionId)
     const priorIndex = sameSession.indexOf(tab)
     this.tabs.delete(id)
@@ -993,6 +995,9 @@ export class BrowserController {
       this.showOnlyOwnedView(this.activeTabId)
     }
     if (!options.silent) this.updateState()
+    await tab.cdp.detach().catch(() => undefined)
+    const contents = tab.view.webContents
+    if (contents && !contents.isDestroyed()) contents.close()
     return this.getState()
   }
 
@@ -1665,7 +1670,7 @@ export class BrowserController {
     const p = this.openParts()
     const scope = options.scope ? p.registry.resolve(options.scope) : undefined
     if (!this.control.controlled(this.focusSessionId)) await p.input.showActivity('read')
-    return this.observeTarget(p, { all: options.all === true, ...(scope ? { scope: { backendNodeId: scope.backendNodeId, sessionId: scope.sessionId } } : {}) })
+    return this.observeTarget(p, { all: options.all === true, waitText: options.waitText, ...(scope ? { scope: { backendNodeId: scope.backendNodeId, sessionId: scope.sessionId } } : {}) })
   }
 
   async evaluate(expression: string): Promise<unknown> {

@@ -16,6 +16,11 @@ await runSuite(import.meta.url, async (ok) => {
   ok(m.parseMentionQuery('artifact:report.html').kind === 'artifact', '解析 @artifact: 前缀')
   ok(m.parseMentionQuery('src/main.ts').kind === null, '无前缀时保持默认文件补全')
 
+  for (const path of ['S:\\src', 'm:/notes', 'A:\\', 'f:/src/main.ts']) {
+    const parsed = m.parseMentionQuery(path)
+    ok(!parsed.explicitPrefix && parsed.kind === null && parsed.term === path, '盘符绝对路径不能解释为引用类别：' + path)
+  }
+  ok(m.parseMentionQuery('s:release').kind === 'session', '普通单字母分类仍可用')
   const emptyHints = m.matchingKindHints('')
   ok(emptyHints.some((h) => h.kind === 'session') && emptyHints.some((h) => h.kind === 'memory') && emptyHints.some((h) => h.kind === 'artifact'), '空查询提示多类型前缀')
   ok(m.matchingKindHints('mem').length === 1 && m.matchingKindHints('mem')[0].kind === 'memory', '前缀模糊匹配 memory:')

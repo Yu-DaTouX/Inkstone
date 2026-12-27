@@ -6,7 +6,7 @@ import { buildGroupedEntries, type ModelPickerListEntry } from "../../../../../s
 import { ModelPickerSidebar } from "./ModelPickerSidebar";
 import { modelPickerModelKey, parseModelPickerModelKey } from "./modelPickerKeys";
 import { rankModelPickerSearch } from "../../../../../shared/model-picker-search";
-import { Button, Combobox, ComboboxEmpty, ComboboxItem, ComboboxList, ComboboxSearchInput, Toggle } from "../../../ui";
+import { Button, Combobox, ComboboxEmpty, ComboboxItem, ComboboxList, ComboboxSearchInput, isImeComposing, Toggle } from "../../../ui";
 import type { ModelEsque } from "./providerIconUtils";
 import { cx } from "../../../ui/cx";
 import {
@@ -288,15 +288,15 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         )
       : [];
 
-  const jumpModelKeys = filteredModels
-    .filter((model) => !getModelDisabledReason?.(model.instanceId, model.slug))
-    .slice(0, MODEL_JUMP_LIMIT)
-    .map((model) => modelPickerModelKey(model.instanceId, model.slug));
-
   const listEntries: ModelPickerListEntry<ModelPickerItem>[] =
     isSearching || selectedInstanceId === "favorites"
       ? filteredModels.map((model) => ({ kind: "model", model }) as const)
       : groupedEntriesFor(filteredModels, legacyExpanded);
+  const jumpModelKeys = listEntries
+    .flatMap((entry) => entry.kind === "model" ? [entry.model] : [])
+    .filter((model) => !getModelDisabledReason?.(model.instanceId, model.slug))
+    .slice(0, MODEL_JUMP_LIMIT)
+    .map((model) => modelPickerModelKey(model.instanceId, model.slug));
   const filteredItemKeys = listEntries.flatMap((entry) =>
     entry.kind === "model"
       ? [modelPickerModelKey(entry.model.instanceId, entry.model.slug)]
@@ -404,6 +404,10 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                 setSearchQuery(e.target.value);
               }}
               onKeyDown={(e) => {
+                if (isImeComposing(e)) {
+                  e.stopPropagation();
+                  return;
+                }
                 if (
                   showSidebar &&
                   !e.altKey &&

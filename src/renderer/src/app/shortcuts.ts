@@ -274,7 +274,7 @@ export function resolveV3Shortcut(
   if (state.composing || state.repeat || state.altGraph || state.modalOpen) return null
   const ctrl = state.ctrl || state.meta
   const key = (KEY_ALIAS[state.key] ?? state.key).toLowerCase()
-  if (state.editing && !ctrl && EDITING_KEYS.has(key)) return null
+  if (state.editing && !ctrl && (EDITING_KEYS.has(key) || (!state.alt && state.key.length === 1))) return null
   const defs = overrides === EMPTY_SHORTCUT_OVERRIDES ? SHORTCUTS : applyShortcutOverrides(overrides)
   for (const def of defs) {
     if (def.registeredBy !== 'renderer') continue

@@ -15,9 +15,10 @@ const [ZH, EN] = defineLabels({
   sourceMissing: ['读不到源码文件，可能已被移动或删除。', 'The source file could not be read; it may have been moved or deleted.'],
   sourceMismatch: ['源码和画框对不上，请刷新画框后重试。', 'The source no longer matches the frame; reload the frame and try again.'],
   sourceTooLarge: ['文件太大，暂不支持在这里写回。', 'This file is too large to write back from here.'],
-  styleHint: ['改动先在画框里预览；写回只修改内联样式。', 'Changes preview in the frame; writing back only edits inline styles.'],
+  styleHint: ['可写回文字、内联样式和支持的属性。', 'You can write text, inline styles and supported attributes back to the source.'],
   text: ['文字', 'Text'],
-  textChildren: ['这个元素里还有子元素，只能改样式。', 'This element contains child elements; only styles can be changed.'],
+  textChildren: ['这个元素里还有子元素，不能直接修改文字。', 'This element has children, so its text can’t be edited directly.'],
+  invalidAttribute: ['请检查属性名和属性值，确认链接或图片地址受支持。', 'Check the attribute name and value, including any link or image URL.'],
   link: ['链接地址', 'Link'],
   imageSource: ['图片地址', 'Image source'],
   imageAlt: ['替代文字', 'Alt text'],
@@ -63,7 +64,8 @@ export function editProblemText(text: EditText, error: HtmlEditError): string {
   if (error === 'draft') return text.draft
   if (error === 'offset' || error === 'text') return text.offsetFailed
   if (error === 'text-children') return text.textChildren
-  if (error === 'styles' || error === 'attributes') return text.invalidValue
+  if (error === 'attributes') return text.invalidAttribute
+  if (error === 'styles') return text.invalidValue
   if (error === 'empty') return text.unchanged
   if (error === 'undo') return text.undoFailed
   if (error === 'too-large') return text.tooLarge

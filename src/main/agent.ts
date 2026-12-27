@@ -683,23 +683,30 @@ export class AgentController extends EventEmitter {
   })
 
   private async requestApprovalChoice({ autoAccept, ...request }: { title: string; message: string; options: string[]; packageConsentIds?: string[]; placeholder: string; timeout: number; autoAccept?: string }): Promise<HostUiResponse> {
-    if (autoAccept !== undefined && (await this.getPermissionMode?.()) === 'open') return { value: autoAccept, confirmed: true }
+    const current = this.sessionReadCurrent()
+    const sessionId = this.state?.sessionId
+    if (autoAccept !== undefined) {
+      const mode = await this.getPermissionMode?.()
+      if (!current()) return { cancelled: true }
+      if (mode === 'open') return { value: autoAccept, confirmed: true }
+    }
     let response: HostUiResponse | undefined
     try {
       response = await this.ui.requestHostUi({ method: 'select', purpose: 'approval', ...request })
+      if (!current()) response = { cancelled: true }
       return response
     } finally {
       const answer = request.packageConsentIds
         ? (response?.confirmed === true && !response.cancelled ? request.options[request.packageConsentIds.indexOf(response.value ?? '')] ?? null : null)
         : typeof response?.value === 'string' && response.value.trim() ? response.value.trim() : null
-      const entries = questionLog.append(this.state?.sessionId, {
+      const entries = questionLog.append(sessionId, {
         question: request.title,
         options: request.options,
         answer,
         cancelled: answer === null,
         at: Date.now()
       })
-      if (entries) this.pushQuestionLog()
+      if (entries && current()) this.pushQuestionLog()
     }
   }
 
@@ -1236,6 +1243,7 @@ export class AgentController extends EventEmitter {
           : {})
       }
     })
+    this.lastImagePrompt = undefined
     this.rpc = rpc
     this.rpcInstanceId = instanceId
     this.turn.taskId = undefined
@@ -1399,8 +1407,8 @@ export class AgentController extends EventEmitter {
     const scopeBefore = { sessionId: this.state?.sessionId, sessionFile: this.state?.sessionFile }
     const editsBefore = this.liveItemEdits
     const supersededByLive = (): boolean => {
-      if (!this.agentRunning || this.liveItemEdits === editsBefore) return false
-      this.hydrateDeferred = { sessionId: this.state?.sessionId, sessionFile: this.state?.sessionFile }
+      if (this.liveItemEdits === editsBefore) return false
+      if (this.agentRunning) this.hydrateDeferred = { sessionId: this.state?.sessionId, sessionFile: this.state?.sessionFile }
       return true
     }
     const matches = (sessionId: string | undefined, sessionFile: string | undefined): boolean => {
@@ -1415,11 +1423,11 @@ export class AgentController extends EventEmitter {
     const superseded = (): HydrateResult => ({ ok: false, changed: true })
     const outsideExpected = (): boolean => !!expected && !matchesExpected()
     const rpc = this.requireRpc()
-    const owner = this.asyncOwner()
+    const stillStartingFrom = this.sessionReadCurrent()
     const state = prefetchedState !== undefined
       ? { success: true as const, data: prefetchedState }
       : await rpc.command('get_state').catch(() => null)
-    if (!this.ownerCurrent(owner)) return superseded()
+    if (!stillStartingFrom()) return superseded()
     if (expected && !state?.success) {
       return { ok: false, error: pick('读不到会话状态，没能确认当前会话；请重新打开这个会话', 'Could not read the session state, so the current session is unconfirmed. Reopen this session') }
     }
@@ -1438,20 +1446,19 @@ export class AgentController extends EventEmitter {
       return { ok: false, changed: true, error: pick('会话状态与预期不一致，请重新打开这个会话', 'Session state does not match what was expected; reopen this session') }
     }
     // 同一个 pi 进程可以切换会话，必须在恢复队列前按实际会话重设速度。
+    const stillOwned = this.sessionReadCurrent()
     const speedId = this.state?.sessionId
     if (speedId && (speedId !== scopeBefore.sessionId || !expected)) {
       const mode = sessionSpeed((await getSettings()).sessionSpeeds, speedId)
-      if (!this.ownerCurrent(owner) || this.state?.sessionId !== speedId) return superseded()
+      if (!stillOwned()) return superseded()
       if (fastModeEnv(mode) !== (rpc.launchOptions?.env?.PI_PROVIDER_FAST_MODE ?? '0')) {
         const result = await this.setProviderConfig({ fastMode: mode })
-        if (!this.ownerCurrent(owner) || this.state?.sessionId !== speedId) return superseded()
+        if (!stillOwned()) return superseded()
         if (!result.ok) throw new Error(result.error || pick('切换速度失败', 'Speed change failed'))
       }
     }
     if (this.state?.sessionId && this.state.sessionId !== scopeBefore.sessionId) await this.reclaimSavedQueue().catch(() => undefined)
     const sessionFile = this.state?.sessionFile
-    const hydrateSessionId = this.state?.sessionId
-    const stillOwned = (): boolean => this.ownerCurrent(owner) && this.state?.sessionId === hydrateSessionId
     if (!stillOwned()) return superseded()
 
     const selected = this.nativeBranchView && sessionFile ? await this.sessionEntries(undefined, 'leaf') : undefined
@@ -1758,9 +1765,11 @@ export class AgentController extends EventEmitter {
       throw error
     }
     const toolCallId = questionToolCallId(params)
+    const current = this.sessionReadCurrent()
     const asksSecret = fields.some((field) => field.kind === 'secret')
     if (asksSecret && !toolCallId) throw new CapabilityCommandError('question_secret_needs_tool', 'secret fields only work through the question tool')
     const response = await this.ui.requestHostUi({ method: 'input', message: question, form: fields, timeout: requestedTimeout(params.timeout), signal, ...(asksSecret ? { sensitive: true } : {}), ...(toolCallId ? { toolCallId } : {}) })
+    if (!current()) throw new CapabilityCommandError('session_changed', GENERATION_MISMATCH_ERROR)
     const raw = typeof response.value === 'string' ? response.value : null
     const parsed = raw !== null ? parseQuestionAnswers(fields, raw) : null
     const separated = parsed && raw !== null ? separateSecrets(fields, parsed, raw) : null
@@ -1789,6 +1798,7 @@ export class AgentController extends EventEmitter {
 
     if (params.fields !== undefined) return this.runQuestionForm(question, params, signal)
 
+    const current = this.sessionReadCurrent()
     const rawOptions = params.options
     if (Array.isArray(rawOptions) && rawOptions.length > 6) throw new CapabilityCommandError('question_options_too_many', '问题最多提供 6 个选项')
     let details: QuestionFieldOption[]
@@ -1830,6 +1840,7 @@ export class AgentController extends EventEmitter {
       })
     }
 
+    if (!current()) throw new CapabilityCommandError('session_changed', GENERATION_MISMATCH_ERROR)
     const answer = typeof response.value === 'string' && response.value.trim()
       ? response.value.trim()
       : null
@@ -2333,7 +2344,12 @@ export class AgentController extends EventEmitter {
             }
             const added = this.items.commitLive(norm, m)
             this.push({ ch: 'msg-add', payload: added })
-            this.queue.consume(added.text, imagesOf(m.content) ?? [])
+            const images = imagesOf(m.content) ?? []
+            // 入队不等于消费；排队后撤回的消息不能成为当前轮的重试内容。
+            this.lastImagePrompt = images.length
+              ? { text: added.text, sessionId: this.state?.sessionId, provider: this.state?.model?.provider, modelId: this.state?.model?.id }
+              : undefined
+            this.queue.consume(added.text, images)
           }
         } else if (m?.role === 'custom') {
           const added = this.items.liveMessageStart(m, Date.now())
@@ -3211,9 +3227,9 @@ export class AgentController extends EventEmitter {
     provider: string | undefined,
     modelId: string | undefined
   ): Promise<boolean> {
+    if (!this.canAutoContinue(scope) || this.autoContinue.spent) return false
     sessionVisionRejections.remember(scope.sessionId, provider, modelId)
     recordQuickTrace([['turn', '✓'], ['provider', '!'], ['vision-strip', '✓']], '✓')
-    if (!this.canAutoContinue(scope) || this.autoContinue.spent) return false
     const label = [provider, modelId].filter(Boolean).join('/') || pick('当前模型', 'current model')
     this.push({
       ch: 'notify',
@@ -3419,9 +3435,6 @@ export class AgentController extends EventEmitter {
     }
     if (effectiveImages?.length) {
       payload.images = effectiveImages.map((i) => ({ type: 'image', data: i.data, mimeType: resolveImageMime(i.mimeType, i.data) }))
-      this.lastImagePrompt = { text, sessionId: this.state?.sessionId, provider: modelProvider, modelId }
-    } else if (!autoContinue) {
-      this.lastImagePrompt = undefined
     }
 
     return this.queue.run(async () => {
@@ -3560,6 +3573,10 @@ export class AgentController extends EventEmitter {
       await this.refreshState()
       return { ok: true }
     })
+  }
+
+  hasSessionOperationInFlight(): boolean {
+    return this.operations.hasInFlight()
   }
 
   needsQueueSaveCheck(): boolean {
@@ -3893,6 +3910,7 @@ export class AgentController extends EventEmitter {
   }
 
   private resetSessionScope(): void {
+    this.lastImagePrompt = undefined
     this.memory?.reset()
     this.installHost.privateInputs.clear()
     this.acp.resetScope()
@@ -3981,9 +3999,7 @@ export class AgentController extends EventEmitter {
           return { ok: false, error: pick('会话切换被扩展取消', 'Session switch was cancelled by an extension') }
         }
         changed()
-        this.ui.cancelPending()
-        this.resetSessionScope()
-        const hydrated = await this.hydrate({
+        const hydrated = await this.confirmBranchSwitch({
           ...(previous.sessionId ? { notSessionId: previous.sessionId } : {}),
           ...(previous.sessionFile ? { notSessionFile: previous.sessionFile } : {})
         })
@@ -4003,17 +4019,7 @@ export class AgentController extends EventEmitter {
         return { ok: false, error: pick('会话切换被扩展取消', 'Session switch was cancelled by an extension') }
       }
       changed()
-      this.ui.cancelPending()
-      this.resetSessionScope()
-      const hydrated = await this.hydrate({ sessionFile: path })
-      if (hydrated.ok) return { ok: true }
-      const current = this.state?.sessionFile
-      if (current && await sameSessionFileIdentity(current, path)) {
-        const retried = await this.hydrate({ sessionFile: current })
-        if (retried.ok) return { ok: true }
-        return { ok: false, error: retried.error ?? sessionSwitchUnconfirmed() }
-      }
-      return { ok: false, error: hydrated.error ?? sessionSwitchUnconfirmed() }
+      return this.confirmBranchSwitch({ sessionFile: path })
     })
   }
 
@@ -4043,13 +4049,20 @@ export class AgentController extends EventEmitter {
     }
   }
 
-  private async confirmBranchSwitch(previous: HydrateExpectation): Promise<HydrateResult> {
+  private async confirmBranchSwitch(expected: HydrateExpectation): Promise<HydrateResult> {
     this.resetSessionScope()
     this.ui.cancelPending()
     // resetSessionScope released the original operation. Keep sends out until
     // pi confirms the new identity, or an explicit reopen resets the scope.
     return this.operations.run<HydrateResult>('fork', this.capabilityOpts?.runnerGeneration, async lease => {
-      const result = await this.hydrate(previous).catch(() => ({ ok: false, error: sessionSwitchUnconfirmed() }))
+      const owner = this.asyncOwner()
+      const failed = () => ({ ok: false, error: sessionSwitchUnconfirmed() })
+      let result = await this.hydrate(expected).catch(failed)
+      const file = this.state?.sessionFile
+      if (!result.ok && expected.sessionFile && file && this.ownerCurrent(owner) &&
+          await sameSessionFileIdentity(file, expected.sessionFile) && this.ownerCurrent(owner)) {
+        result = await this.hydrate({ sessionFile: file }).catch(failed)
+      }
       if (result.ok && this.state?.sessionId) return result
       this.operations.markUnknown(lease)
       return { ok: false, error: result.error ?? sessionSwitchUnconfirmed() }
@@ -4371,24 +4384,26 @@ export class AgentController extends EventEmitter {
     const rpc = this.rpc
     const before = this.state
     if (!rpc || !before?.sessionId) return { ok: false, error: pick('pi 尚未就绪', 'pi is not ready') }
-    const sessionId = before.sessionId
+    const current = this.sessionReadCurrent()
     const previous = before.pendingModelChange ?? { previousModel: before.model, previousThinkingLevel: before.thinkingLevel }
     const apply = async (): Promise<{ ok: boolean; error?: string }> => {
-      if (this.rpc !== rpc || this.state?.sessionId !== sessionId) return { ok: false, error: pick('会话已切换，设置已取消', 'Session changed; settings change cancelled') }
+      if (!current()) return { ok: false, error: GENERATION_MISMATCH_ERROR }
       try {
         if (change.provider && change.modelId) {
           const res = await rpc.command('set_model', { provider: change.provider, modelId: change.modelId })
+          if (!current()) return { ok: false, error: GENERATION_MISMATCH_ERROR }
           if (!res.success) return { ok: false, error: res.error }
         }
         if (change.thinkingLevel) {
           const res = await rpc.command('set_thinking_level', { level: change.thinkingLevel })
+          if (!current()) return { ok: false, error: GENERATION_MISMATCH_ERROR }
           if (!res.success) return { ok: false, error: res.error }
         }
       } catch (error) {
         return { ok: false, error: error instanceof Error ? error.message : String(error) }
       }
       // 只有模型循环在跑时才会有 turn_start / agent_end 来清提示；单独的 ! 命令或手动压缩不标记。
-      if (this.agentRunning && this.state?.sessionId === sessionId) {
+      if (this.agentRunning && this.state) {
         this.state = { ...this.state, pendingModelChange: previous }
         this.push({ ch: 'state', payload: this.state })
       }
@@ -4405,6 +4420,7 @@ export class AgentController extends EventEmitter {
         }).catch((error: unknown) => ({ ok: false, error: error instanceof Error ? error.message : String(error) }))
       : await apply()
     if (!result.ok) return { ok: false, error: result.error }
+    if (!current()) return { ok: false, error: GENERATION_MISMATCH_ERROR }
     await this.refreshStateWithThinkingLevels()
     void this.refreshStats()
     return { ok: true }
@@ -4550,12 +4566,15 @@ export class AgentController extends EventEmitter {
   private async cycleModelNow(dir: 1 | -1): Promise<{ ok: boolean; error?: string; to?: string }> {
     if (!this.rpc) return { ok: false, error: pick('pi 尚未就绪', 'pi is not ready') }
     if (this.executionActive()) return this.cycleModelWhileRunning(dir)
+    const current = this.sessionReadCurrent()
     const steps = dir === 1 ? 1 : (await this.nativeCycleLength()) - 1
+    if (!current()) return { ok: false, error: GENERATION_MISMATCH_ERROR }
     if (steps < 1) return { ok: false, error: pick('只有一个可用模型', 'Only one model is available') }
     this.autoContinue.invalidate()
     let landed: { name?: string; id?: string } | undefined
     for (let i = 0; i < steps; i += 1) {
       const res = await this.requireRpc().command<{ model?: { name?: string; id?: string } } | null>('cycle_model')
+      if (!current()) return { ok: false, error: GENERATION_MISMATCH_ERROR }
       if (!res.success) return { ok: false, error: res.error }
       if (!res.data?.model) return { ok: false, error: pick('只有一个可用模型', 'Only one model is available') }
       landed = res.data.model
@@ -4566,8 +4585,11 @@ export class AgentController extends EventEmitter {
   }
 
   private async cycleModelWhileRunning(dir: 1 | -1): Promise<{ ok: boolean; error?: string; to?: string }> {
+    const current = this.sessionReadCurrent()
     const models = await this.listModels()
+    if (!current()) return { ok: false, error: GENERATION_MISMATCH_ERROR }
     const scoped = this.nativeRuntime ? (await this.nativeRuntime.getScopedModels()).scopedModels : []
+    if (!current()) return { ok: false, error: GENERATION_MISMATCH_ERROR }
     const available = new Map(models.map(model => [`${model.provider}/${model.id}`, model]))
     const cycle = scoped.length
       ? scoped.flatMap(item => {

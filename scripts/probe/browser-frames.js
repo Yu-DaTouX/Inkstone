@@ -51,7 +51,7 @@
   }
   const base = 'http://127.0.0.1:39873'
   localStorage.setItem('yan.onboarded', '1')
-  if (!store.getState().settings?.rightPanelOpen) await store.getState().toggleRightPanel()
+  if (!store.getState().settings?.rightPanelOpen) await store.getState().setRightPanelOpen(true)
   await sleep(250)
 
   try {

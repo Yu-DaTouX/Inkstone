@@ -78,14 +78,17 @@ export class BackgroundBashCommands {
     entry.staleTimer.unref?.()
   }
 
-  private finish(entry: Entry, state: 'completed' | 'stopped'): void {
+  private finish(entry: Entry, state: 'completed' | 'stopped', exitCode?: unknown): void {
     if (entry.ended) return
     entry.ended = true
     if (entry.staleTimer) clearTimeout(entry.staleTimer)
     entry.staleTimer = null
     this.entries.delete(entry.id)
     stoppers.delete(entry.jobId)
-    updateTerminalJob(entry.jobId, { state, endedAt: this.ctx.now() })
+    updateTerminalJob(entry.jobId, {
+      state, endedAt: this.ctx.now(),
+      ...(typeof exitCode === 'number' && Number.isSafeInteger(exitCode) ? { exitCode } : {})
+    })
     for (const wake of [...entry.wakeWatchers]) wake()
     if (!this.entries.size) this.ctx.onIdle?.()
   }
@@ -136,7 +139,7 @@ export class BackgroundBashCommands {
     if (!entry) return { summary: { kind: 'bash-background', ended: false } }
     const stopped = entry.stopRequested
     const notice = text(params.notice, NOTICE_MAX_CHARS)
-    this.finish(entry, stopped ? 'stopped' : 'completed')
+    this.finish(entry, stopped ? 'stopped' : 'completed', params.exitCode)
     if (stopped && notice) this.ctx.notify(notice, this.stillOwner(entry), false)
     return { summary: { kind: 'bash-background', ended: true, stopped } }
   }

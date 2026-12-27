@@ -101,6 +101,23 @@ await runSuite(import.meta.url, async (ok) => {
     ok(m.parseBatchModelOutput('<M_0>\n第一段\n</M_0>\n\n<M_1>\n第二段\n</M_1>', 2, 'M')?.join('|') === '第一段|第二段', '批量标签解析正确')
     ok(m.parseBatchModelOutput('模型漏掉了标签', 2, 'M') === null, '标签缺失返回 null')
     ok(m.parseBatchModelOutput('<M_0>\n第一段\n</M_0>\n<M_1>\n\n</M_1>', 2, 'M') === null, '有一段译文为空就整批作废，改走逐段翻译')
+
+    for (const invalid of [
+      '<M_0>甲<M_1>乙</M_1></M_0>',
+      '<M_0>甲</M_0><M_0>重复</M_0><M_1>乙</M_1>',
+      '<M_1>乙</M_1><M_0>甲</M_0>'
+    ]) ok(m.parseBatchModelOutput(invalid, 2, 'M') === null, '标签嵌套、重复或乱序不能被当作可靠译文：' + invalid)
+
+    globalThis.__piPromptHandler = (prompt) => {
+      const tag = /<(YAN_T_[a-f0-9]+)_0>/.exec(prompt)?.[1]
+      if (!tag) return prompt.includes('First paragraph.') ? '第一段补译' : '第二段补译'
+      return `<${tag}_0>第一段</${tag}_0><${tag}_1> \n </${tag}_1>`
+    }
+    const options = { service: 'model', target: 'zh-Hans', model: 'test/blank' }
+    const recovered = await m.translateText(sample, options)
+    const cached = await m.translateText(sample, options)
+    ok(recovered.ok && recovered.text.includes('第二段补译') && cached.ok && cached.cached && cached.text === recovered.text,
+      '标签齐全但有空白译文时逐段回退，缓存只保留完整结果')
   } finally {
     await rm(compiled, { recursive: true, force: true })
     await rm(dataDir, { recursive: true, force: true })

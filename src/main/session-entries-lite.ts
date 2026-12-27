@@ -15,6 +15,7 @@ interface IndexState {
   headUsed: number
   rest: Buffer[] | false | null
   entries: LiteEntry[]
+  handoffBudget?: number
 }
 
 const HEAD_CHARS = 400
@@ -30,7 +31,13 @@ function scanPiece(state: IndexState, bytes: Buffer): void {
     state.rest = entryFromHead(state.head.toString('utf8', 0, state.headUsed).slice(0, HEAD_CHARS)) === undefined ? [] : false
     bytes = bytes.subarray(copied)
   }
-  if (state.rest && bytes.length) state.rest.push(Buffer.from(bytes))
+  if (state.rest && bytes.length) {
+    if (state.handoffBudget !== undefined && (state.handoffBudget -= bytes.length) < 0) {
+      state.rest = false
+      return
+    }
+    state.rest.push(Buffer.from(bytes))
+  }
 }
 
 function finishLine(state: IndexState): void {
@@ -39,6 +46,50 @@ function finishLine(state: IndexState): void {
   if (entry) state.entries.push(entry)
   state.headUsed = 0
   state.rest = null
+}
+
+function scanChunk(s: IndexState, bytes: Buffer): void {
+  s.offset += bytes.length
+  let start = 0
+  for (let end = bytes.indexOf(10); end >= 0; end = bytes.indexOf(10, start)) {
+    scanPiece(s, bytes.subarray(start, end))
+    if (s.handoffBudget !== undefined && (s.handoffBudget < 0 || s.entries.length >= 16_384)) {
+      s.handoffBudget = -1
+      return
+    }
+    finishLine(s)
+    start = end + 1
+  }
+  scanPiece(s, bytes.subarray(start))
+}
+
+let handoff: { state: IndexState; expiry: ReturnType<typeof setTimeout> } | undefined
+
+export function clearLiteHandoff(): void {
+  if (handoff) clearTimeout(handoff.expiry)
+  handoff = undefined
+}
+
+// 仅交接一次完整顺序读取。复用逐块解析器，保留未换行的尾部供下一次追加。
+export function beginLiteHandoff(file: string, version: BigIntStats, ttl: number) {
+  const state: IndexState = { file, version, offset: 0, headerHash: '', head: Buffer.allocUnsafe(HEAD_BYTES), headUsed: 0, rest: null, entries: [] }
+  // 只限制投机交接的长行副本；正式索引仍按原语义完整解析。
+  state.handoffBudget = 2 * 1024 * 1024
+  const hash = createHash('sha256')
+  return {
+    append(bytes: Buffer) {
+      if (state.handoffBudget! < 0) return
+      if (state.offset < 4096) hash.update(bytes.subarray(0, 4096 - state.offset))
+      scanChunk(state, bytes)
+    },
+    publish() {
+      if (state.offset !== Number(version.size) || state.handoffBudget! < 0 || state.rest) return
+      delete state.handoffBudget
+      state.headerHash = hash.digest('hex')
+      clearLiteHandoff()
+      handoff = { state, expiry: setTimeout(clearLiteHandoff, Math.min(ttl, 5000)).unref() }
+    }
+  }
 }
 
 export class SessionEntriesLite {
@@ -60,6 +111,11 @@ export class SessionEntriesLite {
       if (!version.isFile() || !Number.isSafeInteger(size)) return null
       let s = this.state?.file === file ? this.state : null
       if (s && sameVersion(s.version, version)) return s.entries
+      if (handoff?.state.file === file && sameVersion(handoff.state.version, version)) {
+        this.state = handoff.state
+        clearLiteHandoff()
+        return this.state.entries
+      }
 
       fh = await open(file, 'r')
       const head = Buffer.alloc(Math.min(size, 4096))
@@ -73,15 +129,7 @@ export class SessionEntriesLite {
         const want = Math.min(buf.length, size - s.offset)
         const r = await fh.read(buf, 0, want, s.offset)
         if (r.bytesRead <= 0) throw new Error('Session changed')
-        const bytes = buf.subarray(0, r.bytesRead)
-        s.offset += r.bytesRead
-        let start = 0
-        for (let end = bytes.indexOf(10); end >= 0; end = bytes.indexOf(10, start)) {
-          scanPiece(s, bytes.subarray(start, end))
-          finishLine(s)
-          start = end + 1
-        }
-        scanPiece(s, bytes.subarray(start))
+        scanChunk(s, buf.subarray(0, r.bytesRead))
       }
       const after = await fh.stat({ bigint: true })
       if (!sameFile(version, after) || after.size < version.size || (after.size === version.size && !sameVersion(version, after))) {

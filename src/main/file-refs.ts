@@ -253,7 +253,7 @@ export async function readPreviewBytes(rawPath: string, cwd: string): Promise<Pr
       abs: real,
       name,
       size: st.size,
-      error: pick(`PDF 超过 ${Math.round(MAX_PDF_BYTES / 1024 / 1024)}MB`, `PDF is over ${Math.round(MAX_PDF_BYTES / 1024 / 1024)}MB`),
+      error: pick(`文件超过 ${Math.round(MAX_PDF_BYTES / 1024 / 1024)}MB`, `File is over ${Math.round(MAX_PDF_BYTES / 1024 / 1024)}MB`),
       issue: 'too_large'
     }
   }

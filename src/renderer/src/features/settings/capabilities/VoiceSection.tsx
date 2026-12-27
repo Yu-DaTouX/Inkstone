@@ -30,6 +30,7 @@ export function useVoiceSetup() {
   const [busy, setBusy] = useState(false)
   const alive = useRef(true)
   const refreshGeneration = useRef(0)
+  const modelSelection = useRef(0)
   useEffect(() => {
     alive.current = true
     return () => {
@@ -63,6 +64,7 @@ export function useVoiceSetup() {
   }, [downloading, refresh])
 
   const save = async (next: VoiceInputSettings): Promise<void> => {
+    if (next.model !== useStore.getState().settings?.voiceInput?.model) modelSelection.current++
     try {
       await window.yan.patchSettings({ voiceInput: next })
       const settings = await window.yan.getSettings()
@@ -92,6 +94,7 @@ export function useVoiceSetup() {
 
   const confirmDownload = async (): Promise<void> => {
     if (!plan) return
+    const selection = modelSelection.current
     setBusy(true)
     try {
       const result = await window.yan.voice.download(plan.planId)
@@ -105,8 +108,10 @@ export function useVoiceSetup() {
           next = await window.yan.voice.status()
         }
         if (!alive.current) return
-        if (next?.download?.state === 'done') await save({ ...(useStore.getState().settings?.voiceInput ?? {}), model: { kind: 'catalog', id: plan.target.id } })
-        else setError(next?.download?.error ?? t('voice.downloadFailed'))
+        if (next?.download?.state !== 'done') setError(next?.download?.error ?? t('voice.downloadFailed'))
+        else if (modelSelection.current === selection) {
+          await save({ ...(useStore.getState().settings?.voiceInput ?? {}), model: { kind: 'catalog', id: plan.target.id } })
+        }
         await refresh()
       }
     } catch (cause) {
@@ -123,6 +128,7 @@ export function useVoiceSetup() {
     try {
       const next = await window.yan.voice.pick(kind)
       if (next) {
+        if (kind === 'model') modelSelection.current++
         const settings = await window.yan.getSettings()
         if (!alive.current) return
         setStatus(next)

@@ -179,11 +179,19 @@ function persistHeldQueueReclaims(): void {
       return
     }
     const entries = [...heldQueueReclaims.entries()].slice(-HELD_RECLAIM_LIMIT)
-    let payload = JSON.stringify(Object.fromEntries(entries))
-    if (payload.length > HELD_RECLAIM_BUDGET) {
-      payload = JSON.stringify(Object.fromEntries(entries.map(([id, value]) => [id, { ...value, images: [] }])))
+    const saved: Record<string, QueueReclaim> = Object.fromEntries(entries.map(([id, value]) => [id, { ...value, images: [] }]))
+    let remaining = HELD_RECLAIM_BUDGET - JSON.stringify(saved).length
+    // 同一会话整组保留，避免图号错位；优先让更多会话能完整恢复。
+    const groups = entries.flatMap(([id, { images }]) => {
+      if (!images.length || images.some((image) => image.data.length > remaining)) return []
+      return [{ id, images, cost: JSON.stringify(images).length - 2 }]
+    })
+    for (const { id, images, cost } of groups.sort((a, b) => a.cost - b.cost)) {
+      if (cost > remaining) break
+      saved[id].images = images
+      remaining -= cost
     }
-    localStorage.setItem(HELD_RECLAIM_KEY, payload)
+    localStorage.setItem(HELD_RECLAIM_KEY, JSON.stringify(saved))
   } catch {
   }
 }

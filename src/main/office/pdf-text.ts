@@ -54,6 +54,7 @@ export async function parsePdfBuffer(buf: Buffer): Promise<ParseOutcome> {
     if (!pages) return { status: 'failed', pages, note: 'PDF 里没有页面（文件可能损坏）' }
     const blocks: string[] = []
     let chars = 0
+    let processed = 0
     let truncated = false
     for (let page = 1; page <= pages; page += 1) {
       if (page > MAX_PDF_PAGES || chars >= MAX_PDF_TEXT_CHARS) {
@@ -74,6 +75,7 @@ export async function parsePdfBuffer(buf: Buffer): Promise<ParseOutcome> {
       } finally {
         pdfPage.cleanup()
       }
+      processed = page
       if (!body) continue
       const room = MAX_PDF_TEXT_CHARS - chars
       if (body.length >= room) {
@@ -91,7 +93,8 @@ export async function parsePdfBuffer(buf: Buffer): Promise<ParseOutcome> {
       return { status: 'unsupported', pages, note: 'PDF 里没有可提取的文本层（扫描件或纯图片页），已作为附件保留' }
     }
     const suffix = truncated ? '（页数或正文超出上限，已截断）' : ''
-    return { status: 'ok', text, pages, note: `已提取正文：${pages} 页；纯文本，不含排版与图片${suffix}` }
+    const count = truncated ? `已处理 ${processed} 页，共 ${pages} 页` : `已提取正文：${pages} 页`
+    return { status: 'ok', text, pages, note: `${count}；纯文本，不含排版与图片${suffix}` }
   } catch (error) {
     return { status: 'failed', note: pdfErrorNote(error) }
   } finally {

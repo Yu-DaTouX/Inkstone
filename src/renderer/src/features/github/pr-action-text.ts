@@ -374,7 +374,7 @@ const [ZH, EN] = defineLabels<PrActionText>({
     closeConfirm: ['确认关闭', 'Close'],
     deleteBranchAction: ['删除远端分支', 'Delete remote branch'],
     deleteTitle: [(branch) => `删除远端分支 ${branch}？`, (branch) => `Delete remote branch ${branch}?`],
-    deleteBody: ['会删除 GitHub 上的这个分支，本地分支不受影响。若开启了自动合并但尚未合并，会等合并后再删。', 'This deletes the branch on GitHub; local branches are untouched. With auto-merge pending, it is deleted only after the merge.'],
+    deleteBody: ['会删除 GitHub 上的这个分支，本地分支不受影响。', 'This deletes the branch on GitHub; local branches are untouched.'],
     deleteConfirm: ['确认删除', 'Delete'],
     checkout: ['在本地检出', 'Check out locally'],
     checkoutTitle: [(n) => `在本地检出 #${n}？`, (n) => `Check out #${n} locally?`],

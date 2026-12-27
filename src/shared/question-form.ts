@@ -134,6 +134,12 @@ export function parseQuestionFields(raw: unknown): QuestionField[] {
   })
 }
 
+export function isQuestionDate(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const parsed = new Date(`${value}T00:00:00.000Z`)
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
+}
+
 export function parseQuestionAnswers(fields: QuestionField[], raw: string): QuestionAnswers | null {
   let data: unknown
   try { data = JSON.parse(raw) } catch { return null }
@@ -150,9 +156,7 @@ export function parseQuestionAnswers(fields: QuestionField[], raw: string): Ques
     } else if (field.kind === 'secret') {
       out[field.name] = typeof value === 'string' && value.trim() ? value.replace(/\r?\n$/, '').slice(0, SECRET_MAX_CHARS) : null
     } else if (field.kind === 'date') {
-      const valid = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
-      const parsed = valid ? new Date(`${value}T00:00:00.000Z`) : null
-      out[field.name] = parsed && Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value ? value as string : null
+      out[field.name] = isQuestionDate(value) ? value : null
     } else {
       out[field.name] = typeof value === 'string' && value.trim() ? value.trim().slice(0, 2000) : null
     }

@@ -367,15 +367,19 @@ const argv = process.argv.slice(2)
 if (argv.includes('--selftest')) {
   selftest()
 } else {
-  const [beforeDir, afterDir = 'src/renderer/src/styles'] = argv
-  if (!beforeDir) {
-    console.error('用法: node scripts/css-layer-check.mjs <迁移前的 styles 目录> [迁移后目录]')
+  const [beforeDir, afterDir] = argv
+  if (!beforeDir || !afterDir) {
+    console.error('用法: node scripts/css-layer-check.mjs <迁移前目录> <迁移后目录>')
     console.error('      node scripts/css-layer-check.mjs --selftest')
     process.exit(2)
   }
 
   const A = layer(resolve(beforeDir))
   const B = layer(resolve(afterDir))
+  if (!A.size || !B.size) {
+    console.error('目录不存在或未解析到可比较的 CSS 规则：', resolve(!A.size ? beforeDir : afterDir))
+    process.exit(2)
+  }
   const issues = compare(A, B)
   for (const s of issues) console.log(s)
 

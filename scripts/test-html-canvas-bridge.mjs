@@ -1,6 +1,8 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
-import { mkdir, rm } from 'node:fs/promises'
+import { runInNewContext } from 'node:vm'
+import { parseHTML } from 'linkedom'
+import { mkdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { bundleTest } from './lib/test-bundle.mjs'
@@ -21,6 +23,38 @@ try {
   assert.equal(bridge.HTML_CANVAS_TOOL_KIND, 'tool')
   assert.ok(Array.isArray(bridge.CANVAS_BRIDGE_PARTS) && bridge.CANVAS_BRIDGE_PARTS.length >= 1, '桥接片段是非空数组')
   assert.ok(bridge.CANVAS_BRIDGE_PARTS.every((part) => typeof part === 'string' && part.length > 0), '每个片段都是脚本字符串')
+
+  {
+    const { document } = parseHTML('<html><body><span></span></body></html>')
+    const node = document.querySelector('span')
+    node.textContent = '实时数据'
+    const parent = {}
+    let receive
+    const part = bridge.CANVAS_BRIDGE_PARTS.find(value => value.includes('"edit-preview"'))
+    runInNewContext(part, { document, parent, YAN_CANVAS: {}, window: { addEventListener: (_, fn) => { receive = fn } } })
+    const panel = await readFile('src/renderer/src/features/preview/canvas-tools/edit.tsx', 'utf8')
+    const preview = panel.slice(panel.indexOf('  const textValue ='), panel.indexOf('  const styleOverrides:'))
+    const apply = textEdit => {
+      const text = runInNewContext(preview + '\npreviewText', { initialText: '', textEdit, leaf: true, tagMatches: true, source: {} })
+      receive({ source: parent, data: { 'yan-canvas': 'edit-preview', path: '0', styles: { color: 'red' }, text } })
+    }
+    apply(null)
+    assert.equal(node.textContent, '实时数据', '选中并预览样式不覆盖动态文字')
+    apply('试改')
+    assert.equal(node.textContent, '试改')
+    apply('')
+    assert.equal(node.textContent, '实时数据', '改回源码时恢复编辑前的实时文字')
+  }
+
+  {
+    const { document } = parseHTML('<html><body><div id="card.title"></div><div id="card" class="title"></div></body></html>')
+    const node = document.getElementById('card.title')
+    const part = bridge.CANVAS_BRIDGE_PARTS.find(value => value.includes('function selectorFor('))
+    const selector = runInNewContext(part.slice(part.indexOf('function escapeIdent('), part.indexOf('function truncate(')) + '\nselectorFor(node)', {
+      document, node, window: { CSS: { escape: value => value.replaceAll('.', '\\.') } }
+    })
+    assert.equal(document.querySelector(selector) === node, true, '唯一性检查与回传选择器一致，含点 ID 不能选到同名类')
+  }
 
   const runtime = bridge.canvasBridgeRuntime()
   const open = `<script ${bridge.HTML_CANVAS_BRIDGE_MARKER}>`

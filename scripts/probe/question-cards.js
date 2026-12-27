@@ -5,7 +5,7 @@
   const store = window.__yanStore
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
   if (!check(await until(() => store.getState().session && q('composer-v3'), 5000), '会话与输入框就绪')) return out.join('\n')
-  const { messages, uiRequests, uiCollapsed } = store.getState()
+  const { messages, uiRequests, uiCollapsed, uiDrafts } = store.getState()
   const time = Date.now()
   const history = () => q('v3-question-receipt') || q('v3-question-history')
   const request = {
@@ -40,6 +40,11 @@
       check(await until(() => history().querySelector('[data-chosen]')?.textContent.includes('项目组成员'), 2000), '展开记录标明原回答')
     }
     await wait(1200)
+    const editorId = 'fixture-clear-prefill'
+    store.setState({ uiRequests: [{ id: editorId, method: 'editor', title: '编辑摘要', prefill: '原摘要' }] })
+    check(await until(() => q('v3-question-editor')?.querySelector('textarea')?.value === '原摘要', 2000), '尚未编辑时显示预填内容')
+    store.getState().setUiDraft(editorId, '')
+    check(await until(() => q('v3-question-editor')?.querySelector('textarea')?.value === '', 1500), '主动清空后不再回填原摘要')
     store.setState({ uiRequests: [{ id: 'fixture-format', method: 'select', title: '希望用哪种格式交付？', options: ['Markdown 文档', 'Word 文档', '直接在对话中展示'] }] })
     check(await until(() => q('v3-question-option-2') && !options().length, 2000), '直接作答题与多选题切换')
     await wait(600)
@@ -178,17 +183,24 @@
       send().click()
       check(await until(() => q('v3-question-secret') && !send() && document.activeElement === q('v3-question-secret'), 1500), '密钥页只在卡片的密码框里填，主输入框还给聊天')
       await wait(500)
+      type('留给聊天的草稿')
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      check(await until(() => typed() === '留给聊天的草稿', 1500), '在密文页写聊天草稿')
+      q('v3-question-form-back').click()
+      check(await until(() => step() === 0 && typed() === '', 1500), '返回普通页不把聊天草稿当成回答')
+      q('v3-question-form-forward').click()
+      check(await until(() => q('v3-question-secret') && typed() === '留给聊天的草稿', 1500), '回到密文页恢复聊天草稿')
       answer = null
       const input = q('v3-question-secret')
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'fixture-pw')
       input.dispatchEvent(new Event('input', { bubbles: true }))
       await wait(100)
       q('v3-question-form-submit').click()
-      check(await until(() => answer, 1500) && JSON.stringify(JSON.parse(answer.value)) === JSON.stringify({ env: '测试库', pw: 'fixture-pw' }) && !typed(), '密钥随答案提交，没有进主输入框')
+      check(await until(() => answer, 1500) && JSON.stringify(JSON.parse(answer.value)) === JSON.stringify({ env: '测试库', pw: 'fixture-pw' }) && typed() === '留给聊天的草稿', '密钥随答案提交，没有进主输入框，聊天草稿仍保留')
       store.setState({ answerUi: deliver })
     }
   } finally {
-    store.setState({ messages, uiRequests, uiCollapsed })
+    store.setState({ messages, uiRequests, uiCollapsed, uiDrafts })
   }
   return out.join('\n')
 })()

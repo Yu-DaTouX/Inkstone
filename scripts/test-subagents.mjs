@@ -312,6 +312,8 @@ export async function runSubagentControllerTests(ok, SubagentController) {
       const disk = JSON.parse(await readFile(join(archive, `${id}.json`), 'utf8'))
       ok(disk.transcript[0].toolCalls[0].output === 'saved tool result', '磁盘快照包含回填后的调用结果')
       ok(disk.model === 'openai-codex/gpt-6.1-sol' && disk.thinkingLevel === 'low' && disk.contextUsage.tokens === 2000, '模型、思考和原生上下文同时持久化')
+      const activeSince = disk.startedAt + 1
+      await writeFile(join(archive, `${id}.json`), JSON.stringify({ ...disk, fork: true, sideQuestion: true, activeSince, activeMs: 123 }))
       const restarted = () => new SubagentController({ cwd: 'C:/other-current-project', archiveDir: archive,
         createRpc: () => { restoredRpc++; throw new Error('历史不得创建进程') }, onChange: () => {},
         onFinished: () => { restoredNotifications++ } })
@@ -319,6 +321,7 @@ export async function runSubagentControllerTests(ok, SubagentController) {
       await Promise.all([restored.loadHistory(), restored.loadHistory()])
       const lite = restored.list()[0]
       ok(lite?.transcriptOmitted === true && lite.transcript.length === 0 && restored.get(id)?.transcript.length === 0, '历史列表只常驻元数据，不带完整对话')
+      ok(lite?.sideQuestion === true && lite.activeSince === activeSince && lite.activeMs === 123, '重启保留侧问标记和累计活跃计时')
       ok(lite?.result?.summary === '保存后的最终回复', '历史元数据保留结论摘要', lite?.result?.summary)
       const history = await restored.getFull(id)
       ok(restored.list().length === 1 && history?.transcript[0].toolCalls[0].output === 'saved tool result', '新控制器读回调用及结果，不重复加载')
@@ -898,6 +901,12 @@ export async function runSubagentControllerTests(ok, SubagentController) {
       factory.created[0].emit('event', { type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: '' } })
       ctrl.onWatch(run)
       ok(!run.wrapUp && run.lastProgressAt > stale, '模型流式输出重置停滞时钟')
+      for (const type of ['compaction_start', 'compaction_end']) {
+        run.lastProgressAt = stale
+        run.awaitingBackground = true
+        factory.created[0].emit('event', { type, reason: 'threshold' })
+        ok(run.lastProgressAt > stale && !run.awaitingBackground, type + ' 重置停滞时钟及后台等待标记')
+      }
       run.lastProgressAt = Date.now() - run.idleMs - 1
       ctrl.onWatch(run)
       ok(run.wrapUp?.reason === 'timeout' && /10 分钟/.test(run.progressWarning), '默认10分钟停滞触发实际超时收尾')

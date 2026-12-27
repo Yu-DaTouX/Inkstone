@@ -291,7 +291,8 @@ export function PreviewPane({ owner, visible = true, path, onRevealInTree, stand
   const sourceMode = dirty || (sourceChoice ?? (!attachedPreview && !liveRender && !!codeTarget))
   const renderedFormat = view.kind === 'text' && (view.format === 'markdown' || view.format === 'csv' || view.format === 'html' || view.format === 'svg')
   const rawMode = textPreview && (!renderedFormat || sourceMode)
-  const editing = !!draft && rawMode
+  const recoveryProblem = dirty && view.kind === 'problem' ? view.problem : null
+  const editing = !!draft && (rawMode || !!recoveryProblem)
   const reading = textPreview && !sourceMode && !editing
   const wantEditor = editable && rawMode && view.kind === 'text' && !view.truncated && !editBlocked.has(activeAbs)
   const [canvasChoice, setCanvasChoice] = useState<boolean | null>(readCanvasChoice)
@@ -705,7 +706,7 @@ export function PreviewPane({ owner, visible = true, path, onRevealInTree, stand
           <span className="v3-preview-editstate" data-testid="v3-preview-editstate" data-tone={!draft.saving && (draft.conflict || draft.failed) ? 'fail' : undefined} title={!draft.saving && !draft.conflict && draft.failed ? draft.failure?.detail : undefined}>
             {draft.conflict || draft.failed ? <StatusDot kind="fail" /> : dirty && !draft.saving ? <StatusDot kind="awaiting" /> : null}
             <span className="v3-preview-editstate-text">
-              {draft.saving
+              {recoveryProblem ? `${problemTitle(recoveryProblem, text)} · ${text.dirty}` : draft.saving
                 ? text.saving
                 : draft.conflict
                   ? text.conflict
@@ -716,12 +717,16 @@ export function PreviewPane({ owner, visible = true, path, onRevealInTree, stand
                       : text.saved}
             </span>
           </span>
-          {draft.conflict ? (
+          {recoveryProblem ? (
+            <Button size="sm" variant="ghost" onPress={() => setReload((value) => value + 1)}>
+              {text.retry}
+            </Button>
+          ) : draft.conflict ? (
             <Button size="sm" variant="ghost" onPress={() => void reloadDraft()}>
               {text.reload}
             </Button>
           ) : null}
-          <Button size="sm" variant={dirty ? 'primary' : 'ghost'} isDisabled={draft.saving || !dirty} onPress={() => void saveDraft()}>
+          <Button size="sm" variant={dirty ? 'primary' : 'ghost'} isDisabled={!!recoveryProblem || draft.saving || !dirty} onPress={() => void saveDraft()}>
             {text.save}
           </Button>
           <Button size="sm" variant="ghost" isDisabled={draft.saving} onPress={() => setDrafts((prev) => dropDraft(prev, draft.abs))}>
@@ -734,12 +739,13 @@ export function PreviewPane({ owner, visible = true, path, onRevealInTree, stand
       {editing && draft ? (
         <CodeEditor
           value={draft.text}
+          readOnly={!!recoveryProblem}
           name={name}
           settings={viewSettings}
           onChange={(value) =>
             setDrafts((prev) => patchDraft(prev, draft.abs, (current) => ({ ...current, text: value, failed: false, failure: undefined })))
           }
-          onSave={() => void saveDraft()}
+          onSave={() => { if (!recoveryProblem) void saveDraft() }}
           target={codeTarget}
           commentLabels={commentLabels}
           onComment={addComment}
@@ -1104,9 +1110,8 @@ function PreviewNotes({ notes, text }: { notes: PreviewNote[]; text: PreviewText
   )
 }
 
-function ProblemView({ problem, text, onRetry, onReveal }: { problem: PreviewProblem; text: PreviewText; onRetry: () => void; onReveal: () => void }): ReactElement {
-  const title =
-    problem.kind === 'missing'
+function problemTitle(problem: PreviewProblem, text: PreviewText): string {
+  return problem.kind === 'missing'
       ? text.missing
       : problem.kind === 'directory'
         ? text.directory
@@ -1117,6 +1122,10 @@ function ProblemView({ problem, text, onRetry, onReveal }: { problem: PreviewPro
             : problem.kind === 'not_file'
               ? text.notFile
               : text.failed
+}
+
+function ProblemView({ problem, text, onRetry, onReveal }: { problem: PreviewProblem; text: PreviewText; onRetry: () => void; onReveal: () => void }): ReactElement {
+  const title = problemTitle(problem, text)
   const description =
     problem.kind === 'missing' ? (problem.creatable ? text.missingCreatable : text.missingHint) : problem.kind === 'failed' ? problem.message : undefined
   return (

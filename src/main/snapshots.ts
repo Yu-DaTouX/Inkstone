@@ -619,6 +619,13 @@ async function fetchBlob(
   return text.includes('\u0000') ? { exists: true, size } : { exists: true, size, content: text }
 }
 
+async function hasCrlfCheckout(gitRoot: string, repoPath: string): Promise<boolean> {
+  const eol = await gitRun(gitRoot, ['ls-files', '--eol', '-z', '--', `:(literal)${repoPath}`], {
+    allowFailure: true, timeout: GIT_CALL_TIMEOUT, env: GIT_ENV_OVERRIDE
+  })
+  return eol.ok && /^i\/lf\s+w\/crlf\s/.test(eol.stdout)
+}
+
 async function resolveRevert(
   entry: TreeEntry,
   afterHead: string | null,
@@ -635,8 +642,9 @@ async function resolveRevert(
     return resolved.exists ? { status: 'created', beforeSize: -1, afterSize: resolved.size, afterContent: resolved.content } : null
   }
   if (!resolved.exists) return { status: 'deleted', beforeSize: entry.size, afterSize: -1 }
-  // autocrlf：工作区是 CRLF、提交里的 blob 是 LF，只差换行的不算改动，其余改动也按 LF 比较
-  if (entry.content !== undefined && resolved.content !== undefined && entry.content.includes('\r\n') && !resolved.content.includes('\r')) {
+  // 原脏文件现在已干净。只有索引为 LF 而工作区仍为 CRLF 才是 Git 转换，不能仅凭旧快照推断。
+  if (entry.content !== undefined && resolved.content !== undefined && entry.content.includes('\r\n') && !resolved.content.includes('\r') &&
+      await hasCrlfCheckout(gitRoot, repoPath)) {
     const normalized = entry.content.replace(/\r\n/g, '\n')
     return normalized === resolved.content
       ? null

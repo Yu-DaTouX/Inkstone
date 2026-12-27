@@ -1,6 +1,8 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
+import { readFile } from 'node:fs/promises'
+import { runInNewContext } from 'node:vm'
 import { importTestBundle } from './lib/test-bundle.mjs'
 import { fileURLToPath } from 'node:url'
 
@@ -11,6 +13,12 @@ async function load(path) {
 const m = await load('../src/renderer/src/features/github/pr-actions-model.ts')
 const model = await load('../src/renderer/src/features/github/pr-model.ts')
 const textMod = await load('../src/renderer/src/features/github/pr-action-text.ts')
+const actions = await readFile('src/renderer/src/features/github/PrDetailActions.tsx', 'utf8')
+const gate = actions.match(/\{([^{}\n]+) \? \(\s*<MenuItem id="delete-branch"/)[1]
+for (const state of ['closed', 'merged', 'open', 'draft']) {
+  assert.equal(runInNewContext(gate, { detail: { state } }), state === 'merged', '只允许已合并 PR 单独删除远端分支：' + state)
+}
+for (const lang of ['zh-CN', 'en-US']) assert.doesNotMatch(textMod.prActionText(lang).status.deleteBody, /自动合并|auto-merge/)
 
 {
   const base = m.DEFAULT_LIST_FILTERS
@@ -34,6 +42,11 @@ const textMod = await load('../src/renderer/src/features/github/pr-action-text.t
   assert.equal(m.activeFilterCount(base), 0)
   assert.equal(m.activeFilterCount({ ...base, author: 'hubot', labels: ['x'], draft: 'draft', review: 'approved' }), 4)
   assert.equal(m.buildListOptions({ ...base, author: m.AUTHOR_ME }, 1).author, '@me')
+  assert.equal(m.buildListOptions(base, 16).limit, 480)
+  assert.equal(m.buildListOptions(base, 17).limit, 500, '最后一页不超出主进程限制')
+  assert.equal(m.canLoadMorePrs(m.buildListOptions(base, 16), true), true)
+  assert.equal(m.canLoadMorePrs(m.buildListOptions(base, 17), true), false)
+  assert.equal(m.canLoadMorePrs(m.buildListOptions(base, 1), false), false)
   assert.equal(m.activeFilterCount({ ...base, author: m.AUTHOR_ME }), 1)
   assert.deepEqual(m.toggleLabel(['a'], 'b'), ['a', 'b'])
   assert.deepEqual(m.toggleLabel(['a', 'b'], 'a'), ['b'])

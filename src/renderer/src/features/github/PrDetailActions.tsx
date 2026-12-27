@@ -145,13 +145,13 @@ export function PrActionBar({ cwd, detail, text, action, pending, onPendingChang
           {detail.state === 'open' ? <MenuItem id="draft" onClick={() => runMore('draft')}>{text.status.toDraft}</MenuItem> : null}
           {detail.state === 'closed' ? <MenuItem id="reopen" onClick={() => runMore('reopen')}>{text.status.reopen}</MenuItem> : null}
           <MenuItem id="checkout" data-testid="gh-pr-checkout-local" onClick={() => runMore('checkout')}>{text.status.checkout}</MenuItem>
-          {open || detail.state === 'merged' || detail.state === 'closed' ? <MenuSeparator /> : null}
+          {open || detail.state === 'merged' ? <MenuSeparator /> : null}
           {open ? (
             <MenuItem id="close" tone="danger" data-testid="gh-pr-close" onClick={() => runMore('close')}>
               {text.status.close}
             </MenuItem>
           ) : null}
-          {detail.state === 'merged' || detail.state === 'closed' ? (
+          {detail.state === 'merged' ? (
             <MenuItem id="delete-branch" tone="danger" data-testid="gh-pr-delete-branch" onClick={() => runMore('delete-branch')}>
               {text.status.deleteBranchAction}
             </MenuItem>

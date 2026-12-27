@@ -5,7 +5,7 @@ import type { SessionTextKey } from './text'
 import { readPrimaryFileDiff } from './turn-changes'
 import { firstLinePreview, readLineRange, scalarArgValues } from './tool-output'
 
-type StepCategory = 'read' | 'bash' | 'edit' | 'write' | 'grep' | 'ls' | 'web' | 'other'
+type StepCategory = 'read' | 'bash' | 'edit' | 'delete' | 'write' | 'grep' | 'ls' | 'web' | 'other'
 
 type StepTextKey = (key: SessionTextKey, vars?: Record<string, string | number>) => string
 
@@ -36,7 +36,8 @@ export function stepCategory(name: string, details?: unknown): StepCategory {
     if (kind === 'execute') return 'bash'
     if (kind === 'search') return 'grep'
     if (kind === 'fetch') return 'web'
-    if (kind === 'edit' || kind === 'move' || kind === 'delete') {
+    if (kind === 'delete') return 'delete'
+    if (kind === 'edit' || kind === 'move') {
       const diffs = Array.isArray(acp.antigravityDiffs) ? acp.antigravityDiffs : []
       return diffs.length > 0 && diffs.every((diff) => diff?.status === 'created') ? 'write' : 'edit'
     }
@@ -47,6 +48,7 @@ export function stepCategory(name: string, details?: unknown): StepCategory {
 const VERBS: Record<Exclude<StepCategory, 'other'>, [SessionTextKey, SessionTextKey, SessionTextKey]> = {
   read: ['stepRead', 'stepReadRunning', 'stepReadFailed'],
   bash: ['stepRan', 'stepRunning', 'stepRunFailed'],
+  delete: ['stepDeleted', 'stepDeleting', 'stepDeleteFailed'],
   edit: ['stepEdited', 'stepEditing', 'stepEditFailed'],
   write: ['stepCreated', 'stepCreating', 'stepWriteFailed'],
   grep: ['stepSearched', 'stepSearching', 'stepSearchFailed'],
@@ -57,6 +59,7 @@ const VERBS: Record<Exclude<StepCategory, 'other'>, [SessionTextKey, SessionText
 const DENIED_VERBS: Record<Exclude<StepCategory, 'other'>, SessionTextKey> = {
   read: 'stepReadDenied',
   bash: 'stepRunDenied',
+  delete: 'stepDeleteDenied',
   edit: 'stepEditDenied',
   write: 'stepWriteDenied',
   grep: 'stepSearchDenied',
@@ -125,7 +128,7 @@ export function stepDescription(call: Pick<UIToolCall, 'args'>): string {
 export function toolTarget(call: Pick<UIToolCall, 'name' | 'args'> & { details?: unknown }): string {
   const category = stepCategory(call.name, call.details)
   if (category === 'bash') return stepDescription(call) || redactCommandSecrets(commandText(call))
-  if (category === 'read' || category === 'edit' || category === 'write') {
+  if (category === 'read' || category === 'edit' || category === 'delete' || category === 'write') {
     const path = textArg(call, ['file_path', 'path', 'file', 'Path', 'FilePath', 'TargetFile'])
     if (path) return fileBaseName(path)
   }
