@@ -11,10 +11,15 @@ import java.security.MessageDigest
 import com.yudatoux.yan.mobile.core.b64u
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+
+/** 读不出时返回 null，别当成没配对过去覆盖。校验不过说明密钥已经换了，旧记录再也解不开，只能重新配对 */
+internal fun readPairings(read: () -> List<Connection>): List<Connection>? =
+    try { read() } catch (_: AEADBadTagException) { emptyList() } catch (_: Exception) { null }
 
 /** 配对记录里有设备令牌和私钥：用系统 Keystore 里导不出来的密钥加密后落盘。其余偏好明文存 */
 class Store(context: Context) {
@@ -36,13 +41,13 @@ class Store(context: Context) {
         }
     }
 
-    fun loadConnections(): List<Connection> = runCatching {
-        if (!file.exists()) return emptyList()
+    fun loadConnections(): List<Connection>? = readPairings {
+        if (!file.exists()) return@readPairings emptyList()
         val raw = file.readBytes()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, raw, 0, IV))
         AppJson.decodeFromString<List<Connection>>(cipher.doFinal(raw, IV, raw.size - IV).decodeToString())
-    }.getOrDefault(emptyList())
+    }
 
     fun saveConnections(list: List<Connection>) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")

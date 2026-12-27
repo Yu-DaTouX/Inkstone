@@ -1,10 +1,18 @@
 package com.yudatoux.yan.mobile
 
 import com.yudatoux.yan.mobile.core.*
+import com.yudatoux.yan.mobile.data.readPairings
 import org.junit.Assert.*
 import org.junit.Test
 
 class RecoveryTest {
+    @Test fun `配对读取失败不能当成首次启动`() {
+        assertNull(readPairings { throw java.io.IOException("fixture") })
+        assertNull(readPairings { throw IllegalArgumentException("fixture") })
+        assertEquals("密钥已换，允许重新配对", emptyList<Connection>(), readPairings { throw javax.crypto.AEADBadTagException() })
+        assertEquals(emptyList<Connection>(), readPairings { emptyList() })
+    }
+
     @Test fun `旧配对读坏不得当作空记录推进清理`() {
         val migration = com.yudatoux.yan.mobile.data.LegacyPairing
         assertNull(migration.decode("""["[{}]",null,null]"""))
