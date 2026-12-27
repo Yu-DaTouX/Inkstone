@@ -229,7 +229,7 @@ export async function runAppUpdateTests(ok, compile) {
     menu.find((item) => item.label?.includes('0.3.4')).click()
     await trayClick
     ok(trayClick && !(await retry('install', '0.3.4')).ok && !(await retry('install')).ok && retryBackups === 0, '旧托盘菜单、旧安装提示和无版本请求都不发起新版安装')
-    const { updateNoticePhase, manualUpdateStatus } = await compile('src/renderer/src/features/update/update-watch.ts')
+    const { updateNoticePhase, manualUpdateStatus, watchAppUpdates } = await compile('src/renderer/src/features/update/update-watch.ts')
     const savedWindow = globalThis.window
     try {
       globalThis.window = { yan: { appUpdate: { status: async () => ({ phase: 'manual', latest: '0.3.6', downloadUrl: 'new' }) } } }
@@ -237,6 +237,29 @@ export async function runAppUpdateTests(ok, compile) {
     } finally {
       if (savedWindow === undefined) delete globalThis.window
       else globalThis.window = savedWindow
+    }
+    const savedDocument = globalThis.document
+    try {
+      let focused = false
+      const told = []
+      const accepted = []
+      globalThis.window = Object.assign(new EventTarget(), { setTimeout, clearTimeout, yan: { appUpdate: { status: async () => ({ phase: 'downloaded', latest: '0.3.6', introducing: accepted.length === 0 }), installLater: async (...args) => { accepted.push(args) } } } })
+      globalThis.document = Object.assign(new EventTarget(), { visibilityState: 'visible', hasFocus: () => focused })
+      const stop = watchAppUpdates((phase) => told.push(phase))
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      const unseen = told.length + accepted.length
+      focused = true
+      globalThis.window.dispatchEvent(new Event('focus'))
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      globalThis.window.dispatchEvent(new Event('focus'))
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      stop()
+      ok(unseen === 0 && told.join() === 'introducing' && JSON.stringify(accepted) === '[["0.3.6",true]]', '窗口没被看到时不告知；一获得焦点就告知一次并开始自动安装', JSON.stringify({ unseen, told, accepted }))
+    } finally {
+      if (savedWindow === undefined) delete globalThis.window
+      else globalThis.window = savedWindow
+      if (savedDocument === undefined) delete globalThis.document
+      else globalThis.document = savedDocument
     }
     const booked = await retry('installLater', '0.3.6', true)
     ok(updateNoticePhase(mismatch) === null && updateNoticePhase({ ...latest, scheduled: false }) === 'downloaded' && updateNoticePhase({ ...latest, scheduled: false, introducing: true }) === 'introducing' && updateNoticePhase(booked) === null, '前台仅提醒可操作的版本，会自动装的不再催，第一次自动安装前先告知')

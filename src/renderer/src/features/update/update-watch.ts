@@ -46,7 +46,11 @@ export function watchAppUpdates(onNotice: (phase: UpdateNoticePhase, version: st
   const shown = new Set<string>()
   let timer = 0
   let stopped = false
+  let stopWaiting: (() => void) | undefined
   const tick = (): void => {
+    window.clearTimeout(timer)
+    stopWaiting?.()
+    stopWaiting = undefined
     void window.yan.appUpdate
       .status()
       .then((status) => {
@@ -60,6 +64,8 @@ export function watchAppUpdates(onNotice: (phase: UpdateNoticePhase, version: st
           // 用户看到提醒之后才开始自动安装
           if (phase === 'introducing') void window.yan.appUpdate.installLater(status.latest, true).catch(() => shown.delete(key))
         }
+        // 窗口一被看到就提醒，不等下一次轮询
+        if (phase === 'introducing' && !shown.has(key)) stopWaiting = whenWindowSeen(tick)
         const busy = status.phase === 'checking' || status.phase === 'downloading' || !!status.installing
         timer = window.setTimeout(tick, busy ? BUSY_POLL_MS : IDLE_POLL_MS)
       })
@@ -71,5 +77,6 @@ export function watchAppUpdates(onNotice: (phase: UpdateNoticePhase, version: st
   return () => {
     stopped = true
     window.clearTimeout(timer)
+    stopWaiting?.()
   }
 }

@@ -36,10 +36,20 @@ export function createWindowAwayClock(now: () => number = Date.now): { note(): v
   }
 }
 
+const inTray = new WeakSet<BrowserWindow>()
+
+// Windows 上最小化的窗口 isVisible() 也是 false，和收进托盘只差有没有触发过 hide
+export function trackTray(win: BrowserWindow): void {
+  win.on('hide', () => { inTray.add(win) })
+  win.on('show', () => { inTray.delete(win) })
+}
+
 export function resumedViewOf(win: BrowserWindow | null | undefined): ResumedView {
-  if (!win || win.isDestroyed() || !win.isVisible()) return 'tray'
+  if (!win || win.isDestroyed() || inTray.has(win)) return 'tray'
+  if (win.isMinimized()) return 'minimized'
+  if (!win.isVisible()) return 'tray'
   // 开着但没在用的窗口，重开后停在任务栏：直接显示会盖住用户正在看的全屏内容
-  return !win.isMinimized() && win.isFocused() ? 'inactive' : 'minimized'
+  return win.isFocused() ? 'inactive' : 'minimized'
 }
 
 const resumeFile = (): string => join(app.getPath('userData'), 'update-resume.json')

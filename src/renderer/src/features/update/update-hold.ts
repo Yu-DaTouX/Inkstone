@@ -5,7 +5,8 @@ import { trimDraftAttachments, type DraftMap, readDrafts } from '../composer/dra
 
 const HOLD_POLL_MS = 20_000
 // 填到一半的表单；设置页和提醒气泡也是 role=dialog，但开着不耽误重启
-const FORM_DIALOG = '[data-slot="dialog-popup"], [data-slot="alert-dialog-popup"]'
+// 连点两次 × 时，「关闭时怎么做」会留在收进托盘的窗口里，不算
+const FORM_DIALOG = '[data-slot="dialog-popup"]:not([data-testid="close-ask-dialog"]), [data-slot="alert-dialog-popup"]'
 
 type HoldState = Pick<Store, 'quotaResume' | 'attachments' | 'sessionRuntimes'>
 

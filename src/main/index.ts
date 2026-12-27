@@ -169,7 +169,7 @@ import { registerVoiceIpc, voiceTranscriber } from './ipc/voice-ipc'
 import { registerAndroidIpc } from './ipc/android-ipc'
 import { registerAppUpdate, registerReadonlyAppUpdate } from './app-update'
 import { createQuitAfterShutdown, prepareUpdateAfterWriters } from './shutdown-update'
-import { clearUpdateResume, createWindowAwayClock, idleUpdateHeld, resumedViewOf, showResumedWindow, takeUpdateResume, writeUpdateResume } from './update-idle'
+import { clearUpdateResume, createWindowAwayClock, idleUpdateHeld, resumedViewOf, showResumedWindow, takeUpdateResume, trackTray, writeUpdateResume } from './update-idle'
 import type { ConsentAnswer } from '../shared/tool-consent'
 import { RemoteAccess } from './remote-access'
 import { askApproveViewer } from './viewer-approval-prompt'
@@ -3024,6 +3024,7 @@ function createWindow(initialSettings?: Awaited<ReturnType<typeof getSettings>>)
     hiddenTrimTimer.unref?.()
   }
   for (const event of ['hide', 'minimize', 'show', 'restore'] as const) win.on(event as 'hide', windowAway.note)
+  trackTray(win)
   win.on('hide', scheduleHiddenTrim)
   win.on('minimize', scheduleHiddenTrim)
   win.on('show', clearHiddenTrim)

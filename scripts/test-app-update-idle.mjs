@@ -9,7 +9,8 @@ import { runSuite } from './lib/test-suite.mjs'
 const fakeWindow = (state) => Object.assign(new EventEmitter(), {
   calls: [],
   isDestroyed: () => false,
-  isVisible: () => state.visible,
+  // 真实窗口最小化时 isVisible() 也是 false
+  isVisible: () => state.visible && state.minimized !== true,
   isMinimized: () => state.minimized === true,
   isFocused: () => state.focused === true,
   maximize() { this.calls.push('maximize') },
@@ -52,6 +53,15 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(idle.resumedViewOf(null) === 'tray' && idle.resumedViewOf(fakeWindow({ visible: false })) === 'tray', '在托盘就回托盘')
     ok(idle.resumedViewOf(fakeWindow({ visible: true, minimized: true })) === 'minimized' && idle.resumedViewOf(fakeWindow({ visible: true })) === 'minimized', '最小化或开着没在用，停在任务栏')
     ok(idle.resumedViewOf(fakeWindow({ visible: true, focused: true })) === 'inactive', '原来在最前面就显示，但不抢焦点')
+
+    const state = { visible: true, minimized: true }
+    const barThenTray = fakeWindow(state)
+    idle.trackTray(barThenTray)
+    ok(idle.resumedViewOf(barThenTray) === 'minimized', '最小化的窗口回任务栏')
+    barThenTray.emit('hide')
+    ok(idle.resumedViewOf(barThenTray) === 'tray', '最小化后又收进托盘，回托盘')
+    barThenTray.emit('show')
+    ok(idle.resumedViewOf(barThenTray) === 'minimized', '再显示过就不算在托盘')
 
     const file = join(directory, 'update-resume.json')
     await idle.writeUpdateResume('tray')
