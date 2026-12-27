@@ -50,6 +50,7 @@ import com.yudatoux.yan.mobile.AppModel
 import com.yudatoux.yan.mobile.Notifier
 import com.yudatoux.yan.mobile.core.Artifact
 import com.yudatoux.yan.mobile.core.Link
+import com.yudatoux.yan.mobile.core.RemoteClient
 import com.yudatoux.yan.mobile.core.SessionItem
 import com.yudatoux.yan.mobile.core.Subagent
 import kotlinx.coroutines.CancellationException
@@ -114,17 +115,19 @@ fun Root(model: AppModel) {
                 crease = now
             }
         }
-        var menu by remember { mutableStateOf<SessionItem?>(null) }
+        // 菜单跟着打开它的那台电脑：切换或撤权后不能再拿旧会话去操作
+        var menu by remember { mutableStateOf<Pair<RemoteClient, SessionItem>?>(null) }
+        val openMenu = { s: SessionItem -> menu = model.client?.let { it to s } }
         var computers by remember { mutableStateOf(false) }
         val list = @Composable {
             Home(model, home, wide, onOpen = { model.openSession(it); nav.open(Page.Chat) }, onNew = { model.startNew(it); nav.open(Page.New) },
-                onMenu = { menu = it }, onSettings = { nav.open(Page.Settings) }, onComputers = { computers = true })
+                onMenu = openMenu, onSettings = { nav.open(Page.Settings) }, onComputers = { computers = true })
         }
         val latestList by rememberUpdatedState(list)
         val latestWide by rememberUpdatedState(wide)
         val latestCrease by rememberUpdatedState(crease)
         // 折叠、展开、转屏会在两种摆法之间切换，页面整体搬过去而不是重建
-        val stage = remember(nav) { movableContentOf { Stage(model, nav, latestWide, latestCrease, { menu = it }, { computers = true }) { latestList() } } }
+        val stage = remember(nav) { movableContentOf { Stage(model, nav, latestWide, latestCrease, openMenu, { computers = true }) { latestList() } } }
         if (wide) {
             val side = paneWidth(model.sideWidth, screen)
             Box {
@@ -133,7 +136,7 @@ fun Root(model: AppModel) {
             }
         } else stage()
 
-        menu?.let { s -> SessionMenu(model, s, nav, wide) { menu = null } }
+        menu?.takeIf { it.first === model.client && !model.unauthorized }?.let { (_, s) -> SessionMenu(model, s, nav, wide) { menu = null } }
         if (computers) Sheet("电脑", { computers = false }) {
             model.connections.forEach { conn ->
                 val on = conn.id == model.connection?.id
