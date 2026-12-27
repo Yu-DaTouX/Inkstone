@@ -28,6 +28,13 @@ object LegacyPairing {
         return store.legacyStep == 0
     }
 
+    internal fun decode(result: String): Found? = try {
+        val (raw, active, theme) = AppJson.decodeFromString<List<String?>>(result).also { require(it.size == 3) }
+        Found(raw?.let { AppJson.decodeFromString<List<Connection>>(it) }.orEmpty(), active, theme)
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     suspend fun read(context: Context): Found? = withContext(Dispatchers.Main) {
         val loaded = CompletableDeferred<Unit>()
@@ -43,11 +50,8 @@ object LegacyPairing {
                 loaded.await()
                 val answer = CompletableDeferred<String>()
                 web.evaluateJavascript("['connections.v1','activeId.v1','theme'].map(k=>localStorage.getItem('inkstone.remote.'+k))") { answer.complete(it) }
-                val (raw, active, theme) = AppJson.decodeFromString<List<String?>>(answer.await())
-                Found(raw?.let { AppJson.decodeFromString<List<Connection>>(it) }.orEmpty(), active, theme)
+                decode(answer.await())
             }
-        } catch (_: IllegalArgumentException) {
-            Found(emptyList(), null, null)
         } finally {
             web.destroy()
         }

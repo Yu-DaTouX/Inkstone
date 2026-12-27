@@ -5,6 +5,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RecoveryTest {
+    @Test fun `旧配对读坏不得当作空记录推进清理`() {
+        val migration = com.yudatoux.yan.mobile.data.LegacyPairing
+        assertNull(migration.decode("""["[{}]",null,null]"""))
+        assertNull(migration.decode("""[null]"""))
+        assertNull(migration.decode("null"))
+        assertEquals(emptyList<Connection>(), migration.decode("""[null,null,null]""")?.connections)
+        assertEquals("dark", migration.decode("""["[]",null,"dark"]""")?.theme)
+    }
+
     @Test fun `冷启动回放不重复提醒，跳号补读，重启不吃掉新事件`() {
         val cursor = EventCursor()
         var gaps = 0
