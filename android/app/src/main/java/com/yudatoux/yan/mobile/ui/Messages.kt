@@ -52,8 +52,8 @@ import com.yudatoux.yan.mobile.data.ReadingPoint
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private sealed interface Step { class Think(val text: String) : Step; class Tool(val messageId: String, val call: ToolCall) : Step }
-private sealed interface Item {
+internal sealed interface Step { class Think(val text: String) : Step; class Tool(val messageId: String, val call: ToolCall) : Step }
+internal sealed interface Item {
     val key: String
     class User(val m: Message) : Item { override val key get() = "u:${sendKeyOf(m)}" }
     class Body(val m: Message) : Item { override val key get() = "b:${sendKeyOf(m)}" }
@@ -64,7 +64,7 @@ private sealed interface Item {
 }
 
 /** 一轮回复里的思考和工具收成一条，正文按出现顺序留在外面 */
-private fun arrange(messages: List<Message>, running: Boolean, models: List<Model>): List<Item> {
+internal fun arrange(messages: List<Message>, running: Boolean, models: List<Model>): List<Item> {
     val out = ArrayList<Item>()
     var steps = ArrayList<Step>()
     var stepId = ""
@@ -79,6 +79,11 @@ private fun arrange(messages: List<Message>, running: Boolean, models: List<Mode
     }
     for (m in messages) when (m.role) {
         "assistant", "toolResult" -> {
+            val previous = last
+            if (previous != null && (previous.isError || !previous.error.isNullOrEmpty() ||
+                    (previous.role == "assistant" && previous.toolCalls.isNullOrEmpty() && !previous.text.isNullOrBlank()))) {
+                end(false)
+            }
             last = m
             m.model?.trim()?.ifEmpty { null }?.let { id -> modelName = models.find { it.key == id || (it.id == id && (m.provider == null || m.provider == it.provider)) }?.label ?: id }
             if (!m.thinking.isNullOrBlank()) { if (steps.isEmpty()) stepId = m.id; steps += Step.Think(m.thinking.trim()) }

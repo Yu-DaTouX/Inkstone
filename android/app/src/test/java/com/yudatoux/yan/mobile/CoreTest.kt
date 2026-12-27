@@ -16,6 +16,18 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 class CoreTest {
+    @Test fun `独立正文和错误不共用回执与复制文本`() {
+        val a = Message("a", "assistant", "first", model = "one")
+        val b = Message("b", "assistant", "second", model = "two")
+        fun ends(vararg messages: Message) = com.yudatoux.yan.mobile.ui.arrange(messages.toList(), false, emptyList())
+            .filterIsInstance<com.yudatoux.yan.mobile.ui.Item.End>()
+        assertEquals(listOf("first", "second"), ends(a, b).map { it.text })
+        assertEquals(listOf("one", "two"), ends(a, b).map { it.model })
+        assertEquals(2, ends(a.copy(text = null, isError = true), b).size)
+        assertEquals(1, ends(a.copy(text = null, thinking = "thinking"), b).size)
+        assertEquals(1, ends(a.copy(role = "toolResult"), b).size)
+    }
+
     @Test fun `数字表单拒绝非有限值并保留大数`() {
         val field = Field("n", kind = "number", optional = true)
         fun valid(value: String) = invalidAnswers(listOf(field), mapOf("n" to value), emptyMap()).isEmpty()
