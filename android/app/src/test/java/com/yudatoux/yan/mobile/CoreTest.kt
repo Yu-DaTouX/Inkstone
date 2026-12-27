@@ -1,6 +1,7 @@
 package com.yudatoux.yan.mobile
 
 import com.yudatoux.yan.mobile.core.*
+import com.yudatoux.yan.mobile.ui.numberAnswer
 import com.yudatoux.yan.mobile.ui.invalidAnswers
 import com.yudatoux.yan.mobile.ui.addsNewline
 import com.yudatoux.yan.mobile.ui.editLines
@@ -15,6 +16,16 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 class CoreTest {
+    @Test fun `数字表单拒绝非有限值并保留大数`() {
+        val field = Field("n", kind = "number", optional = true)
+        fun valid(value: String) = invalidAnswers(listOf(field), mapOf("n" to value), emptyMap()).isEmpty()
+        for (value in listOf("NaN", "Infinity", "-Infinity", "1e309")) assertFalse(value, valid(value))
+        assertTrue(valid(""))
+        assertTrue(valid("-2.5"))
+        assertEquals(1e20, numberAnswer("1e20").toString().toDouble(), 0.0)
+        assertEquals("42", numberAnswer("42").toString())
+    }
+
     @Test fun `表单只接受真实日历日期且允许留空选填项`() {
         val date = Field("day", kind = "date")
         fun valid(value: String, optional: Boolean = false) =
