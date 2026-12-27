@@ -53,6 +53,28 @@ internal suspend fun handshakeDeadline(timeoutMs: Long, race: suspend ((RelayExc
     }
 }
 
+internal class BinaryChunks {
+    private val parts = ArrayList<ByteArray>()
+    private var size = 0
+    fun append(data: ByteArray) {
+        if (data.isEmpty()) return
+        size = Math.addExact(size, data.size)
+        parts.add(data)
+    }
+
+    fun finish(): ByteArray? {
+        if (parts.isEmpty()) return null
+        if (parts.size == 1) return parts[0]
+        val bytes = ByteArray(size)
+        var offset = 0
+        for (part in parts) {
+            part.copyInto(bytes, offset)
+            offset += part.size
+        }
+        return bytes
+    }
+}
+
 class TunnelResponse(val status: Int, val headers: Map<String, String>, private val textBody: String?, private val rawBody: ByteArray?) {
     val text: String get() = textBody ?: rawBody?.decodeToString().orEmpty()
     val bytes: ByteArray get() = rawBody ?: textBody.orEmpty().toByteArray()
@@ -89,7 +111,7 @@ class Tunnel(val config: RelayConfig, private val deviceName: String) {
         var status = 502
         var headers = emptyMap<String, String>()
         val texts = StringBuilder()
-        var bytes = ByteArray(0)
+        val bytes = BinaryChunks()
         // 流式正文按字节来时，一个汉字可能被切在两块之间
         private val decoder = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPLACE)
         private var rest = ByteArray(0)
@@ -287,14 +309,17 @@ class Tunnel(val config: RelayConfig, private val deviceName: String) {
                 when {
                     p.onText != null -> (text ?: data?.let(p::decode))?.takeIf { it.isNotEmpty() }?.let(p.onText)
                     text != null -> p.texts.append(text)
-                    data != null -> p.bytes += data
+                    data != null -> p.bytes.append(data)
                 }
             }
             "end" -> {
                 pending.remove(id)
                 val error = msg.str("error")
                 if (error != null) p.done.completeExceptionally(RelayException(error))
-                else p.done.complete(TunnelResponse(p.status, p.headers, if (p.bytes.isEmpty()) p.texts.toString() else null, p.bytes.takeIf { it.isNotEmpty() }))
+                else {
+                    val bytes = p.bytes.finish()
+                    p.done.complete(TunnelResponse(p.status, p.headers, if (bytes == null) p.texts.toString() else null, bytes))
+                }
             }
         }
     }

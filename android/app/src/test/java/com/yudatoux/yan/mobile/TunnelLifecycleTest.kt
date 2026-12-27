@@ -9,6 +9,24 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.CoroutineContext
 
 class TunnelLifecycleTest {
+    @Test fun binaryChunks() {
+        val chunks = BinaryChunks()
+        assertNull(chunks.finish())
+        val parts = List(20) { index -> ByteArray(512 * 1024) { index.toByte() } }
+        val bean = java.lang.management.ManagementFactory.getThreadMXBean() as? com.sun.management.ThreadMXBean
+        val thread = Thread.currentThread().id
+        val before = bean?.getThreadAllocatedBytes(thread)
+        parts.forEach(chunks::append)
+        val result = checkNotNull(chunks.finish())
+        val allocated = before?.let { bean.getThreadAllocatedBytes(thread) - it }
+        assertEquals(10 * 1024 * 1024, result.size)
+        parts.forEachIndexed { index, part -> assertArrayEquals(part, result.copyOfRange(index * part.size, (index + 1) * part.size)) }
+        if (allocated != null && allocated > 0) {
+            println("chunk-alloc=$allocated")
+            assertTrue("chunk-alloc=$allocated", allocated < 2L * result.size)
+        }
+    }
+
     @Test fun denialBeforeTimeout() = runBlocking {
         val denied = RelayException("fixture", denied = true, upgrade = true)
         val result = runCatching { handshakeDeadline(100) { report ->
