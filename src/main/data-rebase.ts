@@ -1,6 +1,6 @@
 import { createReadStream, existsSync, realpathSync } from 'node:fs'
 import { lstat, readdir, readFile, rename } from 'node:fs/promises'
-import { legacySessionKey } from './artifacts'
+import { adoptLegacyDir, legacySessionKey } from './artifacts'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileUrl } from '../shared/file-url'
 import { pick } from '../shared/ui-lang'
@@ -311,9 +311,13 @@ async function rebindLegacyArtifacts(input: RebaseDataRootInput, sessions: strin
       const key = legacySessionKey(join(source, suffix))
       if (key === target || !legacy.has(key)) continue
       const dest = join(root, target)
-      try { await lstat(dest); throw new Error('Rebased artifact paths conflict') }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
-      await rename(join(root, key), dest)
+      const taken = await lstat(dest).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error
+        return null
+      })
+      // 来回搬过的会话两边都有产物：合并，不覆盖
+      if (taken) await adoptLegacyDir(join(root, key), dest)
+      else await rename(join(root, key), dest)
       legacy.delete(key)
     }
     if (!legacy.size) return

@@ -202,7 +202,7 @@ async function exists(path: string): Promise<boolean> {
   }
 }
 
-async function adoptLegacyDir(legacy: string, target: string): Promise<void> {
+export async function adoptLegacyDir(legacy: string, target: string): Promise<void> {
   let names: string[]
   try { names = await readdir(legacy) } catch { return }
   const legacyItems = await readManifestFile(join(legacy, MANIFEST))

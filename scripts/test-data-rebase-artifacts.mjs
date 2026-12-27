@@ -1,5 +1,5 @@
 import { runSuite } from './lib/test-suite.mjs'
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
 
@@ -29,7 +29,16 @@ await runSuite(import.meta.url, async (ok, _compile, { tempDir, compileInline })
   assert.equal(await readFile(item.artifact.path, 'utf8'), 'fixture')
   const [entry] = await new ArtifactStore(artifacts).list(path)
   ok(entry?.artifact.id === saved.id, '首次读取会话能认领旧产物')
-  await mkdir(join(artifacts, legacySessionKey(original)))
-  await mkdir(join(artifacts, legacySessionKey(path)))
-  await assert.rejects(rebaseDataRoot(input), /conflict/i)
+
+  // 来回搬过的会话，新旧两个目录都有产物：合到一起，一份都不能少
+  const other = file(next.sessions).replace('a.jsonl', 'b.jsonl'), otherOld = file(old.sessions).replace('a.jsonl', 'b.jsonl')
+  const moved = new ArtifactStore(artifacts)
+  const one = await moved.save({ sessionFile: otherOld, messageId: 'm1', filename: 'old.txt', bytes: Buffer.from('old') })
+  const two = await moved.save({ sessionFile: other, messageId: 'm2', filename: 'new.txt', bytes: Buffer.from('new') })
+  await writeFile(other, JSON.stringify({ type: 'session', version: 3, id: 'sess-both', cwd: root }) + '\n')
+  await rebaseDataRoot(input)
+  await assert.rejects(readdir(join(artifacts, legacySessionKey(otherOld))), { code: 'ENOENT' })
+  const both = await new ArtifactStore(artifacts).list(other)
+  assert.deepEqual(both.map((item) => item.artifact.id).sort(), [one.id, two.id].sort())
+  ok((await Promise.all(both.map((item) => readFile(item.artifact.path, 'utf8')))).sort().join() === 'new,old', '新旧目录都在时合并，两边内容都读得到')
 })
