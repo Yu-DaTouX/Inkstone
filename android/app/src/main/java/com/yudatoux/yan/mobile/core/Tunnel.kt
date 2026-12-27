@@ -16,6 +16,8 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
@@ -40,6 +42,16 @@ import java.util.concurrent.TimeUnit
 data class RelayConfig(val join: String? = null, val direct: List<String>? = null, val hostKey: String, val clientKey: String)
 
 class RelayException(message: String, val denied: Boolean = false, val upgrade: Boolean = false) : Exception(message)
+
+internal suspend fun handshakeDeadline(timeoutMs: Long, race: suspend ((RelayException) -> Unit) -> Unit) {
+    var denied: RelayException? = null
+    try {
+        withTimeout(timeoutMs) { race { denied = it } }
+    } catch (timeout: TimeoutCancellationException) {
+        currentCoroutineContext().ensureActive()
+        throw denied ?: timeout
+    }
+}
 
 class TunnelResponse(val status: Int, val headers: Map<String, String>, private val textBody: String?, private val rawBody: ByteArray?) {
     val text: String get() = textBody ?: rawBody?.decodeToString().orEmpty()
@@ -120,7 +132,7 @@ class Tunnel(val config: RelayConfig, private val deviceName: String) {
     }
 
     // 同一条连接的 socket、密钥和计数器一起胜出，不能让先打开但握手悬挂的地址占住隧道。
-    private suspend fun race(pairCode: String?, mine: Int) = coroutineScope {
+    private suspend fun race(pairCode: String?, mine: Int, report: (RelayException) -> Unit) = coroutineScope {
         val direct = config.direct.orEmpty().distinct()
         val routes = direct.map { it to true } + listOfNotNull(config.join?.let { it to false })
         if (routes.isEmpty()) throw RelayException("没有可用的电脑地址")
@@ -148,7 +160,7 @@ class Tunnel(val config: RelayConfig, private val deviceName: String) {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    if (e is RelayException && e.denied) denied = e
+                    if (e is RelayException && e.denied) { denied = e; report(e) }
                     if (--left == 0) result.completeExceptionally(denied ?: e)
                 } finally {
                     if (socket !== candidate) candidate?.ws?.cancel()
@@ -174,7 +186,7 @@ class Tunnel(val config: RelayConfig, private val deviceName: String) {
     private suspend fun open(pairCode: String?, mine: Int) {
         try {
             if (generation != mine) throw RelayException(DISCONNECTED)
-            withTimeout(18_000) { race(pairCode, mine) }
+            handshakeDeadline(18_000) { report -> race(pairCode, mine, report) }
             val active = socket?.takeIf { generation == mine } ?: throw RelayException(DISCONNECTED)
             scope.launch { read(active) }
         } catch (error: Throwable) {
