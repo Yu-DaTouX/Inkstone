@@ -1,5 +1,6 @@
 import './lib/test-isolate.mjs'
 import { withTestDir } from './lib/test-env.mjs'
+import { reportSkip } from './lib/test-skip.mjs'
 import assert from 'node:assert/strict'
 import { writeFile } from 'node:fs/promises'
 
@@ -250,38 +251,43 @@ await withTestDir('inkstone-host-tools-', async (dir) => {
   assert.match(tapped.content[0].text, /"action":"tap"/)
   assert.equal(phone.phoneResult({ ok: false, error: 'adb 没找到设备' }).isError, true)
   {
-    const { writeFileSync } = await import('node:fs')
+    const { existsSync, writeFileSync } = await import('node:fs')
     const { resolve } = await import('node:path')
     const { selectedPiRuntime } = await import('./lib/pi-runtime-location.mjs')
     const prevArgv = process.argv[1]
     const pngPath = join(dir, 'phone-screen.png')
     const tinyPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
     writeFileSync(pngPath, tinyPng)
+    const piCli = join(selectedPiRuntime(resolve('resources/pi-runtime')), 'dist', 'bundle', 'cli.js')
     try {
-      process.argv[1] = join(selectedPiRuntime(resolve('resources/pi-runtime')), 'dist', 'bundle', 'cli.js')
+      process.argv[1] = piCli
       const phoneScreen = phone.createPhoneTools(async () => ({
         ok: true,
         summary: { kind: 'phone', action: 'screen', path: pngPath, width: 1, height: 1, hint: 'old hint' },
         data: { path: pngPath, width: 1, height: 1 }
       })).find((definition) => definition.name === 'phone_screen')
-      const visionShot = await phoneScreen.execute('tc-ps1', {}, signal, undefined, { cwd: dir, model: { input: ['text', 'image'] } })
-      assert.ok(visionShot.content.some((part) => part.type === 'image' && part.mimeType === 'image/png' && typeof part.data === 'string' && part.data.length > 0), 'phone_screen 对支持视觉的模型直接附图')
-      assert.match(visionShot.content[0].text, /同一像素系/, '没有缩小时坐标可直接使用')
-      const { deflateSync, crc32 } = await import('node:zlib')
-      const chunk = (type, data) => {
-        const body = Buffer.concat([Buffer.from(type), data])
-        const size = Buffer.alloc(4), crc = Buffer.alloc(4)
-        size.writeUInt32BE(data.length)
-        crc.writeUInt32BE(crc32(body))
-        return Buffer.concat([size, body, crc])
-      }
-      const ihdr = Buffer.from([0, 0, 4, 176, 0, 0, 9, 96, 8, 0, 0, 0, 0]) // 1200x2400 灰度
-      writeFileSync(pngPath, Buffer.concat([tinyPng.subarray(0, 8), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(Buffer.alloc(1201 * 2400))), chunk('IEND', Buffer.alloc(0))]))
-      const scaledShot = await phoneScreen.execute('tc-ps3', {}, signal, undefined, { cwd: dir, model: { input: ['text', 'image'] } })
-      assert.match(scaledShot.content[0].text, /附图已缩小.*Multiply coordinates by 1\.20/s, '高屏截图缩小后提示先换算坐标')
-      assert.doesNotMatch(scaledShot.content[0].text, /同一像素系/, '缩小后不再说坐标一致')
       const textOnlyShot = await phoneScreen.execute('tc-ps2', {}, signal, undefined, { cwd: dir, model: { input: ['text'] } })
       assert.ok(!textOnlyShot.content.some((part) => part.type === 'image'), 'phone_screen 对纯文本模型不附图，保留路径')
+      // 附图要用 pi 自带的图片缩放；云端轻量检查不装 pi 运行时
+      if (!existsSync(piCli)) reportSkip('phone_screen 附图：缺少随包 pi 运行时（先运行 npm run vendor:pi），跳过')
+      else {
+        const visionShot = await phoneScreen.execute('tc-ps1', {}, signal, undefined, { cwd: dir, model: { input: ['text', 'image'] } })
+        assert.ok(visionShot.content.some((part) => part.type === 'image' && part.mimeType === 'image/png' && typeof part.data === 'string' && part.data.length > 0), 'phone_screen 对支持视觉的模型直接附图')
+        assert.match(visionShot.content[0].text, /同一像素系/, '没有缩小时坐标可直接使用')
+        const { deflateSync, crc32 } = await import('node:zlib')
+        const chunk = (type, data) => {
+          const body = Buffer.concat([Buffer.from(type), data])
+          const size = Buffer.alloc(4), crc = Buffer.alloc(4)
+          size.writeUInt32BE(data.length)
+          crc.writeUInt32BE(crc32(body))
+          return Buffer.concat([size, body, crc])
+        }
+        const ihdr = Buffer.from([0, 0, 4, 176, 0, 0, 9, 96, 8, 0, 0, 0, 0]) // 1200x2400 灰度
+        writeFileSync(pngPath, Buffer.concat([tinyPng.subarray(0, 8), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(Buffer.alloc(1201 * 2400))), chunk('IEND', Buffer.alloc(0))]))
+        const scaledShot = await phoneScreen.execute('tc-ps3', {}, signal, undefined, { cwd: dir, model: { input: ['text', 'image'] } })
+        assert.match(scaledShot.content[0].text, /附图已缩小.*Multiply coordinates by 1\.20/s, '高屏截图缩小后提示先换算坐标')
+        assert.doesNotMatch(scaledShot.content[0].text, /同一像素系/, '缩小后不再说坐标一致')
+      }
     } finally {
       process.argv[1] = prevArgv
     }
