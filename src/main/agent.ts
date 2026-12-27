@@ -3227,8 +3227,9 @@ export class AgentController extends EventEmitter {
     provider: string | undefined,
     modelId: string | undefined
   ): Promise<boolean> {
-    if (!this.canAutoContinue(scope) || this.autoContinue.spent) return false
+    // 不能续跑也要记住，否则下一条带图消息还会被拒一次；按会话记，过期的续跑不会串到别处
     sessionVisionRejections.remember(scope.sessionId, provider, modelId)
+    if (!this.canAutoContinue(scope) || this.autoContinue.spent) return false
     recordQuickTrace([['turn', '✓'], ['provider', '!'], ['vision-strip', '✓']], '✓')
     const label = [provider, modelId].filter(Boolean).join('/') || pick('当前模型', 'current model')
     this.push({

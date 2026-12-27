@@ -81,6 +81,13 @@ await runSuite(import.meta.url, async (ok, _compile, { tempDir, withEnv, compile
       first.state = stateData({ sessionId: 'third', model })
       await send(first)
       assert.deepEqual(counts, [0, 1, 1], '视觉拒绝记忆仅作用于当前会话，不能串到其他控制器或复用后的新会话')
+
+      const spent = makeSession('spent')
+      const late = { sessionId: 'spent', rpc: spent.rpc, generation: 1, version: spent.autoContinue.version, runId: spent.turn.runId }
+      spent.autoContinue.consume()
+      ok(!(await spent.continueAfterVisionRejection(late, '当前请求', model.provider, model.id)), '本轮续跑已用过时不再自动续跑')
+      await send(spent)
+      ok(counts.at(-1) === 0, '不能续跑时仍记住端点拒图，下一条只发文字')
     }
 
     // 1. agent-async-owner: hydrate / refreshState / refreshStats / thinking levels / turn-settled / stop
