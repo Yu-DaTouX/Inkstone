@@ -96,7 +96,7 @@ export async function selectSessionWithHost(host: SessionHost, target: SelectedS
   }
   if (res.ok && res.id) void host.pushRunnerSnapshot(res.id)
   host.pushRunners()
-  if (res.ok && res.deferred) res.selection = await readSessionSelection(target)
+  if (res.ok && res.deferred) res.selection = await readSessionSelection(target, cwd)
   return res
 }
 

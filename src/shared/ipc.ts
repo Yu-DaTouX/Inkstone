@@ -504,6 +504,9 @@ export interface SessionSelection {
   thinkingLevel?: string
   thinkingOptions?: { id: string; name: string }[]
   thinkingKnown?: boolean
+  autoCompactionEnabled?: boolean
+  // Last context occupancy recorded in the session file; contextWindow only when the backend reported its own.
+  context?: { tokens: number; estimated?: true; contextWindow?: number; contextFrom?: ContextFrom }
 }
 
 export type SessionQuoteResult =

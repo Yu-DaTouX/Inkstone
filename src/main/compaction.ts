@@ -238,11 +238,15 @@ function piMessageChars(message: Record<string, unknown>): number {
   return 0
 }
 
+export function estimatePiTokens(messages: readonly Record<string, unknown>[]): number {
+  return messages.reduce((sum, m) => sum + Math.ceil(piMessageChars(m) / 4), 0)
+}
+
 export function compactedContextEstimate(messages: unknown): number | undefined {
   if (!Array.isArray(messages)) return undefined
   const list = messages.filter((m): m is Record<string, unknown> => !!m && typeof m === 'object')
   if (!list.some((m) => m.role === 'compactionSummary')) return undefined
-  return list.reduce((sum, m) => sum + Math.ceil(piMessageChars(m) / 4), 0)
+  return estimatePiTokens(list)
 }
 
 export function needsCompactedEstimate(tokens: number | null | undefined, last: CompactionRun | null | undefined): boolean {

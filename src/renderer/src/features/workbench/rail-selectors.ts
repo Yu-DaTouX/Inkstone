@@ -1,9 +1,11 @@
 import type { Store } from '../../state/store'
+import { contextViewOf } from '../../state/context-view'
 import { viewIdentityOf } from '../../state/view-identity'
 import { PROMPT_SUGGESTION_STATUS_KEY } from '../composer/prompt-suggestion'
 import { sessionViewIdentity } from '../session/view-state'
 
-export function selectContextSession({ session }: Pick<Store, 'session'>) {
+export function selectContextSession(s: Parameters<typeof contextViewOf>[0]) {
+  const { session } = contextViewOf(s)
   return session ? {
     sessionId: session.sessionId,
     model: session.model,

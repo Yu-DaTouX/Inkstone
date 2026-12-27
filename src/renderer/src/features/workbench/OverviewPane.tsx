@@ -7,6 +7,7 @@ import { BranchPicker } from '../changes/BranchPicker'
 import { FileTypeIcon } from '../../ui/FileTypeIcon'
 import { useI18n, useT, type MessageKey, type TFunc } from '../../i18n'
 import { useStore } from '../../state/store'
+import { contextViewOf } from '../../state/context-view'
 import { useStreamingThrottledStore, useThrottledValue } from '../../state/streaming-throttle'
 import { contextSourcesFromStats, scaledSourceItems, sourceItemLabel, type ContextSourceItem } from '../../state/context-sources'
 import { contextPartHint, contextPartLabel, type ContextRowId } from './context-parts'
@@ -957,15 +958,16 @@ export const OverviewPane = memo(function OverviewPane({ owner, onOpenView }: Ov
 
   const contextOpen = isOpen('context')
   const contextShown = !isRailSectionHidden({ hidden }, 'context')
-  const autoCompactLimit = useStore((s) => contextShown ? autoCompactLimitOf(s.session, s.settings) : undefined)
-  const contextUsage = useStore((s) => contextShown ? s.stats?.contextUsage : undefined)
+  const autoCompactLimit = useStore((s) => contextShown ? autoCompactLimitOf(contextViewOf(s).session, s.settings) : undefined)
+  const contextUsage = useStore((s) => contextShown ? contextViewOf(s).contextUsage : undefined)
   const stats = useMemo(() => contextUsage ? { contextUsage } : null, [contextUsage])
   const { model, lastCompaction } = session
-  const contextFrom = useStore((s) => contextOpen ? s.session?.contextFrom : undefined)
-  const contextSession = useMemo(() => ({ model, lastCompaction, contextFrom, isStreaming: agentRunning }), [model, lastCompaction, contextFrom, agentRunning])
+  const contextModel = useStore((s) => contextShown ? contextViewOf(s).session?.model : undefined)
+  const contextFrom = useStore((s) => contextOpen ? contextViewOf(s).session?.contextFrom : undefined)
+  const contextSession = useMemo(() => ({ model: contextModel, lastCompaction, contextFrom, isStreaming: agentRunning }), [contextModel, lastCompaction, contextFrom, agentRunning])
   const rawSources = useStore((s) => (contextOpen ? s.stats?.contextSources : undefined))
   const contextData = useOverviewContextData(contextOpen, contextSession, stats, autoCompactLimit, rawSources)
-  const usage = useMemo(() => contextData?.usage ?? contextUsageSummary({ model, lastCompaction }, stats, autoCompactLimit), [contextData, model, lastCompaction, stats, autoCompactLimit])
+  const usage = useMemo(() => contextData?.usage ?? contextUsageSummary({ model: contextModel, lastCompaction }, stats, autoCompactLimit), [contextData, contextModel, lastCompaction, stats, autoCompactLimit])
   const contextKnown = usage.known && usage.percent !== null
   const contextSummary = (
     <RailValue

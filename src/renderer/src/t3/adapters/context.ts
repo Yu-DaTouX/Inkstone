@@ -1,5 +1,6 @@
 import { useT } from '../../i18n'
 import { useStore } from '../../state/store'
+import { contextViewOf } from '../../state/context-view'
 import { useContextUsage } from '../../patterns/ContextRing'
 
 export interface ContextWindowCost {
@@ -29,9 +30,8 @@ export function formatContextWindowTokens(value: number | null): string {
 }
 
 export function useContextWindowSnapshot(): ContextWindowSnapshot | null {
-  const { known, tokens, windowSize, percent, autoCompactLimit, summary } = useContextUsage()
+  const { known, tokens, windowSize, percent, autoCompactLimit, summary, session } = useContextUsage()
   const stats = useStore((s) => s.stats)
-  const session = useStore((s) => s.session)
   if (!known) return null
   const total = stats?.tokens?.total ?? null
   const cost = stats && typeof stats.cost === 'number' && stats.cost > 0 ? stats.cost : null
@@ -61,11 +61,12 @@ export interface ContextCompactAdapter {
 export function useContextCompactAdapter(): ContextCompactAdapter {
   const t = useT()
   const session = useStore((s) => s.session)
+  const modelDisplayName = useStore((s) => contextViewOf(s).session?.model?.name ?? null)
   const compact = useStore((s) => s.compact)
   const busy = !!session?.isAgentRunning || !!session?.isStreaming || !!session?.isCompacting
   const hasSession = !!session?.sessionId
   return {
-    modelDisplayName: session?.model?.name ?? null,
+    modelDisplayName,
     busy,
     onCompact: () => void compact(),
     compactDisabled: !hasSession || busy || !session?.messageCount,

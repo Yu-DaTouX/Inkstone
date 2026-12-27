@@ -2,6 +2,7 @@ import { hourCycleOption } from '../../lib/time-format'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from 'react'
 import { useI18n, useT, type Lang } from '../../i18n'
 import { useStore } from '../../state/store'
+import { contextViewOf } from '../../state/context-view'
 import { locateMessageInView } from '../../state/message-locator'
 import { useShallow } from 'zustand/react/shallow'
 import { selectContextSession } from './rail-selectors'
@@ -210,10 +211,10 @@ export function ContextPane({ visible = true }: ContextPaneProps): ReactElement 
     rawSources?: SessionStats['contextSources']
   }>({ session: null, messages: NO_MESSAGES })
   const session = useStore(useShallow((s) => visible ? selectContextSession(s) : lastShown.current.session))
-  const contextUsage = useStore((s) => visible ? s.stats?.contextUsage : lastShown.current.contextUsage)
+  const contextUsage = useStore((s) => visible ? contextViewOf(s).contextUsage : lastShown.current.contextUsage)
   const stats = useMemo(() => contextUsage ? { contextUsage } : null, [contextUsage])
   const messages = useStore((s) => visible ? s.messages : lastShown.current.messages)
-  const autoCompactLimit = useStore((s) => visible ? autoCompactLimitOf(s.session, s.settings) : lastShown.current.autoCompactLimit)
+  const autoCompactLimit = useStore((s) => visible ? autoCompactLimitOf(contextViewOf(s).session, s.settings) : lastShown.current.autoCompactLimit)
   const rawSources = useStore((s) => visible ? s.stats?.contextSources : lastShown.current.rawSources)
   useLayoutEffect(() => {
     if (visible) lastShown.current = { session, contextUsage, messages, autoCompactLimit, rawSources }
