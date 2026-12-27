@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,6 +67,9 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 
 const val MAX_IMAGES = 4
+
+/** 选图回来时放进哪份草稿：发起时那份；期间换了电脑就不放 */
+internal fun imageTarget(started: String?, current: String): String? = started?.takeIf { it.substringBefore('|') == current.substringBefore('|') }
 
 /** 缩到长边 1600 再转 JPEG；手机原图直接走加密隧道太慢 */
 fun shrink(context: Context, uri: Uri): ImageInput? = runCatching {
@@ -121,16 +125,22 @@ fun Composer(model: AppModel, fresh: Boolean = false, asked: Boolean = false, to
     val hard = remember { HardEnter() }
     val send = { model.send(if (running) mode else null) }
     val haptic = LocalHapticFeedback.current
+    // 选图时系统可能回收本应用，存下来才找得回
+    var picking by rememberSaveable { mutableStateOf<String?>(null) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_IMAGES)) { uris ->
-        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        val target = imageTarget(picking, model.draftKey())
+        picking = null
+        val source = model.client
+        if (uris.isEmpty() || target == null || source == null) return@rememberLauncherForActivityResult
         converting = true
         scope.launch {
             val made = withContext(Dispatchers.IO) { uris.map { shrink(context, it) } }
             converting = false
+            if (model.client !== source || model.unauthorized) return@launch
             if (made.any { it == null }) model.error = "有图片读不出来，已跳过"
-            val now = model.drafts[key] ?: Draft()
+            val now = model.drafts[target] ?: Draft()
             if (now.images.size + made.size > MAX_IMAGES) model.error = "一次最多发 $MAX_IMAGES 张图片"
-            model.drafts[key] = now.copy(images = (now.images + made.filterNotNull()).take(MAX_IMAGES))
+            model.drafts[target] = now.copy(images = (now.images + made.filterNotNull()).take(MAX_IMAGES))
         }
     }
     val blank = draft.text.isBlank() && draft.images.isEmpty()
@@ -141,7 +151,7 @@ fun Composer(model: AppModel, fresh: Boolean = false, asked: Boolean = false, to
     // 等页面滑到位再弹键盘，两个动画叠在一起会卡
     if (asked) LaunchedEffect(Unit) { delay(320); focus.requestFocus() }
 
-    val add = @Composable { if (answer == null) IconBtn(Icons.Plus, "添加图片", !draft.sending && draft.images.size < MAX_IMAGES) { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } }
+    val add = @Composable { if (answer == null) IconBtn(Icons.Plus, "添加图片", !draft.sending && draft.images.size < MAX_IMAGES) { picking = key; pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } }
     val go = @Composable {
         val empty = blank || model.cached || model.unauthorized || (draft.needsImage && draft.images.isEmpty())
         val stop = running && blank && answer == null && !model.cached && !model.unauthorized

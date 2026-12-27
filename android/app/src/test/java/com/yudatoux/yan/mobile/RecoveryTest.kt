@@ -2,10 +2,18 @@ package com.yudatoux.yan.mobile
 
 import com.yudatoux.yan.mobile.core.*
 import com.yudatoux.yan.mobile.data.readPairings
+import com.yudatoux.yan.mobile.ui.imageTarget
 import org.junit.Assert.*
 import org.junit.Test
 
 class RecoveryTest {
+    @Test fun `选图返回仍归发起草稿，换电脑后丢弃`() {
+        assertEquals("a|s1|", imageTarget("a|s1|", "a|s1|question"))
+        assertEquals("a|s1|", imageTarget("a|s1|", "a|s2|"))
+        assertNull(imageTarget("a|s1|", "b|s2|"))
+        assertNull(imageTarget(null, "a|s1|"))
+    }
+
     @Test fun `配对读取失败不能当成首次启动`() {
         assertNull(readPairings { throw java.io.IOException("fixture") })
         assertNull(readPairings { throw IllegalArgumentException("fixture") })
