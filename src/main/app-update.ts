@@ -19,6 +19,9 @@ const RELEASES = 'https://github.com/Yu-DaTouX/Inkstone/releases'
 const RELEASES_API = 'https://api.github.com/repos/Yu-DaTouX/Inkstone/releases'
 // 启动查一次，之后每 3 小时查一次；「自动更新」只管查到后要不要自动下载
 const BACKGROUND_CHECK_MS = 3 * 60 * 60 * 1000
+const IDLE_POLL_MS = 60 * 1000
+// 备份完用户又回来了：隔一阵再试，免得反复备份
+const IDLE_RETRY_MS = 30 * 60 * 1000
 const NOTES_MAX_CHARS = 20_000
 
 interface UpdatePreferences {
@@ -27,8 +30,10 @@ interface UpdatePreferences {
   notes?: { version: string; text: string }
   pending?: string
   pendingExe?: string
-  // 用户在下载完成的提示里同意过「退出时安装」的版本；没同意过的版本不会在退出或启动时自动安装
-  approved?: string
+  // 从没装更新、一直有待装版本的起点；换成更新的版本时不重新计时
+  pendingSince?: number
+  // 已经告诉过用户会自动安装；没告诉过就不自动装
+  autoInstallShown?: boolean
   installTried?: InstallRestartRecord
   installTriedByExe?: Record<string, InstallRestartRecord>
 }
@@ -43,7 +48,7 @@ export interface AutomaticInstallPreparationOptions {
   signal?: AbortSignal
 }
 
-type InstallExitSource = 'manual' | 'startup'
+export type InstallExitSource = 'manual' | 'startup' | 'idle'
 
 export interface DownloadedUpdate {
   version: string
@@ -57,6 +62,9 @@ export interface AppUpdateOptions {
   publicKeys?: readonly string[]
   // 待装状态变了（下载完、失败、装上）：托盘菜单据此显示「重启并更新」
   onChange?: () => void
+  // 现在重启不会打扰用户；没提供就不在空闲时安装
+  idle?: () => boolean
+  idlePollMs?: number
 }
 
 // latest.yml 里的安装包地址只是文件名；取最后一段，去掉查询串
@@ -129,6 +137,7 @@ export function registerReadonlyAppUpdate(ipc: IpcRegistrar): void {
   ipc.handle('yan:update:whatsNewSeen', async () => undefined)
   ipc.handle('yan:update:download', async () => status())
   ipc.handle('yan:update:installLater', async () => status())
+  ipc.handle('yan:update:hold', async () => undefined)
   ipc.handle('yan:update:install', async () => ({
     ok: false,
     error: pick('只读恢复窗口不支持安装更新', 'Updates cannot be installed in a read-only restored window')
@@ -205,6 +214,10 @@ export function registerAppUpdate(
   let verifiedVersion: string | undefined
   let manualQuitVersion: string | undefined
   let askedVersion: string | undefined
+  // 这次运行里不再自动装的版本：备份失败，或用户点了安装又取消
+  let pausedVersion: string | undefined
+  // 界面里有重启会丢的东西（大图草稿、等额度续跑、开着的对话框）
+  let heldByWindow = false
   let installStalled = false
   let feedInfo: { version?: string; files?: { url?: string }[]; path?: string } | undefined
   // 比较新旧可以忽略构建号，授权和安装则必须逐字对应同一版。
@@ -212,9 +225,10 @@ export function registerAppUpdate(
     !!version && state.phase === 'downloaded' && version === verifiedVersion && version === state.latest &&
     version === feedInfo?.version && version === prefs.pending
   const installApproved = (): boolean => isVerified(verifiedVersion) && !installStalled &&
-    (manualQuitVersion === verifiedVersion || (state.automatic && prefs.approved === verifiedVersion))
+    (manualQuitVersion === verifiedVersion || (state.automatic && prefs.autoInstallShown === true && pausedVersion !== verifiedVersion))
   const snapshot = (): AppUpdateStatus => ({
     ...state,
+    ...(state.automatic && !prefs.autoInstallShown && !installStalled && isVerified(verifiedVersion) ? { introducing: true } : {}),
     ...(installApproved() ? { scheduled: true, scheduledOnQuit: manualQuitVersion === verifiedVersion } : {}),
     ...(installStalled && state.phase === 'downloaded' ? { installStalled: true } : {})
   })
@@ -254,14 +268,11 @@ export function registerAppUpdate(
     return next
   }
   const savePrefs = (): Promise<void> => writePrefs().catch(() => undefined)
-  const revokeQuitApproval = async (): Promise<void> => {
-    if (!verifiedVersion || (manualQuitVersion !== verifiedVersion && prefs.approved !== verifiedVersion)) return
+  const revokeQuitApproval = (): void => {
+    if (!verifiedVersion) return
     manualQuitVersion = undefined
     askedVersion = undefined
-    if (prefs.approved === verifiedVersion) {
-      delete prefs.approved
-      await savePrefs()
-    }
+    pausedVersion = verifiedVersion
   }
   const readTried = (target: string | undefined): InstallRestartRecord | undefined => {
     const perExe = currentExe ? prefs.installTriedByExe?.[currentExe] : undefined
@@ -298,7 +309,9 @@ export function registerAppUpdate(
     logUpdate(`install-restart source=${source} from=${state.current} to=${target} attempt=${readTried(target)?.count ?? '?'} exe=${process.execPath}`)
     let accepted = false
     try {
-      if (intent !== next || !isVerified(target) || (source === 'startup' && (!state.automatic || !installApproved()))) return false
+      if (intent !== next || !isVerified(target) || (source !== 'manual' && (!state.automatic || !installApproved() || busy()))) return false
+      // 备份花了时间，用户可能已经回来了
+      if (source === 'idle' && !idleNow()) return false
       accepted = await requestInstallExit(source)
       return accepted
     } catch (error) {
@@ -385,11 +398,17 @@ export function registerAppUpdate(
         if (aborted()) return { install: false, reason: 'aborted' }
         if (disabled()) return { install: false, reason: 'disabled' }
         const reason = error instanceof Error ? error.message : String(error)
+        if (requiresAutomatic) {
+          // 自动安装不在退出时弹窗追问，改由下次的更新提醒交给用户
+          logUpdate(`auto-backup-failed source=quit reason=${reason}`)
+          revokeQuitApproval()
+          return { install: false, reason: 'failed' }
+        }
         const proceed = await askWithoutBackup(reason)
         if (aborted()) return { install: false, reason: 'aborted' }
         if (disabled()) return { install: false, reason: 'disabled' }
         if (proceed) return { install: true, reason: 'accepted-without-backup' }
-        await revokeQuitApproval()
+        revokeQuitApproval()
         state.error = pick('安装前自动备份失败，这次退出不安装更新', 'The pre-install backup failed; the update will not be installed on this quit')
         return { install: false, reason: 'cancelled' }
       }
@@ -516,17 +535,15 @@ export function registerAppUpdate(
       state.failedStage = undefined
       cancelInstallPreparation()
       if (latestNotes?.version === version) prefs.notes = latestNotes
-      if (prefs.pending !== version) {
-        delete prefs.approved
-        installStalled = false
-      }
+      if (prefs.pending !== version) installStalled = false
       prefs.pending = version
+      prefs.pendingSince ??= Date.now()
       if (currentExe) prefs.pendingExe = currentExe
       void savePrefs()
       notifyChange()
       const approved = installApproved()
-      if (startupInstallDue({ pending: launchPending, downloaded: version, current: state.current, automatic: state.automatic, approved, busy: busy() || installing, sinceLaunchMs: Date.now() - launchedAt })) void startupInstall(version)
-      else if (!approved && !installStalled) void askToInstall(version)
+      if (startupInstallDue({ pending: launchPending, downloaded: version, current: state.current, automatic: state.automatic, approved, busy: busy() || heldByWindow || installing, sinceLaunchMs: Date.now() - launchedAt, waitedMs: Date.now() - prefs.pendingSince })) void autoInstall(version, 'startup')
+      else if (!state.automatic && !approved && !installStalled) void askToInstall(version)
     })()
   }
   const askToInstall = async (version: string): Promise<void> => {
@@ -537,28 +554,25 @@ export function registerAppUpdate(
       return
     }
     askedVersion = version
-    const automatic = state.automatic
     const dialogOptions = {
       type: 'question' as const,
       title: pick('更新已下载', 'Update downloaded'),
       message: pick(`砚 ${version} 已下载，签名校验通过。要安装吗？`, `Inkstone ${version} has been downloaded and its signature checks out. Install it?`),
-      detail: state.automatic
-        ? pick('安装前会先自动备份数据。选「下次打开时安装」会在你从托盘退出砚或下次打开砚时安装；也可以随时在托盘菜单或设置 → 关于里安装。', 'Your data is backed up automatically before installing. "Install next time" installs it when you quit from the tray or next open Inkstone; you can also install from the tray menu or Settings → About.')
-        : pick('安装前会先自动备份数据。选「退出时安装」会在你从托盘选「退出砚」时安装（点窗口 × 只会隐藏到托盘）；也可以随时在托盘菜单或设置 → 关于里安装。', 'Your data is backed up automatically before installing. "Install when I quit" installs it when you choose Quit from the tray (the window × only hides to the tray); you can also install from the tray menu or Settings → About.'),
-      buttons: [pick('现在重启安装', 'Restart and install now'), state.automatic ? pick('下次打开时安装', 'Install next time') : pick('退出时安装', 'Install when I quit'), pick('以后再说', 'Later')],
+      detail: pick('安装前会先自动备份数据。选「退出时安装」会在你从托盘选「退出砚」时安装（点窗口 × 只会隐藏到托盘）；也可以随时在托盘菜单或设置 → 关于里安装。', 'Your data is backed up automatically before installing. "Install when I quit" installs it when you choose Quit from the tray (the window × only hides to the tray); you can also install from the tray menu or Settings → About.'),
+      buttons: [pick('现在重启安装', 'Restart and install now'), pick('退出时安装', 'Install when I quit'), pick('以后再说', 'Later')],
       defaultId: 0,
       cancelId: 2,
       noLink: true
     }
     const win = messageWindow()
     const answer = await (win ? dialog.showMessageBox(win, dialogOptions) : dialog.showMessageBox(dialogOptions)).catch(() => ({ response: 2 }))
-    if (!isVerified(version) || installing || askedVersion !== version || automatic !== state.automatic) return
+    if (!isVerified(version) || installing || askedVersion !== version || state.automatic) return
     if (answer.response !== 0 && answer.response !== 1) {
       logUpdate(`install-deferred version=${version}`)
       return
     }
-    // “现在重启”只授权这一次，不能失败后改成静默安装。关闭自动更新时手动预约只对本次退出有效。
-    if (answer.response === 1 && !(await approveLater(version, automatic))) return
+    // “现在重启”只授权这一次，不能失败后改成静默安装；手动预约只对本次退出有效。
+    if (answer.response === 1 && !(await approveLater(version, false))) return
     logUpdate(`install-approved version=${version} when=${answer.response === 0 ? 'now' : 'quit'}`)
     if (answer.response === 0) {
       const result = await installNow(version)
@@ -569,8 +583,11 @@ export function registerAppUpdate(
     if (!isVerified(version) || installing || installStalled || automatic !== state.automatic) return false
     manualQuitVersion = automatic ? undefined : version
     if (automatic) {
-      prefs.approved = version
-      await savePrefs()
+      pausedVersion = undefined
+      if (!prefs.autoInstallShown) {
+        prefs.autoInstallShown = true
+        await savePrefs()
+      }
     }
     return isVerified(version) && installApproved()
   }
@@ -652,10 +669,6 @@ export function registerAppUpdate(
       verifiedVersion = undefined
       manualQuitVersion = undefined
       askedVersion = undefined
-      if (prefs.approved) {
-        delete prefs.approved
-        void savePrefs()
-      }
       state.phase = 'available'
       notifyChange()
       if (state.automatic) startDownload()
@@ -710,9 +723,14 @@ export function registerAppUpdate(
     await prefsLoaded
     const automatic = !IS_PORTABLE && enabled === true
     if (automatic !== state.automatic) askedVersion = undefined
+    // 自己打开开关就是同意自动安装，不用再提醒一次
+    if (automatic && !state.automatic) {
+      pausedVersion = undefined
+      prefs.autoInstallShown = true
+    }
+    if (!automatic && approval?.requiresAutomatic) approval = null
     state.automatic = automatic
     prefs.automatic = state.automatic
-    if (!state.automatic) delete prefs.approved
     await writePrefs()
     if (state.phase === 'available' && state.automatic) startDownload()
     return snapshot()
@@ -770,7 +788,7 @@ export function registerAppUpdate(
     let scheduled = false
     let backup: BackupSummary | null = null
     try {
-      await revokeQuitApproval()
+      revokeQuitApproval()
       try {
         backup = await runBackup(true)
         state.error = undefined
@@ -821,37 +839,52 @@ export function registerAppUpdate(
   }
   ipc.handle('yan:update:install', installNow)
 
-  const startupInstall = async (version: string): Promise<void> => {
+  const autoInstall = async (version: string, source: 'startup' | 'idle'): Promise<void> => {
     launchPending = undefined
     setInstalling('backup')
     state.startupInstall = version
     let scheduled = false
     try {
-      const summary = await runBackup().catch(() => null)
-      if (!summary || !state.automatic || busy() || !isVerified(version) || !installApproved()) return
+      const summary = await runBackup().catch((error: unknown) => {
+        logUpdate(`auto-backup-failed source=${source} ${errorDetail(error)}`)
+        // 没有备份就不自动装；这次运行里改为提醒用户自己决定
+        if (verifiedVersion === version) pausedVersion = version
+        return null
+      })
+      if (!summary || !state.automatic || busy() || heldByWindow || !isVerified(version) || !installApproved()) return
+      if (source === 'idle' && !idleNow()) return
       setInstalling('restart')
-      scheduled = await requestRestart('startup', version, summary)
+      scheduled = await requestRestart(source, version, summary)
     } finally {
       if (!scheduled) {
+        idleRetryAt = Date.now() + IDLE_RETRY_MS
         setInstalling()
         state.startupInstall = undefined
       }
     }
   }
 
+  let idleRetryAt = 0
+  const idleNow = (): boolean => !heldByWindow && options.idle?.() === true
+  const idleTick = (): void => {
+    const version = verifiedVersion
+    if (!version || !state.automatic || installing || preparing || intent || checking || Date.now() < idleRetryAt) return
+    if (!installApproved() || busy() || !idleNow()) return
+    void autoInstall(version, 'idle')
+  }
+  ipc.handle('yan:update:hold', async (held: unknown) => { heldByWindow = held === true })
+  if (options.idle) setInterval(idleTick, options.idlePollMs ?? IDLE_POLL_MS).unref()
+
   prefsLoaded = readPrefs().then(async (saved) => {
     prefs = saved
     const pendingExe = normalizeInstallExe(prefs.pendingExe)
     const samePendingExe = !pendingExe || !currentExe || pendingExe === currentExe
     let dirty = false
-    if (prefs.approved && (prefs.automatic === false || prefs.approved !== prefs.pending || compareAppVersions(state.current, prefs.approved) >= 0)) {
-      delete prefs.approved
-      dirty = true
-    }
     if (prefs.pending && compareAppVersions(state.current, prefs.pending) >= 0) {
       if (samePendingExe) {
         delete prefs.pending
         delete prefs.pendingExe
+        delete prefs.pendingSince
         writeTried(undefined)
         dirty = true
       } else if (currentExe && prefs.installTriedByExe?.[currentExe]) {

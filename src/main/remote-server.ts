@@ -455,6 +455,10 @@ export class RemoteServer {
     this.watchers.clear()
   }
 
+  get hasStreams(): boolean {
+    return this.clients.size > 0 || this.watchers.size > 0
+  }
+
   disconnectDevice(deviceId: string): void {
     for (const client of this.clients) {
       if ((client as ServerResponse & { yanDeviceId?: string }).yanDeviceId === deviceId) {

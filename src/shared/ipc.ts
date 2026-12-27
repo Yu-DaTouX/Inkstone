@@ -1600,6 +1600,7 @@ export interface YanBridge {
     whatsNewSeen(version: string): Promise<void>
     install(version: string): Promise<{ ok: boolean; error?: string }>
     installLater(version: string, automatic: boolean): Promise<import('./app-update').AppUpdateStatus>
+    hold(held: boolean): Promise<void>
   }
   selectSession(target: {
     sessionFile?: string

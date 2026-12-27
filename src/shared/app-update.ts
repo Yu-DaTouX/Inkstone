@@ -59,14 +59,36 @@ export interface StartupInstallProbe {
   downloaded?: string
   current: string
   automatic: boolean
-  // 用户在下载完成的提示里同意过这个版本
   approved: boolean
   busy: boolean
   sinceLaunchMs: number
+  // 从第一次有更新待装算起，等空闲等了多久
+  waitedMs: number
 }
 
+// 刚打开就重启最打扰人，只在一直等不到空闲时才用
+export const STARTUP_INSTALL_AFTER_MS = 3 * 24 * 60 * 60 * 1000
+
 export function startupInstallDue(probe: StartupInstallProbe): boolean {
-  return !!probe.pending && probe.pending === probe.downloaded && probe.pending !== probe.current && probe.automatic && probe.approved && !probe.busy && probe.sinceLaunchMs <= STARTUP_INSTALL_WINDOW_MS
+  return !!probe.pending && probe.pending === probe.downloaded && probe.pending !== probe.current && probe.automatic && probe.approved && !probe.busy &&
+    probe.sinceLaunchMs <= STARTUP_INSTALL_WINDOW_MS && probe.waitedMs >= STARTUP_INSTALL_AFTER_MS
+}
+
+export const IDLE_HIDDEN_MS = 5 * 60 * 1000
+export const IDLE_AWAY_SECONDS = 10 * 60
+
+export interface IdleInstallProbe {
+  // 所有窗口都收起来多久了；还有窗口开着时是 null
+  hiddenMs: number | null
+  // 键盘鼠标多久没动
+  awaySeconds: number
+  // 有任务、排队、审批、终端、手机连接等，重启会打断
+  working: boolean
+}
+
+export function idleInstallReady(probe: IdleInstallProbe): boolean {
+  if (probe.working) return false
+  return (probe.hiddenMs !== null && probe.hiddenMs >= IDLE_HIDDEN_MS) || probe.awaySeconds >= IDLE_AWAY_SECONDS
 }
 
 export const MAX_INSTALL_RESTARTS = 2
@@ -125,8 +147,10 @@ export interface AppUpdateStatus {
   downloadUrl?: string
   // 启动时正在自动安装的版本
   startupInstall?: string
-  // 已安排下次打开或退出时安装
+  // 会自动安装：自动更新时等空闲或退出，手动预约时等退出
   scheduled?: boolean
+  // 第一次自动安装前要先告诉用户；提醒显示过才会开始自动安装
+  introducing?: boolean
   // 手动预约只在本次退出有效，之后打开自动更新也不能扩大授权
   scheduledOnQuit?: boolean
   installStalled?: boolean

@@ -85,8 +85,9 @@ await runSuite(import.meta.url, async (ok, compile) => {
     globalThis.__updateSignature = model
     const mod = await compile('src/main/app-update.ts', { plugins: [host] })
     const exits = []
-    const launch = async (options) => {
+    const launch = async (options, automatic = true) => {
       await rm(join(model.directory, 'update-preferences.json'), { force: true })
+      if (!automatic) await writeFile(join(model.directory, 'update-preferences.json'), JSON.stringify({ automatic: false }))
       model.fetches = []
       model.dialogs = []
       const handlers = new Map()
@@ -94,6 +95,10 @@ await runSuite(import.meta.url, async (ok, compile) => {
       const call = (channel, ...args) => handlers.get(`yan:update:${channel}`)(...args)
       const deadline = Date.now() + 10_000
       let status = await call('status')
+      if (!automatic) {
+        await call('check')
+        status = await call('download', '0.3.3')
+      }
       while (Date.now() < deadline && !['downloaded', 'error'].includes(status.phase)) {
         await wait(10)
         status = await call('status')
@@ -110,10 +115,10 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const good = await launch({ publicKeys })
     const sigUrl = `https://github.com/Yu-DaTouX/Inkstone/releases/download/v0.3.3/${name}.sig`
     ok(good.status.phase === 'downloaded' && model.fetches.includes(sigUrl), '从同一个发布页取 .sig，用内置公钥校验通过后才算下载完成', JSON.stringify({ status: good.status, fetches: model.fetches }))
-    ok(model.dialogs.length === 1 && model.dialogs[0].buttons.length === 3, '校验通过后先问要不要安装')
-    ok(!(await good.control.prepareInstallOnQuit()).install && model.installs.length === 0, '选「以后再说」后普通退出不安装')
+    ok(model.dialogs.length === 0 && good.status.introducing === true, '自动更新校验通过后不弹窗，先等界面告知一次')
+    ok(!(await good.control.prepareInstallOnQuit()).install && model.installs.length === 0, '还没告知过用户时，退出不安装')
     const prefs = JSON.parse(await readFile(join(model.directory, 'update-preferences.json'), 'utf8'))
-    ok(prefs.pending === '0.3.3' && prefs.approved === undefined, '记下待装版本，但没有记成已同意')
+    ok(prefs.pending === '0.3.3' && prefs.autoInstallShown === undefined, '记下待装版本，但没有记成已告知')
 
     model.sig = Buffer.alloc(64, 1).toString('base64')
     const forged = await launch({ publicKeys })
@@ -124,15 +129,25 @@ await runSuite(import.meta.url, async (ok, compile) => {
     delete model.sigResponse
     model.sig = await readFile(join(release, `${name}.sig`), 'utf8')
 
+    const told = await launch({ publicKeys })
+    await told.call('installLater', '0.3.3', true)
+    const shown = JSON.parse(await readFile(join(model.directory, 'update-preferences.json'), 'utf8'))
+    ok(shown.autoInstallShown === true && (await told.control.prepareInstallOnQuit()).install, '告知过之后，退出时备份并安装')
+    told.control.cancelInstallPreparation()
+
+    model.dialogResponse = 2
+    const declined = await launch({ publicKeys }, false)
+    ok(model.dialogs.length === 1 && model.dialogs[0].buttons.length === 3, '关掉自动更新时，校验通过后先问要不要安装')
+    ok(!(await declined.control.prepareInstallOnQuit()).install && model.installs.length === 0, '选「以后再说」后普通退出不安装')
+
     model.dialogResponse = 1
-    const later = await launch({ publicKeys })
-    const approved = JSON.parse(await readFile(join(model.directory, 'update-preferences.json'), 'utf8'))
-    ok(approved.approved === '0.3.3' && (await later.control.prepareInstallOnQuit()).install, '选「退出时安装」后，退出时备份并安装')
+    const later = await launch({ publicKeys }, false)
+    ok((await later.control.prepareInstallOnQuit()).install, '选「退出时安装」后，退出时备份并安装')
     later.control.cancelInstallPreparation()
 
     model.dialogResponse = 0
     exits.length = 0
-    await launch({ publicKeys })
+    await launch({ publicKeys }, false)
     await wait(400)
     ok(exits.join(',') === 'manual', '选「现在重启安装」走和设置里点安装一样的备份加重启流程', exits.join(','))
   } finally {

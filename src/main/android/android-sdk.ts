@@ -15,6 +15,7 @@ import {
   type AndroidSdkStatus
 } from '../../shared/android-sdk'
 import { YAN_DIR } from '../paths'
+import { holdIdleUpdate } from '../update-idle'
 import { abi, adbPath, avdHome, emulatorPath, exe, installedSystemImage, javaOnPath, listAvds, MANAGED_JDK, resolveJavaHome, resolveSdkRoot, systemImageDir, tarCommand, WIN } from './android-paths'
 import { pick } from '../../shared/ui-lang'
 
@@ -182,7 +183,7 @@ export class AndroidSdkService {
     if (!queue.length) return { ok: false, error: pick('没有需要安装的组件', 'No components to install') }
     this.abort = new AbortController()
     this.progress = { queue, current: null, phase: 'idle', received: 0, total: 0, done: [], state: 'running' }
-    void this.runQueue(queue, this.abort.signal)
+    void this.runQueue(queue, this.abort.signal).finally(holdIdleUpdate())
     return { ok: true }
   }
 

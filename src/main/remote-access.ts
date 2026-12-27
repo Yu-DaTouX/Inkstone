@@ -401,6 +401,11 @@ export class RemoteAccess {
     }
   }
 
+  // 有手机连着、正在分享或被旁观：重启会断开对方
+  inUse(): boolean {
+    return this.shares.size > 0 || this.server?.hasStreams === true || this.relayServer?.hasStreams === true
+  }
+
   sharedSessions(): string[] {
     return [...this.shares.keys()]
   }

@@ -229,6 +229,9 @@ try {
   await check('退出准备完成备份，只授权清理之后显式安装一次', async () => {
     factory.mode = 'ok'
     factory.runs = 0
+    assert.equal((await prepareInstallOnQuit()).install, false, '还没告知过用户时不装')
+    assert.equal(factory.runs, 0)
+    await run('installLater', '0.4.0', true)
     const result = await prepareInstallOnQuit()
     assert.equal(factory.runs, 1, '退出前应当备份一次')
     assert.equal(result.install, true)
@@ -261,7 +264,22 @@ try {
     await run('installLater', '0.4.0', true)
   })
 
-  await check('备份失败且用户选择取消安装：只退出、不安装', async () => {
+  await check('自动安装在退出时备份失败：不弹窗、不安装，这次运行里不再试', async () => {
+    factory.mode = 'fail'
+    model.dialogs = []
+    const result = await prepareInstallOnQuit()
+    assert.equal(result.install, false)
+    assert.equal(result.reason, 'failed')
+    assert.equal(model.dialogs.length, 0)
+    assert.equal(installAfterShutdown(), false)
+    factory.runs = 0
+    assert.equal((await prepareInstallOnQuit()).install, false)
+    assert.equal(factory.runs, 0)
+  })
+
+  await check('手动预约后备份失败且用户选择取消安装：只退出、不安装', async () => {
+    await run('automatic', false)
+    await run('installLater', '0.4.0', false)
     factory.mode = 'fail'
     model.answer = 1
     model.dialogs = []
@@ -273,13 +291,10 @@ try {
     assert.equal(installAfterShutdown(), false)
     assert.match((await run('status')).error ?? '', /备份/)
     assert.equal((await prepareInstallOnQuit()).install, false, '取消后不可复用原先的退出授权')
-    const prefs = JSON.parse(await readFile(join(model.directory, 'update-preferences.json'), 'utf8'))
-    assert.equal(prefs.approved, undefined, '取消后下次启动也不能自动安装')
-    model.answer = 1
-    await run('installLater', '0.4.0', true)
+    await run('installLater', '0.4.0', false)
   })
 
-  await check('备份失败但用户选择继续安装：只授权显式安装', async () => {
+  await check('手动预约后备份失败但用户选择继续安装：只授权显式安装', async () => {
     factory.mode = 'fail'
     model.answer = 0
     const before = model.installs
@@ -291,6 +306,7 @@ try {
     assert.equal(model.installs, before + 1)
     model.answer = 1
     factory.mode = 'ok'
+    await run('automatic', true)
   })
 
   await check('没有待安装更新时退出准备什么都不做', async () => {

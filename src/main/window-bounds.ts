@@ -88,7 +88,12 @@ function snapshot(win: BrowserWindow): SavedWindowState | null {
 export function trackWindowState(win: BrowserWindow): void {
   let timer: ReturnType<typeof setTimeout> | null = null
   let last = ''
+  // 更新后留在托盘的窗口还没显示过，这时记下来会丢掉原来的最大化
+  let shown = false
+  win.on('show', () => { shown = true })
   const write = (sync: boolean): void => {
+    shown ||= !win.isDestroyed() && win.isVisible()
+    if (!shown) return
     const state = snapshot(win)
     if (!state) return
     const text = JSON.stringify(state)

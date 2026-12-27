@@ -1,6 +1,7 @@
-import { lazy, Suspense, useCallback, useState, type ReactElement } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState, type ReactElement } from 'react'
 import { useRecapInvite } from '../recap/recap-invite'
 import { WhatsNewDialog } from './WhatsNewDialog'
+import { watchUpdateHold } from './update-hold'
 
 const RecapInvite = lazy(() => import('../recap/RecapInvite').then((m) => ({ default: m.RecapInvite })))
 
@@ -13,6 +14,7 @@ function YearCard(): ReactElement | null {
 export function AfterUpdate({ suppressed }: { suppressed: boolean }): ReactElement {
   const [read, setRead] = useState(false)
   const done = useCallback(() => setRead(true), [])
+  useEffect(watchUpdateHold, [])
   return (
     <>
       <WhatsNewDialog onDone={done} />

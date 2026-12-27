@@ -370,6 +370,10 @@ export function terminalProcessId(id: string): number | null {
   return Number.isInteger(pid) && pid > 0 ? pid : null
 }
 
+export function hasOpenTerminal(): boolean {
+  return [...sessions.values()].some((entry) => entry.info.alive)
+}
+
 export function hasWorkingTerminal(): boolean {
   for (const entry of sessions.values()) {
     if (entry.info.alive && entry.info.status?.state === 'working') return true

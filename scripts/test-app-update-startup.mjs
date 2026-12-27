@@ -22,13 +22,19 @@ const settledPhases = new Set(['downloaded', 'current', 'error', 'manual', 'avai
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const shared = await compile('src/shared/app-update.ts')
-  const probe = { pending: '0.3.3', downloaded: '0.3.3', current: '0.3.2', automatic: true, approved: true, busy: false, sinceLaunchMs: 5000 }
-  ok(shared.startupInstallDue(probe), '上次已下载的版本在启动时就绪即安装')
+  const probe = { pending: '0.3.3', downloaded: '0.3.3', current: '0.3.2', automatic: true, approved: true, busy: false, sinceLaunchMs: 5000, waitedMs: shared.STARTUP_INSTALL_AFTER_MS }
+  ok(shared.startupInstallDue(probe), '等了三天没等到空闲，启动时安装')
+  ok(!shared.startupInstallDue({ ...probe, waitedMs: shared.STARTUP_INSTALL_AFTER_MS - 1 }), '没等满三天，启动时不安装')
+  const calm = { hiddenMs: null, awaySeconds: 0, working: false }
+  ok(!shared.idleInstallReady(calm), '窗口开着、人也在用电脑，不算空闲')
+  ok(shared.idleInstallReady({ ...calm, hiddenMs: shared.IDLE_HIDDEN_MS }) && !shared.idleInstallReady({ ...calm, hiddenMs: shared.IDLE_HIDDEN_MS - 1 }), '窗口收起满五分钟算空闲')
+  ok(shared.idleInstallReady({ ...calm, awaySeconds: shared.IDLE_AWAY_SECONDS }) && !shared.idleInstallReady({ ...calm, awaySeconds: shared.IDLE_AWAY_SECONDS - 1 }), '键鼠十分钟没动算空闲')
+  ok(!shared.idleInstallReady({ hiddenMs: shared.IDLE_HIDDEN_MS * 9, awaySeconds: shared.IDLE_AWAY_SECONDS * 9, working: true }), '有任务、审批、终端或手机连着时，再久也不算空闲')
   ok(!shared.startupInstallDue({ ...probe, pending: undefined }), '这次运行里才下载完的更新不在中途安装')
   ok(!shared.startupInstallDue({ ...probe, downloaded: '0.3.4' }), '启动时发现更新的版本是新下载，留到退出或下次启动')
   ok(!shared.startupInstallDue({ ...probe, current: '0.3.3' }), '已经是这个版本时不再安装')
   ok(!shared.startupInstallDue({ ...probe, automatic: false }), '关了自动更新不安装')
-  ok(!shared.startupInstallDue({ ...probe, approved: false }), '用户没在提示里同意过这个版本时启动不安装')
+  ok(!shared.startupInstallDue({ ...probe, approved: false }), '没告诉过用户会自动安装时启动不安装')
   ok(!shared.startupInstallDue({ ...probe, busy: true }), '启动时已有任务在跑不安装')
   ok(!shared.startupInstallDue({ ...probe, sinceLaunchMs: shared.STARTUP_INSTALL_WINDOW_MS + 1 }), '启动很久后才就绪的不算启动安装')
   const tried = { version: '0.3.3', from: '0.3.2', count: 1 }
@@ -53,11 +59,14 @@ await runSuite(import.meta.url, async (ok, compile) => {
       if (backupFails) throw new Error('disk full')
       return { file: 'b.zip' }
     }
+    let idleNow = false
     const exits = []
     const requestExit = async (source) => { exits.push(source); return true }
-    const launch = async (busy = false) => {
+    const patchPrefs = async (patch) => writeFile(prefsFile, JSON.stringify({ ...JSON.parse(await readFile(prefsFile, 'utf8')), ...patch }))
+    const longAgo = () => Date.now() - shared.STARTUP_INSTALL_AFTER_MS - 1000
+    const launch = async (busy = false, extra = {}) => {
       const handlers = new Map()
-      const control = mod.registerAppUpdate({ handle: (channel, fn) => handlers.set(channel, fn) }, () => busy, requestExit, backup, { verifyDownload: async () => null })
+      const control = mod.registerAppUpdate({ handle: (channel, fn) => handlers.set(channel, fn) }, () => busy, requestExit, backup, { verifyDownload: async () => null, ...extra })
       const call = (name, ...args) => handlers.get(`yan:update:${name}`)(...args)
       const deadline = Date.now() + 20_000
       for (let status = await call('status'); Date.now() < deadline && status.automatic && !settledPhases.has(status.phase); status = await call('status')) await wait(10)
@@ -74,9 +83,18 @@ await runSuite(import.meta.url, async (ok, compile) => {
       }
     }
 
-    await launch()
-    ok(exits.length === 0 && model.installs.length === 0, '第一次发现并下载完更新时不请求退出安装')
-    ok((await prefsWhen((prefs) => prefs.pending === '0.3.3')).pending === '0.3.3', '记下已下载待装的版本')
+    const first = await launch(false, { idle: () => true, idlePollMs: 5 })
+    await wait(40)
+    const introducing = await first.call('status')
+    ok(exits.length === 0 && model.installs.length === 0 && introducing.introducing && !introducing.scheduled && !(await first.control.prepareInstallOnQuit()).install, '没告诉过用户之前，空闲、退出都不自动安装')
+    const noted = await prefsWhen((prefs) => prefs.pending === '0.3.3')
+    ok(noted.pending === '0.3.3' && noted.pendingSince > 0, '记下已下载待装的版本和开始等待的时间')
+    await first.call('automatic', false)
+    await patchPrefs({ automatic: true, autoInstallShown: true })
+
+    const recent = await launch()
+    ok(exits.length === 0 && (await recent.call('status')).scheduled, '没等满三天，下次启动不安装，只等空闲或退出')
+    await patchPrefs({ pendingSince: longAgo() })
 
     model.installs = []
     await launch(true)
@@ -123,7 +141,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const cleared = await prefsWhen((prefs) => prefs.pending === undefined && prefs.installTried === undefined)
     ok(model.installs.length === 0 && cleared.pending === undefined && cleared.installTried === undefined, '装好后启动清掉待装与重启尝试记录，不重复安装', `installs=${model.installs.length} prefs=${JSON.stringify(cleared)}`)
 
-    await writeFile(prefsFile, JSON.stringify({ automatic: true, pending: '0.3.4', approved: '0.3.4' }))
+    await writeFile(prefsFile, JSON.stringify({ automatic: true, autoInstallShown: true, pending: '0.3.4', pendingSince: longAgo() }))
     model.release = { ...model.release, tag_name: 'v0.3.4' }
     const handlers = new Map()
     let finishBackup
@@ -140,8 +158,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(exits.length === 1 && model.installs.length === 0, '启动备份期间关闭自动更新，备份完成后不请求安装退出')
 
     const reenabled = await handlers.get('yan:update:automatic')(true)
-    ok(!reenabled.scheduled && !(await control.prepareInstallOnQuit()).install, '启动备份期间取消的自动预约不会被重新打开开关恢复')
-    await handlers.get('yan:update:installLater')('0.3.4', true)
+    ok(reenabled.scheduled && exits.length === 1, '重新打开自动更新后重新排队等空闲，不立刻重启')
     finishBackup = undefined
     const preparing = control.prepareInstallOnQuit()
     if (!finishBackup) throw Error('quit backup did not begin')
@@ -165,20 +182,69 @@ await runSuite(import.meta.url, async (ok, compile) => {
     await call('download', '0.3.4')
     ok(model.installs.length === 0, '关了自动更新时启动不安装')
 
-    // A failed one-shot restart must not silently become an install on quit or on next start.
-    await writeFile(prefsFile, JSON.stringify({ automatic: true }))
+    // 点了「安装并重启」又取消：这次运行里不能变成退出时偷装
+    await writeFile(prefsFile, JSON.stringify({ automatic: true, autoInstallShown: true }))
     exits.length = 0
-    model.dialogResponses = [0, 1]
+    model.dialogResponses = [1]
+    const cancelled = await launch(false, { idle: () => idleNow, idlePollMs: 5 })
     backupFails = true
-    const cancelled = await launch()
+    await cancelled.call('install', '0.3.4')
     backupFails = false
     ok((await cancelled.call('status')).error && model.dialogResponses.length === 0, '点「现在重启」后备份失败，用户确实点了取消')
     const afterCancel = JSON.parse(await readFile(prefsFile, 'utf8'))
-    ok(afterCancel.pending === '0.3.4' && !afterCancel.approved, '取消重启不留下持久安装授权，仍保留下载')
+    ok(afterCancel.pending === '0.3.4' && !(await cancelled.call('status')).scheduled, '取消后保留下载，改回提醒用户')
+    idleNow = true
+    await wait(40)
+    idleNow = false
+    ok(!exits.length, '取消后这次运行里空闲也不装')
     ok(!(await cancelled.control.prepareInstallOnQuit()).install && !cancelled.control.installAfterShutdown(), '取消重启后正常退出不偷装')
-    model.dialogResponses = [2]
-    await launch()
-    ok(!model.dialogResponses.length && !exits.length && !model.installs.length, '下次启动重新询问，不自动安装')
+    ok((await launch()).call && !exits.length && !model.installs.length, '下次启动重新等空闲，不立刻安装')
+
+    // 空闲安装
+    model.dialogResponses = []
+    const idleRun = await launch(false, { idle: () => idleNow, idlePollMs: 5 })
+    await wait(40)
+    ok(!exits.length, '不空闲时一直等')
+    await idleRun.call('hold', true)
+    idleNow = true
+    await wait(40)
+    ok(!exits.length, '界面里有重启会丢的内容时不装')
+    const beforeIdle = backups
+    await idleRun.call('hold', false)
+    for (let i = 0; i < 200 && !exits.length; i++) await wait(10)
+    ok(exits.join(',') === 'idle' && backups === beforeIdle + 1, '空闲后先备份，再请求退出一次', JSON.stringify({ exits, backups: backups - beforeIdle }))
+    ok((await idleRun.control.prepareInstallOnQuit()).install && backups === beforeIdle + 1 && idleRun.control.installAfterShutdown() && JSON.stringify(model.installs) === '[[true,true]]', '空闲安装复用这份备份，静默安装并重新打开')
+
+    exits.length = 0
+    model.installs = []
+    await patchPrefs({ installTried: undefined, installTriedByExe: undefined })
+    idleNow = true
+    const returning = new Map()
+    let releaseBackup
+    const backControl = mod.registerAppUpdate({ handle: (name, fn) => returning.set(name, fn) }, () => false, requestExit, () => new Promise((finish) => { releaseBackup = finish }), { verifyDownload: async () => null, idle: () => idleNow, idlePollMs: 5 })
+    for (let i = 0; i < 200 && !releaseBackup; i++) await wait(10)
+    idleNow = false
+    releaseBackup({ file: 'b.zip' })
+    await wait(40)
+    const backStatus = await returning.get('yan:update:status')()
+    ok(!exits.length && !backStatus.installing && backStatus.scheduled, '备份期间用户回来，取消这次重启，继续等', JSON.stringify(backStatus))
+    releaseBackup = undefined
+    idleNow = true
+    await wait(40)
+    ok(!releaseBackup, '取消后隔一阵再试，不反复备份')
+    idleNow = false
+    const quitting = backControl.prepareInstallOnQuit()
+    releaseBackup({ file: 'b.zip' })
+    ok((await quitting).install && backControl.installAfterShutdown() && JSON.stringify(model.installs) === '[[true,false]]', '自动更新开着时，退出就装好，不重新打开')
+    await returning.get('yan:update:automatic')(false)
+    model.installs = []
+
+    await writeFile(prefsFile, JSON.stringify({ automatic: true, autoInstallShown: true }))
+    idleNow = false
+    const unbacked = await launch(false, { idle: () => idleNow, idlePollMs: 5 })
+    backupFails = true
+    ok(!(await unbacked.control.prepareInstallOnQuit()).install && !(await unbacked.call('status')).scheduled, '自动安装时备份失败，不弹窗追问也不安装')
+    backupFails = false
 
     // The explicit manual choice is good for this quit only, not for automatic startup.
     await writeFile(prefsFile, JSON.stringify({ automatic: false }))

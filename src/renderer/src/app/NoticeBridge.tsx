@@ -83,7 +83,7 @@ function noticeSource(notice: Notice, t: TFunc): ToastSource | undefined {
 
 function noticeTitle(notice: Notice, t: TFunc): string {
   if (notice.action === 'search-api-hint') return t('search.apiHint')
-  if (notice.action === 'app-update') return !notice.text ? t('update.available') : notice.actionValue === 'downloaded' ? t('update.noticeDownloaded', { v: notice.text }) : t('update.notice', { v: notice.text })
+  if (notice.action === 'app-update') return !notice.text ? t('update.available') : notice.actionValue === 'introducing' ? t('update.introducing') : notice.actionValue === 'downloaded' ? t('update.noticeDownloaded', { v: notice.text }) : t('update.notice', { v: notice.text })
   return toastHeadline(notice.text)
 }
 
@@ -91,6 +91,9 @@ function updateAction(phase: string | undefined, version: string, t: TFunc): Toa
   const fail = (error?: string): void => { if (error) useStore.getState().notify('error', error) }
   if (!version) return undefined
   const onError = (error: unknown): void => fail(error instanceof Error ? error.message : String(error))
+  if (phase === 'introducing') return { label: t('update.turnOffAutomatic'), onAction: () => {
+    void window.yan.appUpdate.automatic(false).catch(onError)
+  } }
   if (phase === 'downloaded') return { label: t('update.restartNow'), onAction: () => {
     void window.yan.appUpdate.install(version).then((result) => { if (!result.ok) fail(result.error) }).catch(onError)
   } }
@@ -135,6 +138,7 @@ function noticeDetail(notice: Notice, t: TFunc): ToastContent['detail'] {
   if (notice.action === 'copy-share-link') return undefined
   if (notice.action === 'git-install' || notice.action === 'pwsh-install') return { label: t('ui.toastDetails'), onOpen: () => useStore.getState().openSettings('git') }
   if (notice.action === 'search-api-hint') return { label: t('ui.toastDetails'), onOpen: () => useStore.getState().openSettings('capabilities-tools') }
+  if (notice.action === 'app-update' && notice.actionValue === 'introducing') return undefined
   if (notice.action === 'app-update') return { label: t('ui.toastDetails'), onOpen: () => useStore.getState().openSettings('about') }
   if (notice.type === 'error' || notice.type === 'warning') {
     return {

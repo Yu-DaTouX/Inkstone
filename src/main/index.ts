@@ -4,6 +4,7 @@ import { isAgentContextExtension, nativePiToolsSupported } from '../shared/agent
 import { hasSingleInstanceLock, storageMoveReady } from './storage-move-boot'
 import { pick } from '../shared/ui-lang'
 import { popupOn } from '../shared/attention-policy'
+import { idleInstallReady } from '../shared/app-update'
 import { app, shell, BrowserWindow, crashReporter, dialog, screen, Menu, Notification, Tray, nativeImage, nativeTheme, powerMonitor, session } from 'electron'
 import { unsavedFiles } from './unsaved-files'
 import { disposeFileNameSearch } from './file-name-search'
@@ -73,7 +74,7 @@ import { BrowserController, DOWNLOAD_CONFIRM_BYTES, type LargeDownload } from '.
 import { userBrowser } from './user-browser/service'
 import { shouldRegisterBridge } from './user-browser/native-host'
 import { openableExternalUrl } from './external-url'
-import { disposeTerminals, hasBlockedTerminal, hasWorkingTerminal, onTerminalRemoved, readTerminal, setTerminalSink, terminalProcessId } from './terminal'
+import { disposeTerminals, hasBlockedTerminal, hasOpenTerminal, hasWorkingTerminal, onTerminalRemoved, readTerminal, setTerminalSink, terminalProcessId } from './terminal'
 import { agentTerminalIds } from './terminal-agent'
 import { installLocalServerControl } from './browser/local-server-owner'
 import { installSessionPermissionBoundary, trustedFrameTrust } from './browser/permission-boundary'
@@ -168,6 +169,7 @@ import { registerVoiceIpc, voiceTranscriber } from './ipc/voice-ipc'
 import { registerAndroidIpc } from './ipc/android-ipc'
 import { registerAppUpdate, registerReadonlyAppUpdate } from './app-update'
 import { createQuitAfterShutdown, prepareUpdateAfterWriters } from './shutdown-update'
+import { clearUpdateResume, createWindowAwayClock, idleUpdateHeld, resumedViewOf, showResumedWindow, takeUpdateResume, writeUpdateResume } from './update-idle'
 import type { ConsentAnswer } from '../shared/tool-consent'
 import { RemoteAccess } from './remote-access'
 import { askApproveViewer } from './viewer-approval-prompt'
@@ -429,6 +431,7 @@ function pinnedTargetMatches(pin: PinnedSendTarget): boolean {
 
 let runsHost: RunsHost | null = null
 let updateControl: ReturnType<typeof registerAppUpdate> | null = null
+const windowAway = createWindowAwayClock()
 const runnerVisibility = new RunnerVisibility()
 const piPackageActivation = createPiPackageActivationTicker({
   log: (text) => push({ ch: 'log', payload: { text } }),
@@ -1345,6 +1348,18 @@ function quitActivity(): QuitActivity {
     terminalWorking: hasWorkingTerminal(),
     unsavedFiles: unsavedFiles.count()
   }
+}
+
+function idleUpdateBlocked(): boolean {
+  return quitReasons(quitActivity()).length > 0 ||
+    runners?.hasPendingWorkExcept() === true ||
+    approvals.list().length > 0 ||
+    // 终端重启后不会恢复，开着就不动
+    hasOpenTerminal() ||
+    bundledPlugins.hasBusy() ||
+    remoteAccess?.inUse() === true ||
+    watchClient?.list().some((watch) => watch.status !== 'ended' && watch.status !== 'failed') === true ||
+    idleUpdateHeld()
 }
 
 function showMainWindow(): void {
@@ -2776,9 +2791,15 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
   } else {
     updateControl = registerAppUpdate(ipc, () => quitReasons(quitActivity()).length > 0, async (source) => {
       if (isQuitting || shuttingDown || exitRequestInFlight) return false
+      if (source === 'idle') await writeUpdateResume(resumedViewOf(win))
       const exit = await requestExit({ source: `update-${source}`, installUpdate: true })
-      return exit.action === 'save-and-exit' || exit.action === 'interrupt-exit'
-    }, undefined, { onChange: refreshTrayMenu })
+      const accepted = exit.action === 'save-and-exit' || exit.action === 'interrupt-exit'
+      if (source === 'idle' && !accepted) clearUpdateResume()
+      return accepted
+    }, undefined, {
+      onChange: refreshTrayMenu,
+      idle: () => idleInstallReady({ hiddenMs: windowAway.ms(), awaySeconds: powerMonitor.getSystemIdleTime(), working: idleUpdateBlocked() })
+    })
   }
   registerVoiceIpc(ipc, {
     plugins: bundledPlugins,
@@ -2906,6 +2927,7 @@ function createWindow(initialSettings?: Awaited<ReturnType<typeof getSettings>>)
   // Debug probes keep the old fixed size so their screenshots stay comparable.
   const fixedSize = sized || !!process.env.YAN_PROBE
   const placed = placeWindow(fixedSize ? null : readWindowState(), screen.getAllDisplays().map((display) => display.workArea), screen.getPrimaryDisplay().workArea)
+  const resumed = takeUpdateResume(process.argv)
   const supportedMaterial = resolveWindowMaterial()
   windowMaterialActive = supportedMaterial !== 'none' && glassUsesNativeMaterial(initialSettings?.windowGlass)
   const initialBg = initialSettings
@@ -2936,7 +2958,7 @@ function createWindow(initialSettings?: Awaited<ReturnType<typeof getSettings>>)
   if (windowMaterialActive) win.setBackgroundMaterial(supportedMaterial)
   if (!fixedSize) {
     trackWindowState(win)
-    if (placed.maximized) win.once('ready-to-show', () => win?.maximize())
+    if (placed.maximized && !resumed) win.once('ready-to-show', () => win?.maximize())
   }
   guardHtmlArtifactFrames(win.webContents)
   win.webContents.once('did-finish-load', () => {
@@ -3001,6 +3023,7 @@ function createWindow(initialSettings?: Awaited<ReturnType<typeof getSettings>>)
     }, 15_000)
     hiddenTrimTimer.unref?.()
   }
+  for (const event of ['hide', 'minimize', 'show', 'restore'] as const) win.on(event as 'hide', windowAway.note)
   win.on('hide', scheduleHiddenTrim)
   win.on('minimize', scheduleHiddenTrim)
   win.on('show', clearHiddenTrim)
@@ -3042,6 +3065,9 @@ function createWindow(initialSettings?: Awaited<ReturnType<typeof getSettings>>)
     if (process.env.YAN_PROBE) {
       if (process.env.YAN_PROBE_HIDDEN) win?.setSkipTaskbar(true)
       else win?.showInactive()
+    } else if (resumed && win) {
+      showResumedWindow(win, resumed, placed.maximized)
+      if (!win.isVisible()) scheduleHiddenTrim()
     } else {
       win?.show()
     }

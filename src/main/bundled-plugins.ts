@@ -173,6 +173,10 @@ export function pluginRunEvent(payload: unknown): unknown {
 
 export class BundledPlugins {
   private connections = new Map<string, Connection>()
+
+  hasBusy(): boolean {
+    return [...this.connections.values()].some((connection) => pluginBusy(connection))
+  }
   private connecting = new Map<string, Promise<Connection>>()
   private disconnecting = new Map<string, Promise<void>>()
   private queues = new Map<string, Promise<unknown>>()

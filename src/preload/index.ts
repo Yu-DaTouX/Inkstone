@@ -111,7 +111,7 @@ const api: YanBridge = {
 
   pinnedNetwork: { status: call('yan:pinnedNetworkStatus') },
   antigravity: bind('yan:antigravity', ['discover', 'quota', 'setMode']),
-  appUpdate: bind('yan:update', ['status', 'check', 'automatic', 'download', 'install', 'installLater', 'whatsNew', 'whatsNewSeen']),
+  appUpdate: bind('yan:update', ['status', 'check', 'automatic', 'download', 'install', 'installLater', 'hold', 'whatsNew', 'whatsNewSeen']),
   runs: bind('yan:runs', ['snapshot', 'markSeen']),
   sessionTransfer: {
     exportSession: call('yan:sessionTransfer:export'),

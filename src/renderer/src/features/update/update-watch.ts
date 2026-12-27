@@ -4,7 +4,25 @@ import { updateChangedText, type AppUpdateStatus } from '../../../../shared/app-
 const IDLE_POLL_MS = 60_000
 const BUSY_POLL_MS = 3_000
 
-export type UpdateNoticePhase = 'available' | 'manual' | 'downloaded'
+export type UpdateNoticePhase = 'available' | 'manual' | 'downloaded' | 'introducing'
+
+const windowSeen = (): boolean => document.visibilityState === 'visible' && document.hasFocus()
+
+export function whenWindowSeen(run: () => void): () => void {
+  const stop = (): void => {
+    window.removeEventListener('focus', check)
+    document.removeEventListener('visibilitychange', check)
+  }
+  const check = (): void => {
+    if (!windowSeen()) return
+    stop()
+    run()
+  }
+  window.addEventListener('focus', check)
+  document.addEventListener('visibilitychange', check)
+  check()
+  return stop
+}
 
 export const useAppUpdateStatus = create<{ status: AppUpdateStatus | null }>(() => ({ status: null }))
 
@@ -18,6 +36,7 @@ export async function manualUpdateStatus(version: string | undefined, downloadUr
 
 export function updateNoticePhase(status: AppUpdateStatus | null): UpdateNoticePhase | null {
   if (!status?.latest || status.installing || status.scheduled) return null
+  if (status.introducing) return 'introducing'
   if (status.phase === 'available' || status.phase === 'manual' || status.phase === 'downloaded') return status.phase
   return null
 }
@@ -35,9 +54,11 @@ export function watchAppUpdates(onNotice: (phase: UpdateNoticePhase, version: st
         useAppUpdateStatus.setState({ status })
         const phase = updateNoticePhase(status)
         const key = phase ? `${phase}:${status.latest}` : ''
-        if (phase && status.latest && !shown.has(key)) {
+        if (phase && status.latest && !shown.has(key) && (phase !== 'introducing' || windowSeen())) {
           shown.add(key)
           onNotice(phase, status.latest)
+          // 用户看到提醒之后才开始自动安装
+          if (phase === 'introducing') void window.yan.appUpdate.installLater(status.latest, true).catch(() => shown.delete(key))
         }
         const busy = status.phase === 'checking' || status.phase === 'downloading' || !!status.installing
         timer = window.setTimeout(tick, busy ? BUSY_POLL_MS : IDLE_POLL_MS)

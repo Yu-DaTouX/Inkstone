@@ -129,7 +129,8 @@ export async function runAppUpdateTests(ok, compile) {
     backupFails = true
     ok(!(await control.prepareInstallOnQuit()).install && !control.installAfterShutdown(), '普通退出备份失败后可取消安装')
     ok(!(await control.prepareInstallOnQuit()).install, '明确取消退出安装后，不再沿用原先授权')
-    await run('installLater', '0.3.3', true)
+    await run('automatic', false)
+    await run('installLater', '0.3.3', false)
     model.dialogResponse = 0
     const unbacked = await control.prepareInstallOnQuit()
     ok(unbacked.install && unbacked.reason === 'accepted-without-backup', '普通退出备份失败后可明确接受无备份安装')
@@ -216,8 +217,10 @@ export async function runAppUpdateTests(ok, compile) {
     await retry('automatic', true)
     const latest = await retry('status')
     const saved = JSON.parse(await readFile(prefsFile, 'utf8'))
-    ok(latest.phase === 'downloaded' && latest.latest === '0.3.6' && !latest.scheduled && saved.pending === latest.latest && verified.at(-1) === latest.latest, '旧系统确认框晚到不授权新版，提示、校验和待装版本一致')
-    ok(!(await retry('installLater', '0.3.4', true)).scheduled && !(await retry('installLater', '0.3.6', false)).scheduled && !(await retry('installLater')).scheduled, '旧提示、错误预约模式、缺版本均不能预约')
+    ok(latest.phase === 'downloaded' && latest.latest === '0.3.6' && latest.scheduled && !latest.scheduledOnQuit && saved.pending === latest.latest && verified.at(-1) === latest.latest, '旧系统确认框晚到不给新版记手动预约，提示、校验和待装版本一致')
+    await retry('automatic', false)
+    ok(!(await retry('installLater', '0.3.4', false)).scheduled && !(await retry('installLater', '0.3.6', true)).scheduled && !(await retry('installLater')).scheduled, '旧提示、错误预约模式、缺版本均不能预约')
+    await retry('automatic', true)
     const { buildAttentionMenu } = await compile('src/main/attention/tray-menu.ts')
     let trayClick
     const menu = buildAttentionMenu({ zh: true, summary: { attentionCount: 0 }, statuses: [], callbacks: {
@@ -236,12 +239,12 @@ export async function runAppUpdateTests(ok, compile) {
       else globalThis.window = savedWindow
     }
     const booked = await retry('installLater', '0.3.6', true)
-    ok(updateNoticePhase(mismatch) === null && updateNoticePhase(latest) === 'downloaded' && updateNoticePhase(booked) === null, '前台仅提醒可操作的版本，不提示版本冲突或重复催装已预约更新')
+    ok(updateNoticePhase(mismatch) === null && updateNoticePhase({ ...latest, scheduled: false }) === 'downloaded' && updateNoticePhase({ ...latest, scheduled: false, introducing: true }) === 'introducing' && updateNoticePhase(booked) === null, '前台仅提醒可操作的版本，会自动装的不再催，第一次自动安装前先告知')
     ok(booked.scheduled && (await retry('check')).scheduled && (await retryControl.prepareInstallOnQuit()).install, '前台预约、检查与退出预检采用同一资格')
     const disabled = await retry('automatic', false)
     const cancelledPrefs = JSON.parse(await readFile(prefsFile, 'utf8'))
     ok(!disabled.scheduled && !(await retry('status')).scheduled && !cancelledPrefs.approved && !retryControl.installAfterShutdown() && !(await retryControl.prepareInstallOnQuit()).install, '关自动更新立即撤销预约、持久授权与已通过的预检')
-    ok(!(await retry('automatic', true)).scheduled && !(await retryControl.prepareInstallOnQuit()).install, '重新打开自动更新不复活已取消的预约')
+    ok((await retry('automatic', true)).scheduled && !retryControl.installAfterShutdown(), '重新打开自动更新重新排队，但不复活已取消的预检')
     await retry('automatic', false)
     ok((await retry('installLater', '0.3.6', false)).scheduledOnQuit && (await retryControl.prepareInstallOnQuit()).install, '关自动更新后可重新手动授权本次退出安装')
     updater.emit('update-downloaded', { version: '0.3.7' })
