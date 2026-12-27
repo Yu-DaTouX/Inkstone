@@ -124,7 +124,9 @@ private const val OUTSIDE = "写入项目之外的路径："
     }
     fun shownReasons(title: String) = headline(title).let { head -> unlisted.filter { it.trim() != head } }
     /** 项目外写入的路径已是详情第一行时不再重复。后面是文件内容，不参与比对 */
-    private val unlisted get() = detail.orEmpty().lineSequence().first().slashes().let { shown -> reasons.filter { shown.isEmpty() || !it.startsWith(OUTSIDE) || it.removePrefix(OUTSIDE).slashes() != shown } }
+    private val unlisted get() = detail.orEmpty().substringBefore('\n').slashes().let { shown ->
+        reasons.filter { shown.isEmpty() || !it.startsWith(OUTSIDE) || it.endsWith("（删除）") || it.removePrefix(OUTSIDE).slashes() != shown }
+    }
     private fun String.slashes() = trim().replace('\\', '/')
 }
 @Serializable data class Questions(val questions: List<Question> = emptyList())
