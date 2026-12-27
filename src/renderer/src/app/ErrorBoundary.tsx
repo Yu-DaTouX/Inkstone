@@ -6,6 +6,7 @@ import { isStaleChunkError } from '../lib/preload-recovery'
 import { reportRendererError } from '../features/feedback/install'
 import { openFeedback, useFeedback } from '../features/feedback/feedback-store'
 import { BUILD_INFO } from '../../../shared/build-info'
+import { displayVersion } from '../../../shared/app-version'
 import { pick } from '../../../shared/ui-lang'
 
 const FeedbackDialog = lazy(() => import('../features/feedback/FeedbackDialog').then((m) => ({ default: m.FeedbackDialog })))
@@ -20,7 +21,7 @@ interface State {
 }
 
 function errorReport(error: Error, stack?: string): string {
-  return [`Inkstone ${BUILD_INFO.version}${BUILD_INFO.buildHash ? ` (${BUILD_INFO.buildHash})` : ''}`, `${error.name}: ${error.message}`, error.stack ?? '', stack ? `Component stack:${stack}` : ''].filter(Boolean).join('\n')
+  return [`Inkstone ${displayVersion(BUILD_INFO.version)}${BUILD_INFO.buildHash ? ` (${BUILD_INFO.buildHash})` : ''}`, `${error.name}: ${error.message}`, error.stack ?? '', stack ? `Component stack:${stack}` : ''].filter(Boolean).join('\n')
 }
 
 function copyError(error: Error, stack?: string): void {

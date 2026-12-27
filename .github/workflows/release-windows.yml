@@ -118,5 +118,5 @@ jobs:
           gh release create "$RELEASE_TAG" release/public/* \
             --draft \
             --target "$GITHUB_SHA" \
-            --title "Inkstone $RELEASE_VERSION" \
+            --title "Inkstone $(node scripts/app-version.mjs title)" \
             --notes "$notes"

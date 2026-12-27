@@ -9,6 +9,7 @@ import {
   type TelemetryFeedbackAttachment
 } from '../../../../shared/telemetry'
 import { BUILD_INFO } from '../../../../shared/build-info'
+import { displayVersion } from '../../../../shared/app-version'
 import { feedbackIssueUrl, feedbackPlainText } from './feedback-fallback'
 import { useI18n } from '../../i18n'
 import { Notice, showToast } from '../../ui'
@@ -91,7 +92,7 @@ function FeedbackForm(): ReactElement {
   const plain = (): string => feedbackPlainText({
     message,
     contact,
-    env: text.envLine.replace('{version}', BUILD_INFO.version || '—').replace('{platform}', navigator.platform || '—'),
+    env: text.envLine.replace('{version}', displayVersion(BUILD_INFO.version) || '—').replace('{platform}', navigator.platform || '—'),
     logHeading: text.logHeading,
     log: attachLog ? log?.text : undefined
   })
@@ -108,7 +109,7 @@ function FeedbackForm(): ReactElement {
     void copyAll().then((ok) => { if (ok) showToast(text.copied, { tone: 'success' }) })
   }
   const fileOnGithub = (): void => {
-    const url = feedbackIssueUrl(BUILD_INFO.repositoryUrl, message, text.envLine.replace('{version}', BUILD_INFO.version || '—').replace('{platform}', navigator.platform || '—'))
+    const url = feedbackIssueUrl(BUILD_INFO.repositoryUrl, message, text.envLine.replace('{version}', displayVersion(BUILD_INFO.version) || '—').replace('{platform}', navigator.platform || '—'))
     if (!url) return
     void copyAll().then((ok) => {
       void window.yan.browser.openExternal(url).catch(() => undefined)

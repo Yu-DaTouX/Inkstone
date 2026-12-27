@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { subagentQuotaAttentionProviders, type SubagentRun } from '../../../shared/subagent-run'
 import { updateChangedText } from '../../../shared/app-update'
+import { displayVersion } from '../../../shared/app-version'
 import { toastHeadline } from '../../../shared/toast-text'
 import { pick } from '../../../shared/ui-lang'
 import { useT, type TFunc } from '../i18n'
@@ -83,7 +84,7 @@ function noticeSource(notice: Notice, t: TFunc): ToastSource | undefined {
 
 function noticeTitle(notice: Notice, t: TFunc): string {
   if (notice.action === 'search-api-hint') return t('search.apiHint')
-  if (notice.action === 'app-update') return !notice.text ? t('update.available') : notice.actionValue === 'introducing' ? t('update.introducing') : notice.actionValue === 'downloaded' ? t('update.noticeDownloaded', { v: notice.text }) : t('update.notice', { v: notice.text })
+  if (notice.action === 'app-update') return !notice.text ? t('update.available') : notice.actionValue === 'introducing' ? t('update.introducing') : notice.actionValue === 'downloaded' ? t('update.noticeDownloaded', { v: displayVersion(notice.text) }) : t('update.notice', { v: displayVersion(notice.text) })
   return toastHeadline(notice.text)
 }
 

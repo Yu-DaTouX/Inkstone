@@ -4,6 +4,7 @@ import com.yudatoux.yan.mobile.core.*
 import com.yudatoux.yan.mobile.ui.numberAnswer
 import com.yudatoux.yan.mobile.ui.invalidAnswers
 import com.yudatoux.yan.mobile.ui.addsNewline
+import com.yudatoux.yan.mobile.ui.displayVersion
 import com.yudatoux.yan.mobile.ui.editLines
 import com.yudatoux.yan.mobile.ui.splitPatch
 import com.yudatoux.yan.mobile.ui.tabletopSplit
@@ -16,6 +17,12 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 class CoreTest {
+    @Test fun `日期版本号按年月日时分显示`() {
+        assertEquals("V2026.01.01 1010", displayVersion("2026.101.1010"))
+        assertEquals("V2026.12.31 0005", displayVersion("2026.1231.5"))
+        assertEquals("0.20.7", displayVersion("0.20.7"))
+    }
+
     @Test fun `独立正文和错误不共用回执与复制文本`() {
         val a = Message("a", "assistant", "first", model = "one")
         val b = Message("b", "assistant", "second", model = "two")

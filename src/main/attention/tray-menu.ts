@@ -1,4 +1,5 @@
 import { basename } from 'node:path'
+import { displayVersion } from '../../shared/app-version'
 import type { AttentionSummary } from './summary'
 
 export interface TraySessionStatus {
@@ -83,7 +84,7 @@ export function buildAttentionMenu(input: AttentionMenuInput): AttentionMenuNode
   submenu.push(...liveItems(zh, input.statuses, callbacks))
   const update = callbacks.pendingUpdate?.()
   const updateItems: AttentionMenuNode[] = update && callbacks.installUpdate
-    ? [{ type: 'item', label: zh ? `重启并更新到 ${update}` : `Restart to update to ${update}`, click: () => callbacks.installUpdate?.(update) }]
+    ? [{ type: 'item', label: zh ? `重启并更新到 ${displayVersion(update)}` : `Restart to update to ${displayVersion(update)}`, click: () => callbacks.installUpdate?.(update) }]
     : []
 
   return [

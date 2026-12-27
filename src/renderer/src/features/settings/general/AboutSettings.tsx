@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { useI18n, useT } from '../../../i18n'
 import { BUILD_INFO, formatBuildTime } from '../../../../../shared/build-info'
+import { displayVersion } from '../../../../../shared/app-version'
 import { updateChangedText, type AppUpdateStatus } from '../../../../../shared/app-update'
 import { useStore } from '../../../state/store'
 import { manualUpdateStatus } from '../../update/update-watch'
@@ -187,7 +188,7 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
           description={`${text.aboutBuild} ${formatBuildTime(BUILD_INFO.buildTime) || '—'}${
             BUILD_INFO.buildHash ? ` · ${BUILD_INFO.buildHash}` : ''
           }`}
-          control={<SettingsValue testId="v3-about-version">{BUILD_INFO.version || '—'}</SettingsValue>}
+          control={<SettingsValue testId="v3-about-version">{displayVersion(BUILD_INFO.version) || '—'}</SettingsValue>}
         />
 
         <SettingsLine

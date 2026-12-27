@@ -6,8 +6,9 @@ import { dirname, join } from 'node:path'
 import { withTestDir } from './lib/test-env.mjs'
 import { runSuite } from './lib/test-suite.mjs'
 
-const VERSION = '1.2.3'
-const APK = 'Inkstone-mobile-1.2.3.apk'
+const VERSION = '2026.101.1010'
+const VERSION_CODE = 601011010
+const APK = `Inkstone-mobile-${VERSION}.apk`
 const DEFAULT_APK = 'android/app/build/outputs/apk/release/app-release.apk'
 
 await runSuite(import.meta.url, async (ok) => {
@@ -19,7 +20,9 @@ await runSuite(import.meta.url, async (ok) => {
     }
     await mkdir(join(root, 'scripts'), { recursive: true })
     await copyFile('scripts/release-assets.mjs', join(root, 'scripts', 'release-assets.mjs'))
-    await put('package.json', JSON.stringify({ version: VERSION }))
+    await copyFile('scripts/app-version.mjs', join(root, 'scripts', 'app-version.mjs'))
+    await put('src/shared/app-version.ts', await readFile('src/shared/app-version.ts'))
+    await put('package.json', JSON.stringify({ version: VERSION, type: 'module' }))
     await put('src/main/update-public-keys.ts', "export const UPDATE_PUBLIC_KEYS: readonly string[] = ['QUJDRA==']\n")
     const setup = Buffer.from('setup-bytes')
     await put(`release/砚-${VERSION}-setup.exe`, setup)
@@ -43,7 +46,7 @@ await runSuite(import.meta.url, async (ok) => {
     })
     const sums = async (out) => (await readFile(join(root, out, 'SHA256SUMS.txt'), 'utf8')).trim().split('\n')
 
-    const meta = (versions) => JSON.stringify({ elements: Object.entries(versions).map(([outputFile, versionName]) => ({ outputFile, versionName })) })
+    const meta = (versions, versionCode = VERSION_CODE) => JSON.stringify({ elements: Object.entries(versions).map(([outputFile, versionName]) => ({ outputFile, versionName, versionCode })) })
     const missing = run('out-missing')
     ok(missing.status !== 0 && missing.stderr.includes('缺少签名 APK'), '没有签名 APK 时拒绝整理，提示怎么打包或显式跳过', missing.stderr.slice(-200))
 
@@ -53,6 +56,9 @@ await runSuite(import.meta.url, async (ok) => {
     await put(join(dirname(DEFAULT_APK), 'output-metadata.json'), meta({ 'app-release.apk': '0.0.0-dev' }))
     const wrong = run('out-wrong')
     ok(wrong.status !== 0 && wrong.stderr.includes('0.0.0-dev') && wrong.stderr.includes(VERSION), 'APK versionName 与 package.json 不一致时拒绝', wrong.stderr.slice(-200))
+    await put(join(dirname(DEFAULT_APK), 'output-metadata.json'), meta({ 'app-release.apk': VERSION }, 2008))
+    const wrongCode = run('out-wrong-code')
+    ok(wrongCode.status !== 0 && wrongCode.stderr.includes(`-PyanVersionCode=${VERSION_CODE}`), 'APK versionCode 不对时拒绝，并给出正确的值', wrongCode.stderr.slice(-200))
     await put(join(dirname(DEFAULT_APK), 'output-metadata.json'), meta({ 'app-release.apk': VERSION }))
     const done = run('out-ok')
     ok(done.status === 0, '默认取 gradle assembleRelease 的产物；签名块外的同样字样不算调试签名', done.stderr.slice(-300))

@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactElement } from 'react'
 import type { AppUpdateWhatsNew } from '../../../../shared/app-update'
+import { displayVersion } from '../../../../shared/app-version'
 import { useT } from '../../i18n'
 import { showToast } from '../../ui/Toast'
 import { Button } from '../../ui-coss/button'
@@ -28,7 +29,7 @@ export function WhatsNewDialog({ onDone }: { onDone: () => void }): ReactElement
   useEffect(() => {
     if (!release || !seen) return
     let opened = false
-    showToast(t('update.updatedTo', { v: release.version }), {
+    showToast(t('update.updatedTo', { v: displayVersion(release.version) }), {
       tone: 'success',
       timeout: TOAST_MS,
       detail: { label: t('update.whatsNewOpen'), onOpen: () => { opened = true; setOpen(true) } },
@@ -44,7 +45,7 @@ export function WhatsNewDialog({ onDone }: { onDone: () => void }): ReactElement
     onDone()
   }
   return (
-    <FormDialog dismissible title={t('update.whatsNewTitle', { v: release.version })} onClose={close} testId="whats-new">
+    <FormDialog dismissible title={t('update.whatsNewTitle', { v: displayVersion(release.version) })} onClose={close} testId="whats-new">
       <FormDialogBody>
         <Markdown text={release.notes} />
       </FormDialogBody>

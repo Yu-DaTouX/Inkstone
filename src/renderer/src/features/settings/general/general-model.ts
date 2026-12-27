@@ -1,4 +1,5 @@
 import type { AppUpdateStatus } from '../../../../../shared/app-update'
+import { displayVersion } from '../../../../../shared/app-version'
 import type { SoundSettings } from '../../../../../shared/ipc'
 
 export type GeneralSectionId = 'session' | 'notifications' | 'security' | 'devices' | 'data' | 'about'
@@ -72,7 +73,7 @@ export function updatePercent(status: AppUpdateStatus | null): number | null {
 export function updateStatusDetail(status: AppUpdateStatus | null): string {
   if (!status) return ''
   const parts: string[] = []
-  if (status.latest && ['available', 'downloading', 'downloaded', 'manual'].includes(status.phase)) parts.push(status.latest)
+  if (status.latest && ['available', 'downloading', 'downloaded', 'manual'].includes(status.phase)) parts.push(displayVersion(status.latest))
   const percent = updatePercent(status)
   if (percent !== null) parts.push(`${percent}%`)
   if (status.error && (status.phase === 'error' || status.phase === 'downloaded')) parts.push(status.error)

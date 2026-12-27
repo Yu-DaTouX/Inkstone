@@ -6,6 +6,7 @@ import { Copy, MessageSquareText, ScrollText } from '../ui/icons'
 import { piExtensionSkipDetail, piExtensionSkipSummary } from '../../../shared/pi-extension-skip'
 import { pick } from '../../../shared/ui-lang'
 import { BUILD_INFO } from '../../../shared/build-info'
+import { displayVersion } from '../../../shared/app-version'
 import { openFeedback } from '../features/feedback/feedback-store'
 import { useAppUpdateStatus } from '../features/update/update-watch'
 import { connCause, connCauseText, connDiagnostics } from './conn-diagnosis'
@@ -65,7 +66,7 @@ function StartupUpdateBanner(): ReactElement | null {
   const status = useAppUpdateStatus((s) => s.status)
   if (!status?.startupInstall || !status.installing) return null
   return (
-    <Notice tone="info" compact loading className="v3-conn-banner" title={t('update.startupTitle', { v: status.startupInstall })} data-testid="v3-startup-update">
+    <Notice tone="info" compact loading className="v3-conn-banner" title={t('update.startupTitle', { v: displayVersion(status.startupInstall) })} data-testid="v3-startup-update">
       {status.installing === 'backup' ? t('update.startupBackup') : null}
     </Notice>
   )
@@ -74,7 +75,7 @@ function StartupUpdateBanner(): ReactElement | null {
 function HelpActions({ detail }: { detail: string }): ReactElement {
   const conn = useStore((s) => s.conn)
   const copy = (): void => {
-    const text = connDiagnostics({ version: BUILD_INFO.version, build: BUILD_INFO.buildHash, conn, detail, logs: useStore.getState().logs })
+    const text = connDiagnostics({ version: displayVersion(BUILD_INFO.version), build: BUILD_INFO.buildHash, conn, detail, logs: useStore.getState().logs })
     void navigator.clipboard.writeText(text)
       .then(() => useStore.getState().notify('info', pick('诊断信息已复制', 'Diagnostics copied')))
       .catch(() => useStore.getState().notify('error', pick('复制失败', 'Copy failed')))

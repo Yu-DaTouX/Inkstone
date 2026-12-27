@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
+import { androidVersionCode } from './app-version.mjs'
 
 const version = JSON.parse(readFileSync('package.json', 'utf8')).version
 // 没有内置更新签名公钥的版本会拒绝之后所有自动更新，装了它的人只能手动下载新版；所以发布前必须先放好公钥
@@ -52,6 +53,9 @@ if (withApk) {
   const element = Array.isArray(elements) ? elements.find((item) => item?.outputFile === basename(apkSource)) ?? (elements.length === 1 ? elements[0] : undefined) : undefined
   if (typeof element?.versionName !== 'string') throw new Error(`${metadataPath} 里没有 ${basename(apkSource)} 的 versionName`)
   if (element.versionName !== version) throw new Error(`APK 版本 ${element.versionName} 与 package.json 的 ${version} 不一致：${apkSource}`)
+  // versionCode 偏小时手机会拒绝覆盖安装，偏大则以后的版本都装不上
+  const versionCode = androidVersionCode(version)
+  if (element.versionCode !== versionCode) throw new Error(`APK 的 versionCode 是 ${element.versionCode}，应为 ${versionCode}（-PyanVersionCode=${versionCode}）：${apkSource}`)
   // 只看 v2 签名块（以魔数结尾，魔数前 8 字节是块长）：调试密钥的证书带 CN=Android Debug，装新版时会和正式签名冲突
   const apk = readFileSync(apkSource)
   const magic = apk.lastIndexOf('APK Sig Block 42')

@@ -518,7 +518,9 @@ fetch('https://api.github.com/repos/Yu-DaTouX/Inkstone/releases/latest', { heade
   .then((response) => (response.ok ? response.json() : null))
   .then((release) => {
     if (!release || !/^v\d/.test(release.tag_name || '')) return
-    for (const el of document.querySelectorAll('[data-version]')) el.textContent = release.tag_name
+    // 标签 v2026.101.1010 显示成 V2026.01.01 1010
+    const shown = release.tag_name.replace(/^v(20\d{2})\.(\d{3,4})\.(\d{1,4})$/, (_, year, day, time) => `V${year}.${day.padStart(4, '0').replace(/(..)$/, '.$1')} ${time.padStart(4, '0')}`)
+    for (const el of document.querySelectorAll('[data-version]')) el.textContent = shown
     pointDownloads(release)
   })
   .catch(() => {})

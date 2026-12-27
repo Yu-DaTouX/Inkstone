@@ -132,6 +132,7 @@ async function main() {
     assert.equal(Model.updatePercent(null), null)
     assert.equal(Model.updateStatusDetail({ ...base, phase: 'downloading', latest: '0.11.0', percent: 42.6 }), '0.11.0 · 43%', '下载中显示目标版本与百分比')
     assert.equal(Model.updateStatusDetail({ ...base, phase: 'available', latest: '0.11.0' }), '0.11.0', '有新版本时显示版本号')
+    assert.equal(Model.updateStatusDetail({ ...base, phase: 'available', latest: '2026.101.1010' }), 'V2026.01.01 1010', '日期版本按日期写法显示')
     assert.equal(Model.updateStatusDetail({ ...base, phase: 'error', error: 'GitHub HTTP 403' }), 'GitHub HTTP 403', '失败时显示原因')
     assert.equal(Model.updateStatusDetail({ ...base, phase: 'current', latest: '0.10.0' }), '', '已是最新时不重复版本号')
     assert.equal(Model.GENERAL_LEGACY_MAP.workspace, 'session')

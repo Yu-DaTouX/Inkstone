@@ -50,6 +50,12 @@ private val INNER = 20.dp
 private val inset = Modifier.padding(horizontal = INNER - EDGE, vertical = 6.dp)
 private val label = Modifier.padding(start = INNER - EDGE, top = 8.dp)
 
+// 和电脑端 src/shared/app-version.ts 同一种写法：2026.101.1010 显示成 V2026.01.01 1010
+internal fun displayVersion(version: String): String {
+    val (year, day, time) = Regex("(20\\d{2})\\.(\\d{3,4})\\.(\\d{1,4})").matchEntire(version)?.destructured ?: return version
+    return "V$year.${day.padStart(4, '0').chunked(2).joinToString(".")} ${time.padStart(4, '0')}"
+}
+
 @Composable
 private fun Section(title: String, note: String? = null, content: @Composable ColumnScope.() -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     Text(title, Modifier.padding(start = INNER, top = 10.dp), c.fg2, style = T.small, fontWeight = FontWeight.Medium)
@@ -95,7 +101,7 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit, onKeepAlive: (Boolean) -
                 Row2("解除配对", "这台手机将不能再连接这台电脑", Icons.Trash, danger = true) { ask = Confirm("解除配对", "解除后，要重新扫码才能连接「${client.connection.computerName}」。", "解除配对") { model.scope.launch { model.unpair() }; onBack() } }
             }
             Spacer(Modifier.height(4.dp))
-            Card(pad = EDGE) { Row2("更新和源代码", "版本 ${BuildConfig.VERSION_NAME}") { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Yu-DaTouX/Inkstone/releases"))) } } }
+            Card(pad = EDGE) { Row2("更新和源代码", "版本 ${displayVersion(BuildConfig.VERSION_NAME)}") { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Yu-DaTouX/Inkstone/releases"))) } } }
         }
     }
     ask?.let { ConfirmDialog(it) { ask = null } }

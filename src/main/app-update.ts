@@ -3,6 +3,7 @@ import type { AppUpdater } from 'electron-updater'
 import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { compareAppVersions, friendlyUpdateError, installRestartRecord, installRestartsExhausted, normalizeInstallExe, signatureProblemKind, signatureProblemText, startupInstallDue, updateChangedText, type AppUpdateFailedStage, type AppUpdateInstallStage, type InstallRestartRecord, type AppUpdateStatus, type AppUpdateWhatsNew } from '../shared/app-update'
+import { displayVersion } from '../shared/app-version'
 import type { BackupSummary } from '../shared/data-backup'
 import type { IpcRegistrar } from './ipc/registrar'
 import { createUpdateAutoBackup } from './data-backup'
@@ -333,7 +334,7 @@ export function registerAppUpdate(
       const options = {
         type: 'warning' as const,
         title: pick('更新没有生效', 'The update did not take effect'),
-        message: pick(`已经重启安装 ${record.version} ${record.count} 次，但打开的仍是 ${record.from}，已停止自动安装。`, `Restarted to install ${record.version} ${record.count} times, but version ${record.from} still opens. Automatic install is paused.`),
+        message: pick(`已经重启安装 ${displayVersion(record.version)} ${record.count} 次，但打开的仍是 ${displayVersion(record.from)}，已停止自动安装。`, `Restarted to install ${displayVersion(record.version)} ${record.count} times, but version ${displayVersion(record.from)} still opens. Automatic install is paused.`),
         detail: pick(
           `常见原因是电脑上装了不止一份砚，安装器更新的不是现在打开的这一份。\n\n当前程序：${process.execPath}\n\n请保留一份、卸载其余的，再从 ${RELEASES} 下载安装包手动安装。也可以在设置 → 关于里再次点安装。`,
           `A common cause is more than one copy of Inkstone on this computer, so the installer updates a different copy than the one that opens.\n\nCurrent program: ${process.execPath}\n\nKeep one copy, uninstall the others, then install manually from ${RELEASES}. You can also click Install again in Settings → About.`
@@ -557,7 +558,7 @@ export function registerAppUpdate(
     const dialogOptions = {
       type: 'question' as const,
       title: pick('更新已下载', 'Update downloaded'),
-      message: pick(`砚 ${version} 已下载，签名校验通过。要安装吗？`, `Inkstone ${version} has been downloaded and its signature checks out. Install it?`),
+      message: pick(`砚 ${displayVersion(version)} 已下载，签名校验通过。要安装吗？`, `Inkstone ${displayVersion(version)} has been downloaded and its signature checks out. Install it?`),
       detail: pick('安装前会先自动备份数据。选「退出时安装」会在你从托盘选「退出砚」时安装（点窗口 × 只会隐藏到托盘）；也可以随时在托盘菜单或设置 → 关于里安装。', 'Your data is backed up automatically before installing. "Install when I quit" installs it when you choose Quit from the tray (the window × only hides to the tray); you can also install from the tray menu or Settings → About.'),
       buttons: [pick('现在重启安装', 'Restart and install now'), pick('退出时安装', 'Install when I quit'), pick('以后再说', 'Later')],
       defaultId: 0,
