@@ -104,7 +104,7 @@ async function main() {
     let r = recordingPort({ text: '/compact', attachments: [], commands })
     eq(await S.submitComposerInput(r.port), 'handled', '/compact 被分发消费')
     ok(r.calls.some((c) => c[0] === 'compact'), '/compact 调用 compact')
-    ok(r.calls.some((c) => c[0] === 'clearAll'), '/compact 清空草稿与附件')
+    ok(r.calls.some((c) => c[0] === 'clearText') && !r.calls.some((c) => c[0] === 'clearAll'), '/compact 只清文字，保留未发送的附件')
     ok(!r.calls.some((c) => c[0] === 'send'), '/compact 不发给模型')
 
     r = recordingPort({ text: '/login', attachments: [], commands })

@@ -53,7 +53,11 @@ await runSuite(import.meta.url, async (ok, compile) => {
       const selected = { provider: 'vmfix', id: 'auto', contextWindow: 111111 }
       let state = { session: { model: selected }, stats: { contextUsage: { tokens: 16000, contextWindow: 32000, modelKey: 'vmfix/auto' } } }
       const viewBundle = await build({
-        entryPoints: ['src/renderer/src/features/workbench/context-pane-view.ts'],
+        stdin: {
+          contents: "export * from './features/workbench/context-pane-view'\nexport { contextViewOf } from './state/context-view'",
+          resolveDir: resolve('src/renderer/src'),
+          loader: 'ts'
+        },
         bundle: true,
         write: false,
         format: 'cjs',
@@ -67,6 +71,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
         module,
         exports: module.exports,
         useStore: selector => selector(state),
+        contextViewOf: view.exports.contextViewOf,
         contextUsageSummary: view.exports.contextUsageSummary,
         autoCompactLimitOf: view.exports.autoCompactLimitOf
       })

@@ -1,6 +1,6 @@
+import { runSuite } from './lib/test-suite.mjs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { runSuite } from './lib/test-suite.mjs'
 
 const party = (sessionId, title = `会话${sessionId}`) => ({ sessionId, title })
 const user = (text) => ({ id: `u-${Math.random()}`, role: 'user', text })

@@ -53,7 +53,11 @@ const fakePrepare = async (rootCwd, id, isolation) => ({ isolation, rootCwd, cwd
 
 const waitFor = (predicate, timeoutMs = 5000) => pollFor(predicate, timeoutMs)
 
-export async function runSubagentControllerTests(ok, SubagentController) {
+export async function runSubagentControllerTests(ok, Controller) {
+  // 真实可用内存不足时产品会拒绝启动子代理；固定内存值，结果不随本机负载变化（内存保护由 test-subagent-memory 覆盖）
+  class SubagentController extends Controller {
+    constructor(options) { super({ freeMemory: () => 64 * 1024 ** 3, ...options }) }
+  }
   {
     const archive = await mkdtemp(join(tmpdir(), 'inkstone-subagent-send-'))
     const factory = makeRpcFactory(), queued = [], prompts = [], finished = []

@@ -11,7 +11,7 @@ const output = resolve('.tmp/full-audit-fixes/storage')
 await mkdir(output, { recursive: true })
 const run = await mkdtemp(join(output, 'run-'))
 const previous = Module._extensions['.ts']
-Module._extensions['.ts'] = (mod, file) => mod._compile(ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText, file)
+Module._extensions['.ts'] = (mod, file) => mod._compile(ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText.replaceAll('import.meta.url', "require('node:url').pathToFileURL(__filename).href"), file)
 const results = []
 async function test(name, action) {
   await action()

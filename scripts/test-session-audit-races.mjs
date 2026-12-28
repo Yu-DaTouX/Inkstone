@@ -128,6 +128,7 @@ for (const stop of ['stopOne', 'stopAll', 'none']) {
             state: { sessionId: `s${agents.length}`, isAgentRunning: false },
             getState() { return this.state },
             getPendingUiCount: () => 0,
+            queueSnapshot: () => ({ steering: [], followUp: [] }),
             hasRunningBash: () => false,
             getConn: () => ({ state: 'ready' }),
             setRunnerGeneration() {},

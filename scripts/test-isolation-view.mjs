@@ -74,6 +74,9 @@ await runSuite(import.meta.url, async (ok, compile, { compileInline }) => {
     ok(first.view.of(opened.cwd)?.state === 'waiting' && first.view.of(opened.cwd)?.branch === opened.branch, '新工作树先显示为等待')
     ok(first.changes.includes(undefined) && first.changes.includes('runners'), '视图变化时发布状态并刷新实例列表')
     const card = readFileSync('src/renderer/src/features/session/SuggestedTaskCard.tsx', 'utf8')
+    const from = card.indexOf('function sourceState(')
+    const to = card.indexOf('export function SuggestedTaskCards(')
+    ok(from >= 0 && to > from, '建议任务卡片的启动逻辑仍在原位置')
     const { suggest } = await compileInline(`
       import { listWorktrees } from './src/main/git-worktree'
       export async function suggest(runner, fallback) {
@@ -81,7 +84,7 @@ await runSuite(import.meta.url, async (ok, compile, { compileInline }) => {
         const inheritSteps = () => []
         let launched
         const window = { yan: { git: { worktrees: listWorktrees }, newSession: async input => { launched = input; return { ok: true, id: 'mock' } }, send: async () => ({ ok: true }) } }
-        ${card.slice(card.indexOf('function sourceState('), card.indexOf('function openSession('))}
+        ${card.slice(from, to)}
         await startInNewSession('task', originOf(runner.sessionId, runner.cwd), 'failed')
         return launched
       }
