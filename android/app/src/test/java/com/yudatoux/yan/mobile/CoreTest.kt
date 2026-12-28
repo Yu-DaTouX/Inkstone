@@ -16,6 +16,7 @@ import com.yudatoux.yan.mobile.ui.userIndex
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -286,6 +287,8 @@ class CoreTest {
             assertEquals(c.str("name"), expectedIds, result.messages.map { it.id })
             assertEquals(c.str("name"), expectedSendKeys, result.messages.map { sendKeyOf(it) })
             assertEquals(c.str("name"), expectedBlocked, result.blockedRemovals)
+            assertEquals(c.str("name"), (c["expectedTexts"] as JsonArray).map { (it as JsonPrimitive).contentOrNull }, result.messages.map { it.text })
+            assertEquals(c.str("name"), (c["expectedEntryIds"] as JsonArray).map { (it as JsonPrimitive).contentOrNull }, result.messages.map { it.entryId })
         }
         assertFalse(isTurnCompletionEvent("reset"))
         assertFalse(isTurnCompletionEvent("sync"))

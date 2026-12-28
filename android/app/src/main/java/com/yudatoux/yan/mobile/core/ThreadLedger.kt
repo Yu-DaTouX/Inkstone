@@ -40,9 +40,15 @@ private fun messageContentWeight(m: Message): Int {
 
 private fun mergeSingle(snapshot: Message, live: Message, liveIsNewer: Boolean): Message {
     val clientId = snapshot.clientId ?: live.clientId
+    // 切换分支后同一位置会换成另一条消息，旧条目再新也不能留下
+    if (!snapshot.entryId.isNullOrEmpty() && !live.entryId.isNullOrEmpty() && snapshot.entryId != live.entryId) {
+        return if (snapshot.clientId == clientId) snapshot else snapshot.copy(clientId = clientId)
+    }
     // 长短不能说明新旧：快照会截短工具输出，只有晚于请求的实时写入才保留本地
     val chosen = if (liveIsNewer && messageContentWeight(live) >= messageContentWeight(snapshot)) live else snapshot
-    return if (chosen.id == snapshot.id && chosen.clientId == clientId) chosen else chosen.copy(id = snapshot.id, clientId = clientId)
+    val entryId = chosen.entryId ?: snapshot.entryId
+    return if (chosen.id == snapshot.id && chosen.clientId == clientId && chosen.entryId == entryId) chosen
+    else chosen.copy(id = snapshot.id, clientId = clientId, entryId = entryId)
 }
 
 class ThreadLedger {
