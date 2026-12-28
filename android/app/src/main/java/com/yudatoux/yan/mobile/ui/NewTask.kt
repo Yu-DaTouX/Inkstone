@@ -16,7 +16,10 @@ fun NewTask(model: AppModel, asked: Boolean, onBack: (() -> Unit)?, onComputers:
     LaunchedEffect(model.client, model.liveIndex, model.link, model.sessionId, model.composing) { model.loadDraftModels() }
     LaunchedEffect(model.projects) { if (model.projects.none { it.id == model.newProject }) model.newProject = model.projects.firstOrNull()?.id }
     Column(Modifier.fillMaxSize()) {
-        TopBar("", left = { sideButton(); if (onBack != null) RoundBtn(Icons.Close, "关闭", onClick = onBack) })
+        TopBar("", left = { sideButton(); if (onBack != null) RoundBtn(Icons.Close, "关闭", onClick = onBack) }, right = {
+            val name = model.projects.find { it.id == model.newProject }?.name?.ifBlank { "未命名项目" }
+            if (name != null) Chip(name, model.projects.size > 1, Icons.Folder) { projects = true }
+        })
         Banner(model)
         Column(Modifier.weight(1f).fillMaxWidth(), Arrangement.Center, Alignment.CenterHorizontally) {
             Logo(44.dp)
@@ -25,8 +28,6 @@ fun NewTask(model: AppModel, asked: Boolean, onBack: (() -> Unit)?, onComputers:
         }
         Column(Modifier.widthIn(max = 800.dp).align(Alignment.CenterHorizontally).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal).union(bottomBar()))) {
             Composer(model, fresh = true, asked = asked) {
-                val name = model.projects.find { it.id == model.newProject }?.name?.ifBlank { "未命名项目" }
-                if (name != null) Chip(name, model.projects.size > 1, Icons.Folder) { projects = true }
                 if (model.connections.size > 1) Chip(model.connection?.computerName.orEmpty(), true, Icons.Monitor, onComputers)
             }
         }

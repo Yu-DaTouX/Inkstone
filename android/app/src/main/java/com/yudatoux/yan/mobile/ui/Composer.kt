@@ -239,10 +239,11 @@ fun modelLine(model: AppModel): String {
 
 @Composable
 fun Chip(text: String, enabled: Boolean, icon: ImageVector? = null, onClick: () -> Unit) = Row(
-    Modifier.clip(R.ctl).clickable(enabled = enabled, role = Role.Button, onClick = onClick).height(48.dp).padding(horizontal = 9.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically
+    // 输入框工具栏可横向滚动，先给这一项确定宽度，否则权重文字在无限约束下会被量成零。
+    Modifier.width(IntrinsicSize.Max).clip(R.ctl).clickable(enabled = enabled, role = Role.Button, onClick = onClick).height(48.dp).padding(horizontal = 9.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically
 ) {
     if (icon != null) Ic(icon, 16.dp, c.fg3)
-    Text(text, Modifier.widthIn(max = 210.dp), c.fg2, style = T.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(text, Modifier.weight(1f, fill = false).widthIn(max = 210.dp), c.fg2, style = T.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
     if (enabled) Ic(Icons.Down, 12.dp, c.fg3)
 }
 

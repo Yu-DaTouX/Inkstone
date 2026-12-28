@@ -1,12 +1,20 @@
 package com.yudatoux.yan.mobile.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yudatoux.yan.mobile.AppModel
 import com.yudatoux.yan.mobile.core.HistoryPage
@@ -34,6 +42,9 @@ internal suspend fun collectOutline(latest: HistoryPage, earlier: suspend (Strin
     }
     return pages.flatten().distinctBy { it.id }
 }
+
+internal fun List<OutlineEntry>.outlineStart(current: String?): Int =
+    (indexOfFirst { it.id == current } - 1).coerceAtLeast(0)
 
 @Composable
 internal fun OutlineSheet(model: AppModel, current: String?, onClose: () -> Unit, onLocate: (String) -> Unit) {
@@ -67,17 +78,26 @@ internal fun OutlineSheet(model: AppModel, current: String?, onClose: () -> Unit
         when {
             turns == null -> Box(Modifier.fillMaxWidth().height(100.dp), Alignment.Center) { Spinner() }
             turns.isEmpty() -> Note("还没有提问", Modifier.padding(16.dp))
-            else -> LazyColumn(Modifier.fillMaxWidth().weight(1f, false)) {
-                itemsIndexed(turns, key = { _, entry -> entry.id }) { index, entry ->
-                    val here = entry.id == current
-                    Row2("${index + 1}.  ${entry.title}", selected = here, enabled = locating == null && !model.loadingMore, trailing = {
-                        if (locating == entry.id) Spinner() else if (here) Text("当前", color = c.accentText, style = T.small)
-                    }) {
-                        locating = entry.id
-                        scope.launch {
-                            if (model.loadEarlier(entry.id)) onLocate(entry.id)
-                            else error = "没能定位到这条提问，请刷新大纲"
-                            locating = null
+            else -> {
+                val list = rememberLazyListState(initialFirstVisibleItemIndex = turns.outlineStart(current))
+                LazyColumn(Modifier.fillMaxWidth().weight(1f, false).navigationBarsPadding().topFade(c.surface, list::scrolled), list) {
+                    itemsIndexed(turns, key = { _, entry -> entry.id }) { index, entry ->
+                        val here = entry.id == current
+                        Row(Modifier.fillMaxWidth().clip(R.ctl)
+                            .then(if (here) Modifier.background(c.muted) else Modifier)
+                            .semantics { selected = here }
+                            .clickable(enabled = locating == null && !model.loadingMore, role = Role.Button) {
+                                locating = entry.id
+                                scope.launch {
+                                    if (model.loadEarlier(entry.id)) onLocate(entry.id)
+                                    else error = "没能定位到这条提问，请刷新大纲"
+                                    locating = null
+                                }
+                            }.heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text((index + 1).toString(), Modifier.widthIn(min = 24.dp), color = if (here) c.accentText else c.fg3, style = T.small)
+                            Text(entry.title, Modifier.weight(1f), style = T.item, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            if (locating == entry.id) Spinner() else if (here) Text("当前", color = c.accentText, style = T.small)
                         }
                     }
                 }

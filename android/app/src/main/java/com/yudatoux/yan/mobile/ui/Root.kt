@@ -51,6 +51,7 @@ import com.yudatoux.yan.mobile.AppModel
 import com.yudatoux.yan.mobile.Notifier
 import com.yudatoux.yan.mobile.core.Artifact
 import com.yudatoux.yan.mobile.core.Link
+import com.yudatoux.yan.mobile.core.Changes
 import com.yudatoux.yan.mobile.core.Reminder
 import com.yudatoux.yan.mobile.core.RemoteClient
 import com.yudatoux.yan.mobile.core.SessionItem
@@ -255,6 +256,25 @@ private fun Splitter(modifier: Modifier, width: Float, screen: Int, drag: (Float
 }
 
 @Composable
+private fun ChangeButton(ch: Changes, compact: Boolean, onClick: () -> Unit) {
+    val lines = ch.added > 0 || ch.removed > 0
+    val label = if (lines) "查看改动，增加 ${ch.added} 行，删除 ${ch.removed} 行" else "查看改动，${ch.total} 个文件"
+    Box(Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clip(R.box)
+        .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 4.dp)
+        .clearAndSetSemantics { contentDescription = label }, Alignment.Center) {
+        if (compact) {
+            Column(Modifier.widthIn(max = 60.dp), horizontalAlignment = Alignment.End) {
+                if (ch.added > 0) Text("+${ch.added}", color = c.add, style = T.tiny, maxLines = 1)
+                if (ch.removed > 0) Text("−${ch.removed}", color = c.del, style = T.tiny, maxLines = 1)
+                if (!lines) Ic(Icons.File)
+            }
+        } else Box(Modifier.clip(R.ctl).border(1.dp, c.line2, R.ctl).padding(horizontal = 9.dp, vertical = 6.dp)) {
+            if (lines) Counts(ch.added, ch.removed) else Note("${ch.total} 个文件")
+        }
+    }
+}
+
+@Composable
 private fun Chat(model: AppModel, scroll: ChatScroll, nav: Nav, wide: Boolean, crease: IntRect?, onBack: (() -> Unit)?, onMenu: (SessionItem) -> Unit, onDoneReminder: (Boolean) -> Unit, sideButton: @Composable () -> Unit) {
     val focus = LocalFocusManager.current
     val where = listOfNotNull(model.projectName(model.session).ifEmpty { null }, model.connection?.computerName?.takeIf { model.connections.size > 1 }).joinToString(" · ")
@@ -267,18 +287,19 @@ private fun Chat(model: AppModel, scroll: ChatScroll, nav: Nav, wide: Boolean, c
     val behind = remember(layer, scroll) { Backdrop(layer) { scroll.list.layoutInfo } }
     CompositionLocalProvider(LocalBackdrop provides behind.takeIf { crease == null }) { ChatFrame(crease, space, bar = {
         Column(if (crease != null) Modifier.consumeWindowInsets(status) else Modifier) {
-            TopBar(model.session?.label ?: "新任务", where, left = { if (onBack != null) BackBtn(onBack) else sideButton() }, right = {
-                model.changes?.takeIf { it.total > 0 }?.let { ch ->
-                    Row(Modifier.heightIn(min = 48.dp).clip(R.box).clickable(role = Role.Button) { nav.push(Page.Changes) }.padding(horizontal = 4.dp).clearAndSetSemantics { contentDescription = "查看改动，增加 ${ch.added} 行，删除 ${ch.removed} 行" }, verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.clip(R.ctl).border(1.dp, c.line2, R.ctl).padding(horizontal = 9.dp, vertical = 6.dp)) { if (ch.added + ch.removed > 0) Counts(ch.added, ch.removed) else Note("${ch.total} 个文件") }
+            BoxWithConstraints {
+                val compact = maxWidth < 400.dp
+                TopBar(model.session?.label ?: "新任务", where, left = { if (onBack != null) BackBtn(onBack) else sideButton() }, right = {
+                    model.changes?.takeIf { it.total > 0 }?.let { ch ->
+                        ChangeButton(ch, compact) { nav.push(Page.Changes) }
                     }
-                }
-                if (model.history.hasMore || model.history.messages.isNotEmpty()) RoundBtn(Icons.Outline, "会话大纲") {
-                    focus.clearFocus()
-                    scroll.outline = true
-                }
-                RoundBtn(Icons.More, "更多", model.session != null) { focus.clearFocus(); model.session?.let(onMenu) }
-            })
+                    if (model.history.hasMore || model.history.messages.isNotEmpty()) RoundBtn(Icons.Outline, "会话大纲") {
+                        focus.clearFocus()
+                        scroll.outline = true
+                    }
+                    RoundBtn(Icons.More, "更多", model.session != null) { focus.clearFocus(); model.session?.let(onMenu) }
+                })
+            }
             Banner(model, wide) { model.openSession(it); nav.open(Page.Chat) }
         }
     }, messages = {

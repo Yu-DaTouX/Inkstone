@@ -11,6 +11,7 @@ import com.yudatoux.yan.mobile.ui.tabletopSplit
 import com.yudatoux.yan.mobile.ui.arrange
 import com.yudatoux.yan.mobile.ui.anchorIndex
 import com.yudatoux.yan.mobile.ui.collectOutline
+import com.yudatoux.yan.mobile.ui.outlineStart
 import com.yudatoux.yan.mobile.ui.userIndex
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
@@ -36,6 +37,10 @@ class CoreTest {
         }
         assertEquals(listOf("a", "e", "f"), turns.map { it.id })
         assertEquals("图片", turns[1].title)
+        assertEquals(1, turns.outlineStart("f"))
+        assertEquals(0, turns.outlineStart("a"))
+        assertEquals(0, turns.outlineStart(null))
+        assertEquals(0, turns.outlineStart("missing"))
         val middle = latest.prepend("e", HistoryPage(messages.subList(2, 4), hasMore = true, nextBefore = "c"))!!
         val full = middle.prepend("c", HistoryPage(messages.take(2)))!!
         assertEquals(messages, full.messages)
