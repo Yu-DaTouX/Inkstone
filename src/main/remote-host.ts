@@ -696,19 +696,25 @@ export async function remoteQueueEdit(sessionId: string, op: RemoteQueueOp): Pro
   return applyRemoteQueueOp(sessionAgent(resolved.summary.id), op)
 }
 
-async function streamingMessage(sessionId: string) {
-  const status = host.runners()?.statuses().find((item) => item.sessionId === sessionId)
-  const agent = status ? host.runners()?.agentOf(status.runId) : null
-  if (!agent) return null
-  const [saved, withLive] = await Promise.all([agent.getMessages(), agent.getMessages({ includeStreaming: true })])
-  return withLive.length > saved.length ? withLive.at(-1) ?? null : null
+function streamingMessage(sessionId: string) {
+  const agent = sessionAgent(sessionId)
+  return agent?.getState()?.sessionId === sessionId ? agent.getStreamingMessage() : null
 }
 
-export async function remoteHistory(sessionId: string, limit: number, before?: string, sequence?: () => number): Promise<RemoteOperationResult> {
+export async function remoteHistory(sessionId: string, limit: number, before?: string, sequence?: () => number, liveOnly = false): Promise<RemoteOperationResult> {
+  // SSE 只发变化信号。按会话读正在生成的文字，不为每个增量扫描磁盘、历史和计划；已结束则返回正常尾页。
+  if (liveOnly && !before) {
+    const messageSeq = sequence?.()
+    const live = streamingMessage(sessionId)
+    if (live?.role === 'assistant') {
+      const { id, role, text, thinking, timestamp, model } = live
+      return { ok: true, data: { liveOnly: true, messageSeq, messages: [{ id, role, text, thinking, timestamp, model }] } }
+    }
+  }
   const summary = (await remoteSessions(500)).find((item) => item.id === sessionId)
   // Capture the cursor with the live tail, not after asynchronous history and plan reads.
   const cursor = !before && sequence ? { messageSeq: sequence() } : {}
-  const live = before ? null : await streamingMessage(sessionId).catch(() => null)
+  const live = before ? null : streamingMessage(sessionId)
   if (!summary) {
     const unsaved = unsavedSessionSummary(sessionId)
     if (unsaved) {
@@ -726,6 +732,7 @@ export async function remoteHistory(sessionId: string, limit: number, before?: s
   const tail = live && !page.messages.some((message) => message.id === live.id) ? [live] : []
   const messages = [...page.messages, ...tail].map((message) => ({
     ...message,
+    ...(message.role === 'user' && queueItemHidden(message.text ?? '') ? { hostNotice: true } : {}),
     ...(message.images ? { images: message.images.map((image) => ({ mimeType: image.mimeType, data: '' })) } : {}),
     ...(message.toolCalls ? { toolCalls: remoteToolCallsWithImages(message.toolCalls, message.images?.length ?? 0) } : {}),
     ...(message.artifacts ? { artifacts: message.artifacts.map(remoteArtifactOf) } : {})
@@ -860,17 +867,19 @@ export async function withRemoteSession(sessionId: string, operation: (agent: Ag
   }
 }
 
-export async function remoteModels(sessionId: string): Promise<RemoteOperationResult> {
-  const resolved = await resolveChainSession(sessionId, { allowUnsaved: true })
-  if (!resolved.ok) return resolved
-  const summary = resolved.summary
-  const status = host.runners()?.statuses().find((item) => item.sessionId === summary.id)
+export async function remoteModels(sessionId?: string): Promise<RemoteOperationResult> {
+  const resolved = sessionId === undefined ? null : await resolveChainSession(sessionId, { allowUnsaved: true })
+  if (resolved && !resolved.ok) return resolved
+  const summary = resolved?.summary
+  const status = summary ? host.runners()?.statuses().find((item) => item.sessionId === summary.id) : undefined
   const agent = status ? host.runners()?.agentOf(status.runId) : host.ac()
   if (!agent) return { ok: false, status: 503, error: pick('请先在电脑启动模型连接', 'Start the model connection on the computer first') }
   const [all, settings] = await Promise.all([agent.listModels(), getSettings()])
   const levels = status ? await agent.listThinkingLevels().catch(() => []) : []
   const thinking = status && levels.length > 1 ? { level: agent.getState()?.thinkingLevel ?? 'off', levels } : null
-  const current = status ? agent.getState()?.model : all.find((model) => summary.model === model.id || summary.model === `${model.provider}/${model.id}` || summary.model === `${model.provider}:${model.id}`)
+  const remembered = settings.lastMainModel
+  const current = !summary ? all.find(model => remembered && modelKey(model) === modelKey(remembered))
+    : status ? agent.getState()?.model : all.find((model) => summary.model === model.id || summary.model === `${model.provider}/${model.id}` || summary.model === `${model.provider}:${model.id}`)
   const pending = status ? !!agent.getState()?.pendingModelChange : false
   // Same list the desktop picker shows: hidden models drop out unless in use; favorites only for models still offered.
   const hidden = new Set((settings.modelHidden ?? []).map(modelKey))
@@ -880,13 +889,16 @@ export async function remoteModels(sessionId: string): Promise<RemoteOperationRe
   const offered = new Set(models.map(modelKey))
   const favorites = (settings.modelFavorites ?? []).filter((choice) => offered.has(modelKey(choice))).map(({ provider, id }) => ({ provider, id }))
   const ultrafastSupported = current?.ultrafastSupported === true
-  const speed = fastModeSupported(current) ? { value: activeSpeed(sessionSpeed(settings.sessionSpeeds, summary.id), ultrafastSupported), ultrafastSupported } : null
+  const speed = fastModeSupported(current) ? { value: activeSpeed(summary ? sessionSpeed(settings.sessionSpeeds, summary.id) : settings.defaultSessionSpeed, ultrafastSupported), ultrafastSupported } : null
   return {
     ok: true,
     data: {
       pending, speed, favorites, providerOrder, thinking,
-      models: models.map(({ id, provider, name, input, contextWindow, contextWindowAssumed, reasoning }) => ({
+      models: models.map(({ id, provider, name, input, contextWindow, contextWindowAssumed, reasoning, ultrafastSupported }) => ({
         id, provider, name, input,
+        ...(!summary && fastModeSupported({ provider, id }) ? {
+          draftSpeed: { value: activeSpeed(settings.defaultSessionSpeed, !!ultrafastSupported), ultrafastSupported: !!ultrafastSupported }
+        } : {}),
         ...(contextWindow > 0 && !contextWindowAssumed ? { contextWindow } : {}),
         ...(reasoning ? { reasoning: true } : {})
       })),

@@ -232,6 +232,15 @@ class Refresh {
 
 /** 读历史期间到的增量由 beginHistory 交回重放，这里一律以快照为准；再保留实时内容就会加两遍 */
 fun mergeTail(previous: HistoryPage, page: HistoryPage, ledger: ThreadLedger? = null): HistoryPage {
+    if (page.liveOnly) {
+        val live = page.messages.singleOrNull()?.takeIf { it.role == "assistant" } ?: return previous
+        val at = previous.messages.indexOfLast { it.id == live.id }
+        val messages = if (at < 0) previous.messages + live else previous.messages.toMutableList().also {
+            val old = it[at]
+            it[at] = old.copy(text = live.text, thinking = live.thinking, model = live.model ?: old.model, provider = live.provider ?: old.provider)
+        }
+        return previous.copy(messages = messages, messageSeq = page.messageSeq)
+    }
     val first = page.messages.firstOrNull()
     val overlap = if (page.hasMore && first != null) previous.messages.indexOfFirst { it.id == first.id } else -1
     val combined = if (overlap >= 0) previous.copy(messages = previous.messages.subList(0, overlap) + page.messages) else page

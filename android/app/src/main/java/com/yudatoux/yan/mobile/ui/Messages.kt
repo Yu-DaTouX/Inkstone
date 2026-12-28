@@ -63,6 +63,20 @@ internal sealed interface Item {
     class Info(val m: Message) : Item { override val key get() = "i:${sendKeyOf(m)}" }
 }
 
+// 旧版电脑和本机阅读缓存没有 hostNotice 标记。只匹配用户侧的宿主格式，不过滤回复中的引用。
+private fun Message.isHostNotice(): Boolean {
+    if (role != "user") return false
+    if (hostNotice) return true
+    val body = text?.trim() ?: return false
+    return (body.startsWith("[砚宿主通知：") && body.substringBefore('\n').contains(']')) ||
+        body.startsWith("[循环恢复 · 自动继续") || body.startsWith("[模型错误恢复 · 自动继续") ||
+        body.startsWith("[额度换号 · 自动继续") || body.startsWith("[Auto-continue 1/1]") ||
+        body == "额度已恢复，请从上一轮中断的地方继续完成任务。" ||
+        (body.startsWith("【宿主提示】") && body.contains("不要再调用任何工具，立刻用已有的资料交出结论")) ||
+        (body.startsWith("<subagent-notification id=\"") && (body.endsWith("</subagent-notification>") ||
+            body.endsWith("这是宿主自动发出的通知，不是用户的新消息：请据此继续原任务或汇总结果，不要复述本通知。")))
+}
+
 /** 一轮回复里的思考和工具收成一条，正文按出现顺序留在外面 */
 internal fun arrange(messages: List<Message>, running: Boolean, models: List<Model>): List<Item> {
     val out = ArrayList<Item>()
@@ -90,7 +104,7 @@ internal fun arrange(messages: List<Message>, running: Boolean, models: List<Mod
             if (!m.text.isNullOrBlank() || m.failure != null || !m.images.isNullOrEmpty() || !m.artifacts.isNullOrEmpty()) { flush(); out += Item.Body(m); if (!m.text.isNullOrBlank()) said.append(m.text.trim()).append("\n\n") }
             m.toolCalls.orEmpty().forEach { if (steps.isEmpty()) stepId = "${m.id}/${it.id}"; steps += Step.Tool(m.id, it) }
         }
-        else -> { end(false); out += when { m.role == "user" -> Item.User(m); m.bash != null -> Item.Shell(m); else -> Item.Info(m) } }
+        else -> if (!m.isHostNotice()) { end(false); out += when { m.role == "user" -> Item.User(m); m.bash != null -> Item.Shell(m); else -> Item.Info(m) } }
     }
     end(running)
     return out
@@ -111,7 +125,7 @@ fun MessageList(model: AppModel, scroll: ChatScroll, modifier: Modifier, space: 
     val list = scroll.list
     val scope = rememberCoroutineScope()
     var viewing by remember(list) { mutableStateOf<ImageBitmap?>(null) }
-    val last = messages.lastOrNull()
+    val last = messages.lastOrNull { !it.isHostNotice() }
     val pair = model.pair
     val sweep = remember(last?.id, pair?.quote) { Animatable(0f) }
     val ink = pair?.let { Ink(it.quote, inkColor(model.suggestionInk), sweep) }
@@ -159,12 +173,13 @@ fun MessageList(model: AppModel, scroll: ChatScroll, modifier: Modifier, space: 
         knownFirst = firstKey
     }
 
+    val empty = rows.isEmpty() && !model.history.hasMore
     Box(modifier) {
         when {
-            messages.isEmpty() && (model.loadingHistory || !model.pointReady) -> Loading()
-            messages.isEmpty() && model.running -> Row(Modifier.fillMaxSize().padding(space).padding(24.dp), Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) { Spinner(14.dp); Note("正在处理…") }
-            messages.isEmpty() && !model.livePage -> Box(Modifier.fillMaxSize().padding(space), Alignment.Center) { Btn("重新读取") { model.retry() } }
-            messages.isEmpty() -> Column(Modifier.fillMaxSize().padding(space).padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+            empty && (model.loadingHistory || !model.pointReady) -> Loading()
+            empty && model.running -> Row(Modifier.fillMaxSize().padding(space).padding(24.dp), Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) { Spinner(14.dp); Note("正在处理…") }
+            empty && !model.livePage -> Box(Modifier.fillMaxSize().padding(space), Alignment.Center) { Btn("重新读取") { model.retry() } }
+            empty -> Column(Modifier.fillMaxSize().padding(space).padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
                 Logo(40.dp, c.fg3); Text("还没有内容", Modifier.padding(top = 16.dp), c.fg2)
             }
             else -> LazyColumn(Modifier.fillMaxSize().topFade(c.bg, list::scrolled, inset), list, contentPadding = remember(space, inset) { object : PaddingValues by PaddingValues(start = 18.dp, end = 18.dp, top = inset + 12.dp) { override fun calculateBottomPadding() = space.calculateBottomPadding() + 20.dp } }, horizontalAlignment = Alignment.CenterHorizontally) {

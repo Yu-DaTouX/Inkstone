@@ -4685,6 +4685,10 @@ export class AgentController extends EventEmitter {
     this.stream.flushTools()
   }
 
+  getStreamingMessage(): UIMessage | null {
+    return this.acp.turn ? this.acp.turn.messages.at(-1) ?? null : this.items.streamingMessage()
+  }
+
   async getMessages(opts: { includeStreaming?: boolean } = {}): Promise<UIMessage[]> {
     const list = this.messages
     if (!opts.includeStreaming) return list

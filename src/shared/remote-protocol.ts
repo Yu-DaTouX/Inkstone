@@ -426,14 +426,14 @@ export interface RemoteActionArgs {
   quota: Record<string, never>
   usage: { range: '7d' | '30d' | 'all' }
   search: { q: string }
-  'session.history': SessionArgs & { limit?: number; before?: string }
+  'session.history': SessionArgs & { limit?: number; before?: string; liveOnly?: boolean }
   'session.subagents': SessionArgs
   'session.jobs': SessionArgs
   'session.workflows': SessionArgs
   'session.branches': SessionArgs
   'session.insight': SessionArgs
   'session.diff': SessionArgs
-  'session.models': SessionArgs
+  'session.models': SessionArgs | { draft: true }
   'session.new': { projectId?: string; worktree?: boolean }
   'session.select': SessionArgs
   'session.receipt': { key: string }

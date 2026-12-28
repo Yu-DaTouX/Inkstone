@@ -11,11 +11,12 @@ import com.yudatoux.yan.mobile.AppModel
 
 /** 写新任务。发出去才在电脑上建会话，半路退出不会留下空会话，草稿下次还在 */
 @Composable
-fun NewTask(model: AppModel, asked: Boolean, onBack: (() -> Unit)?, onComputers: () -> Unit) {
+fun NewTask(model: AppModel, asked: Boolean, onBack: (() -> Unit)?, onComputers: () -> Unit, sideButton: @Composable () -> Unit) {
     var projects by remember { mutableStateOf(false) }
+    LaunchedEffect(model.client, model.liveIndex, model.link, model.sessionId, model.composing) { model.loadDraftModels() }
     LaunchedEffect(model.projects) { if (model.projects.none { it.id == model.newProject }) model.newProject = model.projects.firstOrNull()?.id }
     Column(Modifier.fillMaxSize()) {
-        TopBar("", left = { if (onBack != null) RoundBtn(Icons.Close, "关闭", onClick = onBack) })
+        TopBar("", left = { sideButton(); if (onBack != null) RoundBtn(Icons.Close, "关闭", onClick = onBack) })
         Banner(model)
         Column(Modifier.weight(1f).fillMaxWidth(), Arrangement.Center, Alignment.CenterHorizontally) {
             Logo(44.dp)

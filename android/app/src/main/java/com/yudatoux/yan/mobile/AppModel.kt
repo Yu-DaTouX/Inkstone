@@ -83,6 +83,9 @@ class AppModel(private val app: Application) {
     var sessionState by mutableStateOf<SessionState?>(null); private set
     var queue by mutableStateOf<Queue?>(null); private set
     var models by mutableStateOf(ModelsInfo()); private set
+    private var draftModel: Model? = null
+    private var draftSpeed: String? = null
+    private var modelRead = 0
     var changing by mutableStateOf(false); private set
     var compacting by mutableStateOf<String?>(null); private set
     val drafts = mutableStateMapOf<String, Draft>()
@@ -410,6 +413,9 @@ class AppModel(private val app: Application) {
         if (id != null) composing = false
         recovery?.cancel()
         pendingRead?.cancel()
+        tailDue = false
+        modelRead++
+        draftModel = null; draftSpeed = null
         history = HistoryPage(); sessionState = null; queue = null; models = ModelsInfo(); changing = false; loadingMore = false; loadingHistory = false
         val c = client ?: return
         if (id == null) return
@@ -472,8 +478,10 @@ class AppModel(private val app: Application) {
     fun startNew(projectId: String?) {
         newProject = projectId ?: newProject ?: session?.projectId ?: projects.firstOrNull()?.id
         composing = true
-        if (sessionId != null) beforeNew = sessionId
-        setSession(null)
+        if (sessionId != null) {
+            beforeNew = sessionId
+            setSession(null)
+        }
     }
     /** 点「新任务」之前开着的会话。双栏里右边不能空着，取消时要回到它 */
     var beforeNew by mutableStateOf<String?>(null); private set
@@ -537,7 +545,7 @@ class AppModel(private val app: Application) {
     // 完整历史还没读成的会话：读失败后再来的尾部刷新要改读完整的，不然只剩最后几条
     private var fullDue: String? = null
 
-    private fun loadHistory(sid: String, refreshTail: Boolean = false) {
+    private fun loadHistory(sid: String, refreshTail: Boolean = false, liveOnly: Boolean = false) {
         val c = client ?: return
         if (!refreshTail) fullDue = sid
         val tailOnly = refreshTail && fullDue != sid
@@ -546,10 +554,14 @@ class AppModel(private val app: Application) {
         historyRead?.cancel()
         historyRead = scope.launch {
             try {
-                val page = readTwice(c) { c.history(sid, if (tailOnly) 8 else 150) }
+                val page = readTwice(c) { c.history(sid, if (tailOnly) 8 else 150, liveOnly = liveOnly && tailOnly && livePage) }
                 val events = finish(page.messageSeq) ?: return@launch
                 if (!current(c, sid)) return@launch
                 history = if (cached && !tailOnly) page else mergeTail(history, page, refresh.ledger)
+                if (page.liveOnly) {
+                    events.forEach(::apply)
+                    return@launch
+                }
                 if (!tailOnly) fullDue = null
                 livePage = true
                 unreadRuns = page.unreadRunIds
@@ -609,23 +621,68 @@ class AppModel(private val app: Application) {
         }
     }
 
+    suspend fun loadDraftModels() {
+        val c = client ?: return
+        if (sessionId != null || unauthorized || !liveIndex || draftModel != null) return
+        val mine = ++modelRead
+        try {
+            val next = try { c.models(null) } catch (e: RemoteException) {
+                // 旧电脑端只支持会话级查询。只借列表，不沿用它的模型、速度或思考档位。
+                val source = beforeNew ?: sessions.firstOrNull()?.id
+                if (e.status != 400 || source == null) throw e
+                val catalog = c.models(source)
+                catalog.copy(
+                    models = catalog.models.map { m ->
+                        if (m.key == catalog.current?.key) m.copy(draftSpeed = catalog.speed?.copy(value = "standard")) else m
+                    },
+                    current = null, speed = null, thinking = null, pending = false
+                )
+            }
+            if (current(c) && mine == modelRead) models = next
+        } catch (cause: Exception) { if (current(c) && mine == modelRead) fail(c, cause) }
+    }
+
+    fun chooseModel(m: Model) {
+        if (sessionId != null) return change { cl, sid -> cl.setModel(sid, m) }
+        modelRead++
+        draftModel = m
+        draftSpeed = m.draftSpeed?.value?.takeUnless { it == "standard" }
+        models = models.copy(current = m, speed = m.draftSpeed)
+    }
+
+    fun chooseSpeed(m: Model, speed: String) {
+        if (sessionId != null) return change { cl, sid -> cl.setSpeed(sid, m, speed) }
+        modelRead++
+        draftModel = m
+        draftSpeed = speed
+        models = models.copy(speed = models.speed?.copy(value = speed))
+    }
+
     private suspend fun readModels(c: RemoteClient, sid: String) {
+        val mine = ++modelRead
         try {
             val next = c.models(sid)
-            if (current(c, sid)) models = next
-        } catch (cause: Exception) { if (current(c, sid)) fail(c, cause) }
+            if (current(c, sid) && mine == modelRead) models = next
+        } catch (cause: Exception) { if (current(c, sid) && mine == modelRead) fail(c, cause) }
     }
     private fun loadModels(sid: String) { val c = client ?: return; scope.launch { readModels(c, sid) } }
 
     // ---------- 实时事件 ----------
 
+    private var tailDue = false
     private fun onEvent(event: Envelope) {
         val sid = event.sessionId ?: sessionId
         val accepted = refresh.accept(event, sid) {
-            if (sid != null && sid == sessionId && pendingRead?.isActive != true) pendingRead = scope.launch {
-                delay(500)
-                while (refresh.reading(sid)) delay(500)
-                if (sid == sessionId) loadHistory(sid, refreshTail = true)
+            if (sid != null && sid == sessionId) {
+                // 同一批里只要有新增消息、工具或队列变化，就不能只补正在生成的文字。
+                if (event.channel != "msg-update") tailDue = true
+                if (pendingRead?.isActive != true) pendingRead = scope.launch {
+                    delay(90)
+                    while (refresh.reading(sid)) delay(30)
+                    val liveOnly = !tailDue
+                    tailDue = false
+                    if (sid == sessionId) loadHistory(sid, refreshTail = true, liveOnly = liveOnly)
+                }
             }
         }
         if (!accepted) return
@@ -637,6 +694,7 @@ class AppModel(private val app: Application) {
                 if (sessionId == read) unreadRuns = emptyList()
                 unread = unread - read
             }
+            "fast-mode" -> if (sid != null && sid == sessionId) loadModels(sid)
             "turn-settled", "agent-error" -> {
                 if (sid != null && sid == sessionId) loadHistory(sid)
                 val reason = event.body?.str("reason")
@@ -661,7 +719,7 @@ class AppModel(private val app: Application) {
         json?.let { runCatching { AppJson.decodeFromJsonElement<T>(it) }.getOrNull() }
 
     private fun apply(event: Envelope) {
-        val here = event.sessionId.let { it == null || it == sessionId }
+        val here = sessionId != null && event.sessionId.let { it == null || it == sessionId }
         val p = event.body
         when (event.channel) {
             "msg-add" -> if (here) decode<Message>(p)?.let { m -> if (history.messages.none { it.id == m.id }) history = history.copy(messages = history.messages + m) }
@@ -821,9 +879,19 @@ class AppModel(private val app: Application) {
                     settle(c, target)
                 } else {
                     val from = sessionId
+                    val chosen = draftModel
+                    val speed = draftSpeed
+                    val mine = selection
                     val sid = from ?: c.newSession(newProject)?.also { id ->
+                        // 先配置新实例，失败不能按电脑的默认模型发出；切换页面后也不动另一份草稿。
+                        if (!current(c) || mine != selection) return@launch
+                        if (chosen != null) {
+                            c.setModel(id, chosen)
+                            if (!current(c) || mine != selection) return@launch
+                            if (speed != null) c.setSpeed(id, chosen, speed)
+                        }
                         // 会话先建好了：草稿（含等待时又写的字）搬过去，这样发送失败时原文和图片还在
-                        if (!current(c)) return@launch
+                        if (!current(c) || mine != selection) return@launch
                         val now = drafts.remove(key) ?: sent; key = "${c.connection.id}|$id|"; drafts[key] = now.copy(sending = true)
                         if (current(c) && sessionId == null) setSession(id)
                     } ?: throw RemoteException(409, "没有可用的会话")

@@ -28,7 +28,7 @@ data class Pairing(val config: RelayConfig, val relayCode: String, val code: Str
 
 @Serializable data class Model(
     val id: String, val provider: String, val name: String = "", val input: List<String>? = null,
-    val contextWindow: Double? = null, val reasoning: Boolean = false, val ultrafastSupported: Boolean = false
+    val contextWindow: Double? = null, val reasoning: Boolean = false, val ultrafastSupported: Boolean = false, val draftSpeed: Speed? = null
 ) { val key get() = "$provider/$id"; val label get() = name.ifBlank { id } }
 @Serializable data class ModelRef(val provider: String, val id: String)
 @Serializable data class Thinking(val level: String = "", val levels: List<String> = emptyList())
@@ -73,7 +73,7 @@ data class Pairing(val config: RelayConfig, val relayCode: String, val code: Str
     val id: String, val role: String = "", val text: String? = null, val thinking: String? = null, val model: String? = null, val provider: String? = null,
     val clientId: String? = null,
     val timestamp: Double? = null, val elapsedMs: Double? = null, val isError: Boolean = false, val error: String? = null, val errorMessage: String? = null,
-    val toolCalls: List<ToolCall>? = null, val images: List<ImageRef>? = null, val artifacts: List<Artifact>? = null, val qa: List<Qa>? = null, val bash: BashInfo? = null
+    val toolCalls: List<ToolCall>? = null, val images: List<ImageRef>? = null, val artifacts: List<Artifact>? = null, val qa: List<Qa>? = null, val bash: BashInfo? = null, val hostNotice: Boolean = false
 ) { val failure get() = error ?: if (isError) errorMessage else null }
 
 @Serializable data class SessionState(
@@ -89,7 +89,7 @@ data class Pairing(val config: RelayConfig, val relayCode: String, val code: Str
 @Serializable data class HistoryPage(
     val messages: List<Message> = emptyList(), val messageSeq: Long? = null, val state: SessionState? = null, val queue: Queue? = null,
     val hasMore: Boolean = false, val nextBefore: String? = null, val unreadRunIds: List<String> = emptyList(), val plan: Plan? = null,
-    val suggestion: String? = null, val suggestionInk: String? = null
+    val suggestion: String? = null, val suggestionInk: String? = null, val liveOnly: Boolean = false
 )
 
 @Serializable data class Field(

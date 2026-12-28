@@ -17,6 +17,37 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 class CoreTest {
+    @Test fun partialSnapshotsReplaceTextWithoutLosingHistoryOrTools() {
+        val call = ToolCall("t")
+        val base = HistoryPage(listOf(Message("u", "user", "hi"), Message("a", "assistant", "一", toolCalls = listOf(call))),
+            hasMore = true, nextBefore = "u", state = SessionState(isStreaming = true))
+        fun frame(text: String) = HistoryPage(messages = listOf(Message("a", "assistant", text)), liveOnly = true)
+        val updated = mergeTail(mergeTail(base, frame("一二")), frame("一二三"))
+        assertEquals(listOf("hi", "一二三"), updated.messages.map { it.text })
+        assertEquals(listOf(call), updated.messages.last().toolCalls)
+        assertEquals("u", updated.nextBefore)
+        assertEquals(base.state, updated.state)
+        assertEquals("一二", mergeTail(HistoryPage(), frame("一二")).messages.single().text)
+    }
+
+    @Test fun hideHostNoticesOnlyInTheTimeline() {
+        val notice = "[砚宿主通知：后台终端命令]\n任务结束"
+        val messages = listOf(Message("u", "user", "关于$notice"), Message("n", "user", notice),
+            Message("s", "user", "<subagent-notification id=\"a\">结果</subagent-notification>"),
+            Message("h", "user", "内部通知", hostNotice = true), Message("a", "assistant", notice))
+        val rows = com.yudatoux.yan.mobile.ui.arrange(messages, false, emptyList())
+        assertEquals(listOf("u:u", "b:a", "e:a"), rows.map { it.key })
+        assertEquals(5, messages.size)
+    }
+
+    @Test fun draftSpeedBelongsToTheSelectedModel() {
+        val info = AppJson.decodeFromString<ModelsInfo>("""{"models":[{"provider":"p","id":"a","draftSpeed":{"value":"fast","ultrafastSupported":true}},{"provider":"p","id":"b"}]}""")
+        assertEquals(Speed("fast", true), info.models.first().draftSpeed)
+        assertNull(info.models.last().draftSpeed)
+        assertEquals("快速", com.yudatoux.yan.mobile.ui.speedLabel("fast"))
+        assertEquals("极速", com.yudatoux.yan.mobile.ui.speedLabel("ultrafast"))
+    }
+
     @Test fun `日期版本号按年月日时分显示`() {
         assertEquals("V2026.01.01 1010", displayVersion("2026.101.1010"))
         assertEquals("V2026.12.31 0005", displayVersion("2026.1231.5"))

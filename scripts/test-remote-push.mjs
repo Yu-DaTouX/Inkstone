@@ -39,8 +39,12 @@ try {
     runners: () => ({ agentOf: () => agent, statuses: () => [runner] }),
     ac: () => null,
     readHistoryWithArtifacts: async () => ({
-      messages: [{ id: 'm1', role: 'user', text: '第一句话' }],
-      total: 1,
+      messages: [
+        { id: 'm1', role: 'user', text: '第一句话' },
+        { id: 'm2', role: 'user', text: '[砚宿主通知：后台终端命令]' },
+        { id: 'm3', role: 'assistant', text: '[砚宿主通知：后台终端命令]' }
+      ],
+      total: 3,
       truncated: 4096,
       bytes: 8192
     }),
@@ -58,8 +62,10 @@ try {
   assert.deepEqual(host.remotePushPayload('status', { key: suggestionKey }), { key: suggestionKey }, '清掉预测也要通知手机')
   assert.deepEqual(host.remotePushPayload('status', { key: 'other_extension', text: '扩展状态' }), {}, '其他扩展的状态文字不外发')
   const asked = []
-  agent = { getState: () => state, statusText: (key) => (asked.push(key), '跑一下测试') }
+  agent = { getState: () => state, getStreamingMessage: () => null, statusText: (key) => (asked.push(key), '跑一下测试') }
   const live = await host.remoteHistory('s-branch', 10)
+  assert.deepEqual(live.data.messages.map(m => m.hostNotice), [undefined, true, undefined], '只标记用户侧宿主通知，保留历史顺序和回复正文')
+  assert.deepEqual(host.remotePushPayload('fast-mode', { sessionId: 's-branch', fastMode: true }), { sessionId: 's-branch' })
   agent = null
   assert.deepEqual([live.data.suggestion, live.data.suggestionInk, asked], ['跑一下测试', 'green', [suggestionKey]], '打开会话时带上当前的预测和荧光笔颜色')
   assert.equal((await host.remoteHistory('s-branch', 10)).data.suggestion, undefined, '会话没在运行时没有预测')

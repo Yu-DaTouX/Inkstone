@@ -69,6 +69,7 @@ private sealed interface Page {
 }
 
 private class Nav {
+    var sideHidden by mutableStateOf(false)
     var pages by mutableStateOf(listOf<Page>(Page.Home)); private set
     fun push(page: Page) { if (pages.last() != page) pages = pages + page }
     fun pop() { if (pages.size > 1) pages = pages.dropLast(1) }
@@ -128,11 +129,11 @@ fun Root(model: AppModel) {
         val latestCrease by rememberUpdatedState(crease)
         // 折叠、展开、转屏会在两种摆法之间切换，页面整体搬过去而不是重建
         val stage = remember(nav) { movableContentOf { Stage(model, nav, latestWide, latestCrease, openMenu, { computers = true }) { latestList() } } }
-        if (wide) {
+        if (wide && !nav.sideHidden) {
             val side = paneWidth(model.sideWidth, screen)
             Box {
                 Row { Box(Modifier.width(side.dp)) { list() }; VerticalDivider(color = c.line); Box(Modifier.weight(1f)) { stage() } }
-                Splitter(Modifier.offset(x = (side - 14).dp), { model.dragSide(paneWidth(side + it, screen)) }, { model.saveSide(null) }) { model.saveSide(model.sideWidth) }
+                Splitter(Modifier.offset(x = (side - 14).dp), side, screen, model::dragSide, model::saveSide) { nav.sideHidden = true }
             }
         } else stage()
 
@@ -165,6 +166,10 @@ private fun Stage(model: AppModel, nav: Nav, wide: Boolean, crease: IntRect?, on
     val scroll = remember(model.connection?.id, model.sessionId) { ChatScroll() }
 
     val stack = shown(nav.pages, wide, model.sessionId != null)
+    BackHandler(wide && nav.sideHidden && stack.size == 1) { nav.sideHidden = false }
+    val sideButton = @Composable {
+        if (wide) RoundBtn(Icons.Menu, if (nav.sideHidden) "展开会话列表" else "收起会话列表") { nav.sideHidden = !nav.sideHidden }
+    }
     val pop = { if (nav.pages.last() == Page.New) model.cancelNew(); nav.pop() }
     val state = remember { SeekableTransitionState(stack) }
     var progress by remember { mutableFloatStateOf(0f) }
@@ -199,8 +204,8 @@ private fun Stage(model: AppModel, nav: Nav, wide: Boolean, crease: IntRect?, on
         Box(Modifier.fillMaxSize().background(c.bg).drawWithContent { drawContent(); if (moving) drawRect(line, Offset.Zero, Size(1.dp.toPx(), size.height)) }) {
             when (val page = pages.last()) {
                 Page.Home -> home()
-                Page.New -> NewTask(model, Page.New in nav.pages, if (pages.size > 1) pop else leaveNew, onComputers)
-                Page.Chat -> Chat(model, scroll, nav, wide, crease, if (pages.size > 1) pop else null, onMenu, keepAlive)
+                Page.New -> NewTask(model, Page.New in nav.pages, if (pages.size > 1) pop else leaveNew, onComputers, sideButton)
+                Page.Chat -> Chat(model, scroll, nav, wide, crease, if (pages.size > 1) pop else null, onMenu, keepAlive, sideButton)
                 Page.Settings -> SettingsScreen(model, pop, keepAlive)
                 Page.Changes -> ChangesScreen(model, pop)
                 is Page.Bench -> Workbench(model, page.tab, pop, { nav.push(Page.Changes) }) { nav.push(Page.Diff(it)) }
@@ -216,20 +221,33 @@ private fun paneWidth(wanted: Float?, screen: Int): Float = (wanted ?: (screen *
 
 /** 分隔条：看得见的线只有 1dp，可拖的范围 28dp。双击恢复默认宽度 */
 @Composable
-private fun Splitter(modifier: Modifier, onDrag: (Float) -> Unit, onReset: () -> Unit, onDone: () -> Unit) {
-    val drag by rememberUpdatedState(onDrag)
-    val done by rememberUpdatedState(onDone)
-    val reset by rememberUpdatedState(onReset)
+private fun Splitter(modifier: Modifier, width: Float, screen: Int, drag: (Float) -> Unit, save: (Float?) -> Unit, collapse: () -> Unit) {
+    val latest by rememberUpdatedState(width)
     var active by remember { mutableStateOf(false) }
     Box(modifier.width(28.dp).fillMaxHeight().semantics { contentDescription = "拖动调整左右宽度，双击恢复" }
-        .pointerInput(Unit) { detectTapGestures(onDoubleTap = { reset() }) }
-        .pointerInput(Unit) { detectHorizontalDragGestures({ active = true }, { active = false; done() }, { active = false; done() }) { change, dx -> change.consume(); drag(dx.toDp().value) } }, Alignment.Center) {
+        .pointerInput(Unit) { detectTapGestures(onDoubleTap = { save(null) }) }
+        .pointerInput(screen) {
+            var start = latest
+            var wanted = latest
+            detectHorizontalDragGestures(
+                onDragStart = { active = true; start = latest; wanted = start },
+                onDragEnd = {
+                    active = false
+                    if (wanted < 200f) { save(start); collapse() } else save(paneWidth(wanted, screen))
+                },
+                onDragCancel = { active = false; drag(start) }
+            ) { change, dx ->
+                change.consume()
+                wanted += dx.toDp().value
+                drag(paneWidth(wanted, screen))
+            }
+        }, Alignment.Center) {
         Box(Modifier.size(4.dp, 32.dp).clip(CircleShape).background(if (active) c.accent else c.line2))
     }
 }
 
 @Composable
-private fun Chat(model: AppModel, scroll: ChatScroll, nav: Nav, wide: Boolean, crease: IntRect?, onBack: (() -> Unit)?, onMenu: (SessionItem) -> Unit, keepAlive: (Boolean) -> Unit) {
+private fun Chat(model: AppModel, scroll: ChatScroll, nav: Nav, wide: Boolean, crease: IntRect?, onBack: (() -> Unit)?, onMenu: (SessionItem) -> Unit, keepAlive: (Boolean) -> Unit, sideButton: @Composable () -> Unit) {
     val focus = LocalFocusManager.current
     val where = listOfNotNull(model.projectName(model.session).ifEmpty { null }, model.connection?.computerName?.takeIf { model.connections.size > 1 }).joinToString(" · ")
     val edge = Modifier.widthIn(max = 800.dp).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
@@ -241,7 +259,7 @@ private fun Chat(model: AppModel, scroll: ChatScroll, nav: Nav, wide: Boolean, c
     val behind = remember(layer, scroll) { Backdrop(layer) { scroll.list.layoutInfo } }
     CompositionLocalProvider(LocalBackdrop provides behind.takeIf { crease == null }) { ChatFrame(crease, space, bar = {
         Column(if (crease != null) Modifier.consumeWindowInsets(status) else Modifier) {
-            TopBar(model.session?.label ?: "新任务", where, left = { if (onBack != null) BackBtn(onBack) else Spacer(Modifier.width(6.dp)) }, right = {
+            TopBar(model.session?.label ?: "新任务", where, left = { if (onBack != null) BackBtn(onBack) else sideButton() }, right = {
                 model.changes?.takeIf { it.total > 0 }?.let { ch ->
                     Row(Modifier.heightIn(min = 48.dp).clip(R.box).clickable(role = Role.Button) { nav.push(Page.Changes) }.padding(horizontal = 4.dp).clearAndSetSemantics { contentDescription = "查看改动，增加 ${ch.added} 行，删除 ${ch.removed} 行" }, verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.clip(R.ctl).border(1.dp, c.line2, R.ctl).padding(horizontal = 9.dp, vertical = 6.dp)) { if (ch.added + ch.removed > 0) Counts(ch.added, ch.removed) else Note("${ch.total} 个文件") }

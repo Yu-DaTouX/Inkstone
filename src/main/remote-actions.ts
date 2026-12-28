@@ -118,7 +118,7 @@ function subagent(body: Record<string, unknown>): { sessionId: string; runId: st
   return validSessionId(body.sessionId) && validSubagentId(body.runId) ? { sessionId: body.sessionId, runId: body.runId } : BAD_SUBAGENT
 }
 
-type SessionRead = 'session.subagents' | 'session.jobs' | 'session.workflows' | 'session.branches' | 'session.insight' | 'session.diff' | 'session.models'
+type SessionRead = 'session.subagents' | 'session.jobs' | 'session.workflows' | 'session.branches' | 'session.insight' | 'session.diff'
 
 function sessionRead<A extends SessionRead>(handler: (h: RemoteServerHandlers) => ((sessionId: string) => Promise<RemoteOperationResult>) | undefined): ActionSpec<A> {
   return {
@@ -162,12 +162,12 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
       if (!validSessionId(body.sessionId)) return BAD_SESSION
       if (body.before !== undefined && (typeof body.before !== 'string' || !body.before || body.before.length > 2000 || /[\r\n]/.test(body.before))) return pick('历史游标无效', 'Invalid history cursor')
       const limit = Number(body.limit ?? 200)
-      return { sessionId: body.sessionId, limit: Number.isFinite(limit) ? Math.min(500, Math.max(1, Math.floor(limit))) : 200, ...(typeof body.before === 'string' ? { before: body.before } : {}) }
+      return { sessionId: body.sessionId, ...(body.liveOnly === true && !body.before ? { liveOnly: true } : {}), limit: Number.isFinite(limit) ? Math.min(500, Math.max(1, Math.floor(limit))) : 200, ...(typeof body.before === 'string' ? { before: body.before } : {}) }
     },
     run: async (ctx, args) => {
       // 在读历史前固定范围，读期间刚结束的新任务不能被旧页面标为已读。
       const unread = ctx.device && !args.before ? ctx.handlers.unreadRuns?.(args.sessionId).slice(-64) : undefined
-      const result = await ctx.handlers.history(args.sessionId, args.limit ?? 200, args.before, ctx.sequence)
+      const result = await ctx.handlers.history(args.sessionId, args.limit ?? 200, args.before, ctx.sequence, args.liveOnly)
       if (unread?.length && result.ok && isRecord(result.data)) return { ok: true, data: { ...result.data, unreadRunIds: unread } }
       return result
     }
@@ -189,7 +189,10 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
   'session.branches': sessionRead((h) => h.branches),
   'session.insight': sessionRead((h) => h.insight),
   'session.diff': sessionRead((h) => h.diff),
-  'session.models': sessionRead((h) => h.models),
+  'session.models': {
+    parse: body => body.draft === true && body.sessionId === undefined ? { draft: true } : session(body),
+    run: (ctx, args) => ctx.handlers.models?.('sessionId' in args ? args.sessionId : undefined) ?? unsupported()
+  },
   'session.new': {
     idempotency: { required: false, fingerprint: (args) => `project:${args.projectId ?? ''}${args.worktree ? ':worktree' : ''}` },
     parse: (body) => {

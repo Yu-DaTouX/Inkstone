@@ -40,7 +40,7 @@ try {
     listModels: async () => [{ id: 'm', provider: 'p', name: 'M', input: ['text'] }, { id: 'h', provider: 'p', name: 'H' }, { id: 'f', provider: 'p', name: 'F', contextWindow: 128000, reasoning: true }],
     listThinkingLevels: async () => ['off'],
     live: null,
-    getMessages: async (opts = {}) => (opts.includeStreaming && agent.live ? [agent.live] : [])
+    getStreamingMessage: () => agent.live
   }
   const unsaved = {
     id: 'r1',
@@ -78,7 +78,7 @@ try {
     win: () => null,
     remoteAccess: () => null,
     runners: () => registry,
-    ac: () => null,
+    ac: () => agent,
     readHistoryWithArtifacts: async () => null,
     validateCwd: async (cwd) => ({ ok: true, cwd: String(cwd) }),
     rememberRunnerSession: async () => undefined,
@@ -136,6 +136,14 @@ try {
     assert.deepEqual(settings.sessionSpeeds, { other: 'ultrafast', ...(mode ? { 'pending-2': mode } : {}) })
     assert.equal((await host.remoteModels('pending-2')).data.speed.value, value)
   }
+  const list = agent.listModels
+  agent.listModels = async () => [model, ...(await list())]
+  const draft = await host.remoteModels()
+  assert.equal(draft.data.current, null, '新任务不能借用正在运行的会话模型')
+  assert.equal(draft.data.models[0].draftSpeed.ultrafastSupported, true)
+  assert.equal(draft.data.models[1].draftSpeed, undefined)
+  assert.equal(draft.data.thinking, null)
+  agent.listModels = list
   const updateSpeed = agent.setProviderConfig
   agent.setProviderConfig = async () => ({ ok: false, error: 'RPC rejected' })
   assert.equal((await speed('fast')).status, 409)
@@ -155,6 +163,15 @@ try {
   const streaming = await host.remoteHistory('pending-2', 10, undefined, () => 41)
   assert.equal(streaming.data.messageSeq, 41, '尾页附带实时消息序号')
   assert.deepEqual(streaming.data.messages.map((m) => [m.id, m.text]), [['s7', '正在生成的半段回复']], '运行中的回复追加在历史末尾，手机端能实时看到')
+  agent.live.toolCalls = [{ id: 'private' }]
+  const partial = await host.remoteHistory('pending-2', 8, undefined, () => 42, true)
+  assert.equal(partial.data.liveOnly, true)
+  assert.equal(partial.data.messageSeq, 42)
+  assert.equal(partial.data.messages[0].text, agent.live.text)
+  assert.equal(partial.data.messages[0].toolCalls, undefined)
+  agent.getState = () => ({ ...originalState(), sessionId: 'different' })
+  assert.equal((await host.remoteHistory('pending-2', 8, undefined, () => 43, true)).data.messages.length, 0)
+  agent.getState = originalState
   const older = await host.remoteHistory('pending-2', 10, 's7', () => 42)
   assert.equal(older.data?.messageSeq, undefined, '旧页不能推进实时游标')
   assert.equal(older.data?.messages?.some((m) => m.id === 's7') ?? false, false, '往前翻页不带运行中的回复')

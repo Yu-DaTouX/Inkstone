@@ -118,7 +118,7 @@ fun Composer(model: AppModel, fresh: Boolean = false, asked: Boolean = false, to
     val answer = model.answerTarget
     val running = model.running && !fresh
     var mode by remember { mutableStateOf("steer") }
-    var picker by remember { mutableStateOf(false) }
+    var picker by remember(key) { mutableStateOf(false) }
     var converting by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
@@ -207,15 +207,19 @@ fun Composer(model: AppModel, fresh: Boolean = false, asked: Boolean = false, to
                             .onInterceptKeyBeforeSoftKeyboard(hard::note).onPreviewKeyEvent { e -> (hard.isEnter(e) && hard.fresh).also { if (it && e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) send() } }, T.body, singleLine = false, hintLines = if (open) 3 else 1
                     )
                 }
+                if (!open && answer == null) model.models.speed?.let { speed ->
+                    Chip(speedLabel(speed.value), !model.changing && !draft.sending) { picker = true }
+                }
                 if (!open && (running || hint != null)) go()
             }
             if (open) Row(Modifier.padding(start = 4.dp, end = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 add()
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                    if (!fresh && running && draft.text.isNotEmpty() && answer == null) Segmented(listOf("steer" to "插话", "followUp" to "排队"), mode, Modifier.width(140.dp), low = true) { mode = it }
+                    else if (fresh || (answer == null && model.sessionId != null)) {
+                        Chip(modelLine(model), model.models.models.isNotEmpty() && !model.changing && !draft.sending) { picker = true }
+                    }
                     if (fresh) tools()
-                    else if (answer != null) Unit
-                    else if (running && draft.text.isNotEmpty()) Segmented(listOf("steer" to "插话", "followUp" to "排队"), mode, Modifier.width(140.dp), low = true) { mode = it }
-                    else if (model.sessionId != null) Chip(modelLine(model), model.models.models.isNotEmpty() && !model.changing) { picker = true }
                 }
                 go()
             }
@@ -226,11 +230,11 @@ fun Composer(model: AppModel, fresh: Boolean = false, asked: Boolean = false, to
 
 private fun levelName(level: String) = when (level) { "" -> "思考"; "off" -> "不思考"; "xhigh" -> "XHigh"; else -> level.replaceFirstChar(Char::uppercase) }
 
-/** 例如「Claude Opus · High」 */
+internal fun speedLabel(value: String) = when (value) { "ultrafast" -> "极速"; "fast" -> "快速"; else -> "标准" }
 fun modelLine(model: AppModel): String {
     val info = model.models
     val current = info.current ?: model.sessionState?.model
-    return listOfNotNull(current?.label ?: "模型", info.thinking?.takeIf { it.levels.size > 1 && it.level.isNotEmpty() }?.let { levelName(it.level) }).joinToString(" · ")
+    return listOfNotNull(current?.label ?: "模型", info.speed?.let { speedLabel(it.value) }, info.thinking?.takeIf { it.levels.size > 1 && it.level.isNotEmpty() }?.let { levelName(it.level) }).joinToString(" · ")
 }
 
 @Composable
@@ -279,7 +283,7 @@ fun ModelSheet(model: AppModel, onClose: () -> Unit) {
             }
             if (speed != null) item(key = "speed") {
                 Note("速度", Modifier.padding(start = 14.dp, top = 16.dp, bottom = 8.dp))
-                Options(listOfNotNull("standard" to "标准", "fast" to "快速", ("ultrafast" to "极速").takeIf { speed.ultrafastSupported }), speed.value, !model.changing) { value -> model.change { cl, sid -> cl.setSpeed(sid, current!!, value) } }
+                Options(listOfNotNull("standard" to "标准", "fast" to "快速", ("ultrafast" to "极速").takeIf { speed.ultrafastSupported }), speed.value, !model.changing) { value -> model.chooseSpeed(current!!, value) }
             }
             item(key = "search") {
                 Note("模型", Modifier.padding(start = 14.dp, top = 18.dp, bottom = 8.dp))
@@ -291,8 +295,8 @@ fun ModelSheet(model: AppModel, onClose: () -> Unit) {
             groups.forEach { (name, list) ->
                 if (list.isNotEmpty()) item(key = "g:$name") { Note(name, Modifier.padding(start = 14.dp, top = 14.dp, bottom = 2.dp)) }
                 items(list, key = { it.key }) { m ->
-                    Row2(m.label, listOfNotNull(m.provider.takeIf { name == "收藏" }, m.contextWindow?.let { "${count(it)} 上下文" }).joinToString(" · "), trailing = { if (m.key == current?.key) Ic(Icons.Check, 18.dp, c.accentText) }) {
-                        onClose(); if (m.key != current?.key) model.change { cl, sid -> cl.setModel(sid, m) }
+                    Row2(m.label, listOfNotNull(m.provider.takeIf { name == "收藏" }, m.contextWindow?.let { "${count(it)} 上下文" }).joinToString(" · "), enabled = !model.changing, trailing = { if (m.key == current?.key) Ic(Icons.Check, 18.dp, c.accentText) }) {
+                        onClose(); if (m.key != current?.key) model.chooseModel(m)
                     }
                 }
             }

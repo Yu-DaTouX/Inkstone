@@ -103,8 +103,11 @@ class RemoteClient(val connection: Connection) {
         call(action, buildJsonObject(args), newKey(), timeoutMs)
 
     suspend fun snapshot(): Snapshot = read("status")
-    suspend fun history(sid: String, limit: Int, before: String? = null): HistoryPage =
-        read("session.history") { put("sessionId", sid); put("limit", limit); if (before != null) put("before", before) }
+    suspend fun history(sid: String, limit: Int, before: String? = null, liveOnly: Boolean = false): HistoryPage =
+        read("session.history") {
+            put("sessionId", sid); put("limit", limit)
+            if (before != null) put("before", before) else if (liveOnly) put("liveOnly", true)
+        }
     suspend fun markSeen(sid: String, runs: List<String>) {
         call("session.seen", buildJsonObject {
             put("sessionId", sid)
@@ -113,7 +116,9 @@ class RemoteClient(val connection: Connection) {
     }
 
     suspend fun questions(): Questions = read("questions")
-    suspend fun models(sid: String): ModelsInfo = read("session.models") { put("sessionId", sid) }
+    suspend fun models(sid: String?): ModelsInfo = read("session.models") {
+        if (sid == null) put("draft", true) else put("sessionId", sid)
+    }
     suspend fun insight(sid: String): Insight = read("session.insight") { put("sessionId", sid) }
     suspend fun diff(sid: String): SessionDiff = read("session.diff") { put("sessionId", sid) }
     suspend fun subagents(sid: String): Subagents = read("session.subagents") { put("sessionId", sid) }

@@ -59,10 +59,10 @@ export interface RemoteServerHandlers {
   desktop?(deviceId: string, request: RemoteDesktopCall): Promise<RemoteOperationResult>
   stopDesktop?(deviceId?: string): void
   snapshot(): Promise<unknown>
-  history(sessionId: string, limit: number, before?: string, sequence?: () => number): Promise<RemoteOperationResult>
+  history(sessionId: string, limit: number, before?: string, sequence?: () => number, liveOnly?: boolean): Promise<RemoteOperationResult>
   unreadRuns?(sessionId: string): string[]
   markRunSeen?(id: string): void
-  models?(sessionId: string): Promise<RemoteOperationResult>
+  models?(sessionId?: string): Promise<RemoteOperationResult>
   subagents?(sessionId: string): Promise<RemoteOperationResult>
   insight?(sessionId: string): Promise<RemoteOperationResult>
   diff?(sessionId: string): Promise<RemoteOperationResult>
@@ -196,6 +196,7 @@ const CORS_HEADERS = {
 const REMOTE_CHANNELS = new Set([
   'msg-add',
   'msg-update',
+  'fast-mode',
   'tool',
   'state',
   'stats',
