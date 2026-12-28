@@ -16,7 +16,9 @@ import { curatedMcpMarketItems, filterRegistryCandidates } from '../../shared/ma
 import {
   canonicalPiPackageName,
   canonicalSkillName,
-  compatRank,
+  rankPiPackages,
+  installedNpmCompat,
+  isTerminalOnly,
   dedupeMarketItems,
   mcpMatchesSpec,
   recognizeMarketInput,
@@ -612,7 +614,8 @@ export async function searchMarket(
           url: pkg.homepage ?? pkg.npmUrl,
           npmUrl: pkg.npmUrl,
           tags: pkg.keywords ?? ['pi-package'],
-          compat: assessPiPackageMeta({ name: pkg.name, description: pkg.description, keywords: pkg.keywords }),
+          compat: installedNpmCompat(overview.installedItems, pkg.source, pkg.version) ??
+            assessPiPackageMeta({ name: pkg.name, description: pkg.description, keywords: pkg.keywords }),
           installed: isPiInstalled(pkg.source),
           actionTarget: { type: 'pi-package', source: pkg.source }
         }))
@@ -735,7 +738,7 @@ export async function searchMarket(
 
   // 跨来源规范化去重 & 排序（官方 > 精选 > 社区；pi 包按兼容度从高到低排；按需隐藏 tui-only）
   const deduped = dedupeMarketItems(items).filter((item) => {
-    if (request.hideTuiOnly && item.kind === 'pi-package' && item.compat?.level === 'tui-only') return false
+    if (request.hideTuiOnly && isTerminalOnly(item)) return false
     if (!wantKind(item.kind)) return false
     return true
   })
@@ -743,7 +746,6 @@ export async function searchMarket(
   const trustRank = { official: 0, curated: 1, community: 2 } as const
   deduped.sort((a, b) =>
     trustRank[a.trust] - trustRank[b.trust] ||
-    compatRank(a.compat?.level) - compatRank(b.compat?.level) ||
     a.name.localeCompare(b.name)
   )
 
@@ -751,7 +753,7 @@ export async function searchMarket(
     ok: true,
     query: rawQuery,
     detectedInput: detected,
-    items: deduped,
+    items: rankPiPackages(deduped),
     sources,
     totalNpm
   }

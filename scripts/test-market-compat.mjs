@@ -47,16 +47,21 @@ await runSuite(import.meta.url, async (ok) => {
 
   // 1. 元数据预判
   const themeOnly = compat.assessPiPackageMeta({ name: 'pi-catppuccin-theme', description: 'Catppuccin color scheme for pi', keywords: ['pi-package', 'theme'] })
-  ok(themeOnly.level === 'tui-only' && themeOnly.estimated, '纯终端主题包预判为 tui-only')
+  ok(themeOnly.level === 'unknown' && market.isTerminalOnly({ kind: 'pi-package', compat: themeOnly }), '疑似终端主题保留过滤提示，但不靠描述断言不兼容')
 
   const mixed = compat.assessPiPackageMeta({ name: 'pi-tokyo-tools', description: 'Browser tools and themes for pi', keywords: ['pi-package', 'tools', 'theme'] })
-  ok(mixed.level === 'adapted', '同时含工具与主题的包预判为 adapted')
+  ok(mixed.level === 'unknown' && mixed.issues.length > 0, '描述提及主题时保留风险提示')
 
   const wrongOs = compat.assessPiPackageMeta({ name: 'pi-macos-helper', description: 'macOS tools', os: ['darwin'] }, 'win32')
-  ok(wrongOs.level === 'partial', '平台不匹配的包预判为 partial')
+  ok(wrongOs.level === 'unsupported', '平台明确不匹配则不兼容')
 
   const standard = compat.assessPiPackageMeta({ name: 'pi-browser-mcp', description: 'Browser automation tools and skills', keywords: ['pi-package'] })
-  ok(standard.level === 'full', '标准工具与技能包预判为 full')
+  ok(standard.level === 'unknown', '仅有元数据的工具包待验证')
+  const pkg = (level, id = level) => ({ id, kind: 'pi-package', compat: { ...standard, level } })
+  const ordered = market.rankPiPackages([pkg('unknown'), { id: 'mcp', kind: 'mcp' }, pkg('unsupported'), pkg('adapted'), pkg('likely'), pkg('verified'), pkg('unknown', 'next')])
+  ok(ordered.map(i => i.id).join() === 'verified,mcp,likely,adapted,unknown,next,unsupported', '跨页已验证优先，同级稳定且不移动其他类型')
+  const empty = compat.analyzePiPackageCompat({ source: 'npm:empty', manifest: {}, files: [] })
+  ok(empty.level === 'unknown', '没有可识别能力不能判为预计兼容')
 
   // 2. 源码深度分析 + 推荐过滤方案
   const fullReport = compat.analyzePiPackageCompat({
@@ -65,7 +70,12 @@ await runSuite(import.meta.url, async (ok) => {
     files: [{ path: 'extensions/index.ts', content: 'export default (pi) => { pi.registerTool({ name: "hello" }); ctx.ui.select("pick", ["a"]) }' }],
     platform: 'win32'
   })
-  ok(fullReport.level === 'full' && !fullReport.estimated && fullReport.supportedCapabilities.includes('tool') && fullReport.supportedCapabilities.includes('skill'), '纯工具+技能+RPC UI 包深度分析为 full')
+  ok(fullReport.level === 'likely' && !fullReport.estimated && fullReport.supportedCapabilities.includes('tool') && fullReport.supportedCapabilities.includes('skill'), '纯工具+技能+RPC UI 包静态检查只能判为预计兼容')
+
+  const installed = [{ installed: true, origin: 'npm-pi', installedVersion: '1.0.0', actionTarget: { type: 'pi-package', source: 'npm:pi-clean-tools@1.0.0' }, compat: fullReport }]
+  ok(market.installedNpmCompat(installed, 'npm:pi-clean-tools', '1.0.0') === fullReport &&
+    !market.installedNpmCompat(installed, 'npm:pi-clean-tools', '2.0.0') &&
+    !market.installedNpmCompat(installed, 'npm:another', '1.0.0'), '仅同名同版本的 npm 包复用本地检查')
 
   const tuiOnlyCode = compat.analyzePiPackageCompat({
     source: 'npm:pi-tui-overlay',
@@ -135,7 +145,7 @@ await runSuite(import.meta.url, async (ok) => {
       { id: 'bad-http', kind: 'mcp', name: 'Bad', desc: 'http blocked', mcp: { name: 'bad', url: 'http://insecure.example.com' } }
     ]
   }, { id: 'team', label: 'Team', url: 'https://catalog.example.com/index.json', enabled: true })
-  ok(customItems.length === 2 && customItems[0].kind === 'mcp' && customItems[1].kind === 'pi-package' && customItems[1].compat?.level === 'full', '自定义目录正确解析安全条目并拒绝非 HTTPS 远程 MCP')
+  ok(customItems.length === 2 && customItems[0].kind === 'mcp' && customItems[1].kind === 'pi-package' && customItems[1].compat?.level === 'unknown', '自定义目录正确解析安全条目并拒绝非 HTTPS 远程 MCP')
 
   const normalizedConfig = market.normalizeMarketSourcesConfig({
     enableOfficial: true,

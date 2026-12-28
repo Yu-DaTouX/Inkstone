@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
+import { isTerminalOnly, rankPiPackages } from '../../../../shared/market'
 import type {
   MarketItem,
   MarketKind,
@@ -123,7 +124,7 @@ export function MarketPage(): ReactElement {
   const discoverItems = useMemo(() => {
     const base = searchRes ? [...searchRes.items, ...extraItems] : (overview?.items ?? [])
     const seen = new Set<string>()
-    return base.filter((item) => {
+    return rankPiPackages(base.filter((item) => {
       if (seen.has(item.id)) return false
       seen.add(item.id)
       if (kindFilter === 'bundle') {
@@ -131,13 +132,13 @@ export function MarketPage(): ReactElement {
       } else if (kindFilter !== 'all' && item.kind !== kindFilter) {
         return false
       }
-      if (hideTuiOnly && item.kind === 'pi-package' && item.compat?.level === 'tui-only') return false
+      if (hideTuiOnly && isTerminalOnly(item)) return false
       return true
-    })
+    }))
   }, [searchRes, extraItems, overview, kindFilter, hideTuiOnly])
 
   const installedItems = useMemo(() => {
-    const list = overview?.installedItems ?? []
+    const list = rankPiPackages(overview?.installedItems ?? [])
     if (kindFilter === 'all') return list
     if (kindFilter === 'bundle') return list.filter((item) => item.kind === 'bundle' || item.kind === 'export')
     return list.filter((item) => item.kind === kindFilter)

@@ -1,4 +1,4 @@
-export type PiCompatLevel = 'full' | 'adapted' | 'partial' | 'tui-only'
+export type PiCompatLevel = 'verified' | 'likely' | 'unknown' | 'adapted' | 'unsupported' | 'tui-only'
 
 export type PiCompatIssueKind =
   | 'tui-theme-only'
@@ -104,7 +104,7 @@ export function assessPiPackageMeta(meta: PiPackageMetaInput, platform: string |
         detailEn: `Package declares OS ${meta.os.join(', ')}, which does not match ${platform}`
       })
       return {
-        level: 'partial',
+        level: 'unsupported',
         estimated: true,
         summary: '平台声明与当前系统不匹配，可能无法运行',
         summaryEn: 'Declared OS does not match the current platform',
@@ -125,55 +125,20 @@ export function assessPiPackageMeta(meta: PiPackageMetaInput, platform: string |
       detail: '疑似终端 TUI 配色主题包；砚使用独立的桌面主题系统，安装后不会生效',
       detailEn: 'Appears to be a terminal TUI theme package; Inkstone uses its own desktop theme system'
     })
-    return {
-      level: 'tui-only',
-      estimated: true,
-      summary: '仅适用于命令行终端 TUI，对砚桌面端无效',
-      summaryEn: 'Terminal TUI only; has no effect in Inkstone desktop',
-      supportedCapabilities: [],
-      issues
-    }
-  }
-
-  if (looksTuiOnly && !hasFunctionalSignal) {
+  } else if (looksTheme || looksTuiOnly) {
     issues.push({
-      kind: 'tui-custom-ui',
+      kind: looksTheme ? 'tui-themes-bundled' : 'tui-custom-ui',
       severity: 'warn',
-      detail: '描述偏重终端 TUI 界面定制，安装前将按源码检测实际兼容能力',
-      detailEn: 'Description focuses on terminal TUI customization; source will be inspected before enabling'
+      detail: '包描述提及终端主题或交互，需核实桌面端支持情况',
+      detailEn: 'Metadata suggests terminal themes or interactions; check desktop support'
     })
-    return {
-      level: 'adapted',
-      estimated: true,
-      summary: '含终端 TUI 定制特性，砚会按兼容度自动降级或过滤',
-      summaryEn: 'Contains terminal TUI features; Inkstone adapts or filters incompatible parts',
-      supportedCapabilities: [],
-      issues
-    }
-  }
-
-  if (looksTheme && hasFunctionalSignal) {
-    issues.push({
-      kind: 'tui-themes-bundled',
-      severity: 'info',
-      detail: '同时包含功能与终端主题；安装后可自动屏蔽无效的终端主题部分',
-      detailEn: 'Bundles both features and terminal themes; terminal themes can be filtered out automatically'
-    })
-    return {
-      level: 'adapted',
-      estimated: true,
-      summary: '核心功能可用，附带的终端主题将自动忽略',
-      summaryEn: 'Core features work; bundled terminal themes are skipped',
-      supportedCapabilities: [],
-      issues
-    }
   }
 
   return {
-    level: 'full',
+    level: 'unknown',
     estimated: true,
-    summary: '预计与砚完整兼容（支持工具、技能、命令、钩子与标准交互）',
-    summaryEn: 'Expected full compatibility with Inkstone (tools, skills, commands, hooks, RPC UI)',
+    summary: '仅查看了包信息，尚未检查源码或验证运行效果',
+    summaryEn: 'Metadata only; source and runtime behavior have not been checked',
     supportedCapabilities: [],
     issues
   }
@@ -210,7 +175,7 @@ export function analyzePiPackageCompat(input: PiPackageAnalyzeInput): PiCompatRe
       detailEn: 'Missing package.json; cannot inspect declared resources'
     })
     return {
-      level: 'partial',
+      level: 'unknown',
       estimated: false,
       summary: '缺少 package.json 清单，需人工核对',
       summaryEn: 'Missing package.json manifest; manual check needed',
@@ -386,7 +351,7 @@ export function analyzePiPackageCompat(input: PiPackageAnalyzeInput): PiCompatRe
   const platformBlocked = issues.some((item) => item.kind === 'platform-unsupported')
   if (platformBlocked) {
     return {
-      level: 'partial',
+      level: 'unsupported',
       estimated: false,
       summary: '当前操作系统不满足包的平台声明',
       summaryEn: 'Current OS does not satisfy package platform requirements',
@@ -425,11 +390,11 @@ export function analyzePiPackageCompat(input: PiPackageAnalyzeInput): PiCompatRe
       level: 'adapted',
       estimated: false,
       summary: recommendedFilter
-        ? '核心能力可用，已生成适配过滤方案（自动屏蔽不兼容的终端主题/TUI 扩展）'
-        : '核心能力可用，部分终端 TUI 装饰会自动降级',
+        ? '发现不兼容的终端功能，已生成过滤建议；其余功能尚未实测'
+        : '部分终端功能在桌面端受限，其余功能尚未实测',
       summaryEn: recommendedFilter
-        ? 'Core capabilities work; adaptive filter ready to skip incompatible TUI themes/extensions'
-        : 'Core capabilities work; terminal-only TUI decorations degrade gracefully',
+        ? 'A filter is available for incompatible terminal features; other features are untested'
+        : 'Some terminal features are limited; other features are untested',
       supportedCapabilities: [...supported],
       issues,
       resources,
@@ -437,11 +402,13 @@ export function analyzePiPackageCompat(input: PiPackageAnalyzeInput): PiCompatRe
     }
   }
 
+  const likely = supported.size > 0 && issues.length === 0 &&
+    (resources.extensions.length === 0 || hasFunctionalCode)
   return {
-    level: 'full',
+    level: likely ? 'likely' : 'unknown',
     estimated: false,
-    summary: '与砚完全兼容，所有声明的资源和扩展均可直接运行',
-    summaryEn: 'Fully compatible with Inkstone; all declared resources and extensions run natively',
+    summary: likely ? '静态检查未发现明显冲突，尚未验证实际运行效果' : '现有检查结果不足以判断兼容性，需进一步验证',
+    summaryEn: likely ? 'No obvious conflicts found by static checks; runtime behavior is unverified' : 'Insufficient evidence to assess compatibility',
     supportedCapabilities: [...supported],
     issues,
     resources

@@ -323,12 +323,36 @@ export function recognizeMarketInput(raw: string): RecognizedMarketInput {
 
 export function compatRank(level: PiCompatLevel | undefined): number {
   switch (level) {
-    case 'full': return 0
-    case 'adapted': return 1
-    case 'partial': return 2
-    case 'tui-only': return 3
-    default: return 0
+    case 'verified': return 0
+    case 'likely': return 1
+    case 'adapted': return 2
+    case 'unsupported':
+    case 'tui-only': return 4
+    default: return 3
   }
+}
+
+export function isTerminalOnly(item: MarketItem): boolean {
+  return item.kind === 'pi-package' && (item.compat?.level === 'tui-only' ||
+    !!item.compat?.issues.some(issue => issue.kind === 'tui-theme-only'))
+}
+
+// 只重排 pi 包所在的位置，保留混合列表中其他类型的顺序。
+export function rankPiPackages(items: readonly MarketItem[]): MarketItem[] {
+  const packages = items.filter(item => item.kind === 'pi-package')
+    .sort((a, b) => compatRank(a.compat?.level) - compatRank(b.compat?.level))
+  let index = 0
+  return items.map(item => item.kind === 'pi-package' ? packages[index++]! : item)
+}
+
+export function installedNpmCompat(items: readonly MarketItem[], source: string, version: string): PiCompatReport | undefined {
+  if (!version || !source.startsWith('npm:')) return undefined
+  const name = canonicalPiPackageName(source)
+  return items.find(item =>
+    item.installed && item.actionTarget.type === 'pi-package' && item.origin === 'npm-pi' &&
+    item.installedVersion === version && canonicalPiPackageName(item.actionTarget.source) === name &&
+    item.compat && !item.compat.estimated
+  )?.compat
 }
 
 export function canonicalPiPackageName(source: string): string {
@@ -423,7 +447,6 @@ export function dedupeMarketItems(items: readonly MarketItem[]): MarketItem[] {
       enabled: winner.enabled ?? loser.enabled,
       installedVersion: winner.installedVersion ?? loser.installedVersion,
       installedSource: winner.installedSource ?? loser.installedSource,
-      compat: winner.compat && !winner.compat.estimated ? winner.compat : (loser.compat && !loser.compat.estimated ? loser.compat : (winner.compat ?? loser.compat)),
       ...(mergedInstances.length ? { matchedInstances: mergedInstances } : {})
     })
   }

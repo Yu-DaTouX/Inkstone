@@ -620,8 +620,10 @@ export function MarketDetailDrawer({
               <div className="market-connector-card" data-testid="market-pi-compat-box">
                 <div className="market-connector-top">
                   <span className="market-badge" data-tone={compatBadgeTone(compat.level)}>
-                    <ShieldCheck className="size-3" /> {txt.compatLabel(compat.level)}
-                    {compat.estimated ? (lang === 'en-US' ? ' (est.)' : '（预判）') : (lang === 'en-US' ? ' (verified)' : '（源码已检）')}
+                    {compat.level === 'verified' && <ShieldCheck className="size-3" />} {txt.compatLabel(compat.level)}
+                    {compat.level !== 'verified' && (compat.estimated
+                      ? (lang === 'en-US' ? ' (metadata)' : '（包信息）')
+                      : (lang === 'en-US' ? ' (static check)' : '（静态检查）'))}
                   </span>
                   {item.installed ? (
                     <Button variant="ghost" size="xs" loading={busy === 'inspect'} disabled={!!busy} onClick={() => void inspectPi()}>

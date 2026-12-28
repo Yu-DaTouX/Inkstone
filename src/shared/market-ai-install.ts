@@ -17,17 +17,19 @@ function compatGuidance(level: PiCompatLevel, item: MarketItem, en: boolean): st
   const filter = item.compat?.recommendedFilter
   if (en) {
     switch (level) {
-      case 'full':
-        return ['Compatibility check: expected full compatibility with Inkstone (tools/skills/commands/RPC UI).']
+      case 'verified':
+      case 'likely':
+      case 'unknown':
+        return [item.compat!.summaryEn, ...issues]
       case 'adapted':
         return [
-          'Compatibility check: ADAPTABLE — core tools/skills work, while terminal-only TUI parts should be degraded or filtered.',
+          'Compatibility check: PARTIAL — check core tools/skills; terminal-only TUI parts should be degraded or filtered.',
           ...(issues.length ? [`Detected notes: ${issues.join('; ')}`] : []),
           ...(filter ? [`After installation, apply the selective pi package filter in settings.json: ${JSON.stringify(filter)}`] : ['After installation, inspect package.json and filter out incompatible pi.themes or TUI-only extensions if present.'])
         ]
-      case 'partial':
+      case 'unsupported':
         return [
-          'Compatibility check: NEEDS SETUP — check OS/platform or local CLI prerequisites before enabling.',
+          'Compatibility check: OS not supported; do not enable on this platform.',
           ...(issues.length ? [`Detected notes: ${issues.join('; ')}`] : [])
         ]
       case 'tui-only':
@@ -39,19 +41,21 @@ function compatGuidance(level: PiCompatLevel, item: MarketItem, en: boolean): st
     }
   }
   switch (level) {
-    case 'full':
-      return ['兼容度评估：预计与砚完全兼容（工具 / 技能 / 命令 / 标准 RPC 交互均可运行）。']
+    case 'verified':
+    case 'likely':
+    case 'unknown':
+      return [item.compat!.summary, ...issues]
     case 'adapted':
       return [
-        '兼容度评估：可适配运行——核心工具与技能可用，但包含部分终端 TUI 特性需要降级或过滤。',
+        '兼容度评估：部分兼容——请验证核心工具与技能，部分终端 TUI 特性需要降级或过滤。',
         ...(issues.length ? [`检测到的问题：${issues.join('；')}`] : []),
         ...(filter
           ? [`安装后请按以下 pi 原生包过滤配置适配 settings.json：${JSON.stringify(filter)}`]
           : ['安装后请检查 package.json 与扩展源码，屏蔽对桌面端无效的 pi.themes 或纯 TUI 扩展文件。'])
       ]
-    case 'partial':
+    case 'unsupported':
       return [
-        '兼容度评估：需前置条件——请先核查操作系统兼容性和本机依赖环境，再决定是否启用。',
+        '兼容度评估：当前操作系统不受支持，请勿启用。',
         ...(issues.length ? [`检测到的问题：${issues.join('；')}`] : [])
       ]
     case 'tui-only':

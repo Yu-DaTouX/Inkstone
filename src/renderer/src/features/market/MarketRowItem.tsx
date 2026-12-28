@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactElement } from 'react'
 import type { MarketItem } from '../../../../shared/market'
 import { Check, CheckCircle2, Plus, Sparkles, Users } from '../../ui/icons'
+import { isTerminalOnly } from '../../../../shared/market'
 import { compatBadgeTone, marketText } from './market-text'
 import { launchAiInstall } from './ai-install'
 import { MarketItemIcon } from './MarketItemIcon'
@@ -22,7 +23,7 @@ export function MarketRowItem({
   onSelect: () => void
 }): ReactElement {
   const txt = marketText(lang)
-  const isTuiOnly = item.kind === 'pi-package' && item.compat?.level === 'tui-only'
+  const isTuiOnly = isTerminalOnly(item)
   const isVerified = item.trust === 'official' || item.trust === 'curated'
   const multiAccount = item.actionTarget.type === 'mcp' && item.actionTarget.spec.supportsMultiAccount === true
   const instanceCount = item.matchedInstances?.length ?? 0

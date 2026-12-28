@@ -1,12 +1,14 @@
 import type { MarketKind, MarketOrigin, MarketTrust } from '../../../../shared/market'
 import type { PiCompatLevel } from '../../../../shared/pi-package-compat'
 
-export function compatBadgeTone(level: PiCompatLevel): 'ok' | 'accent' | 'warn' | 'muted' {
+export function compatBadgeTone(level: PiCompatLevel): 'ok' | 'accent' | 'warn' | 'muted' | 'error' {
   switch (level) {
-    case 'full': return 'ok'
-    case 'adapted': return 'accent'
-    case 'partial': return 'warn'
-    case 'tui-only': return 'muted'
+    case 'verified': return 'ok'
+    case 'likely': return 'accent'
+    case 'adapted': return 'warn'
+    case 'unknown': return 'muted'
+    case 'unsupported':
+    case 'tui-only': return 'error'
   }
 }
 
@@ -83,10 +85,12 @@ export function marketText(lang: string) {
     },
     compatLabel: (level: PiCompatLevel): string => {
       switch (level) {
-        case 'full': return en ? 'Full Compat' : '完全兼容'
-        case 'adapted': return en ? 'Adaptable' : '可适配'
-        case 'partial': return en ? 'Needs Setup' : '需前置条件'
-        case 'tui-only': return en ? 'TUI Only' : '仅终端 TUI'
+        case 'verified': return en ? 'Verified compatible' : '已验证兼容'
+        case 'likely': return en ? 'Likely compatible' : '预计兼容'
+        case 'adapted': return en ? 'Partially compatible' : '部分兼容'
+        case 'unknown': return en ? 'Unverified' : '待验证'
+        case 'unsupported':
+        case 'tui-only': return en ? 'Incompatible' : '不兼容'
       }
     },
     providedBy: (publisher: string) => (en ? `Provided by ${publisher}` : `由 ${publisher} 提供`),
