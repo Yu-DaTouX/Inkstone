@@ -13,44 +13,45 @@ import type {
 import { readInstructionLayer, saveInstructionLayer } from './instructions'
 import { saveProjectPiSettings } from './project-settings'
 
-const BUILTIN_PROFILES: readonly PiAgentProfile[] = [
+// 每次读取时生成：写成常量会把文案固定在启动时的界面语言
+const builtinProfiles = (): PiAgentProfile[] => [
   {
     id: 'builtin:deep-dev',
-    name: '深度研发',
-    description: '高推理强度 + 严格源码验证与单测优先，适合架构重构与复杂排错。',
+    name: pick('深度研发', 'Deep development'),
+    description: pick('高推理强度 + 严格源码验证与单测优先，适合架构重构与复杂排错。', 'High reasoning effort with strict source checks and tests first; for refactoring and hard bugs.'),
     builtin: true,
     defaultThinkingLevel: 'high',
     appendSystem: [
-      '## 研发模式约定',
-      '- 修改代码前先阅读完整相关实现与既有测试，避免凭猜测改动。',
-      '- 改动后运行对应单测与类型检查，并明确汇报命令与结果。',
-      '- 回答精炼，优先给出可执行的结论与文件定位。'
+      pick('## 研发模式约定', '## Development rules'),
+      pick('- 修改代码前先阅读完整相关实现与既有测试，避免凭猜测改动。', '- Read the full implementation and existing tests before changing code; do not guess.'),
+      pick('- 改动后运行对应单测与类型检查，并明确汇报命令与结果。', '- Run the matching tests and type checks after each change, and report the commands and results.'),
+      pick('- 回答精炼，优先给出可执行的结论与文件定位。', '- Keep answers concise; lead with actionable conclusions and file locations.')
     ].join('\n')
   },
   {
     id: 'builtin:writing',
-    name: '文档与写作',
-    description: '结构清晰、克制精准的中文技术与产品表达，避免 AI 套话。',
+    name: pick('文档与写作', 'Docs and writing'),
+    description: pick('结构清晰、克制精准的中文技术与产品表达，避免 AI 套话。', 'Clear, precise technical and product writing without filler.'),
     builtin: true,
     defaultThinkingLevel: 'medium',
     appendSystem: [
-      '## 写作模式约定',
-      '- 结论先行，逻辑分层清晰，段落简短易扫读。',
-      '- 不堆砌空洞形容词和模板化过渡语，尽量使用具体事实与数据支撑。',
-      '- 保留专有名词、代码与命令原样。'
+      pick('## 写作模式约定', '## Writing rules'),
+      pick('- 结论先行，逻辑分层清晰，段落简短易扫读。', '- Lead with the conclusion; keep the structure clear and paragraphs short.'),
+      pick('- 不堆砌空洞形容词和模板化过渡语，尽量使用具体事实与数据支撑。', '- Avoid empty adjectives and stock transitions; support claims with concrete facts and data.'),
+      pick('- 保留专有名词、代码与命令原样。', '- Keep proper nouns, code and commands unchanged.')
     ].join('\n')
   },
   {
     id: 'builtin:research',
-    name: '深度调研',
-    description: '多源交叉核对、附带可追溯来源与利弊对比表，适合方案选型。',
+    name: pick('深度调研', 'Deep research'),
+    description: pick('多源交叉核对、附带可追溯来源与利弊对比表，适合方案选型。', 'Cross-checks sources, with citations and trade-off tables; for choosing between options.'),
     builtin: true,
     defaultThinkingLevel: 'high',
     appendSystem: [
-      '## 调研模式约定',
-      '- 结论必须区分「已验证事实」与「推断/建议」，给出明确来源依据。',
-      '- 多方案对比优先用结构化表格呈现核心差异、成本与风险边界。',
-      '- 发现信息缺失或矛盾时主动指出，不强行补全。'
+      pick('## 调研模式约定', '## Research rules'),
+      pick('- 结论必须区分「已验证事实」与「推断/建议」，给出明确来源依据。', '- Separate verified facts from inferences and suggestions, and cite sources.'),
+      pick('- 多方案对比优先用结构化表格呈现核心差异、成本与风险边界。', '- Compare options in a table covering key differences, cost and risk.'),
+      pick('- 发现信息缺失或矛盾时主动指出，不强行补全。', '- Point out missing or conflicting information instead of filling gaps.')
     ].join('\n')
   }
 ]
@@ -87,7 +88,7 @@ async function readUserProfiles(dataDir = YAN_DIR): Promise<PiAgentProfile[]> {
 
 export async function listPiProfiles(dataDir = YAN_DIR): Promise<PiProfilesView> {
   const user = await readUserProfiles(dataDir)
-  return { ok: true, profiles: [...BUILTIN_PROFILES, ...user] }
+  return { ok: true, profiles: [...builtinProfiles(), ...user] }
 }
 
 export async function savePiProfile(profile: Omit<PiAgentProfile, 'builtin'>, dataDir = YAN_DIR): Promise<PiCustomActionResult> {

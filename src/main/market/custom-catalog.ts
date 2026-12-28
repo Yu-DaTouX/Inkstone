@@ -1,6 +1,7 @@
 import { readBoundedStream } from '../net/response-body'
 import { assessPiPackageMeta } from '../../shared/pi-package-compat'
 import type { MarketCategory, MarketCustomCatalogSource, MarketItem } from '../../shared/market'
+import { pick } from '../../shared/ui-lang'
 
 const FETCH_TIMEOUT_MS = 12_000
 const MAX_BYTES = 256 * 1024
@@ -141,7 +142,7 @@ export async function fetchCustomCatalog(
   request: typeof fetch = fetch
 ): Promise<{ items: MarketItem[]; error?: string }> {
   const safeUrl = safeHttps(source.url)
-  if (!safeUrl) return { items: [], error: '只支持不含凭证的 HTTPS 目录地址' }
+  if (!safeUrl) return { items: [], error: pick('只支持不含凭证的 HTTPS 目录地址', 'Only HTTPS catalog URLs without credentials are supported') }
   try {
     const response = await request(safeUrl, {
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
@@ -150,9 +151,9 @@ export async function fetchCustomCatalog(
       cache: 'no-store'
     })
     if (!response.ok) return { items: [], error: `HTTP ${response.status}` }
-    if (!response.body) return { items: [], error: '目录响应为空' }
+    if (!response.body) return { items: [], error: pick('目录响应为空', 'The catalog response is empty') }
     const bytes = await readBoundedStream(response.body, MAX_BYTES)
-    if (!bytes) return { items: [], error: '目录文件过大（超过 256 KB）' }
+    if (!bytes) return { items: [], error: pick('目录文件过大（超过 256 KB）', 'The catalog file is too large (over 256 KB)') }
     const parsed = JSON.parse(bytes.toString('utf8')) as unknown
     return { items: parseCustomCatalogBody(parsed, source) }
   } catch (error) {

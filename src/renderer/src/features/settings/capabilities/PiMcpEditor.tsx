@@ -590,7 +590,7 @@ export function PiMcpEditor({
                   <div className="pi-mcp-row-2">
                     <div className="pi-mcp-field">
                       <label className="pi-mcp-label">clientId ({en ? 'optional' : '可选'})</label>
-                      <Input size="sm" value={oauthClientId} onValueChange={setOauthClientId} disabled={oauthReg === 'cimd'} placeholder={oauthReg === 'cimd' ? 'cimd 模式不可设' : ''} />
+                      <Input size="sm" value={oauthClientId} onValueChange={setOauthClientId} disabled={oauthReg === 'cimd'} placeholder={oauthReg === 'cimd' ? (en ? 'Not available in cimd mode' : 'cimd 模式不可设') : ''} />
                     </div>
                     <div className="pi-mcp-field">
                       <label className="pi-mcp-label">clientSecret ({en ? 'use ${ENV} or !cmd' : '建议 ${ENV} 或 !cmd'})</label>

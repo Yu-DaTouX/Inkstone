@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { UIMessage } from '../shared/ipc'
+import { pick } from '../shared/ui-lang'
 import {
   buildSessionMessage,
   isSessionMessage,
@@ -97,7 +98,7 @@ interface Outcome {
 function replyText(text: string, sessionId: string): string {
   const points = [...text]
   if (points.length <= SESSION_MESSAGE_TEXT_MAX) return text
-  return `${points.slice(0, SESSION_MESSAGE_TEXT_MAX).join('')}\n（已截断，全文：yan session read --id ${sessionId}）`
+  return `${points.slice(0, SESSION_MESSAGE_TEXT_MAX).join('')}\n${pick(`（已截断，全文：yan session read --id ${sessionId}）`, `(Truncated. Full text: yan session read --id ${sessionId})`)}`
 }
 
 /** 对方处理完这条消息后的结论；没有找到这条消息时返回 null */
@@ -163,12 +164,12 @@ export function createSessionMailbox(deps: MailboxDeps): SessionMailbox {
     drop(letter)
     letters.push({
       id: `msg-${randomUUID()}`, kind: 'reply', from: letter.to, to: letter.from,
-      text: replyText(text || '（没有文字回复）', letter.to.sessionId), hop: letter.hop, re: letter.id, status, createdAt: now(), state: 'queued'
+      text: replyText(text || pick('（没有文字回复）', '(No text reply)'), letter.to.sessionId), hop: letter.hop, re: letter.id, status, createdAt: now(), state: 'queued'
     })
     persist()
   }
 
-  const recheck = (sessionId: string): string => `要了解对方的情况：yan session read --id ${sessionId}`
+  const recheck = (sessionId: string): string => pick(`要了解对方的情况：yan session read --id ${sessionId}`, `To check on the other session: yan session read --id ${sessionId}`)
 
   // 退出前已经发出的信不知道对方做到哪一步；没发出的也不在重启后自动唤醒对方，等用户回到那个会话再说
   for (const letter of loaded.letters) {
@@ -263,7 +264,7 @@ export function createSessionMailbox(deps: MailboxDeps): SessionMailbox {
     const gone = await deps.gone(waiting).catch(() => new Set<string>())
     for (const letter of [...letters]) {
       if (letter.state !== 'queued' || !gone.has(letter.to.sessionId)) continue
-      if (letter.kind === 'message') reply(letter, 'unconfirmed', '对方会话已归档或删除，消息没有送出。')
+      if (letter.kind === 'message') reply(letter, 'unconfirmed', pick('对方会话已归档或删除，消息没有送出。', 'The other session was archived or deleted; the message was not sent.'))
       else drop(letter)
       persist()
     }
@@ -300,7 +301,7 @@ export function createSessionMailbox(deps: MailboxDeps): SessionMailbox {
       if (result.ok || result.uncertain) continue
       letter.attempts = (letter.attempts ?? 0) + 1
       if (letter.attempts < MAX_ATTEMPTS) persist()
-      else if (letter.kind === 'message') reply(letter, 'unconfirmed', `对方会话没有接收：${result.error ?? '未知原因'}`)
+      else if (letter.kind === 'message') reply(letter, 'unconfirmed', pick(`对方会话没有接收：${result.error ?? '未知原因'}`, `The other session did not accept it: ${result.error ?? 'unknown reason'}`))
       else {
         console.warn(`[session-mailbox] 回执连续投递失败，放弃：${letter.id}`)
         drop(letter)

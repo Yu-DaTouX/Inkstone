@@ -37,15 +37,15 @@ export function extractAppearancePreset(settings: AppSettings | null): Record<st
   }
 }
 
-export function parseAppearancePreset(rawText: string): { ok: true; patch: Partial<AppSettings> } | { ok: false; error: string } {
+export function parseAppearancePreset(rawText: string, en: boolean): { ok: true; patch: Partial<AppSettings> } | { ok: false; error: string } {
   let parsed: unknown
   try {
     parsed = JSON.parse(rawText)
   } catch {
-    return { ok: false, error: 'JSON 格式有误，无法导入外观预设。' }
+    return { ok: false, error: en ? 'Invalid JSON; the preset cannot be imported.' : 'JSON 格式有误，无法导入外观预设。' }
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return { ok: false, error: '外观预设文件必须是 JSON 对象。' }
+    return { ok: false, error: en ? 'The preset file must be a JSON object.' : '外观预设文件必须是 JSON 对象。' }
   }
   const obj = parsed as Record<string, unknown>
   const src = obj.settings && typeof obj.settings === 'object' && !Array.isArray(obj.settings)
@@ -56,7 +56,7 @@ export function parseAppearancePreset(rawText: string): { ok: true; patch: Parti
     if (src[key] !== undefined) patch[key] = src[key]
   }
   if (Object.keys(patch).length === 0) {
-    return { ok: false, error: '文件中未找到可识别的外观/快捷键字段。' }
+    return { ok: false, error: en ? 'No recognizable appearance or shortcut fields in this file.' : '文件中未找到可识别的外观/快捷键字段。' }
   }
   return { ok: true, patch: patch as Partial<AppSettings> }
 }
@@ -91,7 +91,7 @@ export function ThemePresetTransfer(): ReactElement {
     }
     try {
       const text = await file.text()
-      const res = parseAppearancePreset(text)
+      const res = parseAppearancePreset(text, en)
       if (!res.ok) {
         setError(res.error)
         return

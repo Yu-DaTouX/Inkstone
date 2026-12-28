@@ -6,9 +6,9 @@ import { WebSocketServer } from 'ws'
 import { remoteHostElectronStub } from './lib/electron-test-fixtures.mjs'
 import { importTestOutput } from './lib/test-bundle.mjs'
 
-const { PiRemote, piRemoteConfig, PiRemoteDialog, UiRequests, ApprovalBroker, configureRemoteHost, piRemoteTarget } = await importTestOutput({
+const { setUiLang, PiRemote, piRemoteConfig, PiRemoteDialog, UiRequests, ApprovalBroker, configureRemoteHost, piRemoteTarget } = await importTestOutput({
   stdin: { contents: `export * from './src/main/pi-remote'; export * from './src/main/pi-remote-dialog';
-    export { UiRequests } from './src/main/ui-requests'; export { ApprovalBroker } from './src/main/approval-broker';
+    export { setUiLang } from './src/shared/ui-lang'; export { UiRequests } from './src/main/ui-requests'; export { ApprovalBroker } from './src/main/approval-broker';
     export { configureRemoteHost, piRemoteTarget } from './src/main/remote-host'`, resolveDir: process.cwd(), loader: 'ts' },
   outfile: 'out/test/pi-remote.mjs', external: ['ws'], logLevel: 'silent', plugins: [remoteHostElectronStub()]
 })
@@ -48,6 +48,15 @@ assert.equal(submit('3'), 'next')
 assert.equal(submit('2025-02-29'), undefined)
 assert.equal(submit('2024-02-29'), 'next')
 assert.deepEqual(JSON.parse(submit('/skip').value), { a: 'B', b: ['Y', 'X'], c: 3, d: '2024-02-29', e: null })
+const optional = () => card({ form: [{ ...fields[0], optional: true }] })
+const sentInChinese = optional()
+const chineseSkip = sentInChinese.open().options.at(-1)
+setUiLang('en-US')
+assert.deepEqual(JSON.parse(sentInChinese.answer({ action: 'submit', value: chineseSkip }).value), { a: null }, '发出卡片后切换语言，跳过仍算跳过')
+const english = optional().open()
+assert.doesNotMatch(JSON.stringify([english, card({ purpose: 'approval' }).open(), card({ sensitive: true }).open()]), /[\u4e00-\u9fff]/, '英文界面的卡片不夹中文')
+assert.deepEqual(JSON.parse(optional().answer({ action: 'submit', value: english.options.at(-1) }).value), { a: null })
+setUiLang('zh-CN')
 
 const ui = new UiRequests({ push() {}, respondToPi() { throw Error('not a pi question') } })
 const broker = new ApprovalBroker({ canAsk: () => true, open() {}, close() {} })

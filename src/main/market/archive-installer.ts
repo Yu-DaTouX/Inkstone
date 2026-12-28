@@ -209,7 +209,7 @@ export async function installArchivePlugin(
   paths: ArchivePluginPaths,
   deps: { fetch: FetchLike; enabledFeatures?: readonly string[] }
 ): Promise<ArchiveInstallResult> {
-  safeId(spec.id, '插件 ID')
+  safeId(spec.id, pick('插件 ID', 'plugin ID'))
   const features = new Set(deps.enabledFeatures ?? [])
   const workDir = join(paths.tempDir, `archive-${spec.id}-${randomBytes(6).toString('hex')}`)
   const zipFile = join(workDir, 'archive.zip')
@@ -265,7 +265,7 @@ export async function installArchivePlugin(
 
     // 写入受管技能
     for (const skill of spec.skills ?? []) {
-      safeId(skill.name, '技能名')
+      safeId(skill.name, pick('技能名', 'skill name'))
       const active = !skill.feature || features.has(skill.feature)
       const dest = join(paths.skillsDir, skill.name)
       if (!active) continue

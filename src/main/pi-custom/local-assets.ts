@@ -104,7 +104,7 @@ export async function createLocalExtension(
   }
   const desc = (request.description ?? '').trim() || `Custom pi extension: ${slug}`
   const template = `// ${desc}
-// pi 原生单文件扩展：可注册自定义工具、斜杠命令或生命周期钩子
+// ${pick('pi 原生单文件扩展：可注册自定义工具、斜杠命令或生命周期钩子', 'Native single-file pi extension: registers tools, slash commands or lifecycle hooks')}
 export default function ${slug.replace(/[^a-zA-Z0-9]/g, '_')}Extension(pi) {
   pi.registerCommand('${slug}', {
     description: ${JSON.stringify(desc)},
@@ -113,7 +113,7 @@ export default function ${slug.replace(/[^a-zA-Z0-9]/g, '_')}Extension(pi) {
     }
   })
 
-  // 示例：在每轮 Agent 启动前读取上下文或追加轻量逻辑
+  // ${pick('示例：在每轮 Agent 启动前读取上下文或追加轻量逻辑', 'Example: read context or add light logic before each agent turn')}
   // pi.on('before_agent_start', async (event, ctx) => {})
 }
 `
@@ -141,7 +141,7 @@ export async function createLocalSkill(
   if (existsSync(target)) {
     return { ok: false, error: pick(`Skill「${slug}」已存在`, `Skill "${slug}" already exists`) }
   }
-  const desc = (request.description ?? '').trim() || `当用户需要 ${slug} 相关工作流时按此规范执行`
+  const desc = (request.description ?? '').trim() || pick(`当用户需要 ${slug} 相关工作流时按此规范执行`, `Use when the user needs the ${slug} workflow`)
   const template = `---
 name: ${slug}
 description: ${desc}
@@ -149,12 +149,7 @@ description: ${desc}
 
 # ${slug}
 
-## 适用场景
-- 描述何时触发这个 Skill。
-
-## 执行步骤
-1. 先核对当前项目上下文与前置条件。
-2. 按步骤执行并给出清晰验证结果。
+${pick('## 适用场景\n- 描述何时触发这个 Skill。\n\n## 执行步骤\n1. 先核对当前项目上下文与前置条件。\n2. 按步骤执行并给出清晰验证结果。', '## When to use\n- Describe what should trigger this skill.\n\n## Steps\n1. Check the project context and prerequisites.\n2. Follow the steps and report clear verification results.')}
 `
   await mkdir(skillDir, { recursive: true })
   await atomicWriteFile(target, template)

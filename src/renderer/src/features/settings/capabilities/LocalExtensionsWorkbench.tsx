@@ -186,7 +186,7 @@ export function LocalExtensionsWorkbench(): ReactElement {
             <SettingsField
               name="assetDesc"
               label={en ? 'Short description (optional)' : '一句话说明（可选）'}
-              placeholder={creatingKind === 'extension' ? 'Register a custom /hello command' : '规范化执行发版前检查'}
+              placeholder={creatingKind === 'extension' ? (en ? 'Register a custom /hello command' : '注册一个自定义 /hello 命令') : (en ? 'Run the pre-release checklist' : '规范化执行发版前检查')}
               value={description}
               onChange={setDescription}
               disabled={submitting}

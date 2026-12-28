@@ -180,7 +180,7 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
         const messages = result.data.messages.flatMap(m => {
           if (!isRecord(m) || m.role !== 'user' || m.hostNotice || typeof m.id !== 'string') return []
           const text = typeof m.text === 'string' ? m.text.trim().slice(0, 160) : ''
-          return [{ id: m.id, role: 'user', text: text || (Array.isArray(m.images) && m.images.length ? '图片' : '') }]
+          return [{ id: m.id, role: 'user', text: text || (Array.isArray(m.images) && m.images.length ? pick('图片', 'Image') : '') }]
         })
         return { ok: true, data: { messages, hasMore, nextBefore } }
       }
