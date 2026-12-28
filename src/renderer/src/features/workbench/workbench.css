@@ -1017,7 +1017,12 @@
 
   .wb-quota-email {
     min-height: var(--s-20);
-    white-space: normal;
+    white-space: nowrap;
+  }
+
+  .wb-quota-email > :is([data-private-cover], [data-private-value]) {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .wb-quota-name:has(.wb-quota-email) {
