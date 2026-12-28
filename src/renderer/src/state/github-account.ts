@@ -1,5 +1,5 @@
 import type { GithubAccountStatus } from '../../../shared/github'
-import { createAtom } from '../lib/atom-store'
+import { createAtom, useAtom } from '../lib/atom-store'
 
 // 左栏与个人主页共用一份结果：各自请求时一边成功一边失败，就会出现左栏有头像、主页显示未连接。
 // 只在启动和进入个人主页时检测；gh/网络偶发失败（带 error）保留上次结果并退避重试，明确未登录/未安装才清空。
@@ -34,4 +34,4 @@ export function refreshGithubAccount(): void {
   }).catch(retryLater).finally(() => { pending = false })
 }
 
-export const useGithubAccount = (): GithubAccountStatus | null => account.use()
+export const useGithubAccount = (): GithubAccountStatus | null => useAtom(account)

@@ -1,5 +1,5 @@
 import { resolveWindowGradient, type WindowGradient } from '../../../../shared/appearance'
-import { createAtom } from '../../lib/atom-store'
+import { createAtom, useAtom } from '../../lib/atom-store'
 import { useStore } from '../../state/store'
 
 export interface GradientPreset {
@@ -26,7 +26,7 @@ export const setGradientPreview = (next: Partial<WindowGradient> | null): void =
 
 export function useWindowGradient(): WindowGradient {
   const saved = useStore((s) => s.settings?.windowGradient)
-  const draft = preview.use()
+  const draft = useAtom(preview)
   const base = resolveWindowGradient(saved)
   return draft ? { ...base, ...draft } : base
 }

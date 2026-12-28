@@ -80,11 +80,14 @@ for (const file of [...walk(renderer), ...walk(shared)]) {
 }
 
 const offenders = []
+const unnamedHooks = []
 let compiledFiles = 0
 let compiledFunctions = 0
 for (const file of walk(renderer)) {
   const rel = relative(renderer, file).replaceAll('\\', '/')
-  const result = transformSync(file, readFileSync(file, 'utf8'), { jsx: 'preserve', reactCompiler: { panicThreshold: 'none' } })
+  const source = readFileSync(file, 'utf8')
+  for (const hit of source.matchAll(/^(?!\s*(?:\/\/|\*)).*?(?<!\bReact)\.use\(/gm)) unnamedHooks.push(`${rel}: ${hit[0].trim()}`)
+  const result = transformSync(file, source, { jsx: 'preserve', reactCompiler: { panicThreshold: 'none' } })
   assert.equal(result.fatal, false, `${rel} 编译失败：${result.errors.map((e) => e.message).join('；')}`)
   const code = result.code
   let idx = code.indexOf('const $ = _c(')
@@ -115,6 +118,11 @@ assert.deepEqual(
   offenders,
   [],
   `这些被 React Compiler 编译的函数在渲染期读取外部可变值，结果会被缓存成旧值。把值放进 state/props/hook（如 useSyncExternalStore），或在函数体首行加 'use no memo' 并注明原因：\n${offenders.join('\n')}`
+)
+assert.deepEqual(
+  unnamedHooks,
+  [],
+  `React Compiler 只认 use 加大写开头的 hook 名；.use() 会被当成普通调用缓存，重渲染时跳过并触发 React #311。改用 useAtom 这类具名 hook：\n${unnamedHooks.join('\n')}`
 )
 assert.ok(compiledFiles >= 300, `被编译的文件数异常偏少：${compiledFiles}`)
 console.log(`React Compiler 纯度检查通过：${compiledFiles} 个文件、${compiledFunctions} 个函数被编译，渲染期无外部可变读取`)

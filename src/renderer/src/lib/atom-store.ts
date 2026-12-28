@@ -18,7 +18,12 @@ export function createListenerHub(): ListenerHub {
   }
 }
 
-export function createAtom<T>(initial: T) {
+export interface Atom<T> extends ListenerHub {
+  get(): T
+  set(next: T): void
+}
+
+export function createAtom<T>(initial: T): Atom<T> {
   let value = initial
   const hub = createListenerHub()
   const get = (): T => value
@@ -27,6 +32,10 @@ export function createAtom<T>(initial: T) {
     value = next
     hub.emit()
   }
-  const use = (): T => useSyncExternalStore(hub.subscribe, get, get)
-  return { get, set, subscribe: hub.subscribe, emit: hub.emit, use }
+  return { get, set, subscribe: hub.subscribe, emit: hub.emit }
+}
+
+// React Compiler 只按名字认 hook：写成 atom.use() 会被当成普通调用缓存，重渲染时跳过，后面的 hook 全部错位（React #311）。
+export function useAtom<T>(atom: Atom<T>): T {
+  return useSyncExternalStore(atom.subscribe, atom.get, atom.get)
 }

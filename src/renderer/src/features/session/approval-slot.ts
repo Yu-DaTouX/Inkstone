@@ -1,5 +1,5 @@
-import { useLayoutEffect } from 'react'
-import { createAtom } from '../../lib/atom-store'
+import { useLayoutEffect, useSyncExternalStore } from 'react'
+import { createAtom, useAtom } from '../../lib/atom-store'
 
 const claims = new Map<string, number>()
 const version = createAtom(0)
@@ -19,11 +19,11 @@ export function approvalSlotClaimed(id: string | null | undefined): boolean {
   return !!id && (claims.get(id) ?? 0) > 0
 }
 
-export const useApprovalSlotVersion = (): number => version.use()
+export const useApprovalSlotVersion = (): number => useAtom(version)
 
 export function useApprovalSlotClaimed(id: string | null | undefined): boolean {
-  version.use()
-  return approvalSlotClaimed(id)
+  const claimed = (): boolean => approvalSlotClaimed(id)
+  return useSyncExternalStore(version.subscribe, claimed, claimed)
 }
 
 export function useClaimApprovalSlot(id: string | null | undefined): void {

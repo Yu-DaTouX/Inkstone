@@ -1,4 +1,4 @@
-import { createAtom } from '../../lib/atom-store'
+import { createAtom, useAtom } from '../../lib/atom-store'
 
 export interface MessageMenuItem {
   id: string
@@ -39,4 +39,4 @@ export function openMessageMenu(event: { clientX: number; clientY: number; preve
 
 export const closeMessageMenu = (): void => current.set(null)
 
-export const useMessageMenu = (): MessageMenuRequest | null => current.use()
+export const useMessageMenu = (): MessageMenuRequest | null => useAtom(current)
