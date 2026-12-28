@@ -1,5 +1,6 @@
 // 片头样式必须随入口加载：它是唯一能在 ShellV3 大块之前生效的位置
 import './design/boot.css'
+import './lib/boot-splash'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { I18nProvider, currentLang } from './i18n'

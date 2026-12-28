@@ -1,0 +1,19 @@
+.boot-settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 225px), 1fr));
+  gap: 16px;
+}
+
+.boot-preview {
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--border);
+  border-radius: var(--r-box);
+  color-scheme: light;
+  background: light-dark(#fafafa, #0f0f0f);
+}
+
+.boot-preview[data-dark='true'] { color-scheme: dark; }
+.boot-preview > div { position: relative; display: grid; height: 100%; place-items: center; }
+.boot-preview .boot-frame { stroke: light-dark(#1f1e1c, #f5f5f5); }
+.boot-preview :is(.boot-prompt, .boot-cursor) { stroke: light-dark(#2462a8, #5e9fe8); }

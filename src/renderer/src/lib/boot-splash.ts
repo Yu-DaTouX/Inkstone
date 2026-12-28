@@ -1,4 +1,6 @@
 import { clamp } from '../../../shared/clamp'
+import { bootMedia, mountBootMedia, readBootOptions } from './boot-media'
+import { prefersReducedMotion, subscribeReducedMotion } from './reduced-motion'
 
 const LIMIT_MS = 8000
 const KEY = 'yan.boot.ms'
@@ -9,6 +11,7 @@ const TAIL_MS = 200
 const MIN_DRAW_MS = 240
 const SNAP_FALLBACK_MS = 120
 let done = false
+let releaseMedia: (() => void) | undefined
 
 const splashMs = (n: number): number => clamp(Math.round(n), MIN_MS, MAX_MS)
 
@@ -22,6 +25,10 @@ function readLast(): number {
 }
 
 const bootEl = (): HTMLElement | null => document.getElementById('boot')
+
+// 设置页在开屏撤下后才挂载，保留同一份标记供预览使用。
+const mark = bootEl()?.querySelector('.boot-mark')?.cloneNode(true)
+export const cloneBootMark = (): Node | undefined => mark?.cloneNode(true)
 
 const frameEl = (el: HTMLElement): Element | null => el.querySelector('.boot-frame')
 
@@ -61,6 +68,8 @@ export function dismissBootSplash(): void {
   performance.mark('yan:splash-dismiss')
   const el = bootEl()
   if (!el) return
+  const custom = el.hasAttribute('data-boot-media')
+  if (el.dataset.bootMedia === 'pending') releaseMedia?.()
   const animAt = animationStart(el)
   performance.measure('yan:splash-anim-start', { start: animAt })
   try {
@@ -75,12 +84,15 @@ export function dismissBootSplash(): void {
     armDrawEndMark()
     performance.mark('yan:splash-fade')
     el.classList.add('out')
-    const remove = (): void => el.remove()
+    const remove = (): void => {
+      releaseMedia?.()
+      releaseMedia = undefined
+      el.remove()
+    }
     el.addEventListener('animationend', (e) => { if (e.target === el) remove() })
     window.setTimeout(remove, 400)
   }
-  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-  if (reduced) {
+  if (custom || prefersReducedMotion()) {
     fade()
     return
   }
@@ -125,6 +137,42 @@ function armDrawEndMark(): void {
   else anim.addEventListener('finish', markDrawEnd)
 }
 
+function startCustomSplash(): void {
+  const el = bootEl()
+  const options = readBootOptions()
+  if (!el || !options.enabled) return
+  // 读取期间不闪过默认图标；慢磁盘或解码失败时恢复描边，绝不阻塞主界面。
+  el.dataset.bootMedia = 'pending'
+  let dispose: (() => void) | undefined
+  let unsubscribe: (() => void) | undefined
+  const fallback = (): void => {
+    clearTimeout(timer)
+    unsubscribe?.()
+    dispose?.()
+    if (!done) delete el.dataset.bootMedia
+    releaseMedia = undefined
+  }
+  const timer = window.setTimeout(fallback, 450)
+  releaseMedia = fallback
+  void bootMedia().then((media) => {
+    if (done || !el.dataset.bootMedia) return
+    if (!media) return fallback()
+    const mount = (): void => {
+      if (done) return
+      dispose?.()
+      dispose = mountBootMedia(el, media, options, prefersReducedMotion(), () => {
+        if (done) return
+        clearTimeout(timer)
+        el.dataset.bootMedia = 'ready'
+        performance.mark('yan:splash-media-ready')
+      }, fallback)
+    }
+    mount()
+    unsubscribe = subscribeReducedMotion(mount)
+  }).catch(fallback)
+}
+
+startCustomSplash()
 applyDrawTime()
 requestAnimationFrame(armDrawEndMark)
 window.setTimeout(dismissBootSplash, LIMIT_MS)

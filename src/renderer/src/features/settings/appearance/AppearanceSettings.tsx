@@ -25,6 +25,7 @@ import { TRANSCRIPT_VIEWS } from '../../session/transcript-view-model'
 import { transcriptViewText } from '../../session/transcript-view-text'
 import { StreamWidthSetting } from './StreamWidthSetting'
 import { HomeBackgroundSettings } from './HomeBackgroundSettings'
+import { BootMediaSettings } from './BootMediaSettings'
 import { InterfaceTuningSettings } from './InterfaceTuningSettings'
 import { FontPreview } from './FontPreview'
 import { revealTheme } from './theme-reveal'
@@ -387,6 +388,7 @@ export function AppearanceSettings(): ReactElement {
 
       <SettingsFold label={text.advanced} testId="v3-appearance-advanced">
         <SettingsCard title={text.groupAppearanceMotion}>
+          <BootMediaSettings />
           <SwitchLine
             settingId="appearance-reduce-motion"
             label={text.reduceMotion}

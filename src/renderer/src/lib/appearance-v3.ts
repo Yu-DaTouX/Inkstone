@@ -148,6 +148,7 @@ export function applyAppearanceV3(root: HTMLElement, s: AppearanceV3Settings): v
   const density = resolveUiDensity(s.density, s.fontSizeUi)
   if (root.dataset.density !== density) root.dataset.density = density
   setAppReducedMotion(root, s.reduceMotion === true)
+  try { localStorage.setItem('yan.reduceMotion', String(s.reduceMotion === true)) } catch {}
   const glass = sanitizeWindowGlass(s.windowGlass) ?? WINDOW_GLASS_DEFAULT
   if (root.dataset.glass !== glass) root.dataset.glass = glass
   const dark = sanitizeDarkStyle(s.darkStyle) ?? 'gray'
