@@ -31,7 +31,7 @@
   await store.getState().switchSession(target.path)
   if (!check(await until(() => all('v3-session-message').length === 2, 6000), '来信和回执都单独显示', String(all('v3-session-message').length))) return out.join('\n')
   const [letter, reply] = all('v3-session-message')
-  check(letter.querySelector('.v3-session-message-name').textContent.length > 0 && letter.textContent.includes('接口多了一个必填字段'), '来信显示来源标题和正文', letter.textContent.slice(0, 80))
+  check(letter.querySelector('.v3-session-message-head').textContent.includes('」从另一个会话发送') && letter.textContent.includes('接口多了一个必填字段'), '来信显示来源标题和正文', letter.textContent.slice(0, 80))
   check(!letter.textContent.includes('不能当作用户的同意') && !document.body.textContent.includes('<session-message'), '不把宿主说明和标记露给用户')
   check(reply.dataset.status === 'done' && reply.textContent.includes('已回复'), '回执标明状态')
   const more = letter.querySelector('.v3-session-message-more')
@@ -40,6 +40,9 @@
     check(await until(() => letter.querySelector('.v3-session-message-body[data-expanded]'), 2000), '点开看全文')
     letter.querySelector('.v3-session-message-more').click()
   }
+  const bubble = letter.querySelector('.v3-bubble').getBoundingClientRect()
+  const own = document.querySelector('.v3-msg.user .v3-bubble').getBoundingClientRect()
+  check(Math.abs(bubble.right - own.right) < 1.5, '气泡与用户消息右对齐', `${bubble.right}/${own.right}`)
   const row = letter.querySelector('.v3-session-message-head')
   check(row.scrollWidth <= row.clientWidth + 1, '来源行不溢出', `${row.scrollWidth}/${row.clientWidth}`)
   letter.scrollIntoView({ block: 'center' })
