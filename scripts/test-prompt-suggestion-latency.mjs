@@ -58,7 +58,7 @@ for (const early of [false, true]) {
     modelRegistry: { complete: async () => {
       marks.push('request')
       await wait(40)
-      return { stopReason: 'stop', content: [{ type: 'text', text: '提交吧 | 90' }] }
+      return { stopReason: 'stop', content: [{ type: 'text', text: '提交吧' }] }
     } },
     ui: { setStatus: () => { marks.push('show'); publish() } }
   }
@@ -97,7 +97,7 @@ for (const [api, id, payload] of providers) {
     ui: { setStatus: (_, text) => { if (text) shown.push(text) } },
     modelRegistry: { complete: async (_, _context, options) => {
       calls.push({ payload: options.onPayload(), signal: options.signal })
-      return { stopReason: 'stop', content: [{ type: 'text', text: '提交吧 | 90' }] }
+      return { stopReason: 'stop', content: [{ type: 'text', text: '提交吧' }] }
     } }
   }
   const start = () => { prediction.onAgentStart({}, ctx); prediction.onRequest({ payload }, ctx) }

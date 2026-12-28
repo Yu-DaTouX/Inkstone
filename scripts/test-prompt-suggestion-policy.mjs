@@ -40,7 +40,7 @@ for (const message of ['unsupported tool type', 'invalid parameter: tools; reaso
   const h = harness()
   await h.run(failure(message))
   assert.equal(h.metrics[0].outcome, 'error', message)
-  await h.run(reply('提交吧 | 90'))
+  await h.run(reply('提交吧'))
   assert.deepEqual(h.calls, ['low', 'low'], message)
 }
 for (const message of ["Unsupported value: 'reasoning.effort'", "reasoning.effort 'low' is not supported", "Invalid value: 'configuration_update'"]) {
@@ -64,14 +64,14 @@ for (const message of ["Unsupported value: 'reasoning.effort'", "reasoning.effor
   assert.equal(h.metrics.at(-1).outcome, 'cooldown')
   assert.equal(h.metrics.at(-1).requestMs, null)
   h.ctx.model = { ...model, provider: 'another' }
-  await h.run(reply('提交吧 | 94'))
+  await h.run(reply('提交吧'))
   assert.equal(h.metrics.at(-1).outcome, 'published')
 }
 {
   const h = harness()
   let release
   await h.run(new Promise(resolve => { release = resolve }))
-  await h.start(reply('新建议 | 85'))
+  await h.start(reply('新建议'))
   assert.deepEqual(h.shown, [])
   release(failure('Unsupported value: reasoning.effort'))
   await tick()
@@ -84,7 +84,7 @@ for (const message of ["Unsupported value: 'reasoning.effort'", "reasoning.effor
 }
 {
   const h = harness()
-  for (const text of ['NONE', 'NONE', '为什么命中率下降了？ | 40', '修复一下这个问题 | 45', '先看看预览 | 35', 'NONE']) {
+  for (const text of ['NONE', 'NONE', '为什么命中率下降了？', '修复一下这个问题', '先看看预览', 'NONE']) {
     await h.run(reply(text))
   }
   assert.deepEqual(h.shown, ['为什么命中率下降了？', '修复一下这个问题', '先看看预览'])
@@ -93,12 +93,10 @@ for (const message of ["Unsupported value: 'reasoning.effort'", "reasoning.effor
 }
 {
   const h = harness()
-  await h.run(reply('提交吧 | 90'))
-  await h.run(reply('提交吧 | 10'))
-  await h.run(reply('谢谢 | 80'))
-  await h.run(reply('没有分数'))
+  await h.run(reply('提交吧'))
+  await h.run(reply('谢谢'))
   await h.run(failure('private-error'))
-  assert.deepEqual(h.metrics.map(m => m.outcome), ['published', 'low_confidence', 'filtered', 'invalid', 'error'])
+  assert.deepEqual(h.metrics.map(m => m.outcome), ['published', 'filtered', 'error'])
   const metric = h.metrics[0]
   assert.equal(metric.usage.cacheHitRate, 0.8)
   assert.equal(predictionUsage({ input: 0, cacheRead: 0 }).cacheHitRate, null)
@@ -112,9 +110,9 @@ for (const message of ["Unsupported value: 'reasoning.effort'", "reasoning.effor
     const path = join(dir, 'cache', 'prompt-suggestion', 'metrics.jsonl')
     for (const m of h.metrics) await recordPredictionMetric(m)
     const raw = await readFile(path, 'utf8')
-    assert.doesNotMatch(raw, /private-|提交吧|主回答|没有分数|谢谢/)
+    assert.doesNotMatch(raw, /private-|提交吧|主回答|谢谢/)
     const log = raw.trim().split('\n').map(row => JSON.parse(row))
-    assert.equal(log.length, 5)
+    assert.equal(log.length, 3)
     assert.equal(log[0].cacheHitRate, 0.8)
     assert.equal(log.at(-1).cacheHitRate, null)
     await writeFile(path, 'x'.repeat(512 * 1024))

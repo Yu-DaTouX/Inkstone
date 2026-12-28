@@ -9,8 +9,6 @@ import {
   SUGGESTION_STATUS_KEY,
   cleanSuggestion,
   createPromptSuggestion,
-  parseSuggestion,
-  SUGGESTION_MIN_CHANCE,
   finalReply,
   cacheIsCold,
   isCredentialLike,
@@ -25,7 +23,7 @@ const settle = () => new Promise((done) => setTimeout(done, 0))
 ok(cleanSuggestion('  "\u7ee7\u7eed\u5427"  \nsecond line') === '\u7ee7\u7eed\u5427', '\u53ea\u53d6\u7b2c\u4e00\u884c\u5e76\u53bb\u6389\u5f15\u53f7')
 ok(cleanSuggestion('\u300c\u7528 A\u300d') === '\u7528 A', '\u53bb\u6389\u4e2d\u6587\u5f15\u53f7')
 ok(cleanSuggestion('NONE') === '' && cleanSuggestion('none.') === '' && cleanSuggestion('') === '', 'NONE \u4e0e\u7a7a\u4e32\u4e0d\u663e\u793a')
-ok(cleanSuggestion('x'.repeat(201)) === '', '\u592a\u957f\u7684\u4e0d\u663e\u793a')
+ok(cleanSuggestion('x'.repeat(241)) === '', '\u592a\u957f\u7684\u4e0d\u663e\u793a')
 ok(cleanSuggestion('!npm test') === '' && cleanSuggestion('/compact') === '', '\u4ee5 ! \u6216 / \u5f00\u5934\u7684\u9884\u6d4b\u4e22\u5f03\uff1aEnter \u4f1a\u628a\u5b83\u5f53\u672c\u5730 shell \u6216\u659c\u6760\u547d\u4ee4\u76f4\u63a5\u6267\u884c')
 
 ok(lowerReasoning('openai-responses', { reasoning: { effort: 'high', summary: 'auto' } }).reasoning.effort === 'low', 'Responses \u628a\u63a8\u7406\u6863\u964d\u5230 low')
@@ -85,7 +83,7 @@ function harness({ completeImpl, enabled = true, api = 'openai-responses', local
     complete: async (model, context, options) => {
       const payload = options.onPayload()
       calls.push({ model, options, payload })
-      return completeImpl ? completeImpl(payload, options) : { stopReason: 'stop', content: [{ type: 'text', text: '\u63d0\u4ea4\u5427 | 60' }] }
+      return completeImpl ? completeImpl(payload, options) : { stopReason: 'stop', content: [{ type: 'text', text: '\u63d0\u4ea4\u5427' }] }
     }
   }
   const model = { provider: 'p', id: 'm', api }
@@ -153,7 +151,7 @@ function harness({ completeImpl, enabled = true, api = 'openai-responses', local
   h.end()
   await settle()
   h.start('\u6211\u81ea\u5df1\u6253\u7684\u5b57')
-  release({ stopReason: 'stop', content: [{ type: 'text', text: '\u665a\u5230\u7684\u5efa\u8bae | 60' }] })
+  release({ stopReason: 'stop', content: [{ type: 'text', text: '\u665a\u5230\u7684\u5efa\u8bae' }] })
   await settle()
   ok(!h.statuses.some(([, text]) => text === '\u665a\u5230\u7684\u5efa\u8bae'), '\u65b0\u4e00\u8f6e\u5f00\u59cb\u540e\u665a\u5230\u7684\u7ed3\u679c\u4e22\u5f03')
   ok(h.calls[0].options.signal.aborted, '\u65b0\u4e00\u8f6e\u5f00\u59cb\u65f6\u4e2d\u6b62\u9884\u6d4b\u8bf7\u6c42')
@@ -166,13 +164,13 @@ function harness({ completeImpl, enabled = true, api = 'openai-responses', local
   h.end()
   await settle()
   h.setSession('s2')
-  release({ stopReason: 'stop', content: [{ type: 'text', text: '\u4e32\u4f1a\u8bdd\u7684\u5efa\u8bae | 60' }] })
+  release({ stopReason: 'stop', content: [{ type: 'text', text: '\u4e32\u4f1a\u8bdd\u7684\u5efa\u8bae' }] })
   await settle()
   ok(!h.statuses.length, '\u540c\u4e00\u8fdb\u7a0b\u5207\u5230\u522b\u7684\u4f1a\u8bdd\u540e\u4e0d\u5199\u5efa\u8bae')
 }
 
 {
-  const h = harness({ completeImpl: (payload) => payload.reasoning?.effort === 'low' ? { stopReason: 'error', errorMessage: 'Unsupported value: reasoning.effort' } : { stopReason: 'stop', content: [{ type: 'text', text: '\u597d | 60' }] } })
+  const h = harness({ completeImpl: (payload) => payload.reasoning?.effort === 'low' ? { stopReason: 'error', errorMessage: 'Unsupported value: reasoning.effort' } : { stopReason: 'stop', content: [{ type: 'text', text: '\u597d' }] } })
   h.request()
   h.end()
   await settle()
@@ -191,7 +189,7 @@ function harness({ completeImpl, enabled = true, api = 'openai-responses', local
   ok(transient.suggestion.state().lowerReasoningWorks && transient.suggestion.state().failures === 1, '\u9650\u6d41\u3001\u65ad\u7f51\u8fd9\u7c7b\u4e34\u65f6\u9519\u8bef\u7b97\u5931\u8d25\uff0c\u4e0d\u5f53\u6210\u964d\u6863\u88ab\u62d2')
 
   let failing = true
-  const h = harness({ completeImpl: () => failing ? { stopReason: 'error', errorMessage: 'HTTP 503' } : { stopReason: 'stop', content: [{ type: 'text', text: '\u597d | 60' }] } })
+  const h = harness({ completeImpl: () => failing ? { stopReason: 'error', errorMessage: 'HTTP 503' } : { stopReason: 'stop', content: [{ type: 'text', text: '\u597d' }] } })
   const round = async () => {
     h.request()
     h.end()
@@ -224,6 +222,8 @@ function harness({ completeImpl, enabled = true, api = 'openai-responses', local
 {
   ok(isCredentialLike('验证码：123456') && isCredentialLike('api key = sk-abcdefghijklmnop') && isCredentialLike('483920'), '验证码、密钥、纯数字串算凭据形状')
   ok(!isCredentialLike('把 token 统计加进会话') && !isCredentialLike('跑 3 轮'), '只是提到 token 的正常句子不算')
+  ok(['调查一下 Token 为什么没命中缓存', '密码是什么', 'token 是不是过期了', 'API key 为何失效'].every((text) => !isCredentialLike(text)), '询问凭据的问句不算')
+  ok(['密码是 hunter2', 'token 为 abc123', '密码是什么：hunter2', 'token 为什么=abc123'].every(isCredentialLike), '带了值的写法仍算凭据')
   ok(cleanSuggestion('验证码：123456') === '' && cleanSuggestion('👌') === '' && cleanSuggestion('】【。') === '', '凭据形状、只有符号或表情的预测丢弃')
   ok(cleanSuggestion('继续推进吧。', '继续推进吧') === '' && cleanSuggestion('继续推进吧', '先别动') === '继续推进吧', '和用户上一句一样的预测丢弃')
 
@@ -231,18 +231,15 @@ function harness({ completeImpl, enabled = true, api = 'openai-responses', local
   ok(cleanSuggestion('要不要我先做第一部分，外加 settings-guard-seal.ts 的异步改造？', '', asked) === '', '照抄助手的提问不显示，忽略反引号差异')
   ok(cleanSuggestion('要提交吗？', '', '改好了，要提交吗？') === '' && cleanSuggestion('Want me to commit this?', '', 'Done. Want me to commit this?') === '', '抄提问的后半句或英文提问同样不显示')
   ok(cleanSuggestion('收入留白栏已经做好了，接下来最自然的是让我构建并验证一下，或者先看看 i18n 那个失败项。') === '' && cleanSuggestion('接下来最自然的是构建') === '' && cleanSuggestion('The user will likely ask to commit') === '', '分析下一步而不是替用户说话的预测不显示')
-  ok(cleanSuggestion('改'.repeat(31)) === '' && cleanSuggestion('word '.repeat(31)) === '' && cleanSuggestion('改'.repeat(30)) !== '', '超过 30 个字或词的预测不显示')
+  ok(cleanSuggestion('改'.repeat(240)) !== '' && cleanSuggestion('改'.repeat(241)) === '' && cleanSuggestion('word '.repeat(40)) !== '', '预测最长 240 个字符，不另限字数')
   ok(['构建并验证一下', '先看看 i18n 那个失败项', '好，补上并删掉', '看下 src/renderer/src/features/composer/queue-lane.ts', '让这个按钮更自然一点', 'Yes, commit it and push'].every((text) => cleanSuggestion(text) === text), '正常的短句、路径照常显示')
   ok(['让我先检查一下', '我来修复这个问题', "I'll run the tests", 'Let me check'].every((text) => cleanSuggestion(text) === '') && ['让我们换个方案', '我已经重启了', "I've logged in"].every((text) => cleanSuggestion(text) === text), '助手口吻不显示，用户自己的「我已经…」照常显示')
   ok(['谢谢', '看起来不错', '太棒了！', 'Looks good', 'thanks!'].every((text) => cleanSuggestion(text) === ''), '纯评价和道谢不显示')
   ok(['好', '好的', '好，提交吧', '可以', 'looks good, commit it'].every((text) => cleanSuggestion(text) === text), '应答和带请求的肯定照常显示')
-  ok(['先提交。再推送', 'Commit it. Then push', '提交吧，或者先跑测试'].every((text) => cleanSuggestion(text) === ''), '多句或给备选的不显示')
-  ok(['升级到 1.2.3', '看下 a.ts 里的 x != y', '为什么要异步？'].every((text) => cleanSuggestion(text) === text), '版本号、代码片段和单个问句不误判成多句')
-  const parsed = (raw, text, chance) => { const got = parseSuggestion(raw); return got.text === text && got.chance === chance }
-  ok(parsed('提交吧 | 60', '提交吧', 60) && parsed('提交吧｜60%', '提交吧', 60) && parsed('提交吧\n| 60', '提交吧', 60) && parsed('跑 a | b | 45', '跑 a | b', 45), '拆出消息和把握，消息里的竖线保留')
-  ok(parsed('提交吧', '提交吧', null) && parsed('提交吧 | 999', '提交吧', null) && parsed('NONE', 'NONE', null), '没给或给错把握按没有处理')
-  ok(cleanSuggestion(parseSuggestion('"提交吧 | 60"').text) === '提交吧', '整行带引号也能拆开')
-  for (const [raw, shows] of [[`提交吧 | ${SUGGESTION_MIN_CHANCE}`, true], [`提交吧 | ${SUGGESTION_MIN_CHANCE - 1}`, false], ['提交吧', false], ['NONE', false]]) {
+  ok(['先提交。再推送', 'Commit it. Then push', '图呢？我没看到图片'].every((text) => cleanSuggestion(text) === text) && cleanSuggestion('提交吧，或者先跑测试') === '', '多句照常显示，给备选的不显示')
+  ok(['升级到 1.2.3', '看下 a.ts 里的 x != y', '为什么要异步？'].every((text) => cleanSuggestion(text) === text), '版本号、代码片段和单个问句照常显示')
+  ok(cleanSuggestion('"提交吧"') === '提交吧', '整行带引号也能拆开')
+  for (const [raw, shows] of [['提交吧', true], ['\n提交吧\n', true], ['NONE', false], ['NONE.\n提交吧', false], ['用户接下来可能会说：提交吧', false]]) {
     const h = harness({ completeImpl: () => ({ stopReason: 'stop', content: [{ type: 'text', text: raw }] }) })
     h.request()
     h.end()
@@ -308,7 +305,7 @@ function harness({ completeImpl, enabled = true, api = 'openai-responses', local
       modelRegistry: {
         find: () => { throw new Error('不该换模型') },
         streamSimple: () => { throw new Error('不该走独立请求') },
-        complete: async (model, _context, options) => { calls.push({ model, payload: options.onPayload(), options }); return { stopReason: 'stop', content: answer ?? [{ type: 'text', text: '提交吧 | 60' }] } }
+        complete: async (model, _context, options) => { calls.push({ model, payload: options.onPayload(), options }); return { stopReason: 'stop', content: answer ?? [{ type: 'text', text: '提交吧' }] } }
       },
       ui: { setStatus: (_key, text) => statuses.push(text) },
       sessionManager: { getSessionId: () => 'c1', getBranch: () => [] }
@@ -334,7 +331,7 @@ function harness({ completeImpl, enabled = true, api = 'openai-responses', local
   systemTail.messages.splice(4, 1, { role: 'system', content: [{ type: 'text', text: '工具有变化', cache_control: cached }] })
   const afterSystem = (await claudeRun({ payload: systemTail, usage: warm })).calls[0].payload
   ok(JSON.stringify(prefix(afterSystem)) === JSON.stringify(prefix(systemTail)) && afterSystem.messages.at(-1).role === 'user', '断点落在末尾 system 消息上时，指令加在它后面')
-  const tool = await claudeRun({ usage: warm, answer: [{ type: 'text', text: '提交吧 | 60' }, { type: 'toolCall', id: 'x', name: 'bash', arguments: {} }] })
+  const tool = await claudeRun({ usage: warm, answer: [{ type: 'text', text: '提交吧' }, { type: 'toolCall', id: 'x', name: 'bash', arguments: {} }] })
   ok(tool.statuses.length === 0 && tool.state.failures === 0, '模型想调用工具时不执行也不显示')
   ok((await claudeRun({ usage: { ...warm, input: 10_001 } })).calls.length === 0, '上次请求有大量输入没走缓存时不预测')
   ok((await claudeRun({ usage: warm, at: 5 * 60_000 })).calls.length === 0 && (await claudeRun({ usage: { ...warm, cacheWrite1h: 20_000 }, at: 5 * 60_000 })).calls.length === 1, '距上次请求超过缓存有效期不预测；一小时缓存按一小时算')
@@ -430,7 +427,7 @@ function harness({ completeImpl, enabled = true, api = 'openai-responses', local
     const suggestion = createPromptSuggestion()
     const ctx = {
       model: { provider: 'ninfer', id: 'inkling-2-mini', api: 'openai-responses', baseUrl: 'http://127.0.0.1:8080/v1' },
-      modelRegistry: { complete: async (model, context, options) => { calls.push({ model, payload: options.onPayload() }); return { stopReason: 'stop', content: [{ type: 'text', text: '继续 | 60' }] } } },
+      modelRegistry: { complete: async (model, context, options) => { calls.push({ model, payload: options.onPayload() }); return { stopReason: 'stop', content: [{ type: 'text', text: '继续' }] } } },
       ui: { setStatus: () => {} },
       sessionManager: { getSessionId: () => 'local-1' }
     }
@@ -454,7 +451,7 @@ try {
   const choices = ['全部展开', '只展开异常项']
   const pair = { choices, quote, target: 1 }
   for (const extra of [pair, { ...pair, target: 9 }, { ...pair, quote: '不存在的原句' }, { ...pair, choices: ['全部展开', '全部展开！'] }, { ...pair, choices: ['/new', '继续'] }, { ...pair, choices: ['验证码是123456', '继续'] }, { ...pair, choices: ['继续', 'a\nb'] }]) {
-    const raw = `只展开异常项 | 72\n${JSON.stringify(extra)}`
+    const raw = `只展开异常项\n${JSON.stringify(extra)}`
     const h = harness({ completeImpl: () => ({ stopReason: 'stop', content: [{ type: 'text', text: raw }] }) })
     h.request()
     h.end(quote)
@@ -467,7 +464,7 @@ try {
   ok(!ui.replyPair('pair:{', quote), '截断的结构化状态不展示')
   {
     const quote = '保持现状，五项都展开，还是只展开异常项？'
-    const raw = `保持现状 | 60\n${JSON.stringify({ quote, choices: ['五项都展开', '保持现状'], target: null })}`
+    const raw = `保持现状\n${JSON.stringify({ quote, choices: ['五项都展开', '保持现状'], target: null })}`
     const h = harness({ completeImpl: () => ({ stopReason: 'stop', content: [{ type: 'text', text: raw }] }) })
     h.request()
     h.end(quote)
@@ -476,7 +473,7 @@ try {
   }
   const question = '保存为 `JPEG` 还是 `PNG`？'
   for (const [source, expected] of [[question, true], [question + '\n' + '甲'.repeat(5000), true], [question + '\n保存为 **JPEG** 还是 **PNG**？', false]]) {
-    const raw = `保存 PNG | 60\n${JSON.stringify({ choices: ['保存 JPEG', '保存 PNG'], quote: '保存为 JPEG 还是 PNG？', target: null })}`
+    const raw = `保存 PNG\n${JSON.stringify({ choices: ['保存 JPEG', '保存 PNG'], quote: '保存为 JPEG 还是 PNG？', target: null })}`
     const h = harness({ completeImpl: () => ({ stopReason: 'stop', content: [{ type: 'text', text: raw }] }) })
     h.request()
     h.end(source)

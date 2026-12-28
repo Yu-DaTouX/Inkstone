@@ -444,10 +444,18 @@
     white-space: pre-wrap;
   }
 
+  /* 长建议会折成多行：和编辑区叠在同一格里，由它撑高，不压到工具栏 */
+  .composer-v3__editor:has(> .composer-suggestion) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .composer-v3__editor > :is(.composer-text, .composer-suggestion) {
+    grid-area: 1 / 1;
+  }
+
   .composer-suggestion {
-    position: absolute;
-    inset-inline: 0;
-    top: 0;
+    position: relative;
     color: var(--fg3);
     font-family: var(--font-ui);
     font-size: var(--t-prose);

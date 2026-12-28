@@ -9,6 +9,7 @@
   const quote = '要不要只展开有问题的项目，把通过的收成一行？'
   const choices = ['保持现状，五项都展开', '只展开有问题的，通过的收成一行']
   const status = 'pair:' + JSON.stringify({ quote, choices, target: 1 })
+  const longText = '把快检结果按严重程度排序并写清每项的原因和修复建议'.repeat(10).slice(0, 240)
   const calls = []
   const bar = () => q('suggested-replies')
   try {
@@ -28,7 +29,17 @@
     store.setState({ send: async text => { calls.push(text); return true }, messages: [
       { id: 'choice-user', role: 'user', text: '把快检结果整理一下，让我一眼就能看到哪里有问题。', timestamp: Date.now() - 5000 },
       { id: 'choice-answer', role: 'assistant', text: `**快检报告已经按严重程度重新排序。**\n\n现在会先列出失败项和警告，每项下面都有原因和修复建议。通过的项目排在最后，方便核对。\n\n还有个细节想听听你的意见。现在五项全部列出，项目多时报告会比较长。${quote}`, timestamp: Date.now() - 1000 }
-    ], statuses: { ...statuses, inkstone_prompt_suggestion: status } })
+    ], statuses: { ...statuses, inkstone_prompt_suggestion: longText } })
+    const ghost = () => document.querySelector('.composer-suggestion')
+    if (!check(await until(() => ghost()?.textContent.startsWith(longText), 3000), '240 字符的建议完整显示')) return out.join('\n')
+    await wait(300)
+    const box = ghost().getBoundingClientRect()
+    const field = q('composer-input').getBoundingClientRect()
+    check(box.height > 60 && box.bottom <= ghost().parentElement.getBoundingClientRect().bottom + 1 && Math.abs(box.top - field.top) < 1, '长建议撑高输入框，不压到工具栏')
+    if (!document.hidden) await wait(2700)
+    store.setState({ statuses: { ...statuses, inkstone_prompt_suggestion: '跑一下测试' } })
+    check(await until(() => ghost()?.textContent.startsWith('跑一下测试') && ghost().parentElement.getBoundingClientRect().height < box.height, 2000), '短建议时输入框恢复原高')
+    store.setState({ statuses: { ...statuses, inkstone_prompt_suggestion: status } })
     if (!check(await until(() => bar()?.querySelectorAll('button').length === 2, 3000), '显示两个候选')) return out.join('\n')
     check(!q('v3-decision') && !document.querySelector('.composer-suggestion'), '决策卡与灰字不重复')
     check(await until(() => document.querySelector('.reply-ink path:not(.reply-pointer)'), 2000), '绘制荧光笔')
