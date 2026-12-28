@@ -107,7 +107,7 @@ data class Pairing(val config: RelayConfig, val relayCode: String, val code: Str
 @Serializable data class Question(
     val id: String, val sessionId: String? = null, val runId: String = "", val method: String = "input", val title: String = "", val message: String = "",
     val options: List<String>? = null, val form: List<Field>? = null, val placeholder: String? = null, val sensitive: Boolean = false,
-    val approvalDigest: String? = null, val protectedKind: String? = null, val deadline: Double = 0.0
+    val approvalDigest: String? = null, val protectedKind: String? = null, val deadline: Double = 0.0, val silent: Boolean = false
 ) {
     val isApproval get() = sensitive && method == "confirm"
     /** 和电脑端一致：没给标题时，一行的说明或唯一一项的问题就是标题。审批的 message 是 JSON，不能拿来当标题 */
@@ -171,6 +171,7 @@ private const val OUTSIDE = "写入项目之外的路径："
 
 @Serializable data class Envelope(val seq: Long = 0, val channel: String = "", val payload: JsonElement? = null, val runtime: JsonElement? = null) {
     val body get() = payload as? JsonObject
+    val silent get() = body?.get("silent") == JsonPrimitive(true)
     val owner get() = (runtime as? JsonObject)?.str("sessionId")?.ifEmpty { null }
     val sessionId get() = owner ?: body?.str("sessionId")?.ifEmpty { null }
 }

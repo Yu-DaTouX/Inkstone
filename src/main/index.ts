@@ -3250,6 +3250,7 @@ configureRemoteHost({
   ...sessionHost,
   approvals,
   win: () => win,
+  idleState: seconds => powerMonitor.getSystemIdleState(seconds),
   remoteAccess: () => remoteAccess,
   authorizeReadCwd
 })

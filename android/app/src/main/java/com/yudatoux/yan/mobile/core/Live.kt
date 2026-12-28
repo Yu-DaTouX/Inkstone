@@ -1,5 +1,20 @@
 package com.yudatoux.yan.mobile.core
 
+enum class Reminder { Ask, Done }
+
+data class Reminders(val ask: Boolean = false, val done: Boolean = false) {
+    val enabled get() = ask || done
+    fun with(kind: Reminder, on: Boolean) = when (kind) {
+        Reminder.Ask -> copy(ask = on)
+        Reminder.Done -> copy(done = on)
+    }
+    fun shouldNotify(kind: Reminder, foreground: Boolean, silent: Boolean): Boolean =
+        !foreground && !silent && when (kind) {
+            Reminder.Ask -> ask
+            Reminder.Done -> done
+        }
+}
+
 /** 常驻通知和 Now Bar 上的那一条。since 只在亲眼看到它开始时才有，不然计时会从连上那一刻算起 */
 data class LiveTask(val sid: String, val title: String, val asking: Boolean, val more: Int, val done: Int, val total: Int, val step: String?, val since: Long?)
 

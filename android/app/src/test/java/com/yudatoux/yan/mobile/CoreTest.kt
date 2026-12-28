@@ -17,6 +17,32 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 class CoreTest {
+    @Test fun backgroundReminderChannelsAreIndependent() {
+        val off = Reminders()
+        assertFalse(off.enabled)
+        for (kind in Reminder.entries) {
+            val only = off.with(kind, true)
+            assertTrue(only.enabled)
+            val other = Reminder.entries.single { it != kind }
+            assertTrue(only.shouldNotify(kind, foreground = false, silent = false))
+            assertFalse(only.shouldNotify(other, foreground = false, silent = false))
+            assertFalse(only.shouldNotify(kind, foreground = true, silent = false))
+            assertFalse(only.shouldNotify(kind, foreground = false, silent = true))
+            assertEquals(only, Reminders(true, true).with(other, false))
+            assertEquals(off, only.with(kind, false))
+        }
+    }
+
+    @Test fun desktopSilencePreservesTaskAndQuestion() {
+        val done = event(1, "turn-settled", """{"silent":true,"outcome":"completed"}""")
+        assertTrue(done.silent)
+        assertEquals("s", done.sessionId)
+        assertFalse(event(2, "turn-settled", """{"outcome":"completed"}""").silent)
+        val q = AppJson.decodeFromString<Question>("""{"id":"q","method":"confirm","sensitive":true,"silent":true}""")
+        assertTrue(q.isApproval && q.silent)
+        assertFalse(Question("legacy").silent)
+    }
+
     @Test fun partialSnapshotsReplaceTextWithoutLosingHistoryOrTools() {
         val call = ToolCall("t")
         val base = HistoryPage(listOf(Message("u", "user", "hi"), Message("a", "assistant", "一", toolCalls = listOf(call))),

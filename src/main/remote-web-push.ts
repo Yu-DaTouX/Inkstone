@@ -158,6 +158,7 @@ export function encryptWebPushPayload(
 
 export function buildPushNoticeFromEvent(channel: string, payload: unknown): WebPushNotice | null {
   const box = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {}
+  if (box.silent === true) return null
   const sessionId = typeof box.sessionId === 'string' && box.sessionId ? box.sessionId : undefined
   const at = Date.now()
   if (channel === 'approval') {

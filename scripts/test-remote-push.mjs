@@ -33,8 +33,11 @@ try {
   let agent = null
   const state = { sessionId: 's-branch', cwd: 'C:\\Users\\someone\\private-project', sessionFile: 'C:\\Users\\someone\\sessions\\s-branch.jsonl', thinkingLevel: 'off', availableThinkingLevels: ['off'], isStreaming: false, isCompacting: false, messageCount: 2, pendingMessageCount: 0 }
 
+  let focused = false
+  let idle = 'active'
   host.configureRemoteHost({
-    win: () => null,
+    win: () => ({ isDestroyed: () => false, isVisible: () => true, isMinimized: () => false, isFocused: () => focused }),
+    idleState: seconds => { assert.equal(seconds, 60); return idle },
     remoteAccess: () => null,
     runners: () => ({ agentOf: () => agent, statuses: () => [runner] }),
     ac: () => null,
@@ -69,6 +72,20 @@ try {
   agent = null
   assert.deepEqual([live.data.suggestion, live.data.suggestionInk, asked], ['跑一下测试', 'green', [suggestionKey]], '打开会话时带上当前的预测和荧光笔颜色')
   assert.equal((await host.remoteHistory('s-branch', 10)).data.suggestion, undefined, '会话没在运行时没有预测')
+  focused = true
+  for (const channel of ['turn-settled', 'agent-error', 'approval', 'ui-request']) {
+    assert.equal(host.remotePushPayload(channel, { sessionId: 's-branch' }).silent, true, channel)
+  }
+  agent = { pendingUiRequests: () => [{ id: 'q', method: 'input', title: '测试', message: '问题' }] }
+  assert.equal((await host.remoteQuestions())[0].silent, true, '静默时仍同步待处理问题')
+  for (idle of ['idle', 'locked', 'unknown']) {
+    assert.equal(host.remotePushPayload('turn-settled', {}).silent, undefined)
+    assert.equal((await host.remoteQuestions())[0].silent, undefined)
+  }
+  agent = null
+  idle = 'active'
+  focused = false
+  assert.equal(host.remotePushPayload('approval', { silent: true }).silent, undefined, '切到其它软件后恢复提醒，忽略载荷里的静默标记')
   const projectedRunner = host.remotePushPayload('runners', [{ ...runner, taskId: 'task-A' }])
   assert.equal(projectedRunner[0].taskId, 'task-A')
   assert.equal(host.remotePushPayload('state', { ...state, taskId: 'task-A' }).taskId, 'task-A')

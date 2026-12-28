@@ -34,6 +34,7 @@ import com.yudatoux.yan.mobile.NewTaskTile
 import com.yudatoux.yan.mobile.Notifier
 import com.yudatoux.yan.mobile.QuotaWidget
 import com.yudatoux.yan.mobile.SessionsWidget
+import com.yudatoux.yan.mobile.core.Reminder
 import com.yudatoux.yan.mobile.core.RemoteClient
 import com.yudatoux.yan.mobile.core.str
 import kotlinx.coroutines.CancellationException
@@ -64,7 +65,7 @@ private fun Section(title: String, note: String? = null, content: @Composable Co
 }
 
 @Composable
-fun SettingsScreen(model: AppModel, onBack: () -> Unit, onKeepAlive: (Boolean) -> Unit) {
+fun SettingsScreen(model: AppModel, onBack: () -> Unit, onReminder: (Reminder, Boolean) -> Unit) {
     val context = LocalContext.current
     var ask by remember { mutableStateOf<Confirm?>(null) }
     val client = model.client
@@ -73,8 +74,9 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit, onKeepAlive: (Boolean) -
         val scroll = rememberScrollState()
         Column(Modifier.weight(1f).topFade(c.bg, { scroll.value.toFloat() }).verticalScroll(scroll).padding(horizontal = 14.dp).padding(bottom = 24.dp).windowInsetsPadding(bottomBar()), Arrangement.spacedBy(8.dp)) {
             Section("外观") { Segmented(listOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色"), model.theme, inset) { model.changeTheme(it) } }
-            Section("提醒", "开启后会有一条常驻通知，用来保持和电脑的加密连接；有任务在跑时显示进度。锁屏上是否显示标题和内容，跟随手机的通知设置。") {
-                ToggleRow("后台提醒", "审批、提问和任务完成时通知我", model.keepAlive == true) { onKeepAlive(it) }
+            Section("后台提醒", "在电脑前台使用砚时，手机静默。切到其他软件或 1 分钟没有操作后恢复提醒。开启任一项后，手机会用常驻通知保持连接并显示进度。") {
+                ToggleRow("审批与提问", "需要你确认操作或回答问题时提醒", model.reminders?.ask == true) { onReminder(Reminder.Ask, it) }
+                ToggleRow("任务完成", "任务结束或出错时提醒", model.reminders?.done == true) { onReminder(Reminder.Done, it) }
                 if (model.keepAlive == true && !Notifier.allowed(context)) Row2("系统没有允许通知", "点按去系统设置里打开", Icons.Alert, danger = true) { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }
                 val promote = Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
                 // 安卓 16 首版有这套接口却没有这个开关，那时提示了也没处去开

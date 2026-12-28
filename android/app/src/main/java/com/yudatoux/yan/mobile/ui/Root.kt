@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -50,6 +51,7 @@ import com.yudatoux.yan.mobile.AppModel
 import com.yudatoux.yan.mobile.Notifier
 import com.yudatoux.yan.mobile.core.Artifact
 import com.yudatoux.yan.mobile.core.Link
+import com.yudatoux.yan.mobile.core.Reminder
 import com.yudatoux.yan.mobile.core.RemoteClient
 import com.yudatoux.yan.mobile.core.SessionItem
 import com.yudatoux.yan.mobile.core.Subagent
@@ -161,8 +163,14 @@ private fun linkText(model: AppModel) = when {
 private fun Stage(model: AppModel, nav: Nav, wide: Boolean, crease: IntRect?, onMenu: (SessionItem) -> Unit, onComputers: () -> Unit, home: @Composable () -> Unit) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
-    val permit = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { model.changeKeepAlive(it) }
-    val keepAlive = { on: Boolean -> if (on && Build.VERSION.SDK_INT >= 33 && !Notifier.allowed(context)) permit.launch(Manifest.permission.POST_NOTIFICATIONS) else model.changeKeepAlive(on) }
+    var requested by rememberSaveable { mutableStateOf(Reminder.Done) }
+    val permit = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { model.changeReminder(requested, it) }
+    val setReminder = { kind: Reminder, on: Boolean ->
+        if (on && Build.VERSION.SDK_INT >= 33 && !Notifier.allowed(context)) {
+            requested = kind
+            permit.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else model.changeReminder(kind, on)
+    }
     val scroll = remember(model.connection?.id, model.sessionId) { ChatScroll() }
 
     val stack = shown(nav.pages, wide, model.sessionId != null)
@@ -205,8 +213,8 @@ private fun Stage(model: AppModel, nav: Nav, wide: Boolean, crease: IntRect?, on
             when (val page = pages.last()) {
                 Page.Home -> home()
                 Page.New -> NewTask(model, Page.New in nav.pages, if (pages.size > 1) pop else leaveNew, onComputers, sideButton)
-                Page.Chat -> Chat(model, scroll, nav, wide, crease, if (pages.size > 1) pop else null, onMenu, keepAlive, sideButton)
-                Page.Settings -> SettingsScreen(model, pop, keepAlive)
+                Page.Chat -> Chat(model, scroll, nav, wide, crease, if (pages.size > 1) pop else null, onMenu, { setReminder(Reminder.Done, it) }, sideButton)
+                Page.Settings -> SettingsScreen(model, pop, setReminder)
                 Page.Changes -> ChangesScreen(model, pop)
                 is Page.Bench -> Workbench(model, page.tab, pop, { nav.push(Page.Changes) }) { nav.push(Page.Diff(it)) }
                 is Page.Diff -> PatchScreen(model, page.run, pop)
@@ -247,7 +255,7 @@ private fun Splitter(modifier: Modifier, width: Float, screen: Int, drag: (Float
 }
 
 @Composable
-private fun Chat(model: AppModel, scroll: ChatScroll, nav: Nav, wide: Boolean, crease: IntRect?, onBack: (() -> Unit)?, onMenu: (SessionItem) -> Unit, keepAlive: (Boolean) -> Unit, sideButton: @Composable () -> Unit) {
+private fun Chat(model: AppModel, scroll: ChatScroll, nav: Nav, wide: Boolean, crease: IntRect?, onBack: (() -> Unit)?, onMenu: (SessionItem) -> Unit, onDoneReminder: (Boolean) -> Unit, sideButton: @Composable () -> Unit) {
     val focus = LocalFocusManager.current
     val where = listOfNotNull(model.projectName(model.session).ifEmpty { null }, model.connection?.computerName?.takeIf { model.connections.size > 1 }).joinToString(" · ")
     val edge = Modifier.widthIn(max = 800.dp).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
@@ -273,7 +281,7 @@ private fun Chat(model: AppModel, scroll: ChatScroll, nav: Nav, wide: Boolean, c
         MessageList(model, scroll, Modifier.fillMaxSize().then(if (crease == null) Modifier.backdrop(behind) else Modifier), space, if (crease != null) status.asPaddingValues().calculateTopPadding() else 0.dp) { nav.push(Page.View(it)) }
     }, dock = {
         Box(Modifier.fillMaxWidth(), Alignment.TopCenter) { Column(edge) {
-            if (model.keepAlive == null && model.link == Link.Open && model.running && !asking) KeepAliveAsk(model, keepAlive)
+            if (model.keepAlive == null && model.link == Link.Open && model.running && !asking) DoneReminderAsk(onDoneReminder)
             if (asking) AskDock(model, model.here) else StatusStrip(model) { nav.push(Page.Bench("activity")) }
         } }
     }, foot = {
@@ -288,11 +296,11 @@ private fun Chat(model: AppModel, scroll: ChatScroll, nav: Nav, wide: Boolean, c
 }
 
 @Composable
-private fun KeepAliveAsk(model: AppModel, onChoose: (Boolean) -> Unit) = Row(
+private fun DoneReminderAsk(onChoose: (Boolean) -> Unit) = Row(
     Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp).fillMaxWidth().clip(R.pill).background(c.muted).solid().padding(start = 18.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically
 ) {
     Text("做完后通知你？", Modifier.weight(1f).padding(vertical = 14.dp), style = T.small)
-    TextBtn("不用", style = T.small) { model.changeKeepAlive(false) }
+    TextBtn("不用", style = T.small) { onChoose(false) }
     TextBtn("开启", c.accentText, T.small) { onChoose(true) }
 }
 

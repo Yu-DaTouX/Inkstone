@@ -55,6 +55,7 @@ import type { AgentController } from './agent'
 
 export interface RemoteHost extends SessionHost {
   win(): BrowserWindow | null
+  idleState(seconds: number): 'active' | 'idle' | 'locked' | 'unknown'
   remoteAccess(): RemoteAccess | null
   approvals?: Pick<ApprovalBroker, 'list' | 'answer'>
   authorizeReadCwd(cwd: string): Promise<{ ok: true; cwd: string } | { ok: false; error: string }>
@@ -166,6 +167,12 @@ export function remoteRunnerStatus(status: RunnerStatus): Record<string, unknown
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
+}
+
+// 只传这次提醒是否静默，不把键鼠时间或窗口信息发给手机。拿不到空闲状态时仍提醒。
+function desktopInUse(): boolean {
+  const win = host?.win()
+  return !!win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && win.isFocused() && host.idleState(60) === 'active'
 }
 
 function remoteTurnSettled(payload: unknown): Record<string, unknown> {
@@ -401,14 +408,19 @@ export function remotePushPayload(channel: string, payload: unknown): unknown {
   }
   if (channel === 'state') return remoteSessionState((payload ?? null) as SessionState | null)
   if (channel === 'runners') return Array.isArray(payload) ? payload.map((item) => remoteRunnerStatus(item as RunnerStatus)) : payload
-  if (channel === 'turn-settled') return remoteTurnSettled(payload)
+  if (channel === 'turn-settled' || channel === 'agent-error' || channel === 'approval' || channel === 'ui-request') {
+    const sessionId = asRecord(payload).sessionId
+    const data = channel === 'turn-settled' ? remoteTurnSettled(payload)
+      : channel === 'agent-error' ? remoteModelError(payload)
+      : typeof sessionId === 'string' ? { sessionId } : {}
+    return desktopInUse() ? { ...data, silent: true } : data
+  }
   if (channel === 'notify') return remoteNoticeOf(payload) ?? {}
   if (channel === 'terminal-jobs') return {}
   if (channel === 'status') {
     const { key, text } = asRecord(payload)
     return key === PROMPT_SUGGESTION_STATUS_KEY ? { key, ...(typeof text === 'string' ? { text } : {}) } : {}
   }
-  if (channel === 'agent-error') return remoteModelError(payload)
   const sessionId = asRecord(payload).sessionId
   return typeof sessionId === 'string' ? { sessionId } : {}
 }
@@ -1033,7 +1045,8 @@ function pendingRemoteQuestions(): RemotePendingQuestion[] {
 }
 
 export async function remoteQuestions(): Promise<RemotePendingQuestion[]> {
-  return pendingRemoteQuestions()
+  const questions = pendingRemoteQuestions()
+  return questions.length && desktopInUse() ? questions.map(q => ({ ...q, silent: true })) : questions
 }
 
 export async function remoteProtectedAnswer(answer: RemoteProtectedAnswer): Promise<RemoteOperationResult> {

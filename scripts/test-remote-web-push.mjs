@@ -104,6 +104,10 @@ await runSuite(import.meta.url, async (ok) => {
   const approvalNotice = mod.buildPushNoticeFromEvent('approval', { id: 'a1', sessionId: 's1', detail: 'rm -rf /secret-token-123' })
   ok(approvalNotice && !JSON.stringify(approvalNotice).includes('secret-token-123'), '推送载荷不泄露命令或敏感明文')
 
+  for (const channel of ['approval', 'ui-request', 'turn-settled', 'agent-error']) {
+    ok(mod.buildPushNoticeFromEvent(channel, { silent: true, outcome: 'completed' }) === null, '电脑操作时不重复推送 ' + channel)
+  }
+
   // 5. Persistence, deduplication, and 410 auto-cleanup
   await withTestDir('inkstone-web-push-', async (dir) => {
     const sent = []

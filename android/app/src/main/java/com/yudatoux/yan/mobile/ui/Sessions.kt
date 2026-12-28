@@ -20,12 +20,14 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yudatoux.yan.mobile.AppModel
@@ -74,16 +76,10 @@ fun Home(model: AppModel, state: HomeState, wide: Boolean, onOpen: (String) -> U
 
     Box(Modifier.fillMaxSize().background(if (wide) c.side else c.bg)) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(if (wide) WindowInsetsSides.Top + WindowInsetsSides.Start else WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
-            Row(Modifier.height(BAR).padding(start = if (state.archived) 10.dp else 22.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (state.archived) { RoundBtn(Icons.Back, "返回") { state.archived = false }; Text("已归档", Modifier.weight(1f).padding(start = 8.dp), fontWeight = FontWeight.SemiBold) }
-                else {
-                    Logo(22.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Box(Modifier.weight(1f)) { ComputerPill(model, onComputers) }
-                    IconBtn(Icons.Filter, "排列方式") { filter = true }
-                    IconBtn(Icons.Settings, "设置", onClick = onSettings)
-                }
-            }
+            if (state.archived) Row(Modifier.height(BAR).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                RoundBtn(Icons.Back, "返回") { state.archived = false }
+                Text("已归档", Modifier.weight(1f).padding(start = 8.dp), fontWeight = FontWeight.SemiBold)
+            } else HomeHeader(model, onComputers, { filter = true }, onSettings)
             if (model.unauthorized) {
                 Column(Modifier.weight(1f).fillMaxWidth().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
                     Logo(40.dp, c.fg3)
@@ -139,16 +135,38 @@ fun Home(model: AppModel, state: HomeState, wide: Boolean, onOpen: (String) -> U
     }
 }
 
+@Composable
+private fun HomeHeader(model: AppModel, onComputers: () -> Unit, onFilter: () -> Unit, onSettings: () -> Unit) {
+    val name = model.connection?.computerName.orEmpty()
+    val style = T.small.copy(fontWeight = FontWeight.Medium)
+    val measure = rememberTextMeasurer()
+    val nameWidth = with(LocalDensity.current) { measure.measure(name, style, softWrap = false).size.width.toDp() }
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 18.dp, end = 14.dp)) {
+        // 给连接中的转圈留足空间，避免连上时标题来回跳行。
+        val stacked = maxWidth < 22.dp + 12.dp + nameWidth + (13 * 2 + 11 + 8 * 2 + 13).dp + 48.dp * 2
+        Column {
+            Row(Modifier.height(if (stacked) 48.dp else BAR), verticalAlignment = Alignment.CenterVertically) {
+                Logo(22.dp)
+                Spacer(Modifier.width(12.dp))
+                Box(Modifier.weight(1f)) { if (!stacked) ComputerPill(model, name, false, onComputers) }
+                IconBtn(Icons.Filter, "排列方式", onClick = onFilter)
+                IconBtn(Icons.Settings, "设置", onClick = onSettings)
+            }
+            if (stacked) ComputerPill(model, name, true, onComputers)
+        }
+    }
+}
+
 /** 连着哪台电脑、连上没有：绿点已连接，转圈在连，红点连不上 */
 @Composable
-private fun ComputerPill(model: AppModel, onClick: () -> Unit) {
+private fun ComputerPill(model: AppModel, name: String, stacked: Boolean, onClick: () -> Unit) {
     val bad = model.unauthorized || model.stalled
     val open = model.link == Link.Open && !bad
     val said = if (bad) "连不上" else if (open) "已连接" else "正在连接"
     Row(Modifier.heightIn(min = 48.dp).clip(R.pill).clickable(role = Role.Button, onClick = onClick).semantics { stateDescription = said }, verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.clip(R.pill).background(c.muted).height(36.dp).padding(horizontal = 13.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        Row(Modifier.clip(R.pill).background(c.muted).heightIn(min = 36.dp).padding(horizontal = 13.dp, vertical = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             if (open || bad) Box(Modifier.size(8.dp).background(if (bad) c.fail else c.ok, CircleShape)) else Spinner(11.dp, c.fg3)
-            Text(model.connection?.computerName.orEmpty(), Modifier.weight(1f, false), style = T.small, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(name, Modifier.weight(1f, stacked), style = T.small, fontWeight = FontWeight.Medium, maxLines = if (stacked) 2 else 1, overflow = TextOverflow.Ellipsis)
             Ic(Icons.Down, 13.dp, c.fg3)
         }
     }

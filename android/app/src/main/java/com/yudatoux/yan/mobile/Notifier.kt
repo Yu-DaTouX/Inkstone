@@ -17,6 +17,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.yudatoux.yan.mobile.core.LiveTask
 import com.yudatoux.yan.mobile.core.Question
+import com.yudatoux.yan.mobile.core.Reminder
 
 object Notifier {
     const val KEEP = "keep"
@@ -90,6 +91,12 @@ object Notifier {
     fun cancel(context: Context, owner: String, question: String) = NotificationManagerCompat.from(context).cancel("$owner:q:$question", 1)
 
     fun read(context: Context, owner: String, sid: String) = NotificationManagerCompat.from(context).cancel("$owner:s:$sid", 1)
+
+    fun clear(context: Context, kind: Reminder) {
+        val channel = if (kind == Reminder.Ask) ASK else DONE
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.activeNotifications.filter { it.notification.channelId == channel }.forEach { manager.cancel(it.tag, it.id) }
+    }
 
     fun clear(context: Context, owner: String) {
         val manager = context.getSystemService(NotificationManager::class.java)

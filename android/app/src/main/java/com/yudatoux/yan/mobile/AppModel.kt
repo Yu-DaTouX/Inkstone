@@ -93,7 +93,8 @@ class AppModel(private val app: Application) {
 
     var theme by mutableStateOf(store.theme); private set
     var grouped by mutableStateOf(store.grouped); private set
-    var keepAlive by mutableStateOf(store.keepAlive); private set
+    var reminders by mutableStateOf(store.reminders); private set
+    val keepAlive get() = reminders?.enabled
     /** 双栏时左栏宽度（dp）；null 是没拖过，按屏宽取默认 */
     var sideWidth by mutableStateOf(store.sideWidth); private set
     fun dragSide(value: Float) { sideWidth = value }
@@ -112,7 +113,9 @@ class AppModel(private val app: Application) {
     /** 通知被用户划掉后，这批任务结束前不再弹回来 */
     private var liveHidden by mutableStateOf(false)
     val focus get() = if (unauthorized || !liveIndex || stalled) null else liveTask(runners, questions, sessions, plans, since)
-    val live get() = if (liveHidden) null else focus
+    val live get() = if (liveHidden) null else focus?.let { task ->
+        if (task.asking && (reminders?.ask != true || questions.none { it.sessionId == task.sid && !it.silent })) task.copy(asking = false) else task
+    }
     fun hideLive() { liveHidden = true }
 
     /** 账号额度。只在桌面上有额度小组件或打开配额页时才读 */
@@ -307,7 +310,12 @@ class AppModel(private val app: Application) {
 
     fun changeTheme(value: String) { theme = value; store.theme = value }
     fun changeGrouped(value: Boolean) { grouped = value; store.grouped = value }
-    fun changeKeepAlive(value: Boolean) { keepAlive = value; store.keepAlive = value; KeepAliveService.sync(app, this) }
+    fun changeReminder(kind: Reminder, on: Boolean) {
+        reminders = (reminders ?: Reminders()).with(kind, on)
+        store.reminders = reminders
+        if (!on) Notifier.clear(app, kind)
+        KeepAliveService.sync(app, this)
+    }
 
     // ---------- 读取 ----------
 
@@ -374,24 +382,26 @@ class AppModel(private val app: Application) {
         syncedAt = System.currentTimeMillis()
     }
 
-    fun loadQuestions() {
+    fun loadQuestions(silent: Boolean = false) {
         val c = client ?: return
         val version = ++questionVersion
         questionsRead?.cancel()
         questionsRead = scope.launch {
             val next = try { c.questions().questions } catch (_: RemoteException) { return@launch }
-            if (current(c) && version == questionVersion) updateQuestions(next)
+            if (current(c) && version == questionVersion) updateQuestions(next, silent)
         }
     }
 
-    private fun updateQuestions(next: List<Question>) {
+    private fun updateQuestions(next: List<Question>, silent: Boolean = false) {
         questions = next
         syncedAt = System.currentTimeMillis()
         val ids = next.map { it.id }.toSet()
         val seen = known
         known = ids
         val owner = connection?.id ?: return
-        if (seen != null && !foreground) next.filter { it.id !in seen }.forEach { Notifier.ask(app, owner, it, sessions.find { s -> s.id == it.sessionId }?.label) }
+        if (seen != null && reminders?.shouldNotify(Reminder.Ask, foreground, silent) == true) {
+            next.filter { it.id !in seen && !it.silent }.forEach { Notifier.ask(app, owner, it, sessions.find { s -> s.id == it.sessionId }?.label) }
+        }
         seen?.minus(ids)?.forEach { Notifier.cancel(app, owner, it) }
         clearVisibleNotices()
     }
@@ -687,7 +697,7 @@ class AppModel(private val app: Application) {
         }
         if (!accepted) return
         when (event.channel) {
-            "approval", "ui-request", "approval-close", "ui-resolved" -> loadQuestions()
+            "approval", "ui-request", "approval-close", "ui-resolved" -> loadQuestions(event.silent)
             "session-seen" -> {
                 val read = event.sessionId ?: return
                 connection?.let { Notifier.read(app, it.id, read) }
@@ -699,9 +709,10 @@ class AppModel(private val app: Application) {
                 if (sid != null && sid == sessionId) loadHistory(sid)
                 val reason = event.body?.str("reason")
                 if (tracksUnread && isTurnCompletionEvent(reason) && event.body?.str("outcome") != "stopped") event.sessionId?.let { unread = unread + it }
-                if (isTurnCompletionEvent(reason) && !foreground && stream?.replaying != true && event.sessionId != null) {
+                if (isTurnCompletionEvent(reason) && event.body?.str("outcome") != "stopped" && stream?.replaying != true &&
+                    reminders?.shouldNotify(Reminder.Done, foreground, event.silent) == true) {
                     val owner = connection?.id ?: return
-                    Notifier.done(app, owner, event.sessionId ?: return, sessions.find { it.id == sid }?.label, failed = event.channel == "agent-error")
+                    Notifier.done(app, owner, event.sessionId ?: return, sessions.find { it.id == sid }?.label, failed = event.channel == "agent-error" || event.body?.str("outcome") == "failed")
                 }
             }
             "subagent", "terminal-jobs" -> { val c = client; if (c != null && sid != null && sid == sessionId) loadHelpers(c, sid, 0) }

@@ -198,6 +198,7 @@ export interface RemoteResyncEvent {
 
 export interface RemotePendingQuestion {
   id: string
+  silent?: boolean
   sessionId: string | null
   runId: string
   method: 'select' | 'input' | 'confirm' | 'editor'

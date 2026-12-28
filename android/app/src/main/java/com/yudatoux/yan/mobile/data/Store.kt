@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import com.yudatoux.yan.mobile.core.AppJson
 import com.yudatoux.yan.mobile.core.Connection
+import com.yudatoux.yan.mobile.core.Reminders
 import java.io.File
 import java.security.KeyStore
 import java.security.MessageDigest
@@ -111,10 +112,18 @@ class Store(context: Context) {
     var sideWidth: Float?
         get() = prefs.getFloat("sideWidth", 0f).takeIf { it > 0 }
         set(value) = prefs.edit().putFloat("sideWidth", value ?: 0f).apply()
-    /** 后台保持连接并提醒；null 表示还没问过 */
-    var keepAlive: Boolean?
-        get() = if (prefs.contains("keepAlive")) prefs.getBoolean("keepAlive", false) else null
-        set(value) = prefs.edit().putBoolean("keepAlive", value == true).apply()
+    /** 旧版只有总开关，两个分项都沿用它。null 表示还没问过。 */
+    var reminders: Reminders?
+        get() {
+            if (!prefs.contains("keepAlive")) return null
+            val old = prefs.getBoolean("keepAlive", false)
+            return Reminders(prefs.getBoolean("notifyAsk", old), prefs.getBoolean("notifyDone", old))
+        }
+        set(value) {
+            if (value == null) return
+            prefs.edit().putBoolean("keepAlive", value.enabled)
+                .putBoolean("notifyAsk", value.ask).putBoolean("notifyDone", value.done).apply()
+        }
     /** 旧版（网页套壳）配对的搬运进度：0 没搬，1 搬完待清理，2 完成 */
     var legacyStep: Int
         get() = prefs.getInt("legacyStep", 0)
