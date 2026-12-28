@@ -207,9 +207,11 @@ export function createSessionMailbox(deps: MailboxDeps): SessionMailbox {
     persist()
     let result: MailSendResult
     try {
+      const userWords = words.find((item) => item.id === letter.id)?.words
       result = await target.send(buildSessionMessage({
         id: letter.id, kind: letter.kind, sessionId: letter.from.sessionId, title: letter.from.title, hop: letter.hop,
-        ...(letter.re ? { re: letter.re } : {}), ...(letter.status ? { status: letter.status } : {}), body: letter.text
+        ...(letter.re ? { re: letter.re } : {}), ...(letter.status ? { status: letter.status } : {}), body: letter.text,
+        ...(userWords ? { userWords } : {})
       }))
     } catch (error) {
       result = { ok: false, uncertain: true, error: error instanceof Error ? error.message : String(error) }

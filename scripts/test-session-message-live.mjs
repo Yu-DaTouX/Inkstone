@@ -121,6 +121,7 @@ try {
   ok(/"status":"started"/.test(toolResults[0]) && asked.length === 1 && asked[0].kind === 'message', '模型在 A 里运行 yan session send，批准后送达', toolResults[0])
   const [letter] = await waitFor(async () => { const list = await letters(b.agent); return list.length ? list : null }, 'B 收到消息')
   ok(letter.kind === 'message' && letter.sessionId === a.sessionId && letter.title === '改登录接口' && letter.body === '接口多了 "deviceId"，表单一起传', 'B 的会话记录里读得回来源与原文', letter)
+  ok((await b.agent.getMessages()).some((item) => item.role === 'user' && item.text.includes('<sender-user-words>\n[1] 先看一下登录接口\n[2] 运行命令：告诉整理表单的会话')), 'B 看得到用户在 A 里的原话')
   const [reply] = await settle(async () => { const list = await letters(a.agent); return list.length ? list : null }, 'A 收到回执')
   ok(reply.kind === 'reply' && reply.re === letter.id && reply.status === 'done' && reply.body === '对方结论：改了 LoginForm.tsx。', 'B 的最后结论自动送回 A，并开启 A 的新一轮', reply)
   await waitFor(async () => (await a.agent.getMessages()).at(-1)?.text === '收到对方的结论。', 'A 据回执继续')

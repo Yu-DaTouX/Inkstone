@@ -216,11 +216,13 @@ export function createSessionMessages(deps: SessionMessagesDeps): SessionMessage
       }
       const wider = widerThan(side(origin.sessionId), side(to.sessionId))
       const project = summary.projectId ? await deps.projectName(summary.projectId) : undefined
+      const senderWords = senderUserWords(messages)
       const reasons = [
         ...(project ? [pick(`项目：${project}`, `Project: ${project}`)] : []),
         ...(sameCwd(summary.cwd, origin.cwd) ? [pick('两个会话在同一个文件夹，可能同时改文件', 'Both sessions use the same folder and may edit files at the same time')] : []),
         ...(wider ? [pick('对方会话的权限比这里宽', 'That session has broader permissions than this one')] : []),
-        ...(mailbox.isStopped(to.sessionId) ? [pick('你停止过对方会话，消息会等你回去发言后再处理', 'You stopped that session; the message waits until you speak there')] : [])
+        ...(mailbox.isStopped(to.sessionId) ? [pick('你停止过对方会话，消息会等你回去发言后再处理', 'You stopped that session; the message waits until you speak there')] : []),
+        ...(senderWords.length ? [pick(`附上你在这里最近的 ${senderWords.length} 句原话`, `Includes your last ${senderWords.length} message(s) here`)] : [])
       ]
       await origin.beforeAsking()
       const choice = await deps.ask({
@@ -240,7 +242,7 @@ export function createSessionMessages(deps: SessionMessagesDeps): SessionMessage
         if (!opened.ok) fail('session_open_failed', pick(`对方会话没能在后台打开，消息没有发出：${opened.error}`, `That session could not be opened in the background; nothing was sent: ${opened.error}`))
         to.sessionId = answerTo.id = opened.sessionId
       }
-      const posted = await mailbox.post({ from, to, text, hop, senderWords: senderUserWords(messages) })
+      const posted = await mailbox.post({ from, to, text, hop, senderWords })
       if (posted.status === 'full') queueFull()
       if (posted.status === 'rejected' || posted.status === 'full') fail('session_send_rejected', pick(`对方会话没有接收，消息没有发出：${posted.error ?? '未知原因'}`, `That session did not accept the message; nothing was sent: ${posted.error ?? 'unknown reason'}`))
       return {
