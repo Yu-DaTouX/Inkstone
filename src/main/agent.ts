@@ -1952,7 +1952,7 @@ export class AgentController extends EventEmitter {
     this.imageRequests.add(controller)
     const cwd = this.cwd
     const progressId = `image-${randomUUID()}`
-    const startedAt = Date.now()
+    let startedAt = Date.now()
     let provider: Exclude<NonNullable<ImageGenerationRequest['provider']>, 'auto'> | undefined
     let model = ''
     let terminal = false
@@ -1993,6 +1993,7 @@ export class AgentController extends EventEmitter {
         })), controller.signal)
         checkCancelled()
         if (!allowed) throw new CapabilityCommandError('external_api_denied', '已取消：未获得外部图像 API 请求确认')
+        startedAt = Date.now()
       }
       const result = await generateImage({ ...request, prompt, ...(provider ? { provider } : {}) }, {
         cwd, availability, sessionFile, messageId,

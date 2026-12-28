@@ -338,7 +338,8 @@ async function codexImage(req: ImageGenerationRequest, sources: SourceImage[], c
     if (requested && !/^gpt-image/i.test(requested)) throw new ImageProviderError('codex_image_model_required')
     if (formatOf(req.format) !== 'png') throw new ImageProviderError('codex_images_png_only')
     const action = sources.length ? 'edits' : 'generations'
-    report?.('requesting', `Codex Images · ${action}`)
+    // 非流式接口画完才返回响应头，发出请求就算生成中
+    report?.('generating', `Codex Images · ${action}`)
     const response = await fetch(`https://chatgpt.com/backend-api/codex/images/${action}`, {
       method: 'POST', redirect: 'error', headers: { ...headers, Accept: 'application/json' },
       signal: imageSignal(REQUEST_TIMEOUT_MS, signal),
@@ -350,7 +351,6 @@ async function codexImage(req: ImageGenerationRequest, sources: SourceImage[], c
       })
     })
     if (!response.ok) throw await httpError('codex', response)
-    report?.('generating')
     const json = await responseJson<{ model?: string; data?: Array<{ b64_json?: string; revised_prompt?: string }> }>(response, 'codex')
     const item = json?.data?.[0]
     if (typeof item?.b64_json !== 'string' || !item.b64_json) throw new ImageProviderError('codex_image_result_missing')
@@ -480,7 +480,7 @@ async function openAiImage(req: ImageGenerationRequest, sources: SourceImage[], 
     ...(imageComplexity() ? { complexity: imageComplexity() } : {}),
     n: '1'
   }
-  report?.('requesting')
+  report?.('generating')
   let response: Response
   if (sources.length) {
     const form = new FormData()
@@ -501,7 +501,6 @@ async function openAiImage(req: ImageGenerationRequest, sources: SourceImage[], 
     })
   }
   if (!response.ok) throw await httpError('image_api', response)
-  report?.('generating')
   const json = await responseJson<{ data?: Array<{ b64_json?: string; revised_prompt?: string }> }>(response, 'image_api')
   const b64 = json.data?.[0]?.b64_json
   if (!b64) throw new ImageProviderError('image_api_result_missing')
@@ -571,7 +570,7 @@ async function googleImage(req: ImageGenerationRequest, sources: SourceImage[], 
   const pinned = stringParam(req.model, '') || imageEnv('YAN_IMAGE_GOOGLE_MODEL') || ''
   const model = (pinned || await latestGoogleImageModel(base, key) || defaultImageModel('google')).replace(/^models\//, '')
   const aspectRatio = nearestAspectRatio(req.size)
-  report?.('requesting')
+  report?.('generating')
   const response = await fetch(`${base}/models/${encodeURIComponent(model)}:generateContent`, {
     method: 'POST',
     headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' },
@@ -591,7 +590,6 @@ async function googleImage(req: ImageGenerationRequest, sources: SourceImage[], 
     signal: imageSignal(REQUEST_TIMEOUT_MS, signal)
   })
   if (!response.ok) throw await httpError('google', response)
-  report?.('generating')
   const json = await responseJson<{
     promptFeedback?: { blockReason?: string }
     candidates?: Array<{ finishReason?: string; content?: { parts?: Array<{ text?: string; inlineData?: { mimeType?: string; data?: string } }> } }>
@@ -611,7 +609,7 @@ async function doubaoImage(req: ImageGenerationRequest, sources: SourceImage[], 
   const base = envOr('YAN_IMAGE_DOUBAO_BASE', DOUBAO_BASE).replace(/\/+$/, '')
   const pinned = stringParam(req.model, '') || imageEnv('YAN_IMAGE_DOUBAO_MODEL') || ''
   const model = pinned || await latestSeedreamModel(base, key) || defaultImageModel('doubao')
-  report?.('requesting')
+  report?.('generating')
   const response = await fetch(`${base}/images/generations`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
@@ -626,7 +624,6 @@ async function doubaoImage(req: ImageGenerationRequest, sources: SourceImage[], 
     signal: imageSignal(REQUEST_TIMEOUT_MS, signal)
   })
   if (!response.ok) throw await httpError('doubao', response)
-  report?.('generating')
   const json = await responseJson<{ data?: Array<{ b64_json?: string }>; error?: { message?: string } }>(response, 'doubao')
   const b64 = json.data?.find((item) => item.b64_json)?.b64_json
   if (!b64) throw new ImageProviderError('doubao_image_result_missing', json.error?.message)
@@ -636,7 +633,7 @@ async function doubaoImage(req: ImageGenerationRequest, sources: SourceImage[], 
 async function sdWebUiImage(req: ImageGenerationRequest, sources: SourceImage[], server: LocalModelServer, report?: ImageProgressReporter, signal?: AbortSignal): Promise<Generated> {
   const model = stringParam(req.model, server.models[0] ?? '')
   const size = parseSize(req.size) ?? { width: 1024, height: 1024 }
-  report?.('requesting', `${server.name} · ${model}`)
+  report?.('generating', `${server.name} · ${model}`)
   const body = {
     prompt: req.prompt,
     width: size.width,
@@ -652,7 +649,6 @@ async function sdWebUiImage(req: ImageGenerationRequest, sources: SourceImage[],
     signal: imageSignal(REQUEST_TIMEOUT_MS, signal)
   })
   if (!response.ok) throw await httpError('local', response)
-  report?.('generating')
   const json = await responseJson<{ images?: string[] }>(response, 'local')
   const b64 = json.images?.[0]
   if (!b64) throw new ImageProviderError('local_image_result_missing')

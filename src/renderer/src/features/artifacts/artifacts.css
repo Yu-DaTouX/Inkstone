@@ -1168,6 +1168,8 @@
     pointer-events: none;
   }
 
+  .v3-image-progress-time { font-variant-numeric: tabular-nums; }
+
   .v3-artifact-image img {
     max-width: 100%;
     max-height: 360px;

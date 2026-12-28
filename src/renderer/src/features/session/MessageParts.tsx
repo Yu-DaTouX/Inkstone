@@ -13,13 +13,17 @@ import { currentWorkspaceOwner } from '../workbench/use-owner'
 import { HtmlArtifactThumb, rememberedThumbHeight } from '../artifacts/HtmlArtifactThumb'
 import { deriveArtifactIdentityKey, useNearViewport, usePreviewSnapshot } from '../artifacts/widget-lifecycle'
 import { artifactVersions } from '../artifacts/model'
+import { formatDuration } from '../../../../shared/duration'
 import type { AssistantArtifact, ImageGenerationProgress, UIMessage } from '../../../../shared/ipc'
 import { Icon } from './Icon'
+import { useTicker } from './subagent-actions'
 import { useTurnScope } from './turn-scope'
 import { ImageViewer, type ViewerImage } from '../composer/image-viewer'
 import { previewFormatOf } from '../preview/preview-format'
 
 const CODE_PREVIEW_LINES = 12
+const IMAGE_REVEAL_PACE_MS = 60_000
+const TIMED_IMAGE_STAGES: ReadonlySet<ImageGenerationProgress['stage']> = new Set(['requesting', 'generating', 'saving'])
 const TEXT_CACHE_LIMIT = 32
 const TEXT_CACHE_CHARS = 2_000_000
 const textCache = new Map<string, string>()
@@ -122,6 +126,8 @@ function GeneratedSlot({ job, result, sessionId, messageId, gallery }: {
 function ImageProgressCard({ job, src, alt, onDone }: { job: ImageGenerationProgress; src?: string; alt?: string; onDone: () => void }): JSX.Element {
   const t = useT()
   const phase = t(`artifact.imageStage.${job.stage}`)
+  const timed = !src && TIMED_IMAGE_STAGES.has(job.stage)
+  const now = useTicker(timed)
   return (
     <section className="v3-artifact-card v3-image-progress" role="status" aria-label={phase} data-testid="image-generation-progress">
       {src || job.stage === 'error' ? (
@@ -134,8 +140,12 @@ function ImageProgressCard({ job, src, alt, onDone }: { job: ImageGenerationProg
       <div className="v3-artifact-image">
         {job.stage === 'error' ? <Notice tone="fail" compact>{job.detail || phase}</Notice> : (
           <>
-            <GridReveal className="v3-image-reveal" src={src} alt={alt} aspect={1} inset={8} estimatedDuration={15000} onRevealComplete={onDone} onError={onDone} />
-            {src ? null : <span className="v3-image-progress-status">{phase}</span>}
+            <GridReveal className="v3-image-reveal" src={src} alt={alt} aspect={1} inset={8} estimatedDuration={IMAGE_REVEAL_PACE_MS} onRevealComplete={onDone} onError={onDone} />
+            {src ? null : (
+              <span className="v3-image-progress-status">
+                {phase}{timed ? <span className="v3-image-progress-time" aria-hidden="true"> · {formatDuration(now - job.startedAt)}</span> : null}
+              </span>
+            )}
           </>
         )}
       </div>

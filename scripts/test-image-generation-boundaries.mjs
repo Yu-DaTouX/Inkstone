@@ -177,9 +177,12 @@ try {
     const entered = deferred(), late = deferred(), cancel = new AbortController()
     let requestSignal
     globalThis.fetch = async (url, init = {}) => { requestSignal = init.signal; entered.resolve(); return late.promise }
-    const pending = generateImage({ provider, prompt: 'x', model: provider === 'codex' ? 'gpt-image-fixture' : 'fixture-model' }, { ...context, sessionFile: join(project, `adapter-${provider}.jsonl`), signal: cancel.signal, credentials: { ...credentials, codex: async () => ({ access: 'fixture-token', source: 'yan' }) }, availability: { ...none, local: { kind: 'sdwebui', name: 'fixture', baseUrl: 'http://127.0.0.1:7860', models: ['fixture-model'], running: true } } })
+    const stages = []
+    const pending = generateImage({ provider, prompt: 'x', model: provider === 'codex' ? 'gpt-image-fixture' : 'fixture-model' }, { ...context, onProgress: stage => stages.push(stage), sessionFile: join(project, `adapter-${provider}.jsonl`), signal: cancel.signal, credentials: { ...credentials, codex: async () => ({ access: 'fixture-token', source: 'yan' }) }, availability: { ...none, local: { kind: 'sdwebui', name: 'fixture', baseUrl: 'http://127.0.0.1:7860', models: ['fixture-model'], running: true } } })
     const rejected = assert.rejects(pending, { code: 'image_cancelled' })
-    await entered.promise; cancel.abort(); await rejected; checks++
+    await entered.promise
+    ok(stages.at(-1) === 'generating', `${provider} must show generating while the one-shot request is in flight`)
+    cancel.abort(); await rejected; checks++
     ok(requestSignal.aborted, `${provider} request must observe cancellation`)
     late.resolve(response()); await tick()
     ok((await new ArtifactStore(artifactDir).list(join(project, `adapter-${provider}.jsonl`))).length === 0, `${provider} must not save late results`)
