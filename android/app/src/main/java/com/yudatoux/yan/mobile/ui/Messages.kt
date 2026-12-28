@@ -64,7 +64,7 @@ internal sealed interface Item {
 }
 
 // 旧版电脑和本机阅读缓存没有 hostNotice 标记。只匹配用户侧的宿主格式，不过滤回复中的引用。
-private fun Message.isHostNotice(): Boolean {
+internal fun Message.isHostNotice(): Boolean {
     if (role != "user") return false
     if (hostNotice) return true
     val body = text?.trim() ?: return false
@@ -115,7 +115,19 @@ class ChatScroll {
     val list = LazyListState()
     var follow by mutableStateOf(false)
     var restored by mutableStateOf(false)
+    var outline by mutableStateOf(false)
 }
+
+// 旧页的开头可能是半组思考步骤，接上前一页后会并成另一条 Work，改用下一行反推。
+internal fun List<Item>.anchorIndex(first: String, second: String?): Int {
+    val index = indexOfFirst { it.key == first }
+    if (index >= 0 || !first.startsWith("w:") || second == null) return index
+    val previous = indexOfFirst { it.key == second } - 1
+    return if (getOrNull(previous) is Item.Work) previous else -1
+}
+
+internal fun List<Item>.userIndex(id: String, hasMore: Boolean): Int? =
+    indexOfFirst { it is Item.User && it.m.id == id }.takeIf { it >= 0 }?.let { it + if (hasMore) 1 else 0 }
 
 @Composable
 fun MessageList(model: AppModel, scroll: ChatScroll, modifier: Modifier, space: DockSpace, inset: Dp, onArtifact: (Artifact) -> Unit) {
@@ -164,13 +176,60 @@ fun MessageList(model: AppModel, scroll: ChatScroll, modifier: Modifier, space: 
         snapshotFlow { Triple(scroll.follow, list.layoutInfo.viewportSize to list.layoutInfo.afterContentPadding, list.layoutInfo.visibleItemsInfo.lastOrNull()?.let { it.index to it.size } to list.layoutInfo.totalItemsCount) }
             .collect { (on, _, end) -> if (on && list.canScrollForward) list.scrollToItem((end.second - 1).coerceAtLeast(0), Int.MAX_VALUE / 2) }
     }
-    // 往前翻出来的消息插在最上面：如果当时正停在顶上，把位置挪回原来那条
+    var jump by remember(list) { mutableStateOf<String?>(null) }
+    var failedBefore by remember(list) { mutableStateOf<String?>(null) }
+    LaunchedEffect(list) {
+        // 只观察进入顶部的动作；游标更新和 loadingMore 复位发生在列表重新布局之前。
+        snapshotFlow { scroll.restored && !scroll.follow && list.firstVisibleItemIndex <= 2 }.collect { nearTop ->
+            val before = model.history.nextBefore
+            if (nearTop && model.livePage && model.history.hasMore && !model.loadingMore && !scroll.outline &&
+                jump == null && before != null && before != failedBefore && !model.loadEarlier()) failedBefore = before
+        }
+    }
+    // 当尾页只有宿主提示时，列表没有可用于恢复位置的行。
+    LaunchedEffect(list, rows.isEmpty(), model.history.nextBefore, model.livePage) {
+        if (model.livePage && rows.isEmpty() && model.history.hasMore && !model.loadingMore && !scroll.outline && !scroll.restored) {
+            val before = model.history.nextBefore
+            if (before != null && before != failedBefore && !model.loadEarlier()) failedBefore = before
+        }
+    }
+
+    // 普通行由 LazyColumn 按 key 锚定；停在分页按钮时，它的 key 没变，需改为锚定上一页首条。
     val firstKey = rows.firstOrNull()?.key
+    val secondKey = rows.getOrNull(1)?.key
     var knownFirst by remember(list) { mutableStateOf(firstKey) }
-    LaunchedEffect(list, firstKey) {
-        val at = rows.indexOfFirst { it.key == knownFirst }
-        if (at > 0 && !scroll.follow && list.firstVisibleItemIndex == 0) list.scrollToItem(at)
+    var knownSecond by remember(list) { mutableStateOf(secondKey) }
+    LaunchedEffect(list, firstKey, secondKey, jump) {
+        val previous = knownFirst
+        val next = knownSecond
         knownFirst = firstKey
+        knownSecond = secondKey
+        val target = jump
+        if (target != null) {
+            val index = rows.userIndex(target, model.history.hasMore)
+            if (index != null) {
+                scroll.follow = false
+                scroll.restored = true
+                list.scrollToItem(index)
+            }
+            jump = null
+        } else if (previous != null && previous != firstKey && !scroll.follow && list.firstVisibleItemIndex <= 1) {
+            val at = rows.anchorIndex(previous, next)
+            if (at > 0) {
+                val header = if (model.history.hasMore) 1 else 0
+                val offset = if (list.firstVisibleItemIndex == 1) list.firstVisibleItemScrollOffset else 0
+                list.scrollToItem(at + header, offset)
+            }
+        }
+    }
+    if (scroll.outline) {
+        val start = list.firstVisibleItemIndex - if (model.history.hasMore) 1 else 0
+        val current = if (scroll.follow) rows.lastIndex else start.coerceAtMost(rows.lastIndex)
+        val active = (current downTo 0).firstNotNullOfOrNull { (rows[it] as? Item.User)?.m?.id }
+        OutlineSheet(model, active, { scroll.outline = false }) { id ->
+            jump = id
+            scroll.outline = false
+        }
     }
 
     val empty = rows.isEmpty() && !model.history.hasMore
@@ -184,7 +243,15 @@ fun MessageList(model: AppModel, scroll: ChatScroll, modifier: Modifier, space: 
             }
             else -> LazyColumn(Modifier.fillMaxSize().topFade(c.bg, list::scrolled, inset), list, contentPadding = remember(space, inset) { object : PaddingValues by PaddingValues(start = 18.dp, end = 18.dp, top = inset + 12.dp) { override fun calculateBottomPadding() = space.calculateBottomPadding() + 20.dp } }, horizontalAlignment = Alignment.CenterHorizontally) {
                 if (model.history.hasMore) item(key = "more") {
-                    Box(Modifier.fillMaxWidth().padding(8.dp), Alignment.Center) { if (model.loadingMore) Spinner() else Btn("加载更早的消息") { model.loadEarlier() } }
+                    Box(Modifier.fillMaxWidth().height(56.dp), Alignment.Center) {
+                        if (model.loadingMore) Spinner()
+                        else Btn(if (failedBefore != null && failedBefore == model.history.nextBefore) "加载失败，点此重试" else "加载更早的消息") {
+                            scope.launch {
+                                val before = model.history.nextBefore
+                                failedBefore = if (model.loadEarlier()) null else before
+                            }
+                        }
+                    }
                 }
                 items(rows, key = { it.key }, contentType = { it::class }) { row ->
                     // 复制、模型、用时这一行属于上面那条回复，贴着它

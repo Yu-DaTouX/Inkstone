@@ -230,6 +230,16 @@ class Refresh {
     }
 }
 
+// 翻页期间尾部可能仍在生成。只接上旧消息及其游标，不能拿旧页覆盖此刻的会话状态。
+internal fun HistoryPage.prepend(before: String, older: HistoryPage): HistoryPage? {
+    if (!hasMore || nextBefore != before || older.messages.isEmpty()) return null
+    if (older.hasMore && (older.nextBefore.isNullOrBlank() || older.nextBefore == before)) return null
+    val existing = messages.mapTo(HashSet()) { it.id }
+    val prefix = older.messages.filter { existing.add(it.id) }
+    if (prefix.isEmpty()) return null
+    return copy(messages = prefix + messages, hasMore = older.hasMore, nextBefore = older.nextBefore)
+}
+
 /** 读历史期间到的增量由 beginHistory 交回重放，这里一律以快照为准；再保留实时内容就会加两遍 */
 fun mergeTail(previous: HistoryPage, page: HistoryPage, ledger: ThreadLedger? = null): HistoryPage {
     if (page.liveOnly) {

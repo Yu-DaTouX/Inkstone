@@ -23,9 +23,13 @@ export async function runRemoteServerTests(ok, { RemoteServer }) {
       async snapshot() {
         return { sessions: [{ id: 's-1', title: '测试会话' }], marker: 'snapshot' }
       },
-      async history(sessionId, limit) {
+      async history(sessionId, limit, before) {
         calls.push({ action: 'history', sessionId, limit })
         if (sessionId === 'missing') return { ok: false, status: 404, error: 'not found' }
+        if (before === 'm4') return { ok: true, data: { hasMore: true, nextBefore: 'm1', messages: [
+          { id: 'm1', role: 'assistant', text: '回复' }, { id: 'm2', role: 'user', text: '宿主', hostNotice: true },
+          { id: 'm3', role: 'user', text: '问'.repeat(200), images: [{ data: '图片数据' }] }
+        ] } }
         return { ok: true, data: { sessionId, limit, messages: [{ role: 'user', text: 'hello' }] } }
       },
       async insight(sessionId) {
@@ -147,6 +151,10 @@ export async function runRemoteServerTests(ok, { RemoteServer }) {
       '远程 history 按稳定 sessionId 和有界 limit 读取'
     )
 
+    const outline = (await act('session.history', { sessionId: 's-1', before: 'm4', outlineOnly: true })).body.data
+    ok(outline.hasMore && outline.nextBefore === 'm1' && outline.messages.length === 1 &&
+      outline.messages[0].id === 'm3' && outline.messages[0].text.length === 160 && !outline.messages[0].images,
+      '大纲只传真实提问的短预览，仍按原始历史游标前翻')
     const selected = await act('session.select', { sessionId: 's-1' })
     ok(selected.response.status === 200 && calls.at(-1).action === 'select', '远程 select 只传递显式会话操作')
 

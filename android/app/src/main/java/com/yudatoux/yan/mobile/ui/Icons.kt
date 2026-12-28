@@ -20,6 +20,7 @@ object Icons {
         ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 316f, viewportHeight = 316f)
             .addPath(addPathNodes("M32 70L144 158L32 246M176 246H284"), stroke = SolidColor(Color.Black), strokeLineWidth = 44f, strokeLineCap = StrokeCap.Square, strokeLineJoin = StrokeJoin.Miter).build()
     }
+    val Outline by icon("M4 6h1M4 12h1M4 18h1M9 6h11M9 12h11M9 18h8")
     val Filter by icon("M4 7h16M7 12h10M10 17h4")
     val Code by icon("M8.500 7L3.500 12l5 5M15.500 7l5 5-5 5")
     val Menu by icon("M4 7h16M4 12h16M4 17h10")

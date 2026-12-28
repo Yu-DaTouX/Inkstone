@@ -8,6 +8,11 @@ import com.yudatoux.yan.mobile.ui.displayVersion
 import com.yudatoux.yan.mobile.ui.editLines
 import com.yudatoux.yan.mobile.ui.splitPatch
 import com.yudatoux.yan.mobile.ui.tabletopSplit
+import com.yudatoux.yan.mobile.ui.arrange
+import com.yudatoux.yan.mobile.ui.anchorIndex
+import com.yudatoux.yan.mobile.ui.collectOutline
+import com.yudatoux.yan.mobile.ui.userIndex
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -17,6 +22,48 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 class CoreTest {
+    @Test fun outlineCrossesToolOnlyPagesAndLocatesTheRightQuestion() = runBlocking {
+        val messages = listOf(Message("a", "user", "同名问题"), Message("b", "assistant", "回复"),
+            Message("c", "user", "宿主", hostNotice = true), Message("d", "assistant", "过程", thinking = "思考"),
+            Message("e", "user", images = listOf(ImageRef())), Message("f", "user", "同名问题"))
+        val latest = HistoryPage(messages.takeLast(2), hasMore = true, nextBefore = "e", messageSeq = 91, state = SessionState(isStreaming = true))
+        val turns = collectOutline(latest) { before ->
+            when (before) {
+                "e" -> HistoryPage(emptyList(), hasMore = true, nextBefore = "c")
+                "c" -> HistoryPage(messages.take(2))
+                else -> error(before)
+            }
+        }
+        assertEquals(listOf("a", "e", "f"), turns.map { it.id })
+        assertEquals("图片", turns[1].title)
+        val middle = latest.prepend("e", HistoryPage(messages.subList(2, 4), hasMore = true, nextBefore = "c"))!!
+        val full = middle.prepend("c", HistoryPage(messages.take(2)))!!
+        assertEquals(messages, full.messages)
+        assertEquals(latest.state, full.state)
+        assertEquals(latest.messageSeq, full.messageSeq)
+        val rows = arrange(full.messages, true, emptyList())
+        assertEquals(0, rows.userIndex("a", false))
+        assertEquals(rows.lastIndex + 1, rows.userIndex("f", true))
+        assertNull(rows.userIndex("c", false))
+    }
+
+    @Test fun prependAcrossThinkingGroupKeepsTheSameReadingRow() {
+        val tail = listOf(Message("t2", "assistant", thinking = "继续"), Message("a", "assistant", "答案"))
+        val old = arrange(tail, false, emptyList())
+        val joined = arrange(listOf(Message("u", "user", "问"), Message("t1", "assistant", thinking = "开头")) + tail, false, emptyList())
+        assertEquals(1, joined.anchorIndex(old[0].key, old[1].key))
+        assertEquals(2, joined.anchorIndex(old[1].key, null))
+        assertEquals(-1, joined.anchorIndex("w:missing", "b:missing"))
+    }
+
+    @Test fun staleAndRepeatingCursorsCannotPrepend() {
+        val page = HistoryPage(listOf(Message("b")), hasMore = true, nextBefore = "b")
+        assertNull(page.prepend("old", HistoryPage(listOf(Message("a")))))
+        assertNull(page.prepend("b", page.copy(messages = listOf(Message("a")))))
+        assertNull(page.prepend("b", HistoryPage()))
+        assertEquals(listOf("a", "b"), page.prepend("b", HistoryPage(listOf(Message("a"), Message("b"))))!!.messages.map { it.id })
+    }
+
     @Test fun backgroundReminderChannelsAreIndependent() {
         val off = Reminders()
         assertFalse(off.enabled)

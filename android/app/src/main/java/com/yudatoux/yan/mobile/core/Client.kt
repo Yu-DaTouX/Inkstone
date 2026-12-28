@@ -103,10 +103,13 @@ class RemoteClient(val connection: Connection) {
         call(action, buildJsonObject(args), newKey(), timeoutMs)
 
     suspend fun snapshot(): Snapshot = read("status")
-    suspend fun history(sid: String, limit: Int, before: String? = null, liveOnly: Boolean = false): HistoryPage =
+    suspend fun history(sid: String, limit: Int, before: String? = null, liveOnly: Boolean = false, outlineOnly: Boolean = false): HistoryPage =
         read("session.history") {
             put("sessionId", sid); put("limit", limit)
-            if (before != null) put("before", before) else if (liveOnly) put("liveOnly", true)
+            if (before != null) {
+                put("before", before)
+                if (outlineOnly) put("outlineOnly", true)
+            } else if (liveOnly) put("liveOnly", true)
         }
     suspend fun markSeen(sid: String, runs: List<String>) {
         call("session.seen", buildJsonObject {

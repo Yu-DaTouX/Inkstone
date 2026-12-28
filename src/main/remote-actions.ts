@@ -162,12 +162,28 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
       if (!validSessionId(body.sessionId)) return BAD_SESSION
       if (body.before !== undefined && (typeof body.before !== 'string' || !body.before || body.before.length > 2000 || /[\r\n]/.test(body.before))) return pick('历史游标无效', 'Invalid history cursor')
       const limit = Number(body.limit ?? 200)
-      return { sessionId: body.sessionId, ...(body.liveOnly === true && !body.before ? { liveOnly: true } : {}), limit: Number.isFinite(limit) ? Math.min(500, Math.max(1, Math.floor(limit))) : 200, ...(typeof body.before === 'string' ? { before: body.before } : {}) }
+      return {
+        sessionId: body.sessionId,
+        limit: Number.isFinite(limit) ? Math.min(500, Math.max(1, Math.floor(limit))) : 200,
+        ...(typeof body.before === 'string' ? { before: body.before } : {}),
+        ...(body.liveOnly === true && !body.before ? { liveOnly: true } : {}),
+        ...(body.outlineOnly === true && body.before ? { outlineOnly: true } : {})
+      }
     },
     run: async (ctx, args) => {
       // 在读历史前固定范围，读期间刚结束的新任务不能被旧页面标为已读。
       const unread = ctx.device && !args.before ? ctx.handlers.unreadRuns?.(args.sessionId).slice(-64) : undefined
       const result = await ctx.handlers.history(args.sessionId, args.limit ?? 200, args.before, ctx.sequence, args.liveOnly)
+      if (args.outlineOnly && result.ok && isRecord(result.data) && Array.isArray(result.data.messages)) {
+        // 游标仍按原始消息分页，整页都是工具调用时也能继续往前找。
+        const { hasMore, nextBefore } = result.data
+        const messages = result.data.messages.flatMap(m => {
+          if (!isRecord(m) || m.role !== 'user' || m.hostNotice || typeof m.id !== 'string') return []
+          const text = typeof m.text === 'string' ? m.text.trim().slice(0, 160) : ''
+          return [{ id: m.id, role: 'user', text: text || (Array.isArray(m.images) && m.images.length ? '图片' : '') }]
+        })
+        return { ok: true, data: { messages, hasMore, nextBefore } }
+      }
       if (unread?.length && result.ok && isRecord(result.data)) return { ok: true, data: { ...result.data, unreadRunIds: unread } }
       return result
     }

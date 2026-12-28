@@ -273,6 +273,10 @@ private fun Chat(model: AppModel, scroll: ChatScroll, nav: Nav, wide: Boolean, c
                         Box(Modifier.clip(R.ctl).border(1.dp, c.line2, R.ctl).padding(horizontal = 9.dp, vertical = 6.dp)) { if (ch.added + ch.removed > 0) Counts(ch.added, ch.removed) else Note("${ch.total} 个文件") }
                     }
                 }
+                if (model.history.hasMore || model.history.messages.isNotEmpty()) RoundBtn(Icons.Outline, "会话大纲") {
+                    focus.clearFocus()
+                    scroll.outline = true
+                }
                 RoundBtn(Icons.More, "更多", model.session != null) { focus.clearFocus(); model.session?.let(onMenu) }
             })
             Banner(model, wide) { model.openSession(it); nav.open(Page.Chat) }

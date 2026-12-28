@@ -617,17 +617,27 @@ class AppModel(private val app: Application) {
         }
     }
 
-    fun loadEarlier() {
-        val c = client ?: return
-        val sid = sessionId ?: return
-        val before = history.nextBefore ?: return
-        if (loadingMore) return
+    suspend fun loadEarlier(until: String? = null): Boolean {
+        val c = client ?: return false
+        val sid = sessionId ?: return false
+        val mine = selection
+        if (loadingMore || !current(c, sid)) return false
         loadingMore = true
-        scope.launch {
-            try {
-                val page = c.history(sid, 150, before)
-                if (current(c, sid) && history.nextBefore == before) history = HistoryPage(page.messages + history.messages, hasMore = page.hasMore, nextBefore = page.nextBefore)
-            } catch (cause: Exception) { fail(c, cause) } finally { if (current(c, sid)) loadingMore = false }
+        try {
+            val visited = HashSet<String>()
+            while (until == null || history.messages.none { it.id == until && it.role == "user" }) {
+                val before = history.nextBefore?.takeIf { history.hasMore && visited.add(it) } ?: return false
+                val page = readTwice(c) { c.history(sid, 150, before) }
+                if (mine != selection || !current(c, sid)) return false
+                history = history.prepend(before, page) ?: return false
+                if (until == null) break
+            }
+            return true
+        } catch (_: RemoteException) {
+            // 翻页和大纲各自提供重试，不把局部失败留在两个面板的全局横幅。
+            return false
+        } finally {
+            if (mine == selection) loadingMore = false
         }
     }
 
