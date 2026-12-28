@@ -40,8 +40,8 @@
 
 .boot-media[hidden] { display: none; }
 .boot-media.boot-video { width: 100%; height: 100%; }
-.boot-media[data-effect='fade'] { animation: v3-boot-show 360ms ease-out both; }
-.boot-media[data-effect='zoom'] { animation: v3-boot-zoom 500ms ease-out both; }
+.boot-media[data-effect='fade'] { animation: v3-boot-show 360ms linear both; }
+.boot-media[data-effect='zoom'] { animation: v3-boot-zoom 500ms linear both; }
 
 @keyframes v3-boot-zoom {
   from { opacity: 0; transform: scale(.8); }
