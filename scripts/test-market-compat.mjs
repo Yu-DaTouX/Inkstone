@@ -63,6 +63,39 @@ await runSuite(import.meta.url, async (ok) => {
   const empty = compat.analyzePiPackageCompat({ source: 'npm:empty', manifest: {}, files: [] })
   ok(empty.level === 'unknown', '没有可识别能力不能判为预计兼容')
 
+  const tested = [
+    ['modern-web-guidance', '1.0.5', 'verified'],
+    ['@dietrichgebert/ponytail', '5.4.0', 'verified'],
+    ['@howaboua/pi-cache-hit-predictor', '0.0.2', 'tui-only']
+  ]
+  for (const [name, version, level] of tested) {
+    const meta = { name, version, source: 'npm:' + name }
+    const report = compat.assessPiPackageMeta(meta, 'win32')
+    ok(report.level === level && report.testedVersion === version && !report.estimated &&
+      report.summary.includes('RPC') && report.summaryEn.includes(version), name + ' 精确匹配 Windows 实测记录')
+    ok(!compat.assessPiPackageMeta({ ...meta, version: '9.9.9' }, 'win32').testedVersion &&
+      !compat.assessPiPackageMeta({ ...meta, source: 'git:example' }, 'win32').testedVersion &&
+      !compat.assessPiPackageMeta(meta, 'linux').testedVersion &&
+      !compat.assessPiPackageMeta({ name }, 'win32').testedVersion, name + ' 不跨版本、来源或平台继承实测记录')
+  }
+  const gate = 'if(n.mode!=="tui")return;n.ui.notify("test")'
+  const inspect = (content, name = 'fixture', version = '0.0.2', source = 'npm:' + name) =>
+    compat.analyzePiPackageCompat({ source, platform: 'win32', manifest: { name, version, pi: { extensions: ['index.js'] } }, files: [{ path: 'index.js', content }] })
+  const gated = inspect(gate)
+  ok(gated.level === 'tui-only' && gated.issues.some(i => i.kind === 'tui-mode-only'), '压缩源码的 TUI 提前返回受限')
+  const mixedGate = inspect('pi.registerTool({ name: "ok" }); if (ctx.mode === "tui") { ctx.ui.notify("info") }')
+  ok(mixedGate.level === 'adapted' && !mixedGate.recommendedFilter, '混合包保留独立工具，不因一个 TUI 分支禁用文件')
+  const predictor = inspect('pi.on("session_start", fn);' + gate, tested[2][0])
+  ok(predictor.level === 'tui-only' && predictor.testedVersion && market.isTerminalOnly({ kind: 'pi-package', compat: predictor }), '仅注册钩子不能推翻缓存预测包实测结论')
+  ok(predictor.inspectedVersion === '0.0.2' && !market.installedNpmCompat([{
+    installed: true, origin: 'npm-pi', installedVersion: '0.0.3', compat: predictor,
+    actionTarget: { type: 'pi-package', source: 'npm:' + tested[2][0] }
+  }], 'npm:' + tested[2][0], '0.0.3'), '清单与安装记录版本不一致时不复用实测结论')
+  const pony = tested[1][0]
+  ok(inspect('pi.registerCommand("test", {})', pony, '5.4.0', 'npm:' + pony + '@5.4.0').level === 'verified' &&
+    inspect(gate, pony, '5.4.0').level !== 'verified' &&
+    inspect('pi.registerCommand("test", {})', pony, '5.4.0', './local').level !== 'verified', '精确匹配已安装版本，保留本地冲突，不认证同名本地目录')
+
   // 2. 源码深度分析 + 推荐过滤方案
   const fullReport = compat.analyzePiPackageCompat({
     source: 'npm:pi-clean-tools',

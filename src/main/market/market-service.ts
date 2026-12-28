@@ -480,7 +480,8 @@ export async function searchMarket(
 
   // 1. 直连来源智能识别（npm / GitHub 仓 / git / 本地目录 / 远程目录 JSON）
   if (detected.kind === 'npm-package') {
-    const compat = assessPiPackageMeta({ name: detected.name })
+    const version = detected.source.slice(`npm:${detected.name}@`.length)
+    const compat = assessPiPackageMeta({ name: detected.name, source: detected.source, version })
     items.push({
       id: `direct:npm:${detected.source}`,
       kind: 'pi-package',
@@ -488,7 +489,7 @@ export async function searchMarket(
       trust: 'community',
       category: 'coding',
       name: detected.name,
-      version: '',
+      version,
       desc: pick(`直接安装 npm 包 ${detected.source}`, `Direct install npm package ${detected.source}`),
       url: `https://www.npmjs.com/package/${detected.name}`,
       npmUrl: `https://www.npmjs.com/package/${detected.name}`,
@@ -615,7 +616,7 @@ export async function searchMarket(
           npmUrl: pkg.npmUrl,
           tags: pkg.keywords ?? ['pi-package'],
           compat: installedNpmCompat(overview.installedItems, pkg.source, pkg.version) ??
-            assessPiPackageMeta({ name: pkg.name, description: pkg.description, keywords: pkg.keywords }),
+            assessPiPackageMeta({ name: pkg.name, source: pkg.source, version: pkg.version, description: pkg.description, keywords: pkg.keywords }),
           installed: isPiInstalled(pkg.source),
           actionTarget: { type: 'pi-package', source: pkg.source }
         }))

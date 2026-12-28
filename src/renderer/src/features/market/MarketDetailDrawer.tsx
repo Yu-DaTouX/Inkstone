@@ -93,8 +93,16 @@ export function MarketDetailDrawer({
     setNotice(null)
     try {
       const res = await window.yan.market.inspectPi(item.actionTarget.source, cwd)
-      if (res.ok && res.compat) setCompat(res.compat)
-      else if (res.error) setNotice({ kind: 'err', text: res.error })
+      if (res.ok && res.compat) {
+        const inspectedVersion = res.compat.inspectedVersion
+        if (item.origin === 'npm-pi' && item.version && inspectedVersion && inspectedVersion !== item.version) {
+          setNotice({ kind: 'err', text: lang === 'en-US'
+            ? `Installed version ${inspectedVersion} differs from ${item.version}. The listed result was not replaced.`
+            : `本机版本 ${inspectedVersion} 与列表版本 ${item.version} 不同，已保留列表版本的检查结果。` })
+        } else {
+          setCompat(res.compat)
+        }
+      } else if (res.error) setNotice({ kind: 'err', text: res.error })
     } catch (error) {
       setNotice({ kind: 'err', text: error instanceof Error ? error.message : String(error) })
     } finally {
@@ -621,7 +629,9 @@ export function MarketDetailDrawer({
                 <div className="market-connector-top">
                   <span className="market-badge" data-tone={compatBadgeTone(compat.level)}>
                     {compat.level === 'verified' && <ShieldCheck className="size-3" />} {txt.compatLabel(compat.level)}
-                    {compat.level !== 'verified' && (compat.estimated
+                    {compat.testedVersion
+                      ? (lang === 'en-US' ? ' (RPC tested)' : '（RPC 实测）')
+                      : (compat.estimated
                       ? (lang === 'en-US' ? ' (metadata)' : '（包信息）')
                       : (lang === 'en-US' ? ' (static check)' : '（静态检查）'))}
                   </span>

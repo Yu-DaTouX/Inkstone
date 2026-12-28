@@ -1,8 +1,11 @@
+import { withPiTestResult } from './pi-package-tested'
+
 export type PiCompatLevel = 'verified' | 'likely' | 'unknown' | 'adapted' | 'unsupported' | 'tui-only'
 
 export type PiCompatIssueKind =
   | 'tui-theme-only'
   | 'tui-themes-bundled'
+  | 'tui-mode-only'
   | 'tui-custom-ui'
   | 'tui-editor-override'
   | 'tui-raw-tty'
@@ -38,6 +41,8 @@ export interface PiAdaptFilter {
 
 export interface PiCompatReport {
   level: PiCompatLevel
+  testedVersion?: string
+  inspectedVersion?: string
   /** 仅依赖 npm/目录元数据推断，尚未读取源码 */
   estimated: boolean
   summary: string
@@ -51,6 +56,8 @@ export interface PiCompatReport {
 
 export interface PiPackageMetaInput {
   name: string
+  source?: string
+  version?: string
   description?: string
   keywords?: readonly string[]
   os?: readonly string[]
@@ -86,6 +93,11 @@ const TUI_ONLY_DESC = /\b(tui\s+widget|terminal\s+overlay|custom\s+editor\s+comp
 const FUNCTIONAL_HINT = /\b(tool|tools|skill|skills|mcp|prompt|prompts|agent|provider|model|browser|search|git|github|lsp|lint|test|review|plan|workflow|memory|fetch|sql|db|docker|k8s|translate|i18n|zh-?cn)\b/i
 
 export function assessPiPackageMeta(meta: PiPackageMetaInput, platform: string | undefined = defaultPlatform()): PiCompatReport {
+  const report = inferPiPackageMeta(meta, platform)
+  return withPiTestResult(report, meta.source ?? '', meta.name, meta.version, platform)
+}
+
+function inferPiPackageMeta(meta: PiPackageMetaInput, platform: string | undefined): PiCompatReport {
   const name = meta.name ?? ''
   const desc = meta.description ?? ''
   const keywords = (meta.keywords ?? []).map((item) => item.toLowerCase())
@@ -161,8 +173,18 @@ const COMPAT_CAPABILITY_CHECKS: ReadonlyArray<{ re: RegExp; name: string }> = [
   { re: /ctx\.ui\.(?:select|confirm|input|editor|notify|setStatus|setTitle|setEditorText)\s*\(/, name: 'rpc-ui' }
 ]
 
+// 压缩包常把 ctx 改名为单字母；只认明确的模式分支，不把普通字符串比较当成限制。
+const TUI_RETURN = /\bif\s*\(\s*[\w$]+\??\.mode\s*!==?\s*['"\x60]tui['"\x60]\s*\)\s*\{?\s*return\b/
+const TUI_BRANCH = /\bif\s*\(\s*[\w$]+\??\.mode\s*===?\s*['"\x60]tui['"\x60]\s*\)\s*\{?\s*[\w$]+\.ui\./
+
 export function analyzePiPackageCompat(input: PiPackageAnalyzeInput): PiCompatReport {
   const platform = input.platform ?? defaultPlatform()
+  const report = analyzeSource(input, platform)
+  if (typeof input.manifest?.version === 'string') report.inspectedVersion = input.manifest.version
+  return withPiTestResult(report, input.source, input.manifest?.name, input.manifest?.version, platform)
+}
+
+function analyzeSource(input: PiPackageAnalyzeInput, platform: string | undefined): PiCompatReport {
   const manifest = input.manifest
   const issues: PiCompatIssue[] = []
   const supported = new Set<string>()
@@ -228,6 +250,18 @@ export function analyzePiPackageCompat(input: PiPackageAnalyzeInput): PiCompatRe
         fileHasFunctional = true
         hasFunctionalCode = true
       }
+    }
+
+    if (TUI_RETURN.test(text) || TUI_BRANCH.test(text)) {
+      // 一个回调提前返回不代表整个扩展都不可用，不据此生成禁用文件的过滤规则。
+      hasTuiHardBlock = true
+      issues.push({
+        kind: 'tui-mode-only',
+        severity: 'warn',
+        file: file.path,
+        detail: '检测到仅在 TUI 模式下执行的逻辑，砚的 RPC 模式会跳过该分支',
+        detailEn: 'Detected a TUI-only branch that Inkstone RPC skips'
+      })
     }
 
     let fileHardBlocked = false

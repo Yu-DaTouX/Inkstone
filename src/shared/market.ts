@@ -351,7 +351,7 @@ export function installedNpmCompat(items: readonly MarketItem[], source: string,
   return items.find(item =>
     item.installed && item.actionTarget.type === 'pi-package' && item.origin === 'npm-pi' &&
     item.installedVersion === version && canonicalPiPackageName(item.actionTarget.source) === name &&
-    item.compat && !item.compat.estimated
+    item.compat && !item.compat.estimated && (!item.compat.inspectedVersion || item.compat.inspectedVersion === version)
   )?.compat
 }
 
