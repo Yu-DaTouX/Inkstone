@@ -20,6 +20,7 @@ const ok = (condition, label, detail) => {
 
 const HOST_MESSAGES = [
   ['<subagent-notification id="sub-1" status="done">\n完成\n</subagent-notification>', 'subagent-notice'],
+  ['<session-message id="msg-1" kind="message" from="s-1" hop="1" title="修登录">\n说明\n<message-text>\n接口改了\n</message-text>\n</session-message>', 'session-message'],
   ['[循环恢复 · 自动继续 1/1]\n上一轮因输出重复被安全中止。', 'continuation'],
   ['[模型错误恢复 · 自动继续 1/1]\n上一轮模型请求中断。', 'continuation'],
   ['[额度换号 · 自动继续 1/1]\n上一轮因订阅账号额度用完中断。', 'continuation'],
@@ -50,7 +51,7 @@ ok(isHostContinuation('[额度换号 · 自动继续 1/1]\n…') && !isHostConti
     for (const text of [...HOST_MESSAGES.map(([sample]) => sample), ...extra]) {
       ok(rules.classifyHostMessage(text) === hostMessageKind(text), 'pi 压缩侧与 host-message.js 判定一致', `${text.slice(0, 30)} → ${rules.classifyHostMessage(text)} / ${hostMessageKind(text)}`)
     }
-    const OTHER = new Set(['subagent-notice', 'parent-followup', 'fork-directive'])
+    const OTHER = new Set(['subagent-notice', 'session-message', 'parent-followup', 'fork-directive'])
     for (const [text, kind] of HOST_MESSAGES) {
       const block = rules.formatUserMessagesBlock(undefined, [
         { role: 'user', content: '真实用户请求', timestamp: 1 },

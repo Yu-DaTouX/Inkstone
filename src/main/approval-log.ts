@@ -10,7 +10,7 @@ import { SessionLogStore, unknownFields, type SessionLogDocument } from './sessi
 const PER_SESSION_LIMIT = 200
 const TEXT_LIMIT = 200
 const REASONS_LIMIT = 8
-const KINDS: readonly ApprovalKind[] = ['permission', 'delete', 'danger', 'outside', 'consent', 'move']
+const KINDS: readonly ApprovalKind[] = ['permission', 'delete', 'danger', 'outside', 'consent', 'move', 'message']
 const ENTRY_KEYS = new Set(['id', 'toolCallId', 'subagentId', 'kind', 'tool', 'title', 'reasons', 'choice', 'feedback', 'reviewer', 'askedAt', 'at'])
 
 export interface ModelReviewReceiptInput {

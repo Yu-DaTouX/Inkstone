@@ -9,6 +9,7 @@ import { PI_AGENT_DIR, YAN_DIR } from './paths'
 import { decorateSessions, getSessionLayout, normalizeLayoutPath } from './session-layout'
 import { countSessionMessages, forgetSessionMessageCounts } from './session-message-count'
 import { parseSubagentNotice } from '../shared/subagent-notice'
+import { parseSessionMessage } from '../shared/session-message'
 import { ArtifactStore, readSessionId } from './artifacts'
 import { atomicWriteFile } from './atomic-write'
 import { sessionSkillsDir } from './capabilities/acquired-skills'
@@ -138,6 +139,8 @@ function userMessageText(msg: unknown, plain = false): string | null {
 
   const notice = parseSubagentNotice(text.trim())
   if (notice) return notice.headline.trim() || null
+  const message = parseSessionMessage(text)
+  if (message) text = message.body
 
   text = plain ? plainTitleText(text) : text.replace(/\s+/g, ' ').trim()
   if (!text) return null

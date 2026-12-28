@@ -24,7 +24,7 @@ export function isLegacyPermissionMode(value: unknown): boolean {
   return !PERMISSION_MODES.some((mode) => mode === value)
 }
 
-export type ApprovalKind = 'permission' | 'delete' | 'danger' | 'outside' | 'consent' | 'move'
+export type ApprovalKind = 'permission' | 'delete' | 'danger' | 'outside' | 'consent' | 'move' | 'message'
 
 export type ApprovalChoice = 'deny' | 'once' | 'session' | 'remember'
 
@@ -192,7 +192,7 @@ export function approvalPersistableForSession(request: {
   if (!request.sessionId?.trim()) return false
   if (request.subagentId) return false
   if (!approvalSessionGrantable(request)) return false
-  if (request.kind === 'danger' || request.kind === 'delete' || request.kind === 'move' || request.kind === 'permission') return false
+  if (request.kind === 'danger' || request.kind === 'delete' || request.kind === 'move' || request.kind === 'message' || request.kind === 'permission') return false
   const haystack = [request.title, request.danger, ...(request.reasons ?? [])].filter(Boolean).join('\n')
   if (NON_PERSISTABLE_TEXT_RE.test(haystack)) return false
   return true

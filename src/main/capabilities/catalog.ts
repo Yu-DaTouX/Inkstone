@@ -193,10 +193,10 @@ export const BUILTIN_CAPABILITIES: readonly Capability[] = [
   ),
   builtin(
     'session',
-    '移动会话到别的文件夹',
-    '任务属于另一个文件夹时，请用户批准把这个会话移过去。',
+    '移动会话、联系其他会话',
+    '请用户批准把会话移到另一个文件夹；列出、读取其他会话，或经用户批准给它发消息并自动收到结论。',
     'write',
-    'yan session move --dir <文件夹>'
+    'yan session --help'
   ),
   builtin(
     'artifact',

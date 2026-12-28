@@ -1,4 +1,5 @@
 const SUBAGENT_NOTICE = /^\s*<subagent-notification\b/
+const SESSION_MESSAGE = /^\s*<session-message\b/
 const CONTINUATION = /^\s*\[(?:循环恢复|模型错误恢复|额度换号) · 自动继续|^\s*\[Auto-continue 1\/1\]/
 const QUOTA_RESUME = /^\s*额度已恢复，请从上一轮中断的地方继续完成任务。\s*$/
 // pi 压缩代码 core/compaction/host-messages.ts 有同一份规则；后三个开头来自旧版宿主，旧会话里仍有。
@@ -12,6 +13,7 @@ export function hostMessageKind(text) {
   const body = typeof text === 'string' ? text : ''
   if (!body) return null
   if (SUBAGENT_NOTICE.test(body)) return 'subagent-notice'
+  if (SESSION_MESSAGE.test(body)) return 'session-message'
   if (CONTINUATION.test(body)) return 'continuation'
   if (QUOTA_RESUME.test(body)) return 'quota-resume'
   if (HOST_NOTICE.test(body) || WRAP_UP.test(body)) return 'host-notice'

@@ -4,6 +4,7 @@ import { resolveImageMime } from '../shared/image-mime'
 import { RuntimeRef } from '../shared/runs'
 import { isSubagentNotice } from '../shared/subagent-notice'
 import { isHostTextNotice } from '../shared/host-notice-text'
+import { isSessionMessage } from '../shared/session-message'
 import type { PiRpc } from './protocol'
 import { consumeQueuedItem, reconcileQueueItems, sameQueueImages, snapshotQueue } from './queue-items'
 import { applyQueueRewrite, planQueueEditOp, type QueueRewritePort, type QueueRewriteResult } from './queue-edit'
@@ -49,7 +50,7 @@ function notReady(): string {
 }
 
 function visible(items: QueueItem[]): QueueItem[] {
-  return items.filter(item => !isSubagentNotice(item.text) && !isHostTextNotice(item.text))
+  return items.filter(item => !isSubagentNotice(item.text) && !isHostTextNotice(item.text) && !isSessionMessage(item.text))
 }
 
 export class QueueCoordinator {
@@ -369,7 +370,10 @@ export class QueueCoordinator {
       const result = await this.requireRpc().command<{ steering?: string[]; followUp?: string[] }>('clear_queue')
       this.requireRpc()
       if (result.success && result.data) {
-        cleared = snapshotQueue(this.publish(result.data.steering ?? [], result.data.followUp ?? [], true))
+        const all = this.publish(result.data.steering ?? [], result.data.followUp ?? [], true)
+        // 返回值会填回输入框，别的会话发来的消息不能变成用户草稿
+        const own = (items: QueueItem[]): QueueItem[] => items.filter(item => !isSessionMessage(item.text))
+        cleared = snapshotQueue({ steering: own(all.steering), followUp: own(all.followUp) })
         this.reset(true)
         this.clearSaved()
       }
@@ -408,7 +412,7 @@ export class QueueCoordinator {
     const sessionId = this.deps.owner().sessionId
     if (!sessionId) return Promise.resolve()
     const persisted = (items: QueueItem[]): PersistedQueueItem[] => items
-      .filter(item => !isSubagentNotice(item.text) && (item.text.trim() || item.images?.length))
+      .filter(item => !isSubagentNotice(item.text) && !isSessionMessage(item.text) && (item.text.trim() || item.images?.length))
       .map(item => item.images?.length ? { text: item.text, images: item.images.map(({ data, mimeType }) => ({ data, mimeType })) } : { text: item.text })
     const steering = persisted(this.state.steering)
     const followUp = persisted(this.state.followUp)

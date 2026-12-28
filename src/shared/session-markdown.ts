@@ -1,5 +1,6 @@
 import type { UIMessage, UIToolCall } from './ui-message'
 import { parseHostNotice } from './host-notice'
+import { parseSessionMessage } from './session-message'
 import { pick } from './ui-lang'
 
 export interface SessionMarkdownMeta {
@@ -53,6 +54,8 @@ function blocksOf(message: UIMessage): { speaker: string; parts: string[] } | nu
     parts.push(`${fence}\n${body}\n${fence}`)
     return { speaker: pick('用户', 'User'), parts }
   }
+  const incoming = message.role === 'user' ? parseSessionMessage(message.text) : null
+  if (incoming) return { speaker: pick(`来自会话「${incoming.title}」`, `From session "${incoming.title}"`), parts: [incoming.body] }
   if (message.role === 'user' && parseHostNotice(message.text)) return null
   const text = message.text.trimEnd()
   if (text) parts.push(text)

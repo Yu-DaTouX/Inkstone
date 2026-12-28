@@ -308,7 +308,10 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
   if (batchable.length > 1) {
     scopes.push({ id: 'batch', icon: 'layers', label: t('approval.allowBatch'), description: t('approval.allowBatchDesc', { n: batchable.length }), title: batchable.map((item) => item.title).join('\n'), run: allowBatch })
   }
-  if (approvalSessionGrantable(current)) {
+  const messaging = current.kind === 'message'
+  if (messaging && approvalSessionGrantable(current)) {
+    scopes.push({ id: 'session', icon: 'message', label: foreign ? t('approval.sessionThere') : tt('messageSession'), description: tt('messageSessionDesc'), run: () => answer('session') })
+  } else if (approvalSessionGrantable(current)) {
     const command = approvalBindsCommand(current)
     scopes.push({
       id: 'session',
@@ -483,7 +486,7 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
               title={t('approval.feedbackTip')}
               onPress={clickOnly(openFeedback)}
             >
-              {t('approval.deny')}
+              {messaging ? tt('messageDecline') : t('approval.deny')}
             </Button>
           )
         }
@@ -496,7 +499,7 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
         ) : (
           <div className="v3-approval-split" role="group" aria-label={t('approval.allowGroup')} data-split={scopes.length ? '1' : undefined}>
             <Button variant="primary" data-testid="v3-approval-once" aria-keyshortcuts="Control+Enter Alt+Y" onPress={clickOnly(() => answer('once'))}>
-              {t('approval.once')}
+              {messaging ? tt('messageSend') : t('approval.once')}
               <Kbd className="v3-approval-kbd">Ctrl ↵</Kbd>
             </Button>
             {scopes.length ? (

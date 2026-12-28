@@ -109,6 +109,7 @@ const [ZH, EN] = defineLabels<BranchText>({
     'quota-resume': ['额度恢复后继续', 'Resumed after quota'],
     'account-switch': ['换号后继续', 'Resumed on another account'],
     'wrap-up': ['收尾提示', 'Wrap-up prompt'],
+    'session-message': ['会话消息', 'Session message'],
     generic: ['宿主通知', 'Host notice'],
   }
 })

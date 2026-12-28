@@ -43,6 +43,7 @@ function operationClass(request: GrantFields): string {
     const writes = approvalGrantsFolders(request) ? 'write' : ''
     return `${request.title ?? ''}\u0000${writes}\u0000${[...reasons].sort().join('\n')}\u0000${request.danger ?? ''}\u0000${commandIdentity(request)}`
   }
+  if (request.kind === 'message') return '给其他会话发消息'
   return ''
 }
 

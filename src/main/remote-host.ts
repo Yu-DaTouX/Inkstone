@@ -39,6 +39,7 @@ import { deleteSessionChain } from './session-delete'
 import { createHash, randomUUID } from 'node:crypto'
 import { isSubagentNotice } from '../shared/subagent-notice'
 import { isHostTextNotice } from '../shared/host-notice-text'
+import { isSessionMessage } from '../shared/session-message'
 import { isSecretFile, redactPatch } from '../shared/redact-patch'
 import { planQueueEditOp } from './queue-edit'
 import type { GitChangeEntry } from '../shared/git'
@@ -58,6 +59,7 @@ export interface RemoteHost extends SessionHost {
   idleState(seconds: number): 'active' | 'idle' | 'locked' | 'unknown'
   remoteAccess(): RemoteAccess | null
   approvals?: Pick<ApprovalBroker, 'list' | 'answer'>
+  noteUserStop?(agent: AgentController | null): void
   authorizeReadCwd(cwd: string): Promise<{ ok: true; cwd: string } | { ok: false; error: string }>
 }
 
@@ -74,7 +76,7 @@ export function withDesktopTitles(list: SessionSummary[], manual: Record<string,
   })
 }
 
-async function remoteSessions(limit: number, fresh = false): Promise<SessionSummary[]> {
+export async function remoteSessions(limit: number, fresh = false): Promise<SessionSummary[]> {
   const now = Date.now()
   let list: SessionSummary[]
   if (!fresh && sessionsCache && sessionsCache.limit === limit && now - sessionsCache.at < REMOTE_SESSIONS_TTL_MS) list = sessionsCache.list
@@ -503,7 +505,7 @@ function unsavedSessionSummary(sessionId: string): SessionSummary | null {
   }
 }
 
-async function resolveChainSession(sessionId: string, options: { allowUnsaved?: boolean } = {}): Promise<
+export async function resolveChainSession(sessionId: string, options: { allowUnsaved?: boolean } = {}): Promise<
   { ok: true; summary: SessionSummary } | { ok: false; status: number; error: string }
 > {
   const list = await remoteSessions(500, true)
@@ -624,7 +626,7 @@ export function queueTextDigest(text: string): string {
 }
 
 export function queueItemHidden(text: string): boolean {
-  return isSubagentNotice(text) || isHostTextNotice(text)
+  return isSubagentNotice(text) || isHostTextNotice(text) || isSessionMessage(text)
 }
 
 function sessionAgent(sessionId: string): AgentController | null {
@@ -995,6 +997,7 @@ export async function executeRemoteCommand(command: RemoteCommand): Promise<Remo
       return { ok: false, status: 409, error: pick('目标 runId 当前没有正在运行的任务', 'The target runId has no running task') }
     }
     if (command.taskId && state?.taskId !== command.taskId) return { ok: false, status: 409, error: pick('目标任务已变化', 'Target task changed') }
+    host.noteUserStop?.(agent)
     const result = await agent.abort(undefined, command.taskId)
     if (result.error) return { ok: false, status: 409, error: result.error }
     return { ok: true, data: { runId: command.runId, ...result } }
@@ -1146,7 +1149,7 @@ export async function remoteMessageImage(sessionId: string, messageId: string, i
   return { path: file.path, mediaType: image!.mimeType, bytes: file.size, filename: file.name }
 }
 
-function projectDisplayName(project: { name?: string; cwd: string }, projectNames: Record<string, string> = {}): string {
+export function projectDisplayName(project: { name?: string; cwd: string }, projectNames: Record<string, string> = {}): string {
   return project.name?.trim() || projectNames[project.cwd]?.trim() || basename(project.cwd) || project.cwd
 }
 

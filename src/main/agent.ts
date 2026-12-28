@@ -24,6 +24,7 @@ import type { ModelReviewReceiptInput } from './approval-log'
 import { runFileTrashCommand } from './agent-commands/file-trash'
 import { runSessionMoveCommand } from './agent-commands/session-move'
 import { runSessionSuggestCommand } from './agent-commands/session-suggest'
+import { runSessionMessageCommand, type SessionMessenger } from './agent-commands/session-message'
 import { runQuotaCommand, type QuotaCommandDeps } from './agent-commands/quota-command'
 import { runArtifactExportImageCommand, runArtifactExportVideoCommand } from './agent-commands/artifact-export'
 import { PiRpc, resolvePi } from './protocol'
@@ -54,6 +55,7 @@ import { MemoryRun } from './memory/memory-run'
 import type { ProjectMemory } from './memory/project-memory'
 import { isQuotaWaitError, isRateLimitError } from '../shared/quota-resume'
 import { isSubagentNotice, parseSubagentNotice } from '../shared/subagent-notice'
+import { isSessionMessage } from '../shared/session-message'
 import { isHostTextNotice } from '../shared/host-notice-text'
 import { mentionedSshAliases, mentionsComputerUse } from '../shared/computer-mention'
 import { agentOwnedPiArgs, nativePiToolsSupported } from '../shared/agent-context'
@@ -515,6 +517,8 @@ export class AgentController extends EventEmitter {
   private readonly operations = new SessionOperationGate()
   private getPermissionMode?: () => Promise<PermissionMode>
   private requestSessionMove?: (request: SessionMovePrompt) => Promise<SessionMoveAnswer>
+  private sessionMessenger?: SessionMessenger
+  private userSpoke?: (sessionId: string | undefined) => () => void
   private switchSpareAccount?: (provider: string, opts?: { refreshFailed?: boolean; failedKey?: string }) => Promise<{ key?: string; label: string; switched: boolean } | null>
   private activeAccountKey?: (provider: string) => Promise<string | undefined>
   private dangerGuardExtension?: string
@@ -564,6 +568,8 @@ export class AgentController extends EventEmitter {
       trashItem: () => this.capabilityOpts?.trashItem,
       session: () => ({ sessionId: this.state?.sessionId, sessionFile: this.state?.sessionFile }),
       sessionMover: () => this.requestSessionMove,
+      sessionMessenger: () => this.sessionMessenger,
+      releaseBeforeAsking: () => this.releaseBeforeAsking(),
       bundledSkills: () => this.bundledSkills,
       requestApproval: (request: { title: string; message: string; options: string[]; placeholder: string; timeout: number; autoAccept?: string }) => this.requestApprovalChoice(request)
     }
@@ -598,7 +604,9 @@ export class AgentController extends EventEmitter {
       for (const alias of added) granted.add(alias)
       this.sshGrants.set(sessionId, granted)
     }
+    const silenced = this.userSpoke?.(sessionId)
     return () => {
+      silenced?.()
       if (this.computerRequest === next) this.computerRequest = previous
       for (const alias of added) granted?.delete(alias)
     }
@@ -607,7 +615,7 @@ export class AgentController extends EventEmitter {
   // 用户在本会话里 @ 过的 SSH 别名：经它交互登录或送脚本不再询问（危险命令照常问），直到会话结束
   private readonly sshGrants = new Map<string, Set<string>>()
 
-  private sshAllowed(): string[] {
+  sshAllowed(): string[] {
     const sessionId = this.state?.sessionId
     return sessionId ? [...(this.sshGrants.get(sessionId) ?? [])] : []
   }
@@ -917,6 +925,9 @@ export class AgentController extends EventEmitter {
     retireApprovals?: (owner: ApprovalOwner) => void
     getPermissionMode?: () => Promise<PermissionMode>
     requestSessionMove?: (request: SessionMovePrompt) => Promise<SessionMoveAnswer>
+    sessionMessenger?: SessionMessenger
+    /** 用户在这个会话里亲自发言；发送失败时调用返回的函数撤回 */
+    userSpoke?: (sessionId: string | undefined) => () => void
     switchSpareAccount?: (provider: string, opts?: { refreshFailed?: boolean; failedKey?: string }) => Promise<{ key?: string; label: string; switched: boolean } | null>
     activeAccountKey?: (provider: string) => Promise<string | undefined>
     dangerGuardExtension?: string
@@ -977,6 +988,8 @@ export class AgentController extends EventEmitter {
     this.retireApprovals = opts.retireApprovals
     this.getPermissionMode = opts.getPermissionMode
     this.requestSessionMove = opts.requestSessionMove
+    this.sessionMessenger = opts.sessionMessenger
+    this.userSpoke = opts.userSpoke
     this.switchSpareAccount = opts.switchSpareAccount
     this.activeAccountKey = opts.activeAccountKey
     this.dangerGuardExtension = opts.dangerGuardExtension
@@ -1707,6 +1720,7 @@ export class AgentController extends EventEmitter {
     if (command === 'danger.prefs') return { summary: { kind: 'danger-prefs', ...(await dangerGuardPrefs()), sshAllowed: this.sshAllowed() } }
     if (command === 'session.move') return runSessionMoveCommand(this.commandHost, params)
     if (command === 'session.suggest') return runSessionSuggestCommand(params)
+    if (command.startsWith('session.')) return runSessionMessageCommand(this.commandHost, command, params)
     if (command === 'quota.show') {
       if (!this.capabilityOpts?.quota) throw new CapabilityCommandError('quota_unavailable', '当前运行环境未提供额度查询能力')
       return runQuotaCommand(this.capabilityOpts.quota, params)
@@ -3444,12 +3458,13 @@ export class AgentController extends EventEmitter {
       }
       if (workspaceMutationInProgress(this.cwd)) return { ok: false, error: pick('项目正在回退代码，请稍后发送', 'The project is reverting code. Try sending again shortly') }
       payload.streamingBehavior = mode ?? 'followUp'
-      if (autoContinue || isSubagentNotice(text) || isHostTextNotice(text)) payload.automated = true
+      const automated = !!autoContinue || isSubagentNotice(text) || isHostTextNotice(text) || isSessionMessage(text)
+      if (automated) payload.automated = true
       const rpc = this.rpc
       const sessionId = this.state?.sessionId
       const generation = this.capabilityOpts?.runnerGeneration
       if (!rpc) return { ok: false, error: pick('pi 尚未就绪', 'pi is not ready') }
-      const titleOnSend = !autoContinue && !this.state?.sessionName && !this.messages.some((m) => m.role === 'user')
+      const titleOnSend = !autoContinue && !isSessionMessage(text) && !this.state?.sessionName && !this.messages.some((m) => m.role === 'user')
       if (autoContinue) {
         this.autoContinue.consume()
         if (autoContinue.reason === 'model-error') {
@@ -3464,7 +3479,7 @@ export class AgentController extends EventEmitter {
       await this.terminalNotices.flushHeld()
       if (expectedTaskId && this.state?.taskId !== expectedTaskId) return { ok: false, error: GENERATION_MISMATCH_ERROR }
       if (isSubagentNotice(text) && this.agentRunning && !expectedTaskId) return { ok: false, error: GENERATION_MISMATCH_ERROR }
-      if (!this.executionActive()) this.runFromUser = !autoContinue && !isSubagentNotice(text) && !isHostTextNotice(text)
+      if (!this.executionActive()) this.runFromUser = !automated
       const res = await this.queue.submit('prompt', text, effectiveImages, mode === 'steer' ? 'steering' : 'followUp', payload)
       if (!res.success) return { ok: false, error: res.error }
       if (this.rpc !== rpc || this.state?.sessionId !== sessionId || this.capabilityOpts?.runnerGeneration !== generation) return { ok: false, error: pick('会话已切换，发送结果未应用到当前会话', 'Session changed; the send result was not applied to the current session') }

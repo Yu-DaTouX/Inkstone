@@ -40,6 +40,7 @@ const USAGE = `yan — 砚宿主能力 CLI
   yan file trash --path <文件或目录>     删除改为移到回收站（可恢复）
   yan session move --dir <文件夹> [--reason <原因>]   任务属于别的文件夹时，请用户批准把会话移过去
   yan session suggest --title <标题> --task <说明>   与当前任务无关的事，建议用户开新会话去做
+  yan session list|read|send …   查看、读取别的会话，或给它发消息（见 yan session --help）
   yan quota show [--provider <供应商>]   查看已登录账号的额度用量与重置时间（如 --provider openai-codex）
   yan consent request --capability <能力> --action <操作> [--resource <资源>] [--purpose <用途>]
   yan subagent start|list|get|send|stop …   派子代理与续接（先读 subagent 技能，选项见 yan subagent --help）
@@ -211,6 +212,18 @@ pi 插件（pi-package：扩展、技能、提示词模板的合集）。
           或 --request-file - 传 {"title":"…","task":"…"}。立刻返回，不等用户；继续当前任务。
           发现值得做但不属于当前任务的事，或用户顺带提了一件无关的事时用它；
           --task 要写全背景，新会话看不到这里的对话。不要自己去做，也不要用它拆分当前任务。
+  list    列出可以联系的会话，默认只列本项目，按最近活动排序。
+          yan session list [--query <词>] [--all] [--limit 20]
+          --all 列所有项目；state 是 running / waiting（等用户答复）/ idle / closed（没有打开）。
+  read    把某个会话的对话存成快照文件再给你路径，不会打开或打扰对方。已归档的也能读。
+          yan session read --id <会话ID>
+  send    给另一个会话发一条消息，发送前由用户在批准卡片里确认。
+          yan session send --id <会话ID> --text "<对方看得懂的完整说明>"
+          或 --request-file - 传 {"id":"…","text":"…"}；最多 4000 字，长内容写进文件再给路径。
+          对方没打开会在后台打开；正在忙就排到它这一轮之后。立刻返回送达状态，不等对方做完：
+          对方这一轮的最后一条回复会自动送回本会话，不要等待、轮询或重发。
+          只在用户要你联系某个会话，或当前任务确实需要那个会话里的上下文时用；拆分任务用子代理。
+          由别的会话的消息触发的那一轮不能再发消息，用户在本会话发言后恢复。
 
 `,
   quota: `yan quota <动作> [选项]
@@ -750,8 +763,8 @@ const GROUP_SPECS = {
     required: {}
   },
   session: {
-    actions: ['move', 'suggest'],
-    required: { move: ['dir'], suggest: ['title', 'task'] }
+    actions: ['move', 'suggest', 'list', 'read', 'send'],
+    required: { move: ['dir'], suggest: ['title', 'task'], read: ['id'], send: ['id', 'text'] }
   },
   search: {
     actions: ['query', 'fetch', 'docs', 'doctor'],

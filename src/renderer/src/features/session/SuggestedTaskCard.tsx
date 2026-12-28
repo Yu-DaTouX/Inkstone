@@ -7,6 +7,7 @@ import type { ExpectedRuntimeOwner, SessionState } from '../../../../shared/ipc'
 import { useStore } from '../../state/store'
 import { Icon } from './Icon'
 import { Markdown } from './Markdown'
+import { openSessionById } from './open-session'
 import { useSessionText } from './text'
 import './suggested-task.css'
 
@@ -84,12 +85,6 @@ async function startInNewSession(task: string, origin: Origin, failed: string): 
   return created.sessionId
 }
 
-function openSession(sessionId: string): void {
-  const state = useStore.getState()
-  const path = state.runners.find((item) => item.sessionId === sessionId)?.sessionFile ?? state.sessions.find((item) => item.id === sessionId)?.path
-  if (path) void state.switchSession(path)
-}
-
 export function SuggestedTaskCards({ tools, sessionId, cwd, readOnly }: { tools: readonly UIToolCall[]; sessionId: string | null; cwd?: string; readOnly: boolean }): JSX.Element | null {
   const suggestions = useMemo(() => suggestedTasks(tools), [tools])
   if (!suggestions.length) return null
@@ -124,7 +119,7 @@ function SuggestedTaskCard({ item, sessionId, cwd, readOnly }: { item: Suggested
         <CardStatus tone={outcome ? 'muted' : 'ask'} icon={<Icon name={outcome ? 'check' : 'external'} size={14} />} className="v3-suggest-task-status">{status}</CardStatus>
         <CardTitle className="v3-suggest-task-title">{item.title}</CardTitle>
         {!readOnly && outcome?.state === 'started' && outcome.sessionId ? (
-          <Button variant="ghost" size="sm" className="v3-suggest-task-open" onPress={() => openSession(outcome.sessionId!)} data-testid="v3-suggest-task-open">{tt('suggestTaskOpen')}</Button>
+          <Button variant="ghost" size="sm" className="v3-suggest-task-open" onPress={() => openSessionById(outcome.sessionId!)} data-testid="v3-suggest-task-open">{tt('suggestTaskOpen')}</Button>
         ) : null}
       </CardHead>
       {outcome ? null : (

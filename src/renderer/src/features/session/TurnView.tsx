@@ -34,6 +34,7 @@ import { formatDuration } from '../../../../shared/duration'
 import { matchCheckpoint } from '../../../../shared/checkpoints'
 import { ANTIGRAVITY_PROVIDER } from '../../../../shared/antigravity'
 import { StreamNotice } from '../../ui/StreamNotice'
+import { SessionMessageBlock } from './SessionMessageTurn'
 import { findTurnModel, turnModelLabel } from './turn-model-label'
 import { useSubagentModelName } from './subagent-model-name'
 import { ErrorCard } from './ErrorCard'
@@ -197,6 +198,13 @@ function UserTurnView({ turn, readOnly, rewindOwner, branchPager }: { turn: User
 function HostTurnView({ turn }: { turn: HostTurn }): JSX.Element {
   const t = useT()
   const { msg, notice } = turn
+  if (notice.kind === 'session-message') {
+    return (
+      <article className="v3-msg host" data-msg-id={msg.id} data-turn-id={turn.id}>
+        <SessionMessageBlock message={notice.message} meta={msg.timestamp ? <TurnClock timestamp={msg.timestamp} /> : null} />
+      </article>
+    )
+  }
   const label = notice.kind === 'session-moved' ? t('chat.hostMoved', { path: notice.cwd })
     : notice.kind === 'quota-resume' ? t('chat.hostQuota')
     : notice.kind === 'account-switch' ? t('chat.hostAccountSwitch')

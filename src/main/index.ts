@@ -157,6 +157,10 @@ import { createSubagentNotifier, findNoticeTarget } from './subagent-notify'
 import { WorkflowService } from './workflows/service'
 import { registerWorkflowsIpc } from './ipc/workflows-ipc'
 import { createSubagentNoticeStore } from './subagent-notice-store'
+import { createSessionMessages, type SessionMessages } from './session-messages'
+import { createMailboxStore } from './session-mailbox-store'
+import { saveSessionQuote } from './session-quote'
+import { readAntigravityPreference } from './antigravity-preferences'
 import { buildSubagentOvertimeNotice } from '../shared/subagent-notice'
 import { createSubagentPushBatch } from './subagent-push-batch'
 import { createSubagentQuotaWatch } from './subagent-quota-watch'
@@ -164,7 +168,7 @@ import { activeAccountKey, switchToSpareAccount, type SpareAccountOptions } from
 import { botIconDirs, botIconFile, notificationBotMood, type NotificationBotKind } from './bot-icon'
 import type { ModelRef } from '../shared/model-brand'
 import { APPROVAL_DETAIL_MAX, DANGER_CONFIRM_TIMEOUT_MS, withDenyFeedback, type ApprovalDecision, type ApprovalRequest } from '../shared/approval'
-import { configureRemoteHost, remoteSnapshot, remoteHistory, remoteModels, remoteSubagents, remoteInsight, remoteSessionDiff, remoteUnreadSessions, remoteStopSubagent, remoteReviewSubagent, remoteSendSubagent, remoteQueueEdit, remoteSessionKeys, remoteSetSessionFlag, remoteDeleteSession, remoteCompact, remoteBranches, remoteSwitchBranch, remoteSearch, executeRemoteCommand, remoteQuestions, remoteAnswer, remoteHumanApproval, remoteProtectedAnswer, remoteArtifact, remoteMessageImage } from './remote-host'
+import { configureRemoteHost, remoteSnapshot, remoteHistory, remoteModels, remoteSubagents, remoteInsight, remoteSessionDiff, remoteUnreadSessions, remoteStopSubagent, remoteReviewSubagent, remoteSendSubagent, remoteQueueEdit, remoteSessionKeys, remoteSetSessionFlag, remoteDeleteSession, remoteCompact, remoteBranches, remoteSwitchBranch, remoteSearch, executeRemoteCommand, remoteQuestions, remoteAnswer, remoteHumanApproval, remoteProtectedAnswer, remoteArtifact, remoteMessageImage, remoteSessions, resolveChainSession, withRemoteSession, filterChainRepresentatives, projectDisplayName } from './remote-host'
 import { registerVoiceIpc, voiceTranscriber } from './ipc/voice-ipc'
 import { registerAndroidIpc } from './ipc/android-ipc'
 import { registerAppUpdate, registerReadonlyAppUpdate } from './app-update'
@@ -446,6 +450,37 @@ const notifySubagentFinished = createSubagentNotifier({
   runningSiblings: (run) => (subagentService.current()?.list() ?? []).filter((other) => (other.status === 'running' || other.status === 'starting') && !workflowService.owns(other) &&
     ((!!run.parentSessionId && other.parentSessionId === run.parentSessionId) || (!!run.parentRunId && other.parentRunId === run.parentRunId))).length
 })
+// 首次用到才创建：它一加载就会结算上次退出留下的信，抢不到单实例锁的进程不能碰那个文件
+let sessionMessagesInstance: SessionMessages | null = null
+const sessionMessages = (): SessionMessages => sessionMessagesInstance ??= createSessionMessages({
+  live: () => shuttingDown ? null : runners,
+  sessions: async () => filterChainRepresentatives(await remoteSessions(500)),
+  resolve: (id) => resolveChainSession(id, { allowUnsaved: true }),
+  open: async (id) => {
+    if (shuttingDown) return { ok: false, error: pick('应用正在退出', 'The app is quitting') }
+    const opened = await withRemoteSession(id, async (_agent, _runId, summary) => ({ ok: true, data: summary.id }))
+    return opened.ok ? { ok: true, sessionId: String(opened.data) } : { ok: false, error: opened.error ?? pick('未知原因', 'unknown reason') }
+  },
+  snapshot: (path, title) => saveSessionQuote(path, title),
+  ask: (input) => approvals.ask(input),
+  permissionMode: async () => (await getSettings()).permissionMode,
+  antigravityMode: (id) => runners?.agentForSession(id)?.getState()?.antigravity?.mode ?? readAntigravityPreference(id)?.modes?.current,
+  grants: (id) => approvals.sessionGrants(id),
+  runningSubagents: (id) => (subagentService.current()?.runningSiblings({ parentSessionId: id }) ?? 0) > 0,
+  projectName: async (id) => {
+    const settings = await getSettings()
+    const project = settings.projects.find((item) => item.id === id)
+    return project && projectDisplayName(project, settings.projectNames)
+  },
+  cwdKey: normalizeCwdForIdentity,
+  store: createMailboxStore(join(YAN_DIR, 'session-messages.json'))
+})
+
+function noteUserStop(agent: AgentController | null): void {
+  const state = agent?.getState()
+  if (state?.isAgentRunning || state?.isStreaming) sessionMessages().mailbox.markStopped(state.sessionId)
+}
+
 async function switchSpareAccount(provider: string, options?: SpareAccountOptions) {
   const account = await switchToSpareAccount(provider, options)
   if (account && !shuttingDown) void subagentService.current()?.quotaAccountChanged(provider, account).catch((error) => reportMainError('subagent-quota', error))
@@ -1093,6 +1128,7 @@ function pushRunners(): void {
   notifySubagentFinished.retry()
   workflowService.adoptSessions(statuses)
   workflowService.retryNotices()
+  sessionMessages().mailbox.tick()
 }
 
 const publishedRunnerGenerations = new Map<string, number>()
@@ -2012,7 +2048,7 @@ async function doStartAgent(restore?: { sessionFile?: string }): Promise<{ ok: b
 
   runners = new RunnerRegistry({
     isSessionVisible: (state) => runnerVisibility.includes(state),
-    isParentProtected: (sessionId, runId) => subagentService.current()?.hasActiveParentRun(sessionId, runId) ?? false,
+    isParentProtected: (sessionId, runId) => (subagentService.current()?.hasActiveParentRun(sessionId, runId) ?? false) || sessionMessages().mailbox.protects(sessionId),
     hasRunningSubagents: (sessionId) => (subagentService.current()?.runningSiblings({ parentSessionId: sessionId }) ?? 0) > 0,
     onReclaimed: ({ id, sessionId, idleMs, remaining }) => {
       const text = `[运行实例回收] ${id} (${sessionId ?? 'unknown'}) 空闲 ${Math.floor(idleMs / 1000)} 秒，释放1个 pi 实例，剩余 ${remaining} 个`
@@ -2266,6 +2302,8 @@ async function doStartAgent(restore?: { sessionFile?: string }): Promise<{ ok: b
           approvals.retire(id, owner)
         },
         requestSessionMove,
+        sessionMessenger: sessionMessages(),
+        userSpoke: (sessionId) => sessionMessages().mailbox.userSpoke(sessionId),
         confirmToolConsent: async (request: ToolConsentPrompt): Promise<ConsentAnswer | null> => {
           const { parts, verdict } = request
           const choice = await approvals.ask({
@@ -2502,6 +2540,7 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
     pinnedTargetMatches,
     warnSharedCwdOnce,
     stopRunner,
+    noteUserStop,
     applyToAllAgents,
     syncCompactionLines,
     runnerVisibility,
@@ -3249,6 +3288,7 @@ const sessionHost: SessionHost = {
 configureRemoteHost({
   ...sessionHost,
   approvals,
+  noteUserStop,
   win: () => win,
   idleState: seconds => powerMonitor.getSystemIdleState(seconds),
   remoteAccess: () => remoteAccess,

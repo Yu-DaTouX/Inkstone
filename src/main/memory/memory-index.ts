@@ -1,7 +1,7 @@
 import type { MemoryItem } from '../../shared/project-memory'
 import { redactSecretText } from '../../shared/redact-diagnostic'
 
-const restricted = /(?:-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:sk-|gh[pousr]_|github_pat_|AKIA|xox[baprs]-)[\w-]{12,}|\bBearer\s+[\w./+=-]+|(?:password|passwd|api[_ -]?key|access[_ -]?token|secret|authorization|cookie|密码|密钥)\s*["']?\s*[:=：]\s*\S+|<\/?(?:external-content|subagent-notification|host-message|system-reminder|fork-directive|side-question|history-snapshot|user-messages|other-session-messages|current-files)\b|\bYAN_SECRET_|https?:\/\/[^\s/]+:[^\s/]+@)/i
+const restricted = /(?:-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:sk-|gh[pousr]_|github_pat_|AKIA|xox[baprs]-)[\w-]{12,}|\bBearer\s+[\w./+=-]+|(?:password|passwd|api[_ -]?key|access[_ -]?token|secret|authorization|cookie|密码|密钥)\s*["']?\s*[:=：]\s*\S+|<\/?(?:external-content|subagent-notification|session-message|message-text|host-message|system-reminder|fork-directive|side-question|history-snapshot|user-messages|other-session-messages|current-files)\b|\bYAN_SECRET_|https?:\/\/[^\s/]+:[^\s/]+@)/i
 
 export function usableText(value: unknown): value is string {
   return typeof value === 'string' && !!value.trim() && !restricted.test(value) && redactSecretText(value) === value

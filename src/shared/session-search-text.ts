@@ -1,6 +1,7 @@
 import { escapeRegExp } from './escape'
 import { isForkDirective, isHostTextNotice } from './host-notice-text'
 import { isNoOutputReply } from './reply-guards'
+import { isSessionMessage } from './session-message'
 import { isSubagentNotice, SUBAGENT_NOTICE_TAG } from './subagent-notice'
 import { visibleTextOfBlock } from './thinking-narration'
 
@@ -15,7 +16,7 @@ export interface VisibleMessage {
 }
 
 function isInjected(raw: string): boolean {
-  return raw.trimStart().startsWith(`<${SUBAGENT_NOTICE_TAG}`) || isSubagentNotice(raw) || isHostTextNotice(raw) || isForkDirective(raw)
+  return raw.trimStart().startsWith(`<${SUBAGENT_NOTICE_TAG}`) || isSubagentNotice(raw) || isHostTextNotice(raw) || isForkDirective(raw) || isSessionMessage(raw)
 }
 
 export function visibleMessage(line: string): VisibleMessage | null {

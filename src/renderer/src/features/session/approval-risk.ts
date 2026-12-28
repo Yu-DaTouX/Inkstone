@@ -52,7 +52,7 @@ export function approvalRisk(request: RiskInput): ApprovalRisk {
   const reasons = request.reasons ?? []
   if (matches(reasons, CRITICAL)) return 'critical'
   if (request.kind === 'delete' || matches(reasons, HIGH)) return 'high'
-  if (request.kind === 'danger' || request.kind === 'outside' || request.kind === 'move' || request.danger) return 'medium'
+  if (request.kind === 'danger' || request.kind === 'outside' || request.kind === 'move' || request.kind === 'message' || request.danger) return 'medium'
   if (request.kind === 'permission' && (request.tool === 'bash' || request.tool === 'powershell')) return 'medium'
   return 'low'
 }

@@ -119,6 +119,10 @@ try {
   const wipe = render(request({ reasons: ['删除关键位置（用户目录）：C:/Users/me'] }))
   ok(wipe.includes('data-risk="critical"'), '删除关键位置标为最高危（边缘红色）')
   ok(!harmless.includes('data-testid="v3-approval-more"'), '移动会话不能按会话放行，不画下拉箭头')
+  const letter = render(request({ kind: 'message', tool: 'session', title: 'Agent 想给会话「修登录」发消息', detail: '接口改了', reasons: ['项目：网站'] }))
+  ok(letter.includes('>发送<') && letter.includes('>不发<') && !letter.includes('允许这一次'), '给别的会话发消息：按钮是「发送」和「不发」')
+  ok(letter.includes('data-testid="v3-approval-more"') && letter.includes('data-risk="medium"'), '发消息可放宽到本会话，标为中等')
+  ok(!render(request({ kind: 'message', tool: 'session', reasons: [], sessionGrant: false })).includes('data-testid="v3-approval-more"'), '对方权限更宽时没有「本会话都允许」')
   const outside = render(request({ kind: 'outside', tool: 'write', detail: 'D:/notes/a.txt', reasons: ['写入项目之外的路径：D:/notes/a.txt'], rememberDirs: ['D:/notes'], canRemember: true }))
   ok(outside.includes('data-testid="v3-approval-more"') && footButtons(outside) === 3, '项目外写入有记住目录、此会话两种范围，底栏仍只有三个按钮')
 } finally {

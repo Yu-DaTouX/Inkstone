@@ -48,6 +48,7 @@ export interface AgentIpcDeps {
   pinnedTargetMatches(pin: PinnedSendTarget): boolean
   warnSharedCwdOnce(runnerId: string, cwd: string, registry: RunnerRegistry): void
   stopRunner(agent: AgentController | null): Promise<QueueSnapshot>
+  noteUserStop?(agent: AgentController | null): void
   applyToAllAgents(apply: (agent: AgentController) => Promise<{ ok: boolean; error?: string }>): Promise<{ ok: boolean; error?: string }>
   syncCompactionLines(): Promise<void>
   runnerVisibility: RunnerVisibility
@@ -189,9 +190,13 @@ export function registerAgentIpc(ipc: IpcRegistrar, deps: AgentIpcDeps): IpcHand
   handle('yan:abort', async (expectedInput?: unknown) => {
     const expected = normalizeExpectedRuntime(expectedInput)
     if (expected === 'invalid') return { steering: [], followUp: [], error: pick('停止目标身份无效', 'Invalid stop target') }
-    if (!expected) return stopRunner(ac())
+    if (!expected) {
+      deps.noteUserStop?.(ac())
+      return stopRunner(ac())
+    }
     const agent = runnerForExpected(expected)
     if (!agent) return { steering: [], followUp: [], error: pick('目标会话已不在或运行实例已更换，未停止', 'Target session is gone or its runtime changed; not stopped') }
+    deps.noteUserStop?.(agent)
     return (await agent.abort(expected.generation, expected.taskId))
   })
 

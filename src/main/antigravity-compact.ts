@@ -2,6 +2,7 @@ import type { UIMessage } from '../shared/ui-message'
 import { isForkDirective, isHostTextNotice } from '../shared/host-notice-text'
 import { estimateTextTokens } from '../shared/session-metrics'
 import { isSubagentNotice } from '../shared/subagent-notice'
+import { isSessionMessage } from '../shared/session-message'
 import type { SessionCompactionInfo } from './session-reader'
 
 const IMAGE_TOKENS = 1200
@@ -135,7 +136,7 @@ export function planAntigravityCompaction(
 
 function isHostAutomatedText(text: string): boolean {
   const trimmed = text.trim()
-  return !trimmed || isSubagentNotice(trimmed) || isHostTextNotice(trimmed) || isForkDirective(trimmed)
+  return !trimmed || isSubagentNotice(trimmed) || isHostTextNotice(trimmed) || isForkDirective(trimmed) || isSessionMessage(trimmed)
 }
 
 function isRealUserMessage(m: UIMessage): boolean {
