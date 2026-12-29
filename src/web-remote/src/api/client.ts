@@ -816,7 +816,7 @@ export class RemoteEventStream {
     const envelope = parsed as RemoteEventEnvelope
     if (typeof envelope.seq === 'number') {
       if (envelope.seq <= this.lastSeq) return
-      const gap = this.lastSeq > 0 && envelope.seq > this.lastSeq + 1
+      const gap = envelope.seq > this.lastSeq + 1
       this.lastSeq = envelope.seq
       if (gap) {
         this.handlers.onResync({ reason: 'buffer_overflow', latestSeq: this.lastSeq })

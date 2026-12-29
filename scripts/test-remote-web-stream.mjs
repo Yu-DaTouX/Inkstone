@@ -48,6 +48,14 @@ await runSuite(import.meta.url, async (ok, _, { compileInline }) => {
     ok(resets === 1 && active.size === 1 && current.path.endsWith('since=10'), '冻结两分钟后只重建一次，保留游标')
     stream.stop()
 
+    const gap = make()
+    gap.start(); current.onStart(200); ready('c', 0)
+    current.onChunk(data(2, '漏掉第一条'))
+    ok(events.at(-1) === 'buffer_overflow', '从零游标开始的第一次跳号也要补快照')
+    ready('down', 0)
+    current.onChunk('event: resync\ndata: {"reason":"server_restarted","latestSeq":0}\n\n' + data(1, '从头开始'))
+    assert.deepEqual(events.slice(-2), ['server_restarted', '从头开始'])
+    gap.stop()
     const flapping = make()
     flapping.start()
     for (const delay of [1, 2, 4, 8, 16, 30, 30]) {
