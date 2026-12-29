@@ -27,10 +27,13 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 
 function programQuestion(question: RemotePendingQuestion): RemotePendingQuestion {
   const { approvalDigest: _digest, ...card } = question
-  if (card.id.startsWith('approval:')) return { ...card, sensitive: true }
-  if (!card.sensitive && card.method !== 'confirm' && !card.protectedKind && !card.form?.some(f => f.kind === 'secret')) return card
-  const { id, sessionId, runId, method, deadline } = card
-  return { id, sessionId, runId, method, deadline, title: '', message: '', sensitive: true }
+  const secret = card.protectedKind === 'input' || card.form?.some(f => f.kind === 'secret') ||
+    (card.sensitive && (card.method === 'input' || card.method === 'editor'))
+  if (secret) {
+    const { id, sessionId, runId, method, deadline } = card
+    return { id, sessionId, runId, method, deadline, title: '', message: '', sensitive: true }
+  }
+  return card.id.startsWith('approval:') || card.protectedKind ? { ...card, sensitive: true } : card
 }
 
 export function validSessionId(value: unknown): value is string {

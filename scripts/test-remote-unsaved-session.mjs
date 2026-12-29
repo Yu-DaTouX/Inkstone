@@ -105,7 +105,7 @@ try {
     const delivered = []
     const protectedRequests = [
       { id: 'native', method: 'select', purpose: 'approval', nativeConfirmation: 'trust', sensitive: true, options: ['允许', '取消'] },
-      { id: 'confirm', method: 'confirm' },
+      { id: 'confirm', method: 'confirm', purpose: 'approval' },
       { id: 'secret', method: 'input', form: [{ kind: 'secret', name: 'example' }] },
       { id: 'package', method: 'select', packageConsentIds: ['fixture'] }
     ]
@@ -119,6 +119,10 @@ try {
     assert.ok(!(await host.remoteQuestions())[0].sensitive, '手机仍能处理原生选择题')
     assert.ok((await host.remoteAnswer('native', { value: '允许' })).ok)
     assert.deepEqual(delivered, ['native'])
+    agent.pendingUiRequests = () => [{ id: 'extension', method: 'confirm', title: '排序', message: '按名称排序？' }]
+    assert.equal((await host.remoteQuestions(true))[0].sensitive, false, '普通扩展确认不属于砚的审批')
+    assert.ok((await host.remoteAnswer('extension', { confirmed: false }, true)).ok)
+    assert.deepEqual(delivered, ['native', 'extension'])
     agent.pendingUiRequests = () => []
   }
 

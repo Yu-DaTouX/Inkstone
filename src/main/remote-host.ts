@@ -1099,7 +1099,7 @@ export function remoteArtifactOf(artifact: AssistantArtifact): RemoteArtifact {
 
 // 手机能处理的原生授权也可能只是普通 select，不能只看 remoteUiQuestion 的 sensitive。
 function humanOnly(request: ExtensionUiRequest): boolean {
-  return !!(request.purpose || request.nativeConfirmation || request.packageConsentIds || request.method === 'confirm' ||
+  return !!(request.purpose || request.nativeConfirmation || request.packageConsentIds ||
     request.sensitive || request.form?.some(field => field.kind === 'secret'))
 }
 

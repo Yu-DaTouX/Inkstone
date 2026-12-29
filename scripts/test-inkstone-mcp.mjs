@@ -204,6 +204,17 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
       assert.deepEqual(answered, [{ questionId: 'q-ask', answer: { value: 'B' } }])
       ok(true, '普通提问可以回答')
       answered.length = 0
+      const confirm = { id: 'q-confirm', sessionId: 's-1', runId: 'r1', method: 'confirm', title: '排序', message: '按名称排序？', sensitive: false, deadline: 0 }
+      const native = { ...confirm, id: 'q-native', title: '信任项目', message: '是否信任这个项目？', sensitive: true, approvalDigest: digest }
+      questions = [native]
+      const protectedCard = (await use('inkstone_progress', { session_id: 's-1' })).data.questions[0]
+      ok(protectedCard.needs_user && protectedCard.title === native.title && protectedCard.message === native.message, '非秘密授权保留标题和正文，只有用户能决定')
+      ok((await use('inkstone_answer', { question_id: native.id, confirmed: true })).data.code === 'human_only' && !answered.length, '原生确认不能代答')
+      questions = [confirm]
+      ok((await use('inkstone_progress', { session_id: 's-1' })).data.state === 'asking', '普通扩展确认可答')
+      await use('inkstone_answer', { question_id: confirm.id, confirmed: true })
+      assert.deepEqual(answered, [{ questionId: confirm.id, answer: { confirmed: true } }])
+      answered.length = 0
       questions = [approval]
       const waiting = (await use('inkstone_progress', { session_id: 's-1' })).data
       ok(waiting.state === 'needs_user' && waiting.questions[0].needs_user && !JSON.stringify(waiting).includes(approval.approvalDigest), '危险操作标成要用户处理，不给批准用的摘要')
