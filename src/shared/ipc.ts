@@ -721,6 +721,7 @@ export interface AppSettings {
   streamWidth?: number
   composerHeight?: number
   reduceMotion?: boolean
+  scrollbars?: 'auto' | 'always'
   glassOpacity?: number
   sessionBarOpacity?: number
   windowGlass?: 'side' | 'full' | 'off' | 'gradient'

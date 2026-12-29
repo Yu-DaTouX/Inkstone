@@ -327,6 +327,23 @@ export function AppearanceSettings(): ReactElement {
         />
 
         <SettingsLine
+          settingId="appearance-scrollbars"
+          label={text.scrollbars}
+          fill
+          control={
+            <SettingsSegmented
+              label={text.scrollbars}
+              value={settings?.scrollbars === 'always' ? 'always' : 'auto'}
+              options={[
+                { value: 'auto', label: text.scrollbarsAuto, testId: 'v3-scrollbars-auto' },
+                { value: 'always', label: text.scrollbarsAlways, testId: 'v3-scrollbars-always' }
+              ]}
+              onChange={(value) => void patchSettings({ scrollbars: value }).catch(reportSaveFailure)}
+            />
+          }
+        />
+
+        <SettingsLine
           settingId="appearance-transcript-view"
           label={viewText.label}
           description={viewText.description}

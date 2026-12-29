@@ -146,6 +146,13 @@
     background: var(--alpha-4);
   }
 
+  /* xterm 只在内容可滚但自动隐藏时带 fade，不可滚时不带；类名 invisible 还会撞上 Tailwind 的 visibility: hidden */
+  :root[data-scrollbars='always'] .term-pane-host .xterm .xterm-scrollable-element > .scrollbar.vertical.invisible.fade {
+    visibility: visible !important;
+    opacity: 1 !important;
+    pointer-events: auto !important;
+  }
+
   .term-pane-host .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider:hover {
     background: var(--alpha-5);
   }

@@ -6,6 +6,7 @@ export const FOLLOW_RESUME_SLACK_PX = 96
 export const FOLLOW_FRAME_CAP_MS = 50
 export const END_GLIDE_MS = 400
 export const VISIBILITY_SNAP_MS = 350
+const PAGE_GLIDE_TAU_MS = 60
 export const SCROLL_INTENT_EVENT = 'yan-scroll-intent'
 
 export interface ScrollMetrics {
@@ -54,6 +55,33 @@ export interface SnapPolicyInput {
 }
 
 const NAVIGATION_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ', 'Spacebar'])
+
+export interface PageKeyEvent {
+  key: string
+  ctrlKey: boolean
+  metaKey: boolean
+  altKey: boolean
+  shiftKey: boolean
+  isComposing?: boolean
+}
+
+export function pageKeyDirection(event: PageKeyEvent): -1 | 0 | 1 {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.isComposing) return 0
+  return event.key === 'PageUp' ? -1 : event.key === 'PageDown' ? 1 : 0
+}
+
+/** 输入框浮在消息流上方，翻一页按没被它盖住的高度算，并留一点重叠方便接着读。 */
+export function pageStep(clientHeight: number, covered: number): number {
+  const visible = Math.max(clientHeight / 3, clientHeight - Math.max(0, covered))
+  return Math.round(visible * 0.875)
+}
+
+export function stepPageGlide(remaining: number, dtMs: number): number {
+  if (Math.abs(remaining) <= 1) return remaining
+  const dt = Math.min(FOLLOW_FRAME_CAP_MS, Math.max(0, dtMs))
+  const step = remaining * (1 - Math.exp(-dt / PAGE_GLIDE_TAU_MS))
+  return Math.abs(step) < 1 ? Math.sign(remaining) : step
+}
 
 export function jumpThreshold(running: boolean): number {
   return running ? JUMP_LIVE_THRESHOLD_PX : JUMP_THRESHOLD_PX

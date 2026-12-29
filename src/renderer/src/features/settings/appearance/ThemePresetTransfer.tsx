@@ -15,6 +15,7 @@ const APPEARANCE_PRESET_KEYS = [
   'density',
   'streamWidth',
   'reduceMotion',
+  'scrollbars',
   'smoothText',
   'streamPlanCard',
   'renderMath',

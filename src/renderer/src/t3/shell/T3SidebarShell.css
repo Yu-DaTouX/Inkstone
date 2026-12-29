@@ -60,10 +60,17 @@
     flex: 1;
     flex-direction: column;
     min-height: 0;
-    padding: 0 var(--sidebar-content-inset) 0.5rem;
+    padding: 0 0 0.5rem var(--sidebar-content-inset);
     overflow-x: hidden;
     overflow-y: auto;
-    scrollbar-width: none;
+    scrollbar-gutter: stable;
+  }
+  /* 滚动条槽正好占掉右侧留白，行宽和没有滚动条时一致 */
+  :is(.t3-sidebar-shell__scroll, .t3-sidebar-archive__list)::-webkit-scrollbar {
+    width: var(--sidebar-content-inset);
+  }
+  :is(.t3-sidebar-shell__scroll, .t3-sidebar-archive__list)::-webkit-scrollbar-thumb {
+    border-width: 2px 1px;
   }
   @supports (animation-timeline: scroll()) {
     .t3-sidebar-shell__scroll,
@@ -116,11 +123,11 @@
     flex-direction: column;
     min-height: 0;
     margin: 0;
-    padding: 0 0.25rem 0.25rem;
+    padding: 0 0 0.25rem 0.25rem;
     overflow-x: hidden;
     overflow-y: auto;
     list-style: none;
-    scrollbar-width: none;
+    scrollbar-gutter: stable;
   }
   .t3-sidebar-archive__more {
     display: flex;
