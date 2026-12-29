@@ -103,6 +103,15 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline, tempDir })
   const boundary = await edge('history')
   ok(boundary.messages[0].text.isWellFormed() && boundary.truncated, '正文截断不能留下半个表情')
 
+  const longProgress = useClient({ 'session.history': () => ({ messages: messages.slice(-20) }) })
+  const progress = await longProgress('progress', { messages: 20 })
+  assert.ok(JSON.stringify(progress).length <= 30_000 && progress.truncated, '进度中超长问答不能挤掉状态')
+  assert.equal(progress.messages.at(-1).text, messages.at(-1).text)
+  const sameName = [{ provider: 'a', id: 'x', name: '同名' }, { provider: 'b', id: 'y', name: '同名' }]
+  assert.throws(() => S.chooseModel(sameName, '同名'), /a\/x.*b\/y/)
+  assert.equal(S.chooseModel(sameName, 'b/y'), sameName[1])
+  ok(true, '重名模型列出候选，完整标识可消歧')
+
   const receipts = new Map()
   let sends = 0
   const retry = useClient({

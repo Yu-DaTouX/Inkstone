@@ -327,7 +327,7 @@ export function createTools(client: InkstoneClient, timing: { pollMs?: number; g
     // 只报这一轮的审批结果，旧的翻历史看
     const since = history.messages.findLast((message) => message.role === 'user' && !message.hostNotice)?.timestamp ?? 0
     const decided = approvals?.receipts.filter((receipt) => receipt.at >= since).slice(-10) ?? []
-    return {
+    const report = {
       session_id: id, title: history.session?.title, state: state !== 'idle' ? state : starting.has(id) ? 'running' : endedAs(messages),
       ...(history.session?.archivedAt ? { archived: true } : {}),
       ...(state === 'failed' ? { error: pick('这个会话的运行进程已经退出，再发一条消息会重新启动它', 'The process running this session exited; sending another message restarts it') } : {}),
@@ -341,11 +341,26 @@ export function createTools(client: InkstoneClient, timing: { pollMs?: number; g
       ...(decided.length ? { approvals_decided: decided.map(receiptView) } : {}),
       ...(others.length ? { also_waiting: others.map((question) => ({ question_id: question.id, session_id: question.sessionId, title: question.title, ...(question.sensitive ? { needs_user: true } : {}) })) } : {}),
       ...(queue.length ? { queue } : {}),
-      messages: messages.map((message, index) => messageView(message, index === messages.length - 1 ? MESSAGE_CHARS : 1500)),
+      messages: [] as object[],
       ...(subagents?.runs?.length ? { subagents: subagents.runs.slice(-10).map((run) => ({ title: run.title, status: run.status, latest: run.latestActivity, summary: run.summary, error: run.error })) } : {}),
       ...(jobs?.jobs?.some((job) => job.live) ? { background_jobs: jobs.jobs.filter((job) => job.live).map((job) => ({ command: job.command, state: job.state, output: job.output ? job.output.slice(-1000).replace(/^[\uDC00-\uDFFF]/, '') : undefined })) } : {}),
       ...(changes?.total ? { changes: { branch: changes.branch, files: changes.total, added: changes.added, removed: changes.removed } } : {})
     }
+    let left = RESULT_CHARS - JSON.stringify(report).length - 20
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const message = messages[i]
+      const view = messageView(message, message === last ? MESSAGE_CHARS : 1500)
+      left -= JSON.stringify(view).length + 1
+      if (left < 0) {
+        if (!report.messages.length) {
+          const brief = messageView({ id: message.id, role: message.role, text: message.text, error: message.error }, 1500)
+          if (JSON.stringify({ ...report, messages: [brief], truncated: true }).length <= RESULT_CHARS) report.messages.push(brief)
+        }
+        return { ...report, truncated: true }
+      }
+      report.messages.unshift(view)
+    }
+    return report
   }
 
   const applyModel = async (id: string, wanted: string | undefined, level: string | undefined): Promise<object> => {
