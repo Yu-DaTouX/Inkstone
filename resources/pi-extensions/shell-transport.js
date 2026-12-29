@@ -52,6 +52,7 @@ function sweepThrottled(dir, sweep, now) {
   sweep(dir)
 }
 
+/** @param {any} base @param {{ dir?: string, preamble?: string | ((command: string) => string | Promise<string>), sweep?: (dir: string) => void, now?: () => number }} [options] */
 export function fileTransportOperations(base, { dir = tmpdir(), preamble = '', sweep = sweepStaleCommands, now = Date.now } = {}) {
   return {
     ...base,

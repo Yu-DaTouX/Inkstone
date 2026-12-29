@@ -62,6 +62,7 @@ export function createPythonEnvFixer(options) {
   }
 }
 
+/** @param {{ shimDir?: string, fs?: typeof nodeFs, writeShim?: typeof ensurePython3Shim }} [options] */
 export function createPythonPathFixer({ shimDir, fs = nodeFs, writeShim = ensurePython3Shim } = {}) {
   const cache = new Map()
   return (env) => {

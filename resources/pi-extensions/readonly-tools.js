@@ -180,6 +180,7 @@ async function callHost(command, params, signal, env = process.env) {
       body: JSON.stringify({ apiVersion: 1, command, params, sessionId: env.YAN_SESSION_ID, projectId: env.YAN_PROJECT_ID }),
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout
     })
+    /** @type {any} */
     const payload = await response.json()
     if (!payload?.ok) return { ok: false, error: String(payload?.error ?? 'host error') }
     return { ok: true, summary: payload.summary ?? {}, data: readResult(payload.resultFile) }

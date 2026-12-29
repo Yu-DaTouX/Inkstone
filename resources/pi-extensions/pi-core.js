@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url'
 
 export async function loadPiCore() {
   try {
+    // @ts-ignore runtime-resolved pi core package
     return await import('@earendil-works/pi-coding-agent')
   } catch (error) {
     const index = process.argv[1] ? join(dirname(process.argv[1]), 'index.js') : ''

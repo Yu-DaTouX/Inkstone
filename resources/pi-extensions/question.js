@@ -1,14 +1,14 @@
 import { callHostTool, hostToolsAvailable, toolText } from './host-tool-call.js'
 import { addPromptRules, reserveInkstoneSections } from './prompt-sections.js'
 
-const WHEN_TO_ASK = 'Ask only about material ambiguity unresolved by context or files. Honor requests to ask more or less. Keep approvals and high-risk confirmations.'
+const WHEN_TO_ASK = 'Ask only about material ambiguity unresolved by context or files. Honor ask-more/less requests. Keep approvals and high-risk confirmations.'
 // 难题留给自己：技术取舍由模型定，用户只回答自己才知道的事
-const OWN_THE_HARD_PART = 'Settle technical trade-offs yourself and mention the choice in your reply; ask the user only for goals, taste, scope, or facts they alone know, phrased as the result they will see rather than how it is built.'
-const KEEP_SHORT = 'Write the question as one short plain sentence without background or jargon, and each option as a few words (60 chars max). Never add an "other" option; the user can always type their own answer.'
+const OWN_THE_HARD_PART = 'Settle technical trade-offs yourself and note the choice; ask the user only for goals, taste, scope, or private facts, phrased as visible outcomes.'
+const KEEP_SHORT = 'One short plain sentence, no background or jargon; options <=60 chars. Never add "other" (users can always type).'
 
-export const TOOL_GUIDANCE = `${WHEN_TO_ASK} ${OWN_THE_HARD_PART} Use the \`question\` tool for one decision at a time; group related fields in one form, which shows one per page, and leave out any you can default. ${KEEP_SHORT} Say what an option leads to in its description (one line) and mark the one you would pick as recommended. When layouts or snippets must be compared, draw them in the option previews, not in your reply; otherwise leave previews out.`
+export const TOOL_GUIDANCE = `${WHEN_TO_ASK} ${OWN_THE_HARD_PART} Use the \`question\` tool one decision at a time; group related fields in one form and omit defaultable ones. ${KEEP_SHORT} Put each option's effect in its one-line description and mark one recommended. Use option previews only to compare layouts/snippets.`
 
-export const CLI_GUIDANCE = `${WHEN_TO_ASK} ${OWN_THE_HARD_PART} Ask with \`yan question ask\` (at most 6 concrete options), one focused question at a time, and wait for the answer. ${KEEP_SHORT}`
+export const CLI_GUIDANCE = `${WHEN_TO_ASK} ${OWN_THE_HARD_PART} Ask with \`yan question ask\` (at most 6 concrete options), one focused question at a time, and wait. ${KEEP_SHORT}`
 
 const FIELD_KINDS = ['choice', 'multi', 'text', 'date', 'number', 'range', 'secret']
 
@@ -70,9 +70,9 @@ const OPTION = {
   type: 'object',
   properties: {
     label: { type: 'string', maxLength: 60 },
-    description: { type: 'string', maxLength: 120, description: 'One line: what choosing it leads to.' },
-    recommended: { type: 'boolean', description: 'At most one per question.' },
-    preview: { type: 'string', maxLength: 2000, description: 'Single choice only. Plain-text sketch or snippet, about 60 columns by 12 lines, shown in monospace. Draw boxes with ┌─┬┐│├┤└┴┘, not + - |.' }
+    description: { type: 'string', maxLength: 120, description: 'One-line outcome.' },
+    recommended: { type: 'boolean', description: 'Max 1 per question.' },
+    preview: { type: 'string', maxLength: 2000, description: 'Single choice only; ~60x12 monospace sketch/snippet (use ┌─┬┐│├┤└┴┘).' }
   },
   required: ['label']
 }
@@ -95,7 +95,7 @@ export function prepareQuestionArguments(args) {
 const QUESTION_TOOL = {
   name: 'question',
   label: 'Question',
-  description: 'Ask the user and wait. Use options (up to 6 choices), fields (1–5 related inputs), or neither (free text). Use only secret fields for private values.',
+  description: 'Ask the user and wait: options (<=6), fields (1-5), or free text. Use secret fields for private values.',
   parameters: {
     type: 'object',
     properties: {
@@ -103,7 +103,7 @@ const QUESTION_TOOL = {
       options: { type: 'array', items: OPTION, maxItems: 6 },
       fields: {
         type: 'array',
-        description: 'kind "secret" hides value and sets shell env $YAN_SECRET_<NAME>.',
+        description: 'kind "secret" hides value and sets $YAN_SECRET_<NAME>.',
         maxItems: 5,
         items: {
           type: 'object',
@@ -111,11 +111,11 @@ const QUESTION_TOOL = {
             name: { type: 'string', maxLength: 40, description: 'Id: [A-Za-z][A-Za-z0-9_-]*' },
             label: { type: 'string', maxLength: 200 },
             kind: { type: 'string', enum: FIELD_KINDS },
-            options: { type: 'array', items: OPTION, description: 'Required for choice(2-6)/multi(2-6), ignored for other kinds.' },
-            min: { type: 'number', description: 'Required for range, optional for number (min/max).' },
+            options: { type: 'array', items: OPTION, description: 'Required for choice/multi (2-6).' },
+            min: { type: 'number', description: 'Required for range; optional for number.' },
             max: { type: 'number' },
             step: { type: 'number' },
-            optional: { type: 'boolean', description: 'Shown next to the label; do not repeat it there.' }
+            optional: { type: 'boolean', description: 'Shown by UI; omit from label.' }
           },
           required: ['name', 'label', 'kind']
         }

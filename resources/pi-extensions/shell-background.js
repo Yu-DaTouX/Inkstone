@@ -56,6 +56,7 @@ export function createHostChannel(env = process.env, fetchImpl = globalThis.fetc
       body: JSON.stringify({ apiVersion: 1, command: 'shell.background', params, sessionId, projectId }),
       signal
     })
+    /** @type {any} */
     const payload = await response.json()
     return payload?.ok === true ? payload.summary ?? {} : null
   }

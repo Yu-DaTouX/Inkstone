@@ -69,7 +69,8 @@ function cleanThinkingLevelMap(value: unknown): Record<string, string | null> | 
   const out: Record<string, string | null> = {}
   for (const key of THINKING_LEVEL_KEYS) {
     const v = (value as Record<string, unknown>)[key]
-    if (v === null || (typeof v === 'string' && v.trim() && !hasExecutablePrefix(v))) out[key] = v
+    if (v === null) out[key] = null
+    else if (typeof v === 'string' && v.trim() && !hasExecutablePrefix(v)) out[key] = v
   }
   return Object.keys(out).length ? out : undefined
 }

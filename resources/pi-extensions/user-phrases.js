@@ -23,6 +23,7 @@ function textOf(content) {
   return content.map((block) => String(block.text ?? '')).join('\n')
 }
 
+/** @param {any} text @param {(line: string) => boolean} [unsafe] */
 export function habitPhrase(text, unsafe = () => false) {
   const line = String(text ?? '').trim()
   if (!line || line.length > MAX_CHARS || /[\r\n<>@]|:\/\/|[A-Za-z]:[\\/]|\[Image/.test(line) || /^[!/]/.test(line)) return ''
@@ -165,7 +166,11 @@ async function collect(root, dirs, skip, index, limits) {
 
 const byUse = (a, b) => b.count - a.count || b.at - a.at
 
-/** 本项目里常用的短句；不够时才补别处的，而且只补在两个以上项目里都说过的，免得带出别的项目的内容 */
+/** 本项目里常用的短句；不够时才补别处的，而且只补在两个以上项目里都说过的，免得带出别的项目的内容
+ * @param {string} sessionFile
+ * @param {(line: string) => boolean} [unsafe]
+ * @param {{ cacheDir?: string, metrics?: Record<string, number> }} [options]
+ */
 export async function loadUserPhrases(sessionFile, unsafe, { cacheDir, metrics } = {}) {
   if (!sessionFile) return []
   const dir = dirname(sessionFile)

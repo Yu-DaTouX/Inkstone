@@ -68,15 +68,15 @@ export function createWebTools(call = callHostTool) {
   return [
     {
       name: 'web_search', label: 'Web search',
-      description: 'Search public web pages (links, snippets, dates; use web_fetch for full text).',
+      description: 'Search public web (links, snippets, dates; use web_fetch for full text).',
       parameters: {
         type: 'object',
         properties: {
           query: { type: 'string', maxLength: 200 },
-          queries: { type: 'array', items: { type: 'string', maxLength: 200 }, maxItems: 5, description: 'Batch queries instead of query.' },
+          queries: { type: 'array', items: { type: 'string', maxLength: 200 }, maxItems: 5, description: 'Batch queries.' },
           recent: { type: 'string', enum: ['day', 'week', 'month', 'year'] },
           site: { type: 'string', description: 'Comma-separated domains (<=5).' },
-          language: { type: 'string', description: 'Language code (e.g. en, zh).' },
+          language: { type: 'string', description: 'Lang code (en, zh).' },
           limit: { type: 'integer', minimum: 1, maximum: 20 }
         }
       },
@@ -87,7 +87,7 @@ export function createWebTools(call = callHostTool) {
     },
     {
       name: 'web_fetch', label: 'Web fetch',
-      description: 'Read public page/PDF text, find literal text, or list links. Pass pageRef+offset to paginate (30 min TTL). No login state; private IPs/URL creds rejected.',
+      description: 'Read public page/PDF text, find text, or list links. Paginate with pageRef+offset (30m TTL). Public only.',
       parameters: {
         type: 'object',
         properties: {
@@ -96,7 +96,7 @@ export function createWebTools(call = callHostTool) {
           find: { type: 'string', maxLength: 200 },
           offset: { type: 'integer', minimum: 0 },
           maxChars: { type: 'integer', minimum: 500, maximum: 40000 },
-          via: { type: 'string', enum: ['local', 'deepseek', 'firecrawl'], description: '`local` never uses paid services; if omitted, may fall back to configured Firecrawl/DeepSeek.' },
+          via: { type: 'string', enum: ['local', 'deepseek', 'firecrawl'], description: 'local avoids paid fallback.' },
           refresh: { type: 'boolean' }
         }
       },

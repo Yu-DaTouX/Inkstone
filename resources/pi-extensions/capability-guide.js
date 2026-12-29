@@ -14,30 +14,31 @@ const CLI_ONLY_WEB_TOOLS = ['web_docs']
 
 export { modelSeesImages }
 
+/** @param {boolean} [tools] @param {{ codemode?: boolean, phoneTools?: boolean, model?: any }} [options] */
 export function capabilityGuide(tools = false, { codemode = true, phoneTools = false, model } = {}) {
   const plan = tools ? '`todos` alongside other calls' : '`yan tasks apply` chained with another command'
   return [
-    `${MARKER} Read resultFile selectively. Use yan for pages, artifacts and state. Attach artifacts instead of pasting paths.`,
-    'When helpful, embed images inline in replies with Markdown `![description](path-or-url)` using local paths or HTTP(S) URLs. Optionally set width in pixels or percent: `![icon|80](path)` or `![preview|48%](path)`. Avoid duplicating attached images.',
+    `${MARKER} Read resultFile selectively. Use yan for pages, artifacts and state; attach artifacts instead of pasting paths.`,
+    'Embed inline images with `![description](path-or-url)` (local paths or HTTP(S) URLs; optional width `![icon|80](path)` or `![preview|48%](path)`). Avoid duplicating attachments.',
     `For 5+ steps, delegation or requested plans, track steps with ${plan}.`,
-    codemode && 'When available, use direct `write`/`edit` for large files to avoid codemode escaping.',
-    '- browser: built-in (`browser run --code -` for scripts). User Chrome/Edge/Firefox: `browser connect-user` only after approval.',
+    codemode && 'Use direct `write`/`edit` for large files to avoid codemode escaping.',
+    '- browser: built-in (`browser run --code -`). User Chrome/Edge/Firefox: `browser connect-user` after approval.',
     !modelSeesImages(model) && 'This model cannot view images. Use `observe` and `text`, not `screenshot`.',
     '- terminal: visible, interactive or long jobs',
-    '- remote: For `@inkstone-…` or `@ssh:…`, inspect associated paths (including drive letters) there, not locally. In a bound remote project use native read/write/edit and shell tools directly. Otherwise match the alias without `@` in `yan remote ssh`; use its command (`ssh -F` for paired hosts). Use `yan remote transfer` for files and `yan remote desktop` for remote Windows UI, never local computer tools. Report missing or unready targets. Keep explicitly local destinations local.',
+    '- remote: For `@inkstone-…` / `@ssh:…`, inspect paths (including drive letters) remotely, not locally. Bound remote project: use native read/write/edit/shell. Else match alias (no `@`) in `yan remote ssh` (`ssh -F` for paired hosts); use `yan remote transfer` for files and `yan remote desktop` for remote Windows UI. Report missing or unready targets; keep local destinations local.',
     tools && phoneTools ? '- phone: Android phone (`tool_search` "phone")' : '- phone: Android phone over adb',
     tools ? '- search: library docs (`yan search docs --library <name> --query-text "..."`)' : '- search: web search, page text, library docs',
-    '- workflow: batch agents/model() (subagent skill, workflow.md). model: one tool-free call.',
+    '- workflow: batch agents/model() (subagent skill). model: one tool-free call.',
     '- office: read docx/xlsx/pptx/pdf. Before modifying one, copy it to a new backup path unless its current version is committed to Git.',
     '- image, artifact, capabilities, subagent: follow their skills.',
-    '- file: recoverable delete. session: move, suggest new, or list/read/message others. operations: results.',
-    'For local tasks with no method specified, prefer local tools/scripts, then skills, publisher CLI/API, then MCP.'
+    '- file: recoverable delete. session: move/suggest/list/read/message. operations: results.',
+    'Local tasks without a specified method: prefer local tools/scripts, then skills, CLI/API, then MCP.'
   ].filter(Boolean).join('\n')
 }
 
 export const CAPABILITY_GUIDE = capabilityGuide(false)
 
-export const VISUAL_ANSWER_GUIDE = 'Only when a chart or diagram clearly beats plain text (and brevity or plain text was not asked), read visual-answer first and embed 1–2 fenced yan-* or mermaid blocks without repetition. Charts and stat blocks must cite sources for all numbers. Keep code audits, change lists and test results as text.'
+export const VISUAL_ANSWER_GUIDE = 'Only when a chart/diagram clearly beats text (and brevity/plain text wasn\'t asked), read visual-answer first and embed 1–2 fenced yan-* or mermaid blocks. Charts and stat blocks must cite sources. Keep audits, change lists and test results as text.'
 export const VISUAL_ANSWER_DISABLED_GUIDE = 'Visual blocks (`yan-*`, `mermaid`) are turned off in settings; use only if explicitly asked.'
 const VISUAL_SECTION = 'inkstone_visual_answer'
 
@@ -80,9 +81,9 @@ const COMPUTER_USE_BASE = 'Computer use (Windows UI) via `yan mcp list` / `yan m
 const COMPUTER_USE_TOOLS_BASE = 'Computer use (Windows UI) via `computer_*` tools.'
 const MCP_NAMES = { snapshot: 'Snapshot', screenshot: 'Screenshot', control: 'ControlStatus' }
 const TOOL_NAMES = { snapshot: 'computer_snapshot', screenshot: 'computer_screenshot', control: 'computer_control' }
-const computerUseVision = (n) => `Observe with ${n.snapshot} (use_vision=false) first; call ${n.screenshot} (with window if known) only when you need to see the picture${n === TOOL_NAMES ? '. Use the attached image directly' : ', then open the saved image with the read tool'} (do not write screenshot scripts).`
-const computerUseTextOnly = (n) => `This model cannot view images: never call ${n.screenshot} or use_vision=true; observe with ${n.snapshot} (use_vision=false) and ask the user to switch models if vision is required.`
-const computerUseRelease = (n) => `This is the user's real desktop: check the screen before repeating uncertain input, and ask before sending, paying, deleting, or changing system settings. Use ${n.snapshot} with window before input. Cua defaults to background. Ask before foreground takeover. Call ${n.control} with release=true to release the window.`
+const computerUseVision = (n) => `Start with ${n.snapshot} (use_vision=false); call ${n.screenshot} (with window if known) only when you need to see the picture${n === TOOL_NAMES ? '. Use the attached image directly' : ', then open the saved image with the read tool'} (do not write screenshot scripts).`
+const computerUseTextOnly = (n) => `Model cannot view images: never call ${n.screenshot} or use_vision=true; use ${n.snapshot} (use_vision=false) and ask to switch models if vision is needed.`
+const computerUseRelease = (n) => `Real desktop: check screen before repeating uncertain input; ask before sending, paying, deleting, or changing system settings. Snapshot window before input. Defaults to background; ask before foreground takeover. Release via ${n.control} with release=true.`
 
 export function computerUseGuide(model, tools = false) {
   const textOnly = !modelSeesImages(model)
@@ -97,6 +98,7 @@ const COMPUTER_USE_SECTION = 'inkstone_computer_use'
 const OS_NAMES = { win32: 'Windows', darwin: 'macOS', linux: 'Linux' }
 export const DATE_UPDATE_TYPE = 'yan-date-update'
 
+/** @param {Date | string} [now] */
 export function localDay(now = new Date()) {
   if (typeof now === 'string') return now
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
@@ -139,6 +141,7 @@ export function resolveSessionDate(branch, now = new Date()) {
   return { anchorDay, today, reminder }
 }
 
+/** @param {Date | string} [now] @param {string} [platform] @param {string} [shell] @param {boolean} [pwsh] @param {{ readOnly?: boolean, includeGlobalAgents?: boolean }} [options] */
 export function environmentGuide(now = new Date(), platform = process.platform, shell = process.env.YAN_SHELL, pwsh = platform === 'win32' && hasPwsh(), options = {}) {
   const day = localDay(now)
   const os = OS_NAMES[platform] ?? platform
@@ -164,7 +167,7 @@ const TODO_EXAMPLE = 'Example (replaces the list): {"items":[{"text":"A"}]}'
 const TODOS_TOOL = {
   name: 'todos',
   label: 'To-dos',
-  description: `Update the user's to-do panel. action: "set" (default with items) replaces, "add" appends, "complete"/"uncomplete"/"remove" take 1-based index, "clear" empties. status: pending/running/done/blocked (done: true = "done").`,
+  description: 'Update to-do panel. action: "set" (default with items) replaces, "add" appends, "complete"/"uncomplete"/"remove" take 1-based index, "clear" empties. status: pending/running/done/blocked.',
   parameters: {
     type: 'object',
     properties: {

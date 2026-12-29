@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 function proxyLookup() {
   let sequence = 0
   const pending = new Map()
-  process.on('message', (message) => {
+  process.on('message', (/** @type {any} */ message) => {
     if (message?.type === 'pi-proxy') pending.get(message.id)?.(message.proxy)
   })
   process.on('disconnect', () => {

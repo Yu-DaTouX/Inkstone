@@ -42,6 +42,11 @@ function callFailure(error, signal) {
   return { ok: false, cancelled, error: cancelled ? 'cancelled' : String(error?.message ?? error) }
 }
 
+/**
+ * @typedef {{ ok: boolean, summary?: any, data?: any, secrets?: Record<string, string>, error?: string, code?: string, cancelled?: boolean, timedOut?: boolean }} HostToolOutcome
+ */
+
+/** @returns {Promise<HostToolOutcome>} */
 export async function callHostTool({ command, params, toolCallId, cwd, signal, env = process.env, fetchImpl = command === 'question.ask' ? postQuestion : fetch }) {
   if (!hostToolsAvailable(env)) return { ok: false, error: 'Inkstone host endpoint is not ready' }
   let response

@@ -31,6 +31,7 @@ export function handWritten(dir) {
 }
 
 // /models 不返回档位；V4.1 Flash 实测接受 reasoning_effort=max（档位同官方 CLI：off/low/high/max）
+/** @type {Array<[RegExp, Record<string, string | null>]>} */
 const THINKING_OVERRIDES = [
   [/^deepseek\/deepseek-v4\.1-flash/, { minimal: null, low: 'low', medium: null, high: 'high', xhigh: null, max: 'max' }]
 ]

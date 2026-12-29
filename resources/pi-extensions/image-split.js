@@ -95,7 +95,10 @@ function planSpans(height, step, overlap, tail, from) {
   return [...all.slice(0, EDGE_PARTS), ...end]
 }
 
-/** 太高的图缩进限制后字就糊了，按原宽从上到下切段；不需要切或切不了时返回空数组 */
+/** 太高的图缩进限制后字就糊了，按原宽从上到下切段；不需要切或切不了时返回空数组
+ * @param {Uint8Array | Buffer} bytes
+ * @param {{ maxHeight?: number, path?: string, from?: number }} [options]
+ */
 export function splitTallImage(bytes, { maxHeight, path = '', from } = {}) {
   const size = imageSize(bytes)
   if (!isTall(size, maxHeight) || hasTransparentArea(bytes)) return []
