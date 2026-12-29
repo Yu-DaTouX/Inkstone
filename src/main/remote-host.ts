@@ -4,7 +4,8 @@ import type { BrowserWindow } from 'electron'
 import { nativeImage } from 'electron'
 import { join, basename } from 'node:path'
 import type { BigIntStats } from 'node:fs'
-import { stat } from 'node:fs/promises'
+import { realpath, stat } from 'node:fs/promises'
+import { privateTransferFile } from './inkstone-mcp/file-privacy'
 import { pick } from '../shared/ui-lang'
 import { remoteHistoryPage, remoteToolCall } from '../shared/remote-history-page'
 import { PROMPT_SUGGESTION_STATUS_KEY } from '../shared/prompt-suggestion'
@@ -1190,12 +1191,16 @@ export async function remoteArtifact(sessionId: string, artifactId: string): Pro
   if (!artifact) return { ok: false, status: 404, error: pick('这个会话里没有这份成果', 'This artifact is not in the session') }
   if (artifact.unavailable) return { ok: false, status: 410, error: pick('这份成果的文件已被移动或删除', 'The artifact\'s file was moved or deleted') }
   try {
-    const info = await stat(artifact.path)
+    const denied = { ok: false, status: 403, code: 'secret_file', error: pick('这个文件像是密钥或凭据，没有转发', 'This file looks like a key or credential and was not forwarded') }
+    if (privateTransferFile(artifact.filename) || privateTransferFile(artifact.path)) return denied
+    const path = await realpath(artifact.path)
+    if (privateTransferFile(path)) return denied
+    const info = await stat(path)
     if (!info.isFile()) return { ok: false, status: 410, error: pick('这份成果的文件已不可用', 'The artifact\'s file is unavailable') }
     if (info.size > REMOTE_ARTIFACT_MAX_BYTES) {
       return { ok: false, status: 413, error: pick('成果文件超过 10MB，请在电脑上查看', 'Artifact is over 10MB. View it on the computer') }
     }
-    return { path: artifact.path, mediaType: artifact.mediaType, bytes: info.size, filename: artifact.filename }
+    return { path, mediaType: artifact.mediaType, bytes: info.size, filename: artifact.filename }
   } catch {
     return { ok: false, status: 410, error: pick('这份成果的文件已不可用', 'The artifact\'s file is unavailable') }
   }

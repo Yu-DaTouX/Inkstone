@@ -4,7 +4,7 @@ import { readFile, realpath, stat } from 'node:fs/promises'
 import { hostname } from 'node:os'
 import { basename, extname, isAbsolute, resolve } from 'node:path'
 import type { RemoteImageInput } from '../../shared/remote-protocol'
-import { isSecretFile } from '../../shared/redact-patch'
+import { privateTransferFile } from './file-privacy'
 import { pick } from '../../shared/ui-lang'
 import { InkstoneError } from './connection'
 
@@ -50,7 +50,7 @@ export async function prepareFiles(text: string, files: string[], local: boolean
     const info = path ? await stat(path).catch(() => null) : null
     if (!path || !info?.isFile()) throw new InkstoneError(pick(`找不到文件：${given}`, `File not found: ${given}`), 'bad_file')
     // 链接名看着普通、实际指向凭据的也算
-    if (isSecretFile(given) || isSecretFile(path)) throw new InkstoneError(pick(`这个文件像是密钥或凭据，没有转发：${given}`, `This file looks like a key or credential and was not forwarded: ${given}`), 'secret_file')
+    if (privateTransferFile(given) || privateTransferFile(path)) throw new InkstoneError(pick(`这个文件像是密钥或凭据，没有转发：${given}`, `This file looks like a key or credential and was not forwarded: ${given}`), 'secret_file')
     const mimeType = IMAGE_TYPES[extname(path).toLowerCase()]
     if (mimeType && info.size <= MAX_IMAGE_BYTES && out.images.length < MAX_IMAGES) {
       out.images.push({ mimeType, data: (await readFile(path)).toString('base64') })

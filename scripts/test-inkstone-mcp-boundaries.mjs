@@ -7,6 +7,7 @@ import { runSuite } from './lib/test-suite.mjs'
 
 await runSuite(import.meta.url, async (ok, _compile, { compileInline, tempDir }) => {
   const S = await compileInline(`
+    export { prepareFiles } from './src/main/inkstone-mcp/files'
     export { remoteHistoryPage } from './src/shared/remote-history-page'
     export { createTools, chooseModel } from './src/main/inkstone-mcp/tools'
     export { InkstoneError } from './src/main/inkstone-mcp/connection'
@@ -48,6 +49,17 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline, tempDir })
   assert.equal(new Set(saved.map(r => r.saved_to)).size, 2)
   for (const r of saved) assert.deepEqual(await fs.readFile(r.saved_to), file.bytes)
   ok(true, '空文件、路径穿越、同名并发、中断与部分写失败')
+
+  const pairedDir = join(dir, '.inkstone-mcp')
+  await fs.mkdir(pairedDir)
+  const fake = join(pairedDir, 'example.json')
+  await fs.writeFile(fake, '{}')
+  for (const local of [true, false]) await assert.rejects(S.prepareFiles('看', [fake], local), { code: 'secret_file' })
+  const big = join(dir, '大文件.txt')
+  await fs.writeFile(big, Buffer.alloc(100000, 65))
+  await assert.rejects(S.prepareFiles('看', [big], false), { code: 'bad_file' })
+  assert.equal((await S.prepareFiles('看', [big], true)).sent[0].as, 'path')
+  ok(true, '程序配对目录不转发，大文件只在本机给路径')
 
   const session = { session_id: 's' }
   const useClient = (handlers, timing) => {

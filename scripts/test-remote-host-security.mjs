@@ -233,6 +233,27 @@ try {
   assert.equal((await mod.remoteStopSubagent('s-running', 'sub-one', subs, stop)).ok, true)
   assert.deepEqual(stopped, ['sub-one'])
 
+  {
+    const artifact = { id: 'test', filename: '报告 #1.txt', mediaType: 'text/plain', path: join(scratch, 'empty.txt') }
+    fakeHost.readHistoryWithArtifacts = async () => ({ messages: [{ artifacts: [artifact] }] })
+    const fetchArtifact = () => mod.remoteArtifact('s-running', artifact.id)
+    await writeFile(artifact.path, '')
+    assert.equal((await fetchArtifact()).bytes, 0)
+    await writeFile(artifact.path, Buffer.alloc(10 * 1024 * 1024 + 1))
+    assert.equal((await fetchArtifact()).status, 413)
+    artifact.filename = '.env'
+    assert.equal((await fetchArtifact()).status, 403, '凭据成果不能下载，不能用大小错误探测')
+    artifact.filename = '普通.txt'
+    artifact.path = join(scratch, '.env')
+    await writeFile(artifact.path, 'fixture')
+    assert.equal((await fetchArtifact()).status, 403, '显示名普通，实际路径是凭据')
+    const alias = join(scratch, 'alias.txt')
+    if (await symlink(artifact.path, alias).then(() => true, () => false)) {
+      artifact.path = alias
+      assert.equal((await fetchArtifact()).status, 403)
+    }
+  }
+
   const attachmentBuilt = await build({ entryPoints: [join(ROOT, 'src/main/attachment-file.ts')], bundle: true, write: false, platform: 'node', format: 'esm', target: 'node20', logLevel: 'silent', plugins: [stubPlugin] })
   const attachmentPath = join(scratch, 'attachment-file.bundle.mjs')
   await writeFile(attachmentPath, attachmentBuilt.outputFiles[0].text, 'utf8')
