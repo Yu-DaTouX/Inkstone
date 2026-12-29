@@ -652,9 +652,10 @@ export class RemoteEventStream {
   ) {}
 
   start(): void {
+    if (this.watchdog) return
     this.stopped = false
     this.lastActivity = Date.now()
-    if (!this.watchdog) this.watchdog = setInterval(() => this.checkIdle(), EVENT_WATCH_MS)
+    this.watchdog = setInterval(() => this.checkIdle(), EVENT_WATCH_MS)
     this.open()
   }
 
@@ -725,8 +726,7 @@ export class RemoteEventStream {
           if (this.stopped || this.epoch !== epoch) return
           this.lastActivity = Date.now()
           if (status === 401) {
-            this.stopped = true
-            this.cancelRelay?.()
+            this.stop()
             this.handlers.onUnauthorized()
             return
           }
@@ -754,7 +754,7 @@ export class RemoteEventStream {
           if (this.epoch !== epoch) return
           this.cancelRelay = null
           if (error instanceof RelayError && error.denied && !this.stopped) {
-            this.stopped = true
+            this.stop()
             this.handlers.onUnauthorized()
             return
           }
