@@ -192,6 +192,7 @@
   .v3-user-files { display: flex; flex-wrap: wrap; gap: var(--s-6); justify-content: flex-end; max-width: 100%; }
   .v3-user-file { width: min(240px, 100%); }
   .v3-user-image-ref { position: absolute; top: var(--s-4); left: var(--s-4); pointer-events: none; }
+  .v3-img-missing + .v3-user-image-ref { position: static; margin-inline-start: var(--s-4); }
   .v3-image-ref { background: transparent; color: var(--accent-t); font-weight: 500; }
 
   .v3-commentary { display: flex; flex-direction: column; gap: var(--s-8); }

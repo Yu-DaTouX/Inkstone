@@ -88,12 +88,18 @@
     out.push('=== 渲染 ===')
     const { messages } = store.getState()
     try {
-      store.setState({ messages: [{ id: 'dl-user', role: 'user', text: '图片宽度', timestamp: Date.now() }, msg('dl-text')] })
+      store.setState({ messages: [{ id: 'dl-user', role: 'user', text: '图片宽度 @图1', images: [{ mimeType: 'image/png' }], timestamp: Date.now() }, msg('dl-text')] })
       const renderDeadline = Date.now() + 5000
       const assistant = () => document.querySelector('.v3-msg.assistant')
       while (!assistant()?.textContent.includes('最终全文') && Date.now() < renderDeadline) await sleep(100)
       const node = assistant()
       if (!ok(node?.textContent.includes('最终全文'), '拼接后的文本已渲染到界面')) return out.join('\n')
+
+      const missing = document.querySelector('[data-msg-id="dl-user"] .v3-img-missing')
+      const badge = missing?.parentElement.querySelector('.v3-user-image-ref')?.getBoundingClientRect()
+      const placeholder = missing?.getBoundingClientRect()
+      ok(badge?.width && placeholder?.width && (badge.left >= placeholder.right || badge.right <= placeholder.left ||
+        badge.bottom <= placeholder.top || badge.top >= placeholder.bottom), '失效图片的编号不遮住缺图提示')
 
       const text = '![图标|80](./icon.png)\n\n![左|48%](./icon.png) ![右|48%](./icon.png)\n\n![原图](./icon.png) ![保留|auto](./icon.png)'
       push({ ch: 'msg-update', payload: { id: 'dl-text', patch: { text } } })
