@@ -9,6 +9,12 @@ await runSuite(import.meta.url, async (ok, _, { compileInline }) => {
     export { RemoteEventStream } from './src/web-remote/src/api/client'
     export { RelayTunnel, RelayError } from './src/web-remote/src/api/tunnel'
   `, { alias: { '@shared': `${process.cwd()}/src/shared` } })
+  const refresh = new RemoteRefresh()
+  for (let seq = 1; seq <= 10000; seq++) {
+    refresh.accept({ channel: 'msg-add', seq, payload: { id: 'message-' + seq, role: 'user' } }, 's')
+    if (seq % 100 === 0) refresh.beginHistory('s')(seq)
+  }
+  ok(!refresh.ledger.liveWrites.size, '已按序号对账的历史不再持有全部实时消息 ID')
   const clock = mock.timers
   const connection = { relay: { join: 'ws://127.0.0.1' } }
   const tunnel = RelayTunnel.for(connection.relay)

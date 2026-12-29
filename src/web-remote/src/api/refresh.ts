@@ -114,11 +114,7 @@ export class RemoteRefresh {
     if (event.channel === 'session-title' || event.channel === 'runners') this.snapshot?.push(event)
     const message = messageChannels.has(event.channel)
     if (sequencedChannels.has(event.channel) && this.cursor?.sid === sid && event.seq <= this.cursor.seq) return false
-    if (message) {
-      const payload = event.payload as Record<string, unknown> | null
-      const id = typeof payload?.id === 'string' ? payload.id : typeof payload?.msgId === 'string' ? payload.msgId : ''
-      if (id) this.ledger.markLiveWrite(id)
-    }
+    // 网页端按 messageSeq 重放，不需要长期持有每个实时消息的写入时间。
     if (this.history && this.history.sid === sid && (message || event.channel === 'state' || event.channel === 'queue' || event.channel === 'status')) {
       this.history.events.push(event)
     }
