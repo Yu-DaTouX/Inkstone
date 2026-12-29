@@ -1104,21 +1104,23 @@ export function App(): ReactElement {
     if (loadingMore) return false
     setLoadingMore(true)
     try {
-      let merged = messages
+      let earlier: HistoryMessage[] = []
       let more = hasMore
       let cursor = nextBefore
       const seen = new Set<string>()
-      while (more && !merged.some((m) => m.id === targetId)) {
+      while (more && !earlier.some((m) => m.id === targetId)) {
         if (!cursor || seen.has(cursor)) return false
         seen.add(cursor)
         const page = await client.history(activeSessionId, 150, cursor)
         if (activeClient.current !== client || activeSessionRef.current !== activeSessionId) return false
-        merged = [...page.messages, ...merged]
+        earlier = [...page.messages, ...earlier]
         more = Boolean(page.hasMore)
         cursor = page.nextBefore
       }
-      if (!merged.some((m) => m.id === targetId)) return false
-      setHistory((previous) => ({ ...previous, messages: merged, hasMore: more, nextBefore: cursor }))
+      if (!earlier.some((m) => m.id === targetId)) return false
+      setHistory(previous => previous.nextBefore !== nextBefore ? previous : {
+        ...previous, messages: [...earlier, ...previous.messages], hasMore: more, nextBefore: cursor
+      })
       setJumpTarget({ id: targetId, seq: Date.now() })
       return true
     } catch {

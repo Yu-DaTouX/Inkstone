@@ -119,6 +119,13 @@ await runSuite(import.meta.url, async (ok, _, { compileInline }) => {
       window.dispatchEvent(Object.assign(new window.Event('pageshow'), { persisted: true }))
     })
     ok(snapshotReads === beforeRestore + 1, '同一次恢复的多个通知只补读一次', snapshotReads - beforeRestore)
+    outline = Promise.withResolvers()
+    await act(async () => document.querySelector('[data-testid="remote-outline"]').click())
+    await act(async () => document.querySelector('.rw-outline-text').click())
+    await act(async () => sse.onChunk('data: {"seq":2,"channel":"msg-add","payload":{"id":"live","role":"user","text":"新到消息"}}\n\n'))
+    await act(async () => outline.resolve({ messages: [{ id: 'old', role: 'user', text: '更早消息' }], hasMore: true, nextBefore: 'old' }))
+    ok(document.body.textContent.includes('新到消息'), '大纲定位读旧页不覆盖实时尾部')
+    outline = null
   } finally { await act(async () => root.unmount()); clock.reset(); RelayTunnel.closeAll() }
   const counts = [probes, snapshotReads]
   network.dispatchEvent(new window.Event('change'))
