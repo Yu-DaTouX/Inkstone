@@ -85,7 +85,7 @@ export function revealBrowserPane(get: () => Store, navigate: boolean): void {
   applyBrowserVisibility(get)
 }
 
-export type BrowserSlice = Pick<Store, 'browserState' | 'browserStates' | 'browserNativeVisible' | 'browserCover' | 'openBrowser' | 'openLink' | 'openExternalChrome' | 'closeExternalChrome' | 'syncLocalProfile' | 'syncPageStorage' | 'setBrowserSurfaceActive' | 'acquireOverlayBlocker'>
+export type BrowserSlice = Pick<Store, 'browserState' | 'browserStates' | 'browserNativeVisible' | 'browserCover' | 'openBrowser' | 'openLink' | 'openExternalChrome' | 'closeExternalChrome' | 'setBrowserSurfaceActive' | 'acquireOverlayBlocker'>
 
 export function createBrowserSlice({ set, get }: SliceContext): BrowserSlice {
   const browserOpener = new BrowserOpener({
@@ -156,16 +156,6 @@ export function createBrowserSlice({ set, get }: SliceContext): BrowserSlice {
   },
   closeExternalChrome: async () => {
     set({ browserState: await window.yan.browser.closeExternalChrome() })
-  },
-  syncLocalProfile: async () => {
-    const report = await window.yan.browser.syncLocalProfile()
-    set({ browserState: await window.yan.browser.getState() })
-    return report
-  },
-  syncPageStorage: async () => {
-    const report = await window.yan.browser.syncPageStorage()
-    set({ browserState: await window.yan.browser.getState() })
-    return report
   },
   setBrowserSurfaceActive: (active) => {
     browserSurfaceActive = active

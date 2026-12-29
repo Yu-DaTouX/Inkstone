@@ -9,6 +9,7 @@ import {
 } from '../../t3/components/chat/ComposerAttachmentStrip'
 import { ComposerControlsBar } from '../../t3/components/chat/ComposerControlsBar'
 import { ComposerNotice } from '../../t3/components/chat/ComposerPromptLengthValidation'
+import { ButtonSlot } from './ButtonSlot'
 import { ComposerPrimaryActions } from '../../t3/components/chat/ComposerPrimaryActions'
 import {
   ContextWindowMeter,
@@ -850,7 +851,7 @@ export function ComposerV3(): JSX.Element {
           <>
             <ComposerContextMeter />
             {/* 有问题等回答时，回车提交的是回答而不是插话：发送键换成「提交回答」，停止键留在原位 */}
-            {editing ? (
+            <ButtonSlot>{editing ? (
               <>
                 <button type="button" className="t3-answer t3-edit-cancel" data-testid="queue-edit-cancel" disabled={queueEditor.saving} onClick={queueEditor.cancel}>{t('queue.editCancel')}</button>
                 <button type="button" className="t3-answer" data-testid="queue-edit-save" disabled={queueEditor.saving || !submitAdapter.hasSendableContent} onClick={() => void queueEditor.save()}>{t('queue.editSave')}</button>
@@ -866,8 +867,8 @@ export function ComposerV3(): JSX.Element {
               >
                 {t(answerPage.last ? 'q.submit' : 'q.next')}
               </button>
-            ) : null}
-            {(editing || answering !== null) && !submitAdapter.canInterrupt ? null : (
+            ) : null}</ButtonSlot>
+            <ButtonSlot>{(editing || answering !== null) && !submitAdapter.canInterrupt ? null : (
               <ComposerPrimaryActions
                 isRunning={submitAdapter.isRunning}
                 canInterrupt={submitAdapter.canInterrupt}
@@ -877,8 +878,10 @@ export function ComposerV3(): JSX.Element {
                 preserveComposerFocusOnPointerDown
                 onSubmitMessage={submitMessage}
                 onInterrupt={submitAdapter.interrupt}
+                canResume={!editing && answering === null && submitAdapter.canResume}
+                onResume={submitAdapter.resume}
               />
-            )}
+            )}</ButtonSlot>
           </>
         }
         edgeHandles={

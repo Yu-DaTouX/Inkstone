@@ -56,10 +56,13 @@ export function routePush(s: PushRoutingView, m: MainPush): PushRoute {
       }
       cache = pruneSessionRuntimes(cache, keep)
     }
-    const patch = {
-      sessionRuntimes: cache,
-      ...(s.activeRunnerId ? {} : { activeRunnerId: m.runtime.runId })
-    }
+    const patch: PushRoute['patch'] =
+      cache !== s.sessionRuntimes || !s.activeRunnerId
+        ? {
+            ...(cache !== s.sessionRuntimes ? { sessionRuntimes: cache } : {}),
+            ...(s.activeRunnerId ? {} : { activeRunnerId: m.runtime.runId })
+          }
+        : null
     return { patch, project }
   }
   return { patch: null, project: true }

@@ -1,9 +1,14 @@
 export const QUOTA_RESUME_PROMPT = '额度已恢复，请从上一轮中断的地方继续完成任务。'
 
+export const INTERRUPTED_RESUME_HEAD = '[中断恢复 · 用户点了继续]'
+export const INTERRUPTED_RESUME_PROMPT = `${INTERRUPTED_RESUME_HEAD}
+上一轮因应用意外退出（崩溃、断电等）中断，没有正常结束。在当前会话接着完成：先核对已完成的工具结果；中断前最后写入的文件可能不完整或内容为空，检查后再用；只做没完成的部分，不重复已做的操作。原任务已完成或需要用户决定时，简短说明并结束。`
+
 export type HostTextNotice =
   | { kind: 'session-moved'; cwd: string }
   | { kind: 'auto-continue'; reason: 'loop' | 'model-error' | 'key-failover' }
   | { kind: 'quota-resume' }
+  | { kind: 'interrupted-resume' }
   | { kind: 'account-switch' }
   | { kind: 'terminal'; command: string; state: TerminalNoticeState }
   | { kind: 'wrap-up' }
@@ -82,6 +87,7 @@ export function parseHostTextNotice(text: string | undefined): HostTextNotice | 
   }
   if (body.startsWith('[循环恢复 · 自动继续')) return { kind: 'auto-continue', reason: 'loop' }
   if (body.startsWith('[模型错误恢复 · 自动继续')) return { kind: 'auto-continue', reason: body.includes('因 API Key 不可用中断') ? 'key-failover' : 'model-error' }
+  if (body.startsWith(INTERRUPTED_RESUME_HEAD)) return { kind: 'interrupted-resume' }
   if (body === QUOTA_RESUME_PROMPT) return { kind: 'quota-resume' }
   if (body.startsWith('[额度换号 · 自动继续')) return { kind: 'account-switch' }
   if (body.startsWith('[Auto-continue 1/1]')) {

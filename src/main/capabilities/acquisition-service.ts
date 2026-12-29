@@ -144,28 +144,29 @@ export class AcquisitionService {
       planId: input.planId,
       ...(input.planRevision !== undefined ? { planRevision: input.planRevision } : {})
     })
-    const log = await this.readLog()
-    const existing = log.transactions[operationId]
-    if (existing) {
-      if (existing.digest !== input.digest) {
-        throw new AcquisitionStagingError(
-          'digest-mismatch',
-          `事务 ${operationId} 已存在但内容指纹不同（${existing.digest} → ${input.digest}）：计划已失效，请重新 prepare`
-        )
+    return this.withLogLock(async (log) => {
+      const existing = log.transactions[operationId]
+      if (existing) {
+        if (existing.digest !== input.digest) {
+          throw new AcquisitionStagingError(
+            'digest-mismatch',
+            `事务 ${operationId} 已存在但内容指纹不同（${existing.digest} → ${input.digest}）：计划已失效，请重新 prepare`
+          )
+        }
+        return { tx: existing, dirty: false }
       }
-      return existing
-    }
-    const tx = newAcquisitionTransaction({
-      operationId,
-      planId: input.planId,
-      planRevision: input.planRevision ?? 1,
-      candidateId: input.candidateId,
-      digest: input.digest,
-      projectId: input.projectId,
-      at
+      const tx = newAcquisitionTransaction({
+        operationId,
+        planId: input.planId,
+        planRevision: input.planRevision ?? 1,
+        candidateId: input.candidateId,
+        digest: input.digest,
+        projectId: input.projectId,
+        at
+      })
+      log.transactions[tx.operationId] = tx
+      return { tx, dirty: true }
     })
-    await this.saveTransaction(tx)
-    return tx
   }
 
   async stage(input: {
@@ -415,67 +416,67 @@ export class AcquisitionService {
     at = new Date().toISOString(),
     securityReview?: SkillSecurityReview
   ): Promise<AcquisitionTransaction> {
-    const tx = await this.get(operationId)
-    if (!tx) throw new AcquisitionStagingError('unknown-operation', `没有这个接入事务：${operationId}`)
-    if (tx.state === 'pending-boundary') return tx
-    return this.saveTransaction(advanceAcquisition(tx, 'pending-boundary', {
-      at,
-      detail,
-      ...(securityReview ? { securityReview } : {})
-    }))
+    return this.mutateTransaction(operationId, (tx) => {
+      if (tx.state === 'pending-boundary') return null
+      return advanceAcquisition(tx, 'pending-boundary', {
+        at,
+        detail,
+        ...(securityReview ? { securityReview } : {})
+      })
+    })
   }
 
   async bindPiPackageTarget(
     operationId: string,
     target: PiPackageActivationTarget
   ): Promise<AcquisitionTransaction> {
-    const tx = await this.get(operationId)
-    if (!tx) throw new AcquisitionStagingError('unknown-operation', `没有这个接入事务：${operationId}`)
-    if (tx.state !== 'pending-boundary') {
-      throw new AcquisitionStagingError('bad-target-state', `只有 pending-boundary 事务可绑定激活目标（当前 ${tx.state}）`)
-    }
-    if (
-      !/^[A-Za-z0-9._-]{1,120}$/.test(target.runnerId) ||
-      !Number.isSafeInteger(target.runnerGeneration) || target.runnerGeneration < 1 ||
-      !isAbsolute(target.cwd) ||
-      !isAbsolute(target.sessionFile) ||
-      !target.projectId || target.projectId !== tx.projectId ||
-      !/^[A-Za-z0-9._:-]{1,128}$/.test(target.goalId) ||
-      !Number.isSafeInteger(target.goalRevision) || target.goalRevision < 0 ||
-      (target.sourceHead !== null && !/^[a-f0-9]{40,64}$/i.test(target.sourceHead)) ||
-      target.continueId !== tx.operationId ||
-      !target.packageName || target.packageName.length > 214 || /[\u0000-\u0020]/.test(target.packageName) ||
-      !target.packageVersion || target.packageVersion.length > 128 || /[\u0000-\u0020]/.test(target.packageVersion)
-    ) {
-      throw new AcquisitionStagingError('bad-target', 'pi 包激活目标字段无效')
-    }
-    if (tx.piPackageTarget) {
-      if (JSON.stringify(tx.piPackageTarget) !== JSON.stringify(target)) {
-        throw new AcquisitionStagingError('target-conflict', '同一事务已绑定不同的项目 / runner / 会话，拒绝覆盖')
+    return this.mutateTransaction(operationId, (tx) => {
+      if (tx.state !== 'pending-boundary') {
+        throw new AcquisitionStagingError('bad-target-state', `只有 pending-boundary 事务可绑定激活目标（当前 ${tx.state}）`)
       }
-      return tx
-    }
-    return this.saveTransaction({ ...tx, piPackageTarget: { ...target }, updatedAt: new Date().toISOString() })
+      if (
+        !/^[A-Za-z0-9._-]{1,120}$/.test(target.runnerId) ||
+        !Number.isSafeInteger(target.runnerGeneration) || target.runnerGeneration < 1 ||
+        !isAbsolute(target.cwd) ||
+        !isAbsolute(target.sessionFile) ||
+        !target.projectId || target.projectId !== tx.projectId ||
+        !/^[A-Za-z0-9._:-]{1,128}$/.test(target.goalId) ||
+        !Number.isSafeInteger(target.goalRevision) || target.goalRevision < 0 ||
+        (target.sourceHead !== null && !/^[a-f0-9]{40,64}$/i.test(target.sourceHead)) ||
+        target.continueId !== tx.operationId ||
+        !target.packageName || target.packageName.length > 214 || /[\u0000-\u0020]/.test(target.packageName) ||
+        !target.packageVersion || target.packageVersion.length > 128 || /[\u0000-\u0020]/.test(target.packageVersion)
+      ) {
+        throw new AcquisitionStagingError('bad-target', 'pi 包激活目标字段无效')
+      }
+      if (tx.piPackageTarget) {
+        if (JSON.stringify(tx.piPackageTarget) !== JSON.stringify(target)) {
+          throw new AcquisitionStagingError('target-conflict', '同一事务已绑定不同的项目 / runner / 会话，拒绝覆盖')
+        }
+        return null
+      }
+      return { ...tx, piPackageTarget: { ...target }, updatedAt: new Date().toISOString() }
+    })
   }
 
   async markResumed(operationId: string, detail: string, at = new Date().toISOString()): Promise<AcquisitionTransaction> {
-    const tx = await this.get(operationId)
-    if (!tx) throw new AcquisitionStagingError('unknown-operation', `没有这个接入事务：${operationId}`)
-    if (tx.state === 'resumed') return tx
-    return this.saveTransaction(advanceAcquisition(tx, 'resumed', { at, detail }))
+    return this.mutateTransaction(operationId, (tx) => {
+      if (tx.state === 'resumed') return null
+      return advanceAcquisition(tx, 'resumed', { at, detail })
+    })
   }
 
   async retry(operationId: string, at = new Date().toISOString()): Promise<AcquisitionTransaction> {
-    const tx = await this.get(operationId)
-    if (!tx) throw new AcquisitionStagingError('unknown-operation', `没有这个接入事务：${operationId}`)
-    if (!canRetryAcquisition(tx)) {
-      throw new AcquisitionStagingError(
-        'retry-not-allowed',
-        `这个事务不能重试（state=${tx.state}, attempts=${tx.attempts}）`
-      )
-    }
-    await rm(this.stagingDirChecked(operationId), { recursive: true, force: true })
-    return this.saveTransaction(retryAcquisition(tx, at))
+    return this.mutateTransaction(operationId, async (tx) => {
+      if (!canRetryAcquisition(tx)) {
+        throw new AcquisitionStagingError(
+          'retry-not-allowed',
+          `这个事务不能重试（state=${tx.state}, attempts=${tx.attempts}）`
+        )
+      }
+      await rm(this.stagingDirChecked(operationId), { recursive: true, force: true })
+      return retryAcquisition(tx, at)
+    })
   }
 
   async fail(
@@ -484,23 +485,26 @@ export class AcquisitionService {
     at = new Date().toISOString(),
     securityReview?: SkillSecurityReview
   ): Promise<AcquisitionTransaction> {
-    const tx = await this.get(operationId)
-    if (!tx) throw new AcquisitionStagingError('unknown-operation', `没有这个接入事务：${operationId}`)
-    if (tx.state === 'failed' || tx.state === 'cancelled') return tx
-    const code: AcquisitionFailureCode = classifyAcquisitionFailure(detail)
-    return this.saveTransaction(
-      advanceAcquisition(tx, 'failed', {
+    return this.mutateTransaction(operationId, (tx) => {
+      if (tx.state === 'failed' || tx.state === 'cancelled') return null
+      const code: AcquisitionFailureCode = classifyAcquisitionFailure(detail)
+      return advanceAcquisition(tx, 'failed', {
         at,
         failure: { code, detail },
         detail: `失败（${code}）`,
         ...(securityReview ? { securityReview } : {})
       })
-    )
+    })
   }
 
   async rollback(operationId: string): Promise<void> {
     const dir = this.stagingDirChecked(operationId)
     await rm(dir, { recursive: true, force: true })
+    const downloadsRoot = resolve(join(acquisitionRoot(this.root), 'downloads'))
+    const downloadDir = resolve(join(downloadsRoot, operationId))
+    if (downloadDir !== downloadsRoot && downloadDir.startsWith(downloadsRoot + sep)) {
+      await rm(downloadDir, { recursive: true, force: true }).catch(() => undefined)
+    }
   }
 
   private stagingDirChecked(operationId: string): string {
@@ -542,18 +546,61 @@ export class AcquisitionService {
     return { version: file.version ?? ACQUISITION_LOG_VERSION, transactions: file.transactions }
   }
 
-  private async saveTransaction(tx: AcquisitionTransaction): Promise<AcquisitionTransaction> {
+  private async withLogLock(
+    fn: (log: AcquisitionLogFile) => Promise<{ tx: AcquisitionTransaction; dirty: boolean }> | { tx: AcquisitionTransaction; dirty: boolean }
+  ): Promise<AcquisitionTransaction> {
     const work = this.writeTail.then(async () => {
       const log = await this.readLog()
-      log.transactions[tx.operationId] = tx
-      await mkdir(acquisitionRoot(this.root), { recursive: true })
-      await atomicWriteFile(
-        acquisitionLogPath(this.root),
-        JSON.stringify({ version: ACQUISITION_LOG_VERSION, transactions: log.transactions }, null, 2)
-      )
+      const { tx, dirty } = await fn(log)
+      if (dirty) {
+        const evicted = this.pruneTerminalTransactions(log.transactions)
+        await mkdir(acquisitionRoot(this.root), { recursive: true })
+        await atomicWriteFile(
+          acquisitionLogPath(this.root),
+          JSON.stringify({ version: ACQUISITION_LOG_VERSION, transactions: log.transactions }, null, 2)
+        )
+        for (const oldId of evicted) {
+          void this.rollback(oldId).catch(() => undefined)
+        }
+      }
       return tx
     })
     this.writeTail = work.then(() => undefined, () => undefined)
     return work
+  }
+
+  private mutateTransaction(
+    operationId: string,
+    fn: (tx: AcquisitionTransaction) => Promise<AcquisitionTransaction | null> | AcquisitionTransaction | null
+  ): Promise<AcquisitionTransaction> {
+    return this.withLogLock(async (log) => {
+      const tx = log.transactions[operationId]
+      if (!tx) throw new AcquisitionStagingError('unknown-operation', `没有这个接入事务：${operationId}`)
+      const next = await fn(tx)
+      if (!next) return { tx, dirty: false }
+      log.transactions[next.operationId] = next
+      return { tx: next, dirty: true }
+    })
+  }
+
+  private pruneTerminalTransactions(transactions: Record<string, AcquisitionTransaction>): string[] {
+    const TERMINAL_KEEP = 100
+    const terminal = Object.values(transactions)
+      .filter((tx) => tx.state === 'resumed' || tx.state === 'failed' || tx.state === 'cancelled')
+      .sort((a, b) => (b.updatedAt ?? b.createdAt).localeCompare(a.updatedAt ?? a.createdAt))
+    if (terminal.length <= TERMINAL_KEEP) return []
+    const evicted: string[] = []
+    for (const stale of terminal.slice(TERMINAL_KEEP)) {
+      delete transactions[stale.operationId]
+      evicted.push(stale.operationId)
+    }
+    return evicted
+  }
+
+  private async saveTransaction(tx: AcquisitionTransaction): Promise<AcquisitionTransaction> {
+    return this.withLogLock((log) => {
+      log.transactions[tx.operationId] = tx
+      return { tx, dirty: true }
+    })
   }
 }

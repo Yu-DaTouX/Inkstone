@@ -51,7 +51,7 @@ export type {
   GitFailureCode
 } from './git-actions'
 import type { GitActionExpected, GitActionRequest, GitActionResult } from './git-actions'
-import type { ApprovalAnswerIdentity, ApprovalChoice, ApprovalReceipt, ApprovalRequest, ApprovalSnapshot, PermissionMode, SessionGrantInfo } from './approval'
+import type { ApprovalAnswerIdentity, ApprovalChoice, ApprovalReceipt, ApprovalRequest, PermissionMode, SessionGrantInfo } from './approval'
 import type { GitInstallProgress, GitRuntimeStatus } from './git-runtime'
 export type { GitInstallProgress, GitRuntimeStatus } from './git-runtime'
 export type { ApprovalAnswerIdentity, ApprovalChoice, ApprovalKind, ApprovalReceipt, ApprovalRequest, ApprovalSnapshot, PermissionMode } from './approval'
@@ -62,7 +62,7 @@ import type { UsageRange, UsageStatsView } from './usage-stats'
 import type { YearLetterRequest, YearLetterResult, YearMaterial, YearRecap } from './year-recap'
 export type UsageStatsResult = UsageStatsView & { userName: string }
 export type MagpieResult = 'started' | 'active' | 'running' | 'missing' | 'failed' | 'off'
-import type { SearchBackendStatus, SearchApiConfigView, SearchProviderId } from './search'
+import type { SearchApiConfigView, SearchProviderId } from './search'
 import type { TranslateResult } from './translate'
 import type { ImageConfigPatch, ImageConfigView, ImageKeyService } from './image-config'
 import type { AccountQuotaReport, CodexAccountView, ResetCreditResult } from './account-quota'
@@ -783,7 +783,7 @@ export interface AppSettings {
   responseDetail: 'brief' | 'standard' | 'detailed'
   density: 'compact' | 'standard' | 'comfortable'
   sound: SoundSettings
-  shortcutOverrides?: import('../renderer/src/app/shortcuts').ShortcutOverrides
+  shortcutOverrides?: import('./shortcuts').ShortcutOverrides
 }
 
 export type SoundEvent = 'done' | 'question' | 'error'
@@ -988,7 +988,6 @@ export interface BrowserExternalState {
   loading: boolean
   profileDir?: string
   debuggingPort?: number
-  sync?: ChromeSyncReport
 }
 
 export interface BrowserLoginImport {
@@ -1025,16 +1024,6 @@ export interface BrowserLoginImportStatus {
   connected?: boolean
   error?: 'connection_failed' | 'pairing_expired' | 'read_failed' | 'invalid_payload' | 'import_failed'
   result?: BrowserLoginImport
-}
-
-export interface ChromeSyncReport {
-  found: boolean
-  source?: string
-  target?: string
-  copied: string[]
-  failed: { item: string; reason: string }[]
-  chromeRunning: boolean
-  cookiesSynced: boolean
 }
 
 export type { BrowserViewport } from './browser-viewport'
@@ -1156,7 +1145,6 @@ export interface SubagentBridge {
   stop(id: string): Promise<SubagentStopResult>
   send(id: string, message: string): Promise<{ ok: boolean; error?: string; delivery?: 'queued' | 'started' | 'resumed' }>
   dismiss(id: string): Promise<{ ok: boolean; error?: string }>
-  stopAll(): Promise<void>
   clearFinished(ids?: string[]): Promise<void>
   merge(id: string): Promise<{ ok: boolean; error?: string }>
   discard(id: string): Promise<{ ok: boolean; error?: string }>
@@ -1204,7 +1192,6 @@ export type MainPushBody =
   | { ch: 'approval-close'; payload: { id: string; sessionId?: string } }
   | { ch: 'approval-review'; payload: ApprovalRequest }
   | { ch: 'approval-review-done'; payload: { id: string } }
-  | { ch: 'approval-snapshot'; payload: ApprovalSnapshot }
   | { ch: 'git-install'; payload: GitInstallProgress }
   | { ch: 'worktree-setup'; payload: WorktreeSetupProgress }
   | { ch: 'todo-history'; payload: SessionTodoSnapshot[] }
@@ -1215,7 +1202,7 @@ export type MainPushBody =
   | { ch: 'approval-log'; payload: { sessionId: string; entries: ApprovalReceipt[] } }
   | { ch: 'notify'; payload: ExtensionUiRequest }
   | { ch: 'agent-error'; payload: { message: string; text: string; source: 'auto-retry' | 'stop-reason' } }
-  | { ch: 'quota-wait'; payload: { provider?: string } }
+  | { ch: 'quota-wait'; payload: { provider?: string; cancel?: boolean; ifWindowFull?: boolean } }
   | { ch: 'turn-settled'; payload: { sessionId?: string; taskId?: string; outcome: TurnOutcome } }
   | { ch: 'attention-sound'; payload: { event: SoundEvent } }
   | { ch: 'status'; payload: { key: string; text?: string } }
@@ -1444,7 +1431,6 @@ export interface CapabilitiesBridge {
   revealSkill(location: string): Promise<{ ok: boolean; error?: string }>
   verify(serverId: string): Promise<{ ok: boolean; operationId?: string; error?: string }>
   verification(operationId: string): Promise<CapabilityVerificationStatus | null>
-  cancelVerification(operationId: string): Promise<{ ok: boolean; error?: string }>
   mcpServices(): Promise<McpSettingsSnapshot>
   changeMcpService(input: McpSettingsMutation): Promise<McpSettingsResult>
   applyMcpServices(input: { context: string; expectedSessionId: string }): Promise<McpSettingsResult>
@@ -1477,7 +1463,6 @@ export interface SourcesBridge {
   addImage(req: { sessionId: string; name: string; mimeType: string; base64: string }): Promise<SourceRefView | null>
   verifyFiles(req: { sessionId: string; entries: { path: string; name?: string; addedAt?: number }[] }): Promise<SourceRefView[]>
   link(req: { sessionId: string; sourceIds: string[]; messageId: string }): Promise<{ ok: boolean; added: number; skipped: number; error?: string }>
-  removeImage(req: { sessionId: string; sourceId: string }): Promise<{ ok: boolean; error?: string }>
 }
 
 export interface WebSearchSourceView {
@@ -1558,7 +1543,6 @@ export interface MarketBridge {
   search(request: import('./market').MarketSearchRequest): Promise<import('./market').MarketSearchResponse>
   inspectPi(source: string, cwd?: string): Promise<import('./market').MarketActionResult>
   adaptPi(request: import('./market').MarketAdaptPiRequest): Promise<import('./market').MarketActionResult>
-  installSkill(request: import('./market').MarketInstallSkillRequest): Promise<import('./market').MarketActionResult>
   installMcp(request: import('./market').MarketInstallMcpRequest): Promise<import('./market').MarketActionResult>
   installArchive(spec: import('./market').MarketArchiveSpec, enabledFeatures?: string[]): Promise<import('./market').MarketActionResult>
   removeArchive(spec: import('./market').MarketArchiveSpec): Promise<import('./market').MarketActionResult>
@@ -1628,7 +1612,6 @@ export interface YanBridge {
   }>
   setVisibleRunnerSessions(sessions: VisibleRunnerSession[]): Promise<boolean>
   runnerStatuses(): Promise<RunnerStatus[]>
-  stopRunner(id: string): Promise<boolean>
   runs: {
     snapshot(): Promise<{ revision: number; runs: import('./runs').RunSnapshot[] }>
     markSeen(runId: string): Promise<{ ok: boolean }>
@@ -1636,8 +1619,6 @@ export interface YanBridge {
   sessionTransfer: import('./session-transfer').SessionTransferBridge
   start(): Promise<{ ok: boolean; error?: string; state?: SessionState }>
   send(text: string, images?: { data: string; mimeType: string }[], mode?: 'steer' | 'followUp', expectedRuntime?: ExpectedRuntimeOwner): Promise<{ ok: boolean; error?: string }>
-  steer(text: string, expectedRuntime: ExpectedRuntimeOwner): Promise<{ ok: boolean; error?: string }>
-  followUp(text: string, expectedRuntime: ExpectedRuntimeOwner): Promise<{ ok: boolean; error?: string }>
   steerQueued(queueId: string, expectedRuntime: ExpectedRuntimeOwner): Promise<{ ok: boolean; error?: string }>
   removeQueued(queueId: string, expectedRuntime: ExpectedRuntimeOwner): Promise<{ ok: boolean; text?: string; images?: QueueItem['images']; error?: string }>
   queueEdit(arg: QueueState | QueueEditOp, expectedRuntime: ExpectedRuntimeOwner): Promise<{ ok: boolean; error?: string; dropped?: QueueItem[] }>
@@ -1651,7 +1632,6 @@ export interface YanBridge {
     generation?: number
     worktree?: WorktreeSetupInfo
   }>
-  switchSession(path: string): Promise<{ ok: boolean; error?: string }>
   moveSession(sessionId: string, projectId: string | null, cwd?: string): Promise<{
     ok: boolean
     error?: string
@@ -1759,7 +1739,6 @@ export interface YanBridge {
   oauthLoginAnswer(provider: string, promptId: number, value: string): Promise<boolean>
   oauthLoginCancel(provider: string): Promise<void>
   onOAuthEvent(cb: (event: OAuthLoginEvent) => void): () => void
-  setApiKey(provider: string, key: string): Promise<{ ok: boolean; error?: string }>
   clearAuth(provider: string): Promise<{ ok: boolean; error?: string }>
   apiKeys(): Promise<ApiKeyPools>
   addApiKey(provider: string, key: string, label?: string): Promise<{ ok: boolean; error?: string }>
@@ -1886,7 +1865,6 @@ export interface YanBridge {
   prepareHtmlWidget(html: string): Promise<HtmlArtifactPreviewResult>
   statPreview(path: string, cwd?: string): Promise<{ ok: boolean; abs: string; mtimeMs: number; size: number; error?: string; directory?: boolean }>
   watchDirs(watchId: string, dirs: string[], context: FileRequestContext): Promise<{ dirs: string[]; dropped: string[] }>
-  searchFiles(request: FileSearchRequest): Promise<FileSearchResult>
   searchFileContents(request: FileContentSearchRequest): Promise<FileContentSearchResult>
   readEditableFile(path: string, cwd?: string): Promise<EditableFileView>
   writeEditableFile(path: string, text: string, expectedHash: string | null, cwd?: string): Promise<EditableFileWriteResult>
@@ -1940,7 +1918,6 @@ export interface YanBridge {
     clearKey(service: ImageKeyService): Promise<{ ok: boolean; error?: string }>
   }
   search: {
-    doctor(): Promise<SearchBackendStatus>
     apiConfig(): Promise<SearchApiConfigView>
     setApiKey(provider: SearchProviderId, key: string): Promise<{ ok: boolean; error?: string }>
     clearApiKey(provider: SearchProviderId): Promise<{ ok: boolean; error?: string }>
@@ -1981,8 +1958,6 @@ export interface YanBridge {
     releaseUserControl(sessionId?: string): Promise<BrowserState>
     openExternalChrome(url?: string): Promise<{ ok: boolean; error?: string }>
     closeExternalChrome(): Promise<BrowserState | undefined>
-    syncLocalProfile(): Promise<ChromeSyncReport>
-    syncPageStorage(): Promise<ChromeSyncReport>
     clearData(): Promise<void>
     loginImportSources(): Promise<BrowserLoginImportSources>
     importFirefoxLogin(profileId?: string): Promise<BrowserLoginImportStatus>

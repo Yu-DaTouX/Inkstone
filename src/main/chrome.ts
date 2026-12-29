@@ -70,6 +70,13 @@ export function launchChrome(opts: ChromeLaunchOptions): ChildProcess {
 export function stopChrome(child: ChildProcess | null): void {
   if (!child || child.killed) return
   try {
+    if (process.platform === 'win32' && child.pid) {
+      const killer = spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
+        windowsHide: true,
+        stdio: 'ignore'
+      })
+      killer.unref?.()
+    }
     child.kill()
   } catch {
   }

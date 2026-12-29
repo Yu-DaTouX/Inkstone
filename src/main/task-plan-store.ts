@@ -1,5 +1,6 @@
-import { mkdir, open, readFile, rename, rm } from 'node:fs/promises'
+import { mkdir, open, readFile, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { atomicWriteFile } from './atomic-write'
 import { YAN_DIR } from './paths'
 import { isSafeSessionId } from './session-id'
 import {
@@ -138,30 +139,48 @@ async function applyUnlocked(args: ApplyTaskPlanArgs): Promise<ApplyTaskPlanOutc
   return { ok: true, state: result.state, changed: result.changed, replayed: false, record }
 }
 
+async function endsWithNewline(path: string, size: number): Promise<boolean> {
+  if (size <= 0) return true
+  const handle = await open(path, 'r')
+  try {
+    const tail = Buffer.alloc(1)
+    const { bytesRead } = await handle.read(tail, 0, 1, size - 1)
+    return bytesRead === 1 && tail[0] === 0x0a
+  } finally {
+    await handle.close()
+  }
+}
+
 async function appendRecord(path: string, record: TaskPlanLogRecord): Promise<void> {
   try {
     await mkdir(dirname(path), { recursive: true })
-    const previous = await readFile(path, 'utf8').catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') return ''
+    const initialSize = await stat(path).then((s) => s.size).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return 0
       throw error
     })
-    const prefix = previous.length > 0 && !previous.endsWith('\n') ? '\n' : ''
+    const prefix = initialSize > 0 && !(await endsWithNewline(path, initialSize)) ? '\n' : ''
     const line = serializeTaskPlanLogRecord(record)
-    const handle = await open(path, 'a')
+    const payload = Buffer.from(prefix + line + '\n', 'utf8')
+    const lineOffset = initialSize + Buffer.byteLength(prefix, 'utf8')
+    const lineBytes = Buffer.byteLength(line, 'utf8')
+
+    const handle = await open(path, 'a+')
+    let finalSize = initialSize + payload.length
     try {
-      await handle.writeFile(prefix + line + '\n', 'utf8')
+      await handle.writeFile(payload)
       await handle.sync()
+      const verify = Buffer.alloc(lineBytes)
+      const { bytesRead } = await handle.read(verify, 0, lineBytes, lineOffset)
+      const parsed = bytesRead === lineBytes ? parseTaskPlanLogLine(verify.toString('utf8')) : null
+      if (!parsed || parsed.data.revision !== record.data.revision) {
+        throw new TaskPlanStoreError('write_failed', '任务日志写入后回读校验失败（这一条没有生效）')
+      }
+      finalSize = (await handle.stat()).size
     } finally {
       await handle.close()
     }
 
-    const text = await readFile(path, 'utf8')
-    const writtenAt = text.lastIndexOf(line)
-    const parsed = writtenAt >= 0 ? parseTaskPlanLogLine(text.slice(writtenAt, writtenAt + line.length)) : null
-    if (!parsed || parsed.data.revision !== record.data.revision) {
-      throw new TaskPlanStoreError('write_failed', '任务日志写入后回读校验失败（这一条没有生效）')
-    }
-    await compactTaskPlanLog(path)
+    if (finalSize > TASK_PLAN_LOG_MAX_BYTES) await compactTaskPlanLog(path)
   } catch (err) {
     if (err instanceof TaskPlanStoreError) throw err
     throw new TaskPlanStoreError('write_failed', `任务日志写不进去：${describe(err)}`)
@@ -183,20 +202,7 @@ async function compactTaskPlanLog(path: string): Promise<void> {
     kept.push(lines[i])
     bytes += size
   }
-  const temp = `${path}.${process.pid}.${Date.now()}.compact.tmp`
-  const handle = await open(temp, 'w')
-  try {
-    await handle.writeFile(kept.reverse().join('\n') + '\n', 'utf8')
-    await handle.sync()
-  } finally {
-    await handle.close()
-  }
-  try {
-    await rename(temp, path)
-  } catch (error) {
-    await rm(temp, { force: true }).catch(() => undefined)
-    throw error
-  }
+  await atomicWriteFile(path, kept.reverse().join('\n') + '\n', { durable: true })
 }
 
 function describe(err: unknown): string {

@@ -164,20 +164,6 @@ export function registerAgentIpc(ipc: IpcRegistrar, deps: AgentIpcDeps): IpcHand
     }
   })
 
-  handle('yan:steer', async (text: string, expectedInput?: unknown) => {
-    const expected = normalizeExpectedRuntime(expectedInput)
-    if (expected === 'invalid' || !expected) return { ok: false, error: pick('插话目标身份无效', 'Invalid steer target') }
-    const agent = runnerForExpected(expected)
-    if (!agent) return { ok: false, error: pick('目标会话已不在或运行实例已更换，插话未发送', 'Target session is gone or its runtime changed; steer not sent') }
-    return sendProjectMessage(agent, text, () => agent.steer(text, undefined, expected.generation, expected.taskId), true)
-  })
-  handle('yan:followUp', async (text: string, expectedInput: unknown) => {
-    const expected = normalizeExpectedRuntime(expectedInput)
-    if (expected === 'invalid' || !expected) return { ok: false, error: pick('追加目标身份无效', 'Invalid follow-up target') }
-    const agent = runnerForExpected(expected)
-    if (!agent) return { ok: false, error: pick('目标会话已不在或运行实例已更换，追加未发送', 'Target session is gone or its runtime changed; follow-up not sent') }
-    return sendProjectMessage(agent, text, () => agent.followUp(text, undefined, expected.taskId), true)
-  })
   const queueAgent = (expected: ExpectedRuntimeOwner) => requiredSessionActionAgent({ ac, runners: () => deps.runners() }, expected)
   const queueMissing = () => ({ ok: false, error: sessionActionChanged() })
   handle('yan:steerQueued', async (queueId: string, expected: ExpectedRuntimeOwner) => queueAgent(expected)?.steerQueued(queueId) ?? queueMissing())

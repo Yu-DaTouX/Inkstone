@@ -3,7 +3,9 @@ import type { Attachment } from '../../../../shared/ipc'
 import { useI18n, useT } from '../../i18n'
 import { useStore } from '../../state/store'
 import { currentThinkingLevels } from '../../state/store'
-import { composerSubmitIdentity } from '../../state/composer-recovery'
+import { composerSubmitIdentity, sameComposerView } from '../../state/composer-recovery'
+import { endsInterrupted } from '../../../../shared/interrupted-turn'
+import { INTERRUPTED_RESUME_PROMPT } from '../../../../shared/host-notice-text'
 import { composerStoreActions } from '../../lib/composer-store-send'
 import { submitComposerInput } from '../../lib/composer-submit'
 import { attachmentsAfterSubmit, runLocalCommandGuarded } from '../../lib/v3-submit-ownership'
@@ -43,6 +45,8 @@ export interface ComposerSubmitAdapter {
   readonly isSendBusy: boolean
   readonly hasSendableContent: boolean
   readonly sendDisabledReason: string | null
+  readonly canResume: boolean
+  resume: () => Promise<void>
   submit: (mode: ComposerSubmitMode) => Promise<void>
   interrupt: () => void
 }
@@ -84,6 +88,8 @@ export function useComposerSubmitAdapter(ports: ComposerSubmitPorts): ComposerSu
   const attachmentCount = useStore((s) => s.attachments.length)
   const hasImages = useStore((s) => s.attachments.some((attachment) => attachment.kind !== 'file'))
   const send = useStore((s) => s.send)
+  // 回执后、正式消息推到前，占位还在：这段空档不能又变回“继续”
+  const interrupted = useStore((s) => endsInterrupted(s.messages) && !s.submittingMessages.some((item) => sameComposerView(s, item.identity)))
   const noModel = useNoUsableModel()
 
   const restoreAttachments = useCallback((saved: Attachment[]): void => {
@@ -254,6 +260,20 @@ export function useComposerSubmitAdapter(ports: ComposerSubmitPorts): ComposerSu
     [t, lang, antigravityNoImage, noModel, roundRunning, hasImages, runCommandPath, send]
   )
 
+  const resume = useCallback(async (): Promise<void> => {
+    if (submittingRef.current) return
+    submittingRef.current = true
+    setBusy(true)
+    try {
+      await send(INTERRUPTED_RESUME_PROMPT, undefined, undefined, undefined, [])
+    } catch (error) {
+      useStore.getState().notify('error', error instanceof Error && error.message ? error.message : t('state.error.sendFailed'))
+    } finally {
+      submittingRef.current = false
+      setBusy(false)
+    }
+  }, [send, t])
+
   const interrupt = useCallback((): void => {
     void useStore.getState().abort()
   }, [])
@@ -264,11 +284,15 @@ export function useComposerSubmitAdapter(ports: ComposerSubmitPorts): ComposerSu
       ? lang === 'en-US' ? 'Remove images to send with Antigravity' : '移除图片后可用 Antigravity 发送'
       : null
 
+  const hasSendableContent = hasComposerText(ports.value) || attachmentCount > 0
+
   return {
     isRunning: roundRunning,
     canInterrupt: roundRunning,
     isSendBusy: busy,
-    hasSendableContent: hasComposerText(ports.value) || attachmentCount > 0,
+    hasSendableContent,
+    canResume: interrupted && !roundRunning && !compacting && !noModel && !hasSendableContent && !hasPrivateShellPrefix(ports.value),
+    resume,
     sendDisabledReason: hasPrivateShellPrefix(ports.value) ? null : modelDisabledReason,
     submit,
     interrupt

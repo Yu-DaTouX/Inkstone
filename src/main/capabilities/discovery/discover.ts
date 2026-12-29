@@ -491,6 +491,15 @@ async function searchMcpRegistry(
   return { candidates, pages }
 }
 
+let defaultFetchPromise: Promise<FetchLike> | null = null
+
+function resolveDefaultFetch(): Promise<FetchLike> {
+  defaultFetchPromise ??= import('electron')
+    .then((mod) => (mod?.net?.fetch ? (mod.net.fetch.bind(mod.net) as FetchLike) : fetch))
+    .catch(() => fetch)
+  return defaultFetchPromise
+}
+
 export async function discoverCapabilities(input: {
   queryText: string
   goalText?: string
@@ -500,14 +509,17 @@ export async function discoverCapabilities(input: {
   maxCandidates?: number
   platform?: string
   skillRepos?: string[]
+  sources?: ReadonlyArray<DiscoverySourceReport['kind']>
 }): Promise<DiscoveryOutcome> {
-  const fetchImpl = input.fetchImpl ?? fetch
+  const fetchImpl = input.fetchImpl ?? (await resolveDefaultFetch())
   const timeoutMs = input.timeoutMs ?? 12_000
   const now = input.now ?? (() => new Date())
   const query = sanitizeDiscoveryQuery(input.queryText)
   const sources: DiscoverySourceReport[] = []
   const candidates: CapabilityCandidate[] = []
   const namedRepos = input.skillRepos?.filter(Boolean) ?? []
+  const allowedSources = input.sources ? new Set(input.sources) : null
+  const wantSource = (kind: DiscoverySourceReport['kind']): boolean => !allowedSources || allowedSources.has(kind)
 
   if (!discoveryQueryUsable(query) && namedRepos.length === 0) {
     return {
@@ -562,13 +574,13 @@ export async function discoverCapabilities(input: {
     return { candidates: result.candidates, pages: result.pages }
   })
 
-  await Promise.all(namedRepos.length > 0 ? [github()] : [
-    github(),
-    run('npm-registry', 'npm-registry', NPM_SEARCH_URL, () => searchNpm(query, fetchImpl, timeoutMs, now().toISOString())),
-    run('mcp-registry', 'mcp-registry', MCP_REGISTRY_URL, () =>
+  await Promise.all(namedRepos.length > 0 ? (wantSource('github-skills') ? [github()] : []) : [
+    ...(wantSource('github-skills') ? [github()] : []),
+    ...(wantSource('npm-registry') ? [run('npm-registry', 'npm-registry', NPM_SEARCH_URL, () => searchNpm(query, fetchImpl, timeoutMs, now().toISOString()))] : []),
+    ...(wantSource('mcp-registry') ? [run('mcp-registry', 'mcp-registry', MCP_REGISTRY_URL, () =>
       searchMcpRegistry(query, fetchImpl, timeoutMs, now().toISOString())
-    ),
-    ...(SKILL_DIRECTORY_URL
+    )] : []),
+    ...(SKILL_DIRECTORY_URL && wantSource('skill-directory')
       ? [run('skill-directory', 'skill-directory', SKILL_DIRECTORY_URL, () =>
           searchSkillDirectory(query, fetchImpl, timeoutMs, now().toISOString())
         )]

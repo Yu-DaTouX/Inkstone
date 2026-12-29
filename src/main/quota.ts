@@ -14,7 +14,8 @@ import { chatGptIdentity, claudeUsageWindows, codexUsageWindows, type CodexCredi
 import { quotaSamples } from './quota-samples'
 import { claudeUsage } from './claude-usage'
 
-const http = net.fetch.bind(net)
+const http = (input: string, init?: RequestInit): Promise<Response> =>
+  net?.fetch ? net.fetch(input, init) : fetch(input, init)
 
 async function claudeSubscriptionQuota(
   provider: string,
@@ -130,7 +131,7 @@ export async function providerQuota(rawProvider: string, monthlyBudget?: number,
     }
     if (provider === 'openrouter') {
       // /credits 是账户余额；/key 是这把 Key 自己的花费上限。组织成员的普通 Key 查不了 /credits，只要有一个成功就展示
-      const auth = { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(10_000) }
+      const auth = { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(10_000), redirect: 'error' as const }
       const [credits, limit] = await Promise.all([
         fetch('https://openrouter.ai/api/v1/credits', auth).then(async (r) => r.ok ? await r.json() as { data?: { total_credits?: number; total_usage?: number } } : Promise.reject(new Error(`HTTP ${r.status}`))).catch((e: unknown) => e as Error),
         fetch('https://openrouter.ai/api/v1/key', auth).then(async (r) => r.ok ? await r.json() as { data?: { limit?: number | null; limit_remaining?: number | null; limit_reset?: string | null } } : Promise.reject(new Error(`HTTP ${r.status}`))).catch((e: unknown) => e as Error)
@@ -149,7 +150,7 @@ export async function providerQuota(rawProvider: string, monthlyBudget?: number,
       }
     }
     if (provider === 'vercel-ai-gateway') {
-      const r = await fetch('https://ai-gateway.vercel.sh/v1/credits', { headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' }, signal: AbortSignal.timeout(10_000) })
+      const r = await fetch('https://ai-gateway.vercel.sh/v1/credits', { headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' }, signal: AbortSignal.timeout(10_000), redirect: 'error' })
       if (!r.ok) throw new Error(`HTTP ${r.status}`)
       const j = await r.json() as { balance?: string; token_pass?: { granted?: string | null; remaining?: string | null; resets_at?: string } | null }
       const amount = Number(j.balance)
@@ -162,9 +163,9 @@ export async function providerQuota(rawProvider: string, monthlyBudget?: number,
     }
     if (openai) {
       const now = new Date()
-      const start = Math.floor(new Date(now.getFullYear(), now.getMonth(), 1).getTime() / 1000)
+      const start = Math.floor(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) / 1000)
       const r = await fetch(`https://api.openai.com/v1/organization/costs?start_time=${start}&limit=31`, {
-        headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(10_000)
+        headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(10_000), redirect: 'error'
       })
       if (!r.ok) {
         if (r.status === 401 || r.status === 403) throw new Error(pick('需要 OpenAI 组织 Admin Key（OPENAI_ADMIN_KEY），普通 API Key 或 ChatGPT 订阅无法查询', 'An OpenAI organization Admin Key (OPENAI_ADMIN_KEY) is required. Regular API keys and ChatGPT subscriptions cannot query this'))
@@ -181,7 +182,7 @@ export async function providerQuota(rawProvider: string, monthlyBudget?: number,
       }
     }
     if (provider === 'deepseek') {
-      const r = await fetch('https://api.deepseek.com/user/balance', { headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' }, signal: AbortSignal.timeout(10_000) })
+      const r = await fetch('https://api.deepseek.com/user/balance', { headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' }, signal: AbortSignal.timeout(10_000), redirect: 'error' })
       if (!r.ok) throw new Error(`HTTP ${r.status}`)
       const j = await r.json() as { is_available?: boolean; balance_infos?: Array<{ currency?: string; total_balance?: string }> }
       const infos = j.balance_infos ?? []
@@ -191,7 +192,7 @@ export async function providerQuota(rawProvider: string, monthlyBudget?: number,
     }
     if (moonshotHost) {
       // 国内站余额单位是人民币，国际站是美元；available_balance = 现金 + 代金券
-      const r = await fetch(`https://${moonshotHost}/v1/users/me/balance`, { headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' }, signal: AbortSignal.timeout(10_000) })
+      const r = await fetch(`https://${moonshotHost}/v1/users/me/balance`, { headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' }, signal: AbortSignal.timeout(10_000), redirect: 'error' })
       if (!r.ok) throw new Error(`HTTP ${r.status}`)
       const j = await r.json() as { data?: { available_balance?: number } }
       const amount = Number(j.data?.available_balance)
@@ -200,13 +201,13 @@ export async function providerQuota(rawProvider: string, monthlyBudget?: number,
     }
     if (provider === 'commandcode') {
       const cr = await fetch('https://api.commandcode.ai/alpha/billing/credits', {
-        headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' }, signal: AbortSignal.timeout(10_000)
+        headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' }, signal: AbortSignal.timeout(10_000), redirect: 'error'
       })
       if (!cr.ok) throw new Error(`HTTP ${cr.status}`)
       const credits = await cr.json() as CommandCodeCredits
       const wl = credits.windowLimits ?? {}
       const periodEnd = await fetch('https://api.commandcode.ai/alpha/billing/subscriptions', {
-        headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' }, signal: AbortSignal.timeout(10_000)
+        headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' }, signal: AbortSignal.timeout(10_000), redirect: 'error'
       })
         .then((res) => (res.ok ? res.json() : null))
         .then((sub) => {
@@ -253,6 +254,12 @@ async function lastGoodKey(provider: string, monthlyBudget?: number, resolvedSec
     const entry = await readAuthEntry(provider).catch(() => undefined) as { access?: unknown; accountId?: unknown } | undefined
     const accountId = typeof entry?.accountId === 'string' ? entry.accountId : undefined
     return `${provider}|${chatGptIdentity(entry?.access, undefined, accountId).key ?? ''}`
+  }
+  if (provider === 'anthropic') {
+    const entry = await readAuthEntry(provider).catch(() => undefined) as { type?: unknown; access?: unknown } | undefined
+    const token = entry?.type === 'oauth' && typeof entry.access === 'string' ? entry.access : resolvedSecret
+    const account = token ? createHash('sha256').update(token).digest('hex') : ''
+    return `${provider}|${account}`
   }
   const credential = provider === 'openai' ? process.env.OPENAI_ADMIN_KEY || resolvedSecret : resolvedSecret
   const account = credential ? createHash('sha256').update(credential).digest('hex') : ''

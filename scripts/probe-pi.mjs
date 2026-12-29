@@ -39,6 +39,7 @@ const code = await new Promise((resolve) => {
   }, 25_000)
 
   child.on('exit', (c) => {
+    clearInterval(iv)
     clearTimeout(hardKill)
     resolve(c)
   })
@@ -71,11 +72,6 @@ if (state) {
   console.log('  模型    :', d.model?.name ?? '—', `(${d.model?.provider}/${d.model?.id})`)
   console.log('  上下文窗:', d.model?.contextWindow ?? '—')
   console.log('  思考档  :', d.thinkingLevel)
-
-  if (d.model?.contextWindow === 128000) {
-    console.log('\n⚠️  上下文窗口是 128000 —— 说明 models.json 没回填。')
-    console.log('   跑：node ~/.pi/agent/.dev/sync-model-context.mjs --write')
-  }
 } else {
   console.log('❌ 没拿到 get_state 响应')
 }

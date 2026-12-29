@@ -276,7 +276,7 @@ export class CapabilityAcquisition {
         candidate,
         executable: false,
         notice:
-          'S5 到这里为止：计划已生成但**不会执行**（下载 / 安装 / 登记是 S6）。' +
+          '接入计划已生成但尚未执行，仍需通过 acquire 进入下载、校验与授权流程。' +
           'policyResult=needs-authorization 表示需要用户或策略授权才能继续。'
       },
       summary: {

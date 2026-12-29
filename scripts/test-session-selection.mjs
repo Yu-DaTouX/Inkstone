@@ -74,6 +74,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const ui = await compile(null, {
       stdin: { resolveDir: process.cwd(), contents: `
         export { useStore, currentThinkingLevels } from './src/renderer/src/state/store'
+        export { selectComposerSpeed } from './src/renderer/src/t3/adapters/composer-speed'
         export { selectComposerThinking, requestThinkingLevel } from './src/renderer/src/t3/adapters/composer-thinking'
       ` },
       tsconfig: 'tsconfig.web.json', loader: { '.css': 'empty' },
@@ -95,6 +96,17 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(view.storedLevel === 'medium' && view.sessionId === 'sess-a', '重启后的预览会话显示保存的档位')
     assert.deepEqual(ui.currentThinkingLevels(store.getState()), ['low', 'medium', 'high'])
     ok(true, '可选档位取该会话自己的模型，不沿用上一个会话的')
+
+    const speedOf = (model, settings, extra) => ui.selectComposerSpeed({ ...store.getState(), ...preview({ model }), settings, ...extra })
+    const codex = 'openai-codex/gpt-6.3-astra'
+    const idle = speedOf(codex, {})
+    ok(idle.supported && idle.speed === 'standard' && !idle.ultrafastSupported && idle.sessionId === 'sess-a', '未启动的会话也显示快速模式，未确认的极速不点亮', JSON.stringify(idle))
+    ok(speedOf(codex, { defaultSessionSpeed: true, sessionSpeeds: { other: true } }).speed === 'standard', '未启动会话显示自己的速度，不拿新会话默认值或别的会话顶替')
+    ok(speedOf(codex, { sessionSpeeds: { 'sess-a': true } }).speed === 'fast', '未启动会话显示已保存的快速')
+    ok(speedOf(codex, { sessionSpeeds: { 'sess-a': 'ultrafast' } }).speed === 'ultrafast', '已保存为极速的会话不误显示成标准')
+    ok(!speedOf('anthropic/opus', { sessionSpeeds: { 'sess-a': true } }).supported, '不支持的模型仍不显示')
+    ok(speedOf(undefined, {}, { sessions: [{ id: 'sess-a', model: codex }] }).supported, '没有恢复选择时取会话列表里的模型')
+    ok(speedOf('anthropic/opus', {}, { session: { sessionId: 'sess-a', model: { provider: 'openai-codex', id: 'gpt-6.3-astra', ultrafastSupported: true } } }).ultrafastSupported, '已启动的会话仍以实际模型为准')
 
     ui.requestThinkingLevel('sess-a', 'low')
     await sleep(5)

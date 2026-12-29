@@ -13,8 +13,7 @@ function report(): void {
   if (paused === reported) return
   reported = paused
   try {
-    const bridge = window.yan as unknown as { setHotkeyGuard?: (p: boolean) => void } | undefined
-    bridge?.setHotkeyGuard?.(paused)
+    window.yan?.setHotkeyGuard?.(paused)
   } catch {
   }
 }
@@ -93,11 +92,22 @@ export function watchHotkeyFocus(root: Document = document): () => void {
     composerFocused = next
     report()
   }
-  const later = (): void => void setTimeout(update, 0)
+  let laterTimer: ReturnType<typeof setTimeout> | null = null
+  const later = (): void => {
+    if (laterTimer !== null) clearTimeout(laterTimer)
+    laterTimer = setTimeout(() => {
+      laterTimer = null
+      update()
+    }, 0)
+  }
   root.addEventListener('focusin', update)
   root.addEventListener('focusout', later)
   update()
   return () => {
+    if (laterTimer !== null) {
+      clearTimeout(laterTimer)
+      laterTimer = null
+    }
     root.removeEventListener('focusin', update)
     root.removeEventListener('focusout', later)
     composerFocused = true

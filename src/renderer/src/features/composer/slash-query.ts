@@ -17,6 +17,7 @@ export function findSlashQuery(
 ): SlashQueryRange | null {
   if (options.inCode) return null
   const end = Math.max(0, Math.min(cursor, value.length))
+  if (end === 0) return null
   const lineStart = value.lastIndexOf('\n', Math.max(0, end - 1)) + 1
   const slash = value.lastIndexOf('/', end - 1)
   if (slash < lineStart) return null

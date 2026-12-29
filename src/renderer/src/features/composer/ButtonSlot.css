@@ -1,0 +1,41 @@
+@layer features {
+  /* 宽度跟着网格列伸缩，旁边的控件平滑让位；margin 抵掉容器的 flex 间距 */
+  .composer-slot {
+    --composer-slot-gap: 0.5rem;
+    display: inline-grid;
+    flex-shrink: 0;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .composer-slot__inner {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--composer-slot-gap);
+    min-width: 0;
+  }
+  .composer-slot[data-entering] {
+    animation: composer-slot-in var(--dur-base) var(--ease-glide) both;
+  }
+  .composer-slot[data-closing] {
+    pointer-events: none;
+    /* reverse 会把曲线也倒过来，用加速曲线才是一开始就快速让位 */
+    animation: composer-slot-in var(--dur-base) var(--ease-exit) reverse both;
+  }
+  .composer-slot:is([data-entering], [data-closing]) > .composer-slot__inner {
+    overflow: clip;
+  }
+  @keyframes composer-slot-in {
+    from {
+      grid-template-columns: minmax(0, 0fr);
+      margin-inline-start: calc(-1 * var(--composer-slot-gap));
+      opacity: 0;
+      scale: 0.9;
+    }
+    to {
+      grid-template-columns: minmax(0, 1fr);
+      margin-inline-start: 0;
+      opacity: 1;
+      scale: 1;
+    }
+  }
+}

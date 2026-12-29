@@ -107,6 +107,7 @@ const [ZH, EN] = defineLabels<BranchText>({
     'session-moved': ['会话已移动', 'Session moved'],
     'auto-continue': ['自动继续', 'Auto-continue'],
     'quota-resume': ['额度恢复后继续', 'Resumed after quota'],
+    'interrupted-resume': ['中断后继续', 'Resumed after interruption'],
     'account-switch': ['换号后继续', 'Resumed on another account'],
     'wrap-up': ['收尾提示', 'Wrap-up prompt'],
     'session-message': ['会话消息', 'Session message'],

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX } from 
 import { X } from '../../ui/icons'
 import { useI18n } from '../../i18n'
 import { Badge, Button, EmptyState, Notice, Spinner, type BadgeTone } from '../../ui'
-import { groupIntoTurns } from '../../../../shared/turns'
+import { createTurnProjector } from '../../../../shared/turns'
 import type { WatchStatus } from '../../../../shared/session-watch'
 import { useSessionWatch } from '../../state/session-watch'
 import { useRightPanel } from '../../state/right-panel'
@@ -23,7 +23,8 @@ export function WatchPane({ watchId }: { watchId: string }): JSX.Element {
   const data = useSessionWatch((s) => s.watches[watchId])
   const [leaving, setLeaving] = useState(false)
   const messages = data?.messages
-  const turns = useMemo(() => groupIntoTurns(messages ?? []), [messages])
+  const projector = useMemo(() => createTurnProjector(), [watchId])
+  const turns = useMemo(() => projector(messages ?? []), [projector, messages])
   const scope = useMemo<TurnScope>(() => ({ messages: messages ?? [], session: null, view: { sessionId: null, sessionFile: null, key: `watch:${watchId}` } }), [messages, watchId])
 
   const scrollRef = useRef<HTMLDivElement>(null)

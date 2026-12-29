@@ -7,7 +7,9 @@ import { useStore } from '../../../state/store'
 import { sessionActionTarget } from '../../../state/slices/runtime'
 import { sessionSettingKey, trackSessionSetting } from '../../../state/session-setting-changes'
 import { ListBoxItem, Select } from '../../../ui'
-import { activeSpeed, fastModeSupported, sessionSpeed, type SpeedMode } from '../../../../../shared/fast-mode'
+import type { SpeedMode } from '../../../../../shared/fast-mode'
+import { useShallow } from 'zustand/react/shallow'
+import { selectComposerSpeed } from '../../adapters/composer-speed'
 import { cx } from '../../../ui/cx'
 import { ComposerControl } from './ComposerControl'
 import { ComposerFooterModeControls } from './ComposerFooterControls'
@@ -92,15 +94,7 @@ export function ComposerControlsBar(props: {
     ? formatAcpMode(acpMode, activeAcpOption?.name)
     : (lang === 'en-US' ? 'CLI approval' : 'CLI 审批')
   const peekedPath = useStore((s) => s.peekedPath)
-  const sessionId = useStore((s) => s.peekedSessionId ?? (s.peekedPath ? undefined : s.session?.sessionId))
-  const supportsSpeed = useStore((s) => fastModeSupported(s.session?.model))
-  const isPendingSession = !sessionId || sessionId.startsWith('pending:')
-  const fastSupported = supportsSpeed && (!peekedPath || !!sessionId)
-  const ultrafastSupported = useStore((s) => s.session?.model?.ultrafastSupported === true)
-  const speed = useStore((s) => activeSpeed(
-    isPendingSession ? s.settings?.defaultSessionSpeed : sessionSpeed(s.settings?.sessionSpeeds, sessionId),
-    ultrafastSupported
-  ))
+  const { sessionId, isPending: isPendingSession, supported: fastSupported, ultrafastSupported, speed } = useStore(useShallow(selectComposerSpeed))
   const contextTokens = useStore((s) => s.stats?.contextUsage?.tokens ?? s.stats?.contextUsage?.compactedEstimate ?? 0)
   const cacheResetHint = !isPendingSession && !peekedPath && contextTokens >= SPEED_CACHE_WARN_TOKENS
     ? t('picker.speed.cacheResetHint')

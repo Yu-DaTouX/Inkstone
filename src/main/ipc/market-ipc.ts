@@ -7,7 +7,6 @@ import type {
   MarketAdaptPiRequest,
   MarketArchiveSpec,
   MarketInstallMcpRequest,
-  MarketInstallSkillRequest,
   MarketSearchRequest
 } from '../../shared/market'
 import { createMcpSettingsHost, type McpSettingsTarget } from '../mcp/settings-host'
@@ -21,7 +20,6 @@ import {
   getMarketOverview,
   inspectPiPackageBySource,
   installMarketArchive,
-  installMarketGithubSkill,
   installMarketMcp,
   removeMarketArchive,
   searchMarket,
@@ -87,10 +85,6 @@ export function registerMarketIpc(ipc: IpcRegistrar, deps: MarketIpcDeps): void 
   ipc.handle('yan:market:adaptPi', async (request: unknown) => {
     const input = (request && typeof request === 'object' ? request : {}) as MarketAdaptPiRequest
     return adaptPiPackageSetting(input)
-  })
-  ipc.handle('yan:market:installSkill', async (request: unknown) => {
-    const input = (request && typeof request === 'object' ? request : {}) as MarketInstallSkillRequest
-    return installMarketGithubSkill(serviceDeps, input)
   })
   ipc.handle('yan:market:installMcp', async (request: unknown) => {
     const input = (request && typeof request === 'object' ? request : {}) as MarketInstallMcpRequest

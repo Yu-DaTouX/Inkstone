@@ -3,16 +3,13 @@ import '../design/index.css'
 import { PANEL_MOTION_DEFAULT, sanitizePanelMotion } from '../../../shared/appearance'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type CSSProperties } from 'react'
 import { flushSync } from 'react-dom'
-import { LiveAnnouncer, showToast, Splitter, useScrollbarReveal, usePresence } from '../ui'
+import { LiveAnnouncer, Splitter, useScrollbarReveal, usePresence } from '../ui'
 import { Sheet, SheetPopup } from '../ui-coss/sheet'
-import { useTranscriptViews } from '../state/transcript-view'
-import { transcriptViewText } from '../features/session/transcript-view-text'
 import { useI18n } from '../i18n'
 import { useStore, type Store } from '../state/store'
 import { useRunnerVisibility } from '../lib/use-runner-visibility'
 import { displayedSessionOf, reconcileSplit, splitColumns, useSplitView, type SplitSessionRef } from '../state/split-view'
-import { sessionViewIdentity, viewMatchesProjectedSession } from '../features/session/view-state'
-import { isModalOpen, modalAllowsReopen, watchHotkeyFocus } from '../lib/modalLayer'
+import { watchHotkeyFocus } from '../lib/modalLayer'
 import { dismissBootSplash } from '../lib/boot-splash'
 import { afterPanelSlide, panelSliding } from '../lib/panel-slide'
 import { useUiV3, useV3RouteSync } from '../state/ui-v3'
@@ -27,14 +24,12 @@ import { Sidebar } from '../features/sidebar/Sidebar'
 import { SessionDragLayer } from '../features/sidebar/SessionDragLayer'
 import { SplitDropLayer } from '../features/split/SplitDropLayer'
 import { SPLIT_CONSTRAINED_WIDTH, SPLIT_MIN_PANE_PX } from '../features/split/split-drop-model'
-import { runSplitShortcut } from '../features/split/split-keys'
 import { useSplitPersistence } from '../features/split/use-split-persistence'
 import { SIDEBAR_DRAG_COLLAPSE, SIDEBAR_WIDTH_KEY, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_STEP, SIDEBAR_WIDTH_STEP_LARGE, readSidebarWidth, sidebarMaxForWindow, shouldAutoCollapseSidebar } from '../features/sidebar/sidebar-layout'
 import { useSidebarWidthDraft } from '../features/sidebar/useSidebarWidthDraft'
 import { SideBySide } from './SideBySide'
 import { collapsedPanes, sessionTiles, splitColumnsThatFit } from './SideBySideLayout'
 import { SessionSwitcher, useSessionSwitcher } from '../features/commands/SessionSwitcher'
-import { resolveV3Shortcut, shortcutOverridesFromSettings } from './shortcuts'
 import { NoticeBridge } from './NoticeBridge'
 import { useA11yAnnouncements } from './a11y-announcements'
 import { BrowserSiteAskDialog } from '../features/browser/SiteAskDialog'
@@ -53,7 +48,7 @@ import { ConnBanner } from './ConnBanner'
 import { WindowGradientLayer } from '../features/ambient/WindowGradientLayer'
 import { markOnboarded, shouldAutoWizard } from '../features/onboarding/onboarding-state'
 import { PanelErrorBoundary, V3ErrorBoundary } from './ErrorBoundary'
-import { RightPanelT3, requestNewPanelMenu } from '../features/workbench/RightPanelT3'
+import { RightPanelT3 } from '../features/workbench/RightPanelT3'
 import { WORKBENCH_PANES } from '../features/workbench/panes'
 import { filesClaimsQuickOpen } from '../features/files/files-quick-open'
 import { useWorkspaceOwner } from '../features/workbench/use-owner'
@@ -66,8 +61,6 @@ import { usePruneSubagentSurfaces } from '../features/workbench/use-subagent-sur
 import { useTerminalRunning } from '../features/terminal/use-terminal-running'
 import { EMPTY_PANEL, currentPanelEntry, panelGroups, toolSurface, useRightPanel, useRightPanelEntry, type PanelToolKind } from '../state/right-panel'
 import { panelLayoutOf } from '../state/panel-layout'
-import { panelSubTabsOf } from '../state/panel-subtabs'
-import { reopenLastClosed } from '../state/right-panel-reopen'
 import { railText } from '../features/workbench/rail-text'
 import { LANE_GAP, MESSAGE_MIN_WIDTH, TILES_WIDTH_DEFAULT, TILES_WIDTH_MAX, TILES_WIDTH_MIN, TILES_WIDTH_STEP, clampTilesWidth, readTilesWidth, tilesWidthRoom, writeTilesWidth } from './tiles-width'
 import { createFrameBatch } from './frame-batch'
@@ -76,7 +69,7 @@ import { TooltipProvider } from '../ui-coss/tooltip'
 import { TOOLTIP_CLOSE_DELAY_MS, TOOLTIP_OPEN_DELAY_MS } from '../ui/Tooltip'
 import './ShellV3.css'
 import { startBoot } from '../state/boot'
-import { newSessionHere } from '../lib/new-session-here'
+import { useShellShortcuts } from './use-shell-shortcuts'
 import { panelNeedsSidebarRoom, useSidebarYield } from './sidebar-yield'
 
 
@@ -143,6 +136,9 @@ export default function ShellV3(): ReactElement {
   const [measuredChatWidth, setMeasuredChatWidth] = useState(0)
   const measuredChatWidthRef = useRef(0)
   const chatLayoutKeyRef = useRef<(width: number) => string>(() => '')
+  const route = useUiV3((s) => s.route)
+  const routeNameRef = useRef(route.name)
+  routeNameRef.current = route.name
   useLayoutEffect(() => {
     const body = bodyRef.current
     if (!body) return
@@ -156,7 +152,11 @@ export default function ShellV3(): ReactElement {
     }
     let pending: (() => void) | null = null
     const updateSize = (): void => {
-      // 只有非聊天页用到这个宽度；开合期间每帧整棵重渲染不值，等开合结束补一次
+      // 只有非聊天页用到这个宽度；聊天页和面板开合期间跳过 setBodyWidth 避免整棵重渲染
+      if (routeNameRef.current === 'chat') {
+        updateOffset()
+        return
+      }
       if (panelSliding()) {
         pending ??= afterPanelSlide(() => {
           pending = null
@@ -171,7 +171,7 @@ export default function ShellV3(): ReactElement {
     const measure = createFrameBatch<void>(updateSize)
     const observer = new ResizeObserver(() => {
       updateOffset()
-      measure.schedule()
+      if (routeNameRef.current !== 'chat') measure.schedule()
     })
     observer.observe(body)
     updateSize()
@@ -181,10 +181,17 @@ export default function ShellV3(): ReactElement {
       pending?.()
     }
   }, [])
+  useLayoutEffect(() => {
+    if (route.name === 'chat') return
+    const body = bodyRef.current
+    if (body) setBodyWidth(body.clientWidth)
+  }, [route.name])
   useV3RouteSync()
   const { lang, setLang } = useI18n()
 
-  const settings = useStore((s) => s.settings)
+  const hasSettings = useStore((s) => s.settings !== null)
+  const settingsTheme = useStore((s) => s.settings?.theme)
+  const settingsLang = useStore((s) => s.settings?.lang)
   const conn = useStore((s) => s.conn)
   const bootstrapError = useStore((s) => s.bootstrapError)
   const hasSession = useStore((s) => s.session !== null)
@@ -196,7 +203,6 @@ export default function ShellV3(): ReactElement {
   const feedbackOpen = useFeedback((s) => s.open)
   const privacyCaptureOpen = usePrivacyCapture((s) => s.open)
 
-  const route = useUiV3((s) => s.route)
   const sidebarOpen = useUiV3((s) => s.sidebarOpen)
   const panelEntry = useRightPanelEntry()
   const panelStoredWidth = useRightPanel((s) => s.width)
@@ -281,18 +287,21 @@ export default function ShellV3(): ReactElement {
   useSystemPreferenceSync()
 
   useEffect(() => {
-    if (!settings) return
-    const theme = settings.theme === 'light' ? 'light' : 'dark'
+    if (!settingsTheme) return
+    const theme = settingsTheme === 'light' ? 'light' : 'dark'
     document.documentElement.dataset.theme = theme
     try {
       localStorage.setItem('yan.theme', theme)
     } catch {
     }
-  }, [settings])
+  }, [settingsTheme])
 
-  const appearanceKey = settings
-    ? JSON.stringify([settings.density, settings.fontSizeUi, settings.fontUi, settings.fontUiCustom, settings.fontCode, settings.fontCodeCustom, settings.reduceMotion, settings.scrollbars, settings.streamWidth, settings.glassOpacity, settings.sessionBarOpacity, settings.windowGlass, settings.windowGlassOpacity, settings.contrast, settings.panelMotionMs, settings.darkStyle])
-    : null
+  const appearanceKey = useStore((s) => {
+    const cur = s.settings
+    return cur
+      ? JSON.stringify([cur.density, cur.fontSizeUi, cur.fontUi, cur.fontUiCustom, cur.fontCode, cur.fontCodeCustom, cur.reduceMotion, cur.scrollbars, cur.streamWidth, cur.glassOpacity, cur.sessionBarOpacity, cur.windowGlass, cur.windowGlassOpacity, cur.contrast, cur.panelMotionMs, cur.darkStyle])
+      : null
+  })
   useEffect(() => {
     const current = useStore.getState().settings
     if (appearanceKey === null || !current) return
@@ -300,18 +309,39 @@ export default function ShellV3(): ReactElement {
   }, [appearanceKey])
 
   useEffect(() => {
-    if (!settings) return
-    if (settings.lang !== lang) setLang(settings.lang)
-  }, [settings, lang, setLang])
+    if (!settingsLang) return
+    if (settingsLang !== lang) setLang(settingsLang)
+  }, [settingsLang, lang, setLang])
+
+  const [afterUpdateReady, setAfterUpdateReady] = useState(false)
+  useEffect(() => {
+    if (!hasSettings) return undefined
+    let cancelled = false
+    const activate = (): void => {
+      if (!cancelled) setAfterUpdateReady(true)
+    }
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(activate, { timeout: 1200 })
+      return () => {
+        cancelled = true
+        window.cancelIdleCallback(id)
+      }
+    }
+    const timer = window.setTimeout(activate, 400)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [hasSettings])
 
   useEffect(() => {
     if (onboardDecided.current) return
-    if (!settings) return
+    if (!hasSettings) return
     onboardDecided.current = true
     useStore.getState().checkToolchainNotice()
     if (window.yan.isProbe) return
     if (shouldAutoWizard()) setOnboardingOpen(true)
-  }, [settings])
+  }, [hasSettings])
 
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 899px)')
@@ -424,13 +454,13 @@ export default function ShellV3(): ReactElement {
   const tilesAxis = TILES_WIDTH_MAX + TILES_WIDTH_MIN
 
   useEffect(() => {
-    const settled = !!bootstrapError || (!!settings && (conn === 'exited' || conn === 'error' || (conn === 'ready' && hasSession)))
+    const settled = !!bootstrapError || (hasSettings && (conn === 'exited' || conn === 'error' || (conn === 'ready' && hasSession)))
     if (!settled) return
     let id = requestAnimationFrame(() => {
       id = requestAnimationFrame(() => dismissBootSplash())
     })
     return () => cancelAnimationFrame(id)
-  }, [bootstrapError, settings, conn, hasSession])
+  }, [bootstrapError, hasSettings, conn, hasSession])
 
   useEffect(() => {
     const openSearch = (): void => useUiV3.getState().setSidebarOpen(true)
@@ -513,146 +543,16 @@ export default function ShellV3(): ReactElement {
     return off
   }, [])
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.defaultPrevented || event.isComposing || paletteOpen) return
-      const target = event.target as HTMLElement | null
-      const typing = !!target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
-      const shortcut = resolveV3Shortcut({
-        key: event.key,
-        ctrl: event.ctrlKey,
-        meta: event.metaKey,
-        alt: event.altKey,
-        shift: event.shiftKey,
-        composing: event.isComposing,
-        repeat: event.repeat,
-        altGraph: typeof event.getModifierState === 'function' ? event.getModifierState('AltGraph') : false,
-        inTerminal: !!target?.closest?.('.xterm'),
-        editing: typing
-      }, shortcutOverridesFromSettings(useStore.getState().settings))
-      if (isModalOpen() && !(shortcut && modalAllowsReopen(shortcut))) return
-      if (shortcut) {
-        const ui = useUiV3.getState()
-        switch (shortcut) {
-          case 'commandPalette':
-            event.preventDefault()
-            setPaletteOpen(true)
-            return
-          case 'newSession':
-            event.preventDefault()
-            ui.navigate({ name: 'chat' })
-            void newSessionHere()
-            return
-          case 'switchSessionNext':
-          case 'switchSessionPrevious':
-            if (stepSessionSwitcher(shortcut, event)) event.preventDefault()
-            return
-          case 'toggleSidebar':
-            event.preventDefault()
-            ui.toggleSidebar()
-            return
-          case 'toggleWorkspace':
-            event.preventDefault()
-            toggleWorkspace()
-            return
-          case 'openSettings':
-            event.preventDefault()
-            openSettingsDialog()
-            return
-          case 'shortcutSheet':
-            event.preventDefault()
-            setShortcutSheetOpen(true)
-            return
-          case 'goBack':
-            event.preventDefault()
-            ui.goBack()
-            return
-          case 'focusComposer':
-            event.preventDefault()
-            useStore.getState().requestComposerFocus({})
-            return
-          case 'copyLastReply':
-            event.preventDefault()
-            void useStore.getState().copyLastReply()
-            return
-          case 'stopRun': {
-            const s = useStore.getState()
-            const view = sessionViewIdentity({ peekedSessionId: s.peekedSessionId, peekedPath: s.peekedPath, session: s.session })
-            const running = viewMatchesProjectedSession(view, s.session) && (!!s.session?.isAgentRunning || !!s.session?.isStreaming)
-            event.preventDefault()
-            if (running) void s.abort()
-            return
-          }
-          case 'openTerminal':
-            event.preventDefault()
-            void openWorkspaceTab('terminal')
-            return
-          case 'cycleTranscriptView': {
-            if (ui.route.name !== 'chat') return
-            event.preventDefault()
-            const s = useStore.getState()
-            const view = sessionViewIdentity({ peekedSessionId: s.peekedSessionId, peekedPath: s.peekedPath, session: s.session })
-            const text = transcriptViewText(lang)
-            showToast(text.switched(text.views[useTranscriptViews.getState().cycle(view.sessionId)]), { timeout: 1800 })
-            return
-          }
-          case 'workspaceTab1':
-          case 'workspaceTab2':
-          case 'workspaceTab3':
-          case 'workspaceTab4':
-          case 'workspaceTab5':
-          case 'workspaceTab6': {
-            event.preventDefault()
-            const tab = WORKBENCH_TABS[Number(shortcut.slice('workspaceTab'.length)) - 1]
-            if (tab) void openWorkspaceTab(tab)
-            return
-          }
-          case 'workspaceClosePane': {
-            const entry = currentPanelEntry()
-            if (useUiV3.getState().route.name !== 'chat' || !entry.open || !entry.active) return
-            event.preventDefault()
-            const page = panelSubTabsOf(useRightPanel.getState().key, entry.active)
-            if (page?.active) page.actions.close(page.active)
-            else useRightPanel.getState().close(entry.active)
-            return
-          }
-          case 'workspaceNewPanel': {
-            if (useUiV3.getState().route.name !== 'chat') return
-            event.preventDefault()
-            if (!currentPanelEntry().open) useRightPanel.getState().setOpen(true)
-            requestNewPanelMenu()
-            return
-          }
-          case 'workspaceReopenPanel': {
-            if (useUiV3.getState().route.name !== 'chat') return
-            event.preventDefault()
-            void reopenLastClosed()
-            return
-          }
-          case 'workspaceToggleMaximize': {
-            const entry = currentPanelEntry()
-            if (useUiV3.getState().route.name !== 'chat' || !entry.open || !entry.surfaces.length) return
-            event.preventDefault()
-            useRightPanel.getState().setMaximized(!entry.maximized)
-            return
-          }
-          default:
-            if (ui.route.name === 'chat' && runSplitShortcut(shortcut, event.target)) {
-              event.preventDefault()
-              return
-            }
-        }
-      }
-      if (event.key === 'Escape' && !typing) {
-        const ui = useUiV3.getState()
-        if (currentPanelEntry().maximized && currentPanelEntry().open) useRightPanel.getState().setMaximized(false)
-        else if (ui.route.name !== 'chat') ui.goBack()
-        else if (sidebarCompact && ui.sidebarOpen) ui.setSidebarOpen(false)
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [sidebarCompact, paletteOpen, panelMode, toggleWorkspace, openWorkspaceTab, lang, stepSessionSwitcher])
+  useShellShortcuts({
+    lang,
+    sidebarCompact,
+    paletteOpen,
+    setPaletteOpen,
+    setShortcutSheetOpen,
+    toggleWorkspace,
+    openWorkspaceTab,
+    stepSessionSwitcher
+  })
 
   const drawerOpen = sidebarCompact && sidebarOpen
   const drawerPresence = usePresence(drawerOpen, { animate: sidebarCompact && panelMotionMs > 0, exit: panelMotionMs })
@@ -804,9 +704,11 @@ export default function ShellV3(): ReactElement {
       ) : null}
       <SessionSwitcher control={sessionSwitcher} />
       <LiveAnnouncer />
-      <Suspense fallback={null}>
-        <AfterUpdate suppressed={onboardingOpen} />
-      </Suspense>
+      {afterUpdateReady ? (
+        <Suspense fallback={null}>
+          <AfterUpdate suppressed={onboardingOpen} />
+        </Suspense>
+      ) : null}
       {feedbackOpen ? (
         <Suspense fallback={null}>
           <FeedbackDialog />

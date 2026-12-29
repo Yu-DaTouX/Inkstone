@@ -2,7 +2,7 @@ import type { ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { app, shell, BrowserWindow, nativeImage, session, View, WebContentsView } from 'electron'
 import { cp, mkdir } from 'node:fs/promises'
-import { existsSync, mkdirSync } from 'node:fs'
+import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import type {
@@ -38,14 +38,11 @@ import {
   type CdpTarget
 } from './browser/RawCdp'
 import { clearChromeProfile, defaultProfileDir, launchChrome, pickFreePort, stopChrome } from './chrome'
-import { syncLocalChromeData, type ChromeSyncReport } from './chrome-profile'
 import { YAN_DIR } from './paths'
 import { createCookieBridge, PAIRING_FILE, writeBridgeCookies, type BridgeCookie } from './browser/cookie-bridge'
 import { discoverFirefoxProfiles, listFirefoxProfiles, readFirefoxCookies } from './browser/firefox-cookies'
 import type { BrowserActionOptions, BrowserActionReceipt, BrowserDialogRecord, BrowserObserveOptions } from './browser/receipt'
 import { EVALUATE_RESULT_MAX_CHARS, SCRIPT_GUIDE, ScriptError, disposeScriptRuntimes, localEvaluateExpression, runBrowserScript, type ScriptResult } from './browser/script-runner'
-import { transferCookies } from './browser/cookie-transfer'
-import { transferPageStorage } from './browser/storage-transfer'
 import { PrivateDnsGuard } from './browser/network-policy'
 import { closeAllLocalFileServers } from './browser/local-file-server'
 import { MAX_TABS_PER_SESSION, POPUP_NOTICE_INTERVAL_MS, SessionClosedError, TabNotFoundError, TabQuotaError } from './browser/tab-quota'
@@ -215,7 +212,6 @@ interface ExternalTarget {
   canGoBack: boolean
   canGoForward: boolean
   chromeTabs: BrowserTabState[]
-  syncReport?: ChromeSyncReport
 }
 
 interface TargetParts {
@@ -311,10 +307,10 @@ export class BrowserController {
     return tabId.startsWith('chrome:') ? tabId.slice('chrome:'.length) : null
   }
   private readonly externalDownloads = new Map<string, { filename: string; url: string }>()
+  private readonly hiddenLayoutTails = new Map<string, Promise<void>>()
   constructor(
     private readonly getWindow: () => BrowserWindow | null,
     private readonly push: Push,
-    private readonly approveProfileSync: () => Promise<boolean> = async () => false,
     private readonly approveLargeDownload: (download: LargeDownload) => Promise<boolean> = async () => false
   ) {}
 
@@ -480,8 +476,7 @@ export class BrowserController {
             title: ext.title,
             loading: ext.loading,
             profileDir: ext.profileDir,
-            debuggingPort: ext.port,
-            sync: ext.syncReport
+            debuggingPort: ext.port
           }
         : undefined
     }
@@ -983,6 +978,8 @@ export class BrowserController {
     const tab = this.tabs.get(id)
     if (!tab) return this.getState()
     if (!options.anySession && tab.sessionId !== this.focusSessionId) throw new TabNotFoundError()
+    clearTimeout(tab.uaReloadTimer)
+    tab.uaReloadTimer = undefined
     this.detachViewFromAllWindows(tab.view)
     tab.observer.dispose()
     const sameSession = [...this.tabs.values()].filter((candidate) => candidate.sessionId === tab.sessionId)
@@ -1191,9 +1188,9 @@ export class BrowserController {
     const profileDir = defaultProfileDir(YAN_DIR)
     let chrome: ChildProcess | null = null
     let cdp: RawCdp | null = null
+    const launchAbort = new AbortController()
     try {
       await mkdir(profileDir, { recursive: true })
-      const syncReport = await this.profileSyncReport(profileDir)
       chrome = launchChrome({
         profileDir,
         port,
@@ -1205,10 +1202,17 @@ export class BrowserController {
       const launchFailure = new Promise<never>((_resolve, reject) => { failLaunch = reject })
       void launchFailure.catch(() => undefined)
       launched.on('error', (error) => {
+        launchAbort.abort(error)
         if (this.external?.chrome === launched) void this.closeExternalChrome()
         failLaunch(error)
       })
-      await Promise.race([waitForCdp(port, 20_000), launchFailure])
+      launched.once('exit', (code, signal) => {
+        const err = new Error(pick(`Chrome 启动后意外退出（${signal ?? code ?? 'unknown'}）`, `Chrome exited unexpectedly during launch (${signal ?? code ?? 'unknown'})`))
+        launchAbort.abort(err)
+        if (this.external?.chrome === launched) void this.closeExternalChrome()
+        failLaunch(err)
+      })
+      await Promise.race([waitForCdp(port, 20_000, 200, launchAbort.signal), launchFailure])
       const page = pickPageTarget(await listTargets(port))
       if (!page?.webSocketDebuggerUrl) throw new Error(pick('Chrome 已启动，但没有可调试的页面目标', 'Chrome started, but there is no debuggable page target'))
 
@@ -1232,15 +1236,11 @@ export class BrowserController {
         loading: false,
         canGoBack: false,
         canGoForward: false,
-        chromeTabs: [],
-        syncReport
+        chromeTabs: []
       }
       void this.external.network.start()
       this.activeMode = 'external'
       this.hideOwnedViews()
-      chrome.once('exit', () => {
-        if (this.external?.chrome === chrome) void this.closeExternalChrome()
-      })
       await this.navigateExternal(url)
       await this.syncExternalTabs()
       await this.syncExternalHistory()
@@ -1295,49 +1295,6 @@ export class BrowserController {
       }
       this.updateState()
     })
-  }
-
-  async syncLocalProfile(): Promise<ChromeSyncReport> {
-    if (this.external) {
-      const embedded = this.activeTab()
-      if (!embedded) throw new Error(pick('请先打开内置浏览器页面，再复制 Cookie', 'Open a built-in browser page first, then copy cookies'))
-      const fromChrome = this.activeMode === 'external'
-      const result = await transferCookies(
-        fromChrome ? this.external.cdp : embedded.cdp,
-        fromChrome ? embedded.cdp : this.external.cdp
-      )
-      const report: ChromeSyncReport = {
-        found: true, chromeRunning: true, cookiesSynced: result.failed === 0,
-        source: fromChrome ? 'Chrome' : pick('内置浏览器', 'Built-in browser'),
-        target: fromChrome ? pick('内置浏览器', 'Built-in browser') : 'Chrome',
-        copied: [`Cookies: ${result.copied}`],
-        failed: result.failed ? [{ item: 'Cookies', reason: pick(`${result.failed} 项未能复制`, `${result.failed} failed to copy`) }] : []
-      }
-      this.external.syncReport = report
-      this.updateState()
-      return report
-    }
-    const profileDir = defaultProfileDir(YAN_DIR)
-    await mkdir(profileDir, { recursive: true })
-    const report = await syncLocalChromeData(profileDir)
-    return report
-  }
-
-  async syncPageStorage(): Promise<ChromeSyncReport> {
-    if (!this.external) throw new Error(pick('请先接入本机 Chrome', 'Connect local Chrome first'))
-    const embedded = this.activeTab()
-    if (!embedded) throw new Error(pick('请先打开内置浏览器页面，再复制当前页面存储', 'Open a built-in browser page first, then copy page storage'))
-    const externalUrl = safeUrl(this.external.url)
-    const embeddedUrl = safeUrl(embedded.state.url)
-    if (!externalUrl || !embeddedUrl || externalUrl === 'about:blank' || embeddedUrl === 'about:blank') throw new Error(pick('两个页面都需要先打开 http(s) 网站，才能复制当前页面存储', 'Both pages must have an http(s) site open to copy page storage'))
-    if (new URL(externalUrl).origin !== new URL(embeddedUrl).origin) throw new Error(pick('两个页面必须处于同一网站，才能复制当前页面存储', 'Both pages must be on the same site to copy page storage'))
-    const from = this.activeMode === 'external' ? this.external.cdp : embedded.cdp
-    const to = this.activeMode === 'external' ? embedded.cdp : this.external.cdp
-    const results = await Promise.all([transferPageStorage(from, to, 'localStorage'), transferPageStorage(from, to, 'sessionStorage')])
-    const report: ChromeSyncReport = { found: true, chromeRunning: true, cookiesSynced: false, source: this.activeMode === 'external' ? pick('Chrome 当前页面', 'Chrome current page') : pick('内置浏览器当前页面', 'Built-in browser current page'), target: this.activeMode === 'external' ? pick('内置浏览器当前页面', 'Built-in browser current page') : pick('Chrome 当前页面', 'Chrome current page'), copied: results.map((r) => `${r.kind}: ${r.copied}`), failed: results.flatMap((r) => r.failed ? [{ item: r.kind, reason: pick(`${r.failed} 项未能复制`, `${r.failed} failed to copy`) }] : []) }
-    this.external.syncReport = report
-    this.updateState()
-    return report
   }
 
   async closeExternalChrome(): Promise<BrowserState> {
@@ -1433,6 +1390,7 @@ export class BrowserController {
       ext.url = url
       await this.syncExternalHistory()
     } finally {
+      if (this.externalPendingUrl === url) this.externalPendingUrl = ''
       if (this.external === ext) {
         ext.loading = false
         this.updateState()
@@ -1487,13 +1445,6 @@ export class BrowserController {
       await cdp.send('Fetch.continueRequest', { requestId })
     } catch {
     }
-  }
-
-  private async profileSyncReport(profileDir: string): Promise<ChromeSyncReport | undefined> {
-    if (existsSync(join(profileDir, 'Local State'))) return undefined
-    const approved = await this.approveProfileSync().catch(() => false)
-    if (!approved) return undefined
-    return syncLocalChromeData(profileDir)
   }
 
   private async externalHistory(delta: 1 | -1): Promise<BrowserActionResult> {
@@ -1727,6 +1678,19 @@ export class BrowserController {
   }
 
   private async layoutHiddenTab(tab: BrowserTab, repaint = false): Promise<void> {
+    const prev = this.hiddenLayoutTails.get(tab.id) ?? Promise.resolve()
+    const run = prev
+      .catch(() => undefined)
+      .then(() => this.runHiddenTabLayout(tab, repaint))
+    this.hiddenLayoutTails.set(tab.id, run)
+    try {
+      await run
+    } finally {
+      if (this.hiddenLayoutTails.get(tab.id) === run) this.hiddenLayoutTails.delete(tab.id)
+    }
+  }
+
+  private async runHiddenTabLayout(tab: BrowserTab, repaint: boolean): Promise<void> {
     const win = this.getWindow()
     const contents = tab.view.webContents
     if (!win || win.isDestroyed() || contents.isDestroyed() || tab.view.getVisible()) return
@@ -1760,7 +1724,10 @@ export class BrowserController {
         if (this.tabs.get(tab.id) === tab) win.contentView.addChildView(tab.view)
         else parking.removeChildView(tab.view)
         win.contentView.removeChildView(parking)
-        if (this.activeTabId === tab.id && this.viewVisibleRequested && this.activeMode === 'embedded') this.showOnlyOwnedView(tab.id)
+        const viewerActiveId = this.activeBySession.get(this.viewerSessionId) ?? null
+        if (viewerActiveId === tab.id && this.viewVisibleRequested && this.activeMode === 'embedded') {
+          this.showOnlyOwnedView(this.activeTabId)
+        }
       }
     }
   }

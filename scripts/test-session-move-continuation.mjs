@@ -62,15 +62,18 @@ try {
   ok(guard(true), 'exactly one host close allowed')
   original.autoContinue.version++; ok(!guard(true), 'additional stop after close cancels')
 
+  const coordinatorOutput = join(work, 'coordinator.mjs')
+  const { SessionMoveCoordinator } = await importTestOutput({ entryPoints: ['src/main/session-move-coordinator.ts'], outfile: coordinatorOutput, logLevel: 'silent' })
   const main = await readFile('src/main/index.ts', 'utf8')
-  const hostFunctions = functionTexts(main, ['requestSessionMove', 'moveSessionWhenIdle', 'continueMovedSession', 'pinSendTarget', 'pinnedTargetMatches', 'normalizeCwdForIdentity'])
+  const hostFunctions = functionTexts(main, ['pinSendTarget', 'pinnedTargetMatches'])
   const { RuntimeRef } = await (async () => { const file = join(work, 'identity.mjs'); await build({ entryPoints: ['src/shared/runs.ts'], outfile: file, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' }); return import(pathToFileURL(file).href) })()
-  const hostCode = transpile('const pendingSessionMoves = new Map(); globalThis.pending = pendingSessionMoves;\n' + hostFunctions)
+  const hostCode = transpile(hostFunctions)
   const target = join(work, 'target')
   const file = join(work, 'source.jsonl')
   const fixture = (hooks = {}) => {
     const events = [], sent = [], moved = [], errors = []
     const origin = agent('sid', file, work, 1)
+    origin.hasRunningBash = () => hooks.runningBash === true
     const agents = new Map([['origin', origin]])
     let context
     let wall = 1000
@@ -91,6 +94,7 @@ try {
         if (hooks.selectFails) return { ok: false, error: 'fixture select failure' }
         if (request.sessionId) assert.equal(request.activate, false)
         const fresh = agent('sid', file, request.cwd, 2)
+        fresh.hasRunningBash = () => false
         fresh.send = async text => { sent.push({ sessionId: fresh.state.sessionId, cwd: fresh.state.cwd, text }); fresh.autoContinue.version++; return hooks.sendFails ? { ok: false, error: 'fixture send failure' } : { ok: true } }
         agents.set('restored', fresh)
         await hooks.select?.(context, fresh)
@@ -98,26 +102,35 @@ try {
       },
       guardExecute: () => hooks.busy ? { ok: false, error: 'fixture busy' } : { ok: true }
     }
-    context = { runners: registry, shuttingDown: false, RuntimeRef, movedSessionContinuationPrompt, withDenyFeedback, resolve, isAbsolute,
-      pick: (zh) => zh,
-      beginSessionMove: () => ({ release() {} }),
-      restoreSessionHeaderCwd: async () => true,
+    context = { runners: registry, shuttingDown: false, RuntimeRef }
+    vm.runInNewContext(hostCode, context)
+    const coordinator = new SessionMoveCoordinator({
+      runners: () => context.runners,
+      isShuttingDown: () => context.shuttingDown,
+      pinSendTarget: (id) => context.pinSendTarget(id),
+      pinnedTargetMatches: (pin) => context.pinnedTargetMatches(pin),
       validateCwd: async cwd => hooks.invalidCwd ? ({ ok: false, error: 'fixture invalid cwd' }) : ({ ok: true, cwd }),
-      approvals: { ask: async () => { await hooks.approval?.(context, origin); return { choice: hooks.choice ?? 'once', ...(hooks.feedback ? { feedback: hooks.feedback } : {}) } } },
+      askApproval: async () => { await hooks.approval?.(context, origin); return { choice: hooks.choice ?? 'once', ...(hooks.feedback ? { feedback: hooks.feedback } : {}) } },
+      sessionHost: () => ({ rememberRunnerSession: async () => { await hooks.remember?.(context, agents.get('restored')) }, pushRunnerSnapshot() {} }),
+      push: event => events.push(event),
+      pushRunners() {},
+      reportError: (...args) => errors.push(args.map((a) => a?.stack ?? a)),
       getSettings: async () => ({ projects: [{ id: 'project', cwd: target }], recentCwds: [] }),
       patchSettings: async () => { throw new Error('unexpected project creation') },
+      moveSessionLayout: async () => {},
+      beginSessionMove: () => ({ release() {} }),
       rewriteSessionCwd: async (...args) => { if (hooks.rewriteFails) throw new Error('fixture write failure'); moved.push(args); await hooks.rewrite?.(context); return { previousCwd: work } },
-      moveSessionLayout: async () => {}, push: event => events.push(event), pushRunners() {},
-      reportMainError: (...args) => errors.push(args.map((a) => a?.stack ?? a)), Date: { now: () => wall },
-      setTimeout: callback => setImmediate(() => {
+      restoreSessionHeaderCwd: async () => true,
+      now: () => wall,
+      wait: () => new Promise(r => setImmediate(() => {
         if (hooks.timeout) wall += 31 * 60_000
-        if (hooks.endRun) { origin.state.isAgentRunning = false; origin.agentRunning = false }
-        callback()
-      }),
-      sessionHost: { rememberRunnerSession: async () => { await hooks.remember?.(context, agents.get('restored')) }, pushRunnerSnapshot() {} }
-    }
-    vm.runInNewContext(hostCode, context)
-    const request = (params = {}) => context.requestSessionMove({ sessionId: 'sid', sessionFile: file, cwd: work, dir: target, reason: 'fixture', ...params })
+        if (hooks.endRun) { origin.state.isAgentRunning = false; origin.agentRunning = false; hooks.runningBash = false }
+        r()
+      }))
+    })
+    context.pending = coordinator.pending
+    context.moveSessionWhenIdle = (job) => coordinator.moveWhenIdle(job)
+    const request = (params = {}) => coordinator.requestMove({ sessionId: 'sid', sessionFile: file, cwd: work, dir: target, reason: 'fixture', ...params })
     const finish = async () => { for (let i = 0; i < 100 && !events.length; i++) await tick(); assert.equal(events.length, 1, JSON.stringify(errors)); return events[0].payload }
     return { context, origin, agents, registry, events, sent, moved, errors, request, finish }
   }

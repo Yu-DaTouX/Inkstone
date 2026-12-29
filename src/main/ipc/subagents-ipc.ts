@@ -46,7 +46,7 @@ export function registerSubagentsIpc(ipc: IpcRegistrar, deps: SubagentsIpcDeps):
     }
     ctrl.setContext(settled.value)
     const mode = isolation === 'controlled-cwd' ? 'controlled-cwd' : isolation === 'worktree' ? 'worktree' : 'shared-cwd'
-    return ctrl.start(String(task ?? ''), typeof model === 'string' ? model : undefined, mode)
+    return ctrl.start(String(task ?? ''), typeof model === 'string' ? model : undefined, mode, undefined, undefined, settled.value)
   })
   handle('yan:subagents:askSideQuestion', async (question: unknown, expectedRuntime?: unknown) => {
     let context: SubagentParentContext
@@ -75,9 +75,6 @@ export function registerSubagentsIpc(ipc: IpcRegistrar, deps: SubagentsIpcDeps):
     const runId = normalizeSubagentId(id)
     if (!runId) return invalidId()
     return (await service.get()).dismiss(runId)
-  })
-  handle('yan:subagents:stopAll', async () => {
-    await (await service.get()).stopAll()
   })
   handle('yan:subagents:watch', (ids: unknown) => {
     service.watch(Array.isArray(ids) ? ids.map(normalizeSubagentId).filter((id): id is string => !!id).slice(0, 8) : [])

@@ -146,6 +146,15 @@ export type NpmPackageMetadata = { name: string; version: string; integrity: str
 
 const artifactOperations = new Map<string, Promise<void>>()
 
+let defaultFetchPromise: Promise<FetchLike> | null = null
+
+function resolveDefaultFetch(): Promise<FetchLike> {
+  defaultFetchPromise ??= import('electron')
+    .then((mod) => (mod?.net?.fetch ? (mod.net.fetch.bind(mod.net) as FetchLike) : fetch))
+    .catch(() => fetch)
+  return defaultFetchPromise
+}
+
 export async function fetchNpmPackageMetadata(input: {
   name: string
   version: string
@@ -155,7 +164,7 @@ export async function fetchNpmPackageMetadata(input: {
   metadataBytes?: number
 }): Promise<NpmPackageMetadata> {
   validatePackageIdentity(input.name, input.version)
-  const fetchImpl = input.fetchImpl ?? fetch
+  const fetchImpl = input.fetchImpl ?? (await resolveDefaultFetch())
   const timeoutMs = input.timeoutMs ?? 20_000
   const metadataUrl = registryPackageUrl(input.name, input.version)
   const response = await fetchImpl(metadataUrl, {
@@ -227,7 +236,7 @@ async function fetchNpmArtifactForOperation(input: {
   limits?: Partial<typeof NPM_ARTIFACT_LIMITS>
 }, operationDir: string): Promise<NpmArtifact> {
   validatePackageIdentity(input.name, input.version)
-  const fetchImpl = input.fetchImpl ?? fetch
+  const fetchImpl = input.fetchImpl ?? (await resolveDefaultFetch())
   const timeoutMs = input.timeoutMs ?? 20_000
   const limits = { ...NPM_ARTIFACT_LIMITS, ...input.limits }
   if (input.expectedSha256 !== undefined && !/^[a-f0-9]{64}$/i.test(input.expectedSha256)) {
@@ -390,13 +399,13 @@ async function fetchNpmArtifactForOperation(input: {
     })
 
     const completedFiles: NpmArtifactFile[] = []
+    const actualRoot = await realpath(packageDir)
     for (const file of files) {
       const path = join(packageDir, ...file.path.split('/'))
       const resolved = resolve(path)
       if (!within(packageDir, resolved)) throw new NpmArtifactError('path-escape', `解包目标逃出 package 目录：${file.path}`)
       const info = await lstat(resolved)
       if (!info.isFile() || info.isSymbolicLink()) throw new NpmArtifactError('archive-entry', `解包后不是普通文件：${file.path}`)
-      const actualRoot = await realpath(packageDir)
       const actualPath = await realpath(resolved)
       if (!within(actualRoot, actualPath)) throw new NpmArtifactError('path-escape', `解包文件真实路径逃出 package 目录：${file.path}`)
       const content = await readFile(resolved)
