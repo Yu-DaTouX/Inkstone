@@ -7,6 +7,7 @@ import { rehypeListMarkers } from '@shared/markdown-list-markers'
 import { isLeadParagraph } from '@shared/markdown-paragraph'
 import { rehypeTypingCaret } from '@shared/typing-caret'
 import { WrapText } from '@icons'
+import { keepLoading } from '../keep-loading'
 import { Btn, CopyButton } from './DesktopUi'
 
 type MathBundle = { remarkMath: unknown; rehypeKatex: unknown }
@@ -19,11 +20,11 @@ let highlightPromise: Promise<HighlightPlugin> | null = null
 
 function loadMath(): Promise<MathBundle> {
   if (mathBundle) return Promise.resolve(mathBundle)
-  mathPromise ??= Promise.all([
+  mathPromise ??= keepLoading(() => Promise.all([
     import('remark-math'),
     import('rehype-katex'),
     import('katex/dist/katex.min.css')
-  ]).then(([rm, rk]) => {
+  ])).then(([rm, rk]) => {
     mathBundle = { remarkMath: rm.default, rehypeKatex: rk.default }
     return mathBundle
   })
@@ -32,7 +33,7 @@ function loadMath(): Promise<MathBundle> {
 
 function loadHighlight(): Promise<HighlightPlugin> {
   if (highlightPlugin) return Promise.resolve(highlightPlugin)
-  highlightPromise ??= import('rehype-highlight').then((mod) => {
+  highlightPromise ??= keepLoading(() => import('rehype-highlight')).then((mod) => {
     highlightPlugin = mod.default
     return highlightPlugin
   })
