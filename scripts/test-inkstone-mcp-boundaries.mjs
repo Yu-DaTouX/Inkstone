@@ -99,4 +99,13 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
   const waiting = await useClient({ questions: () => ({ questions: others }), 'session.history': () => ({ messages: [] }) })('progress')
   assert.deepEqual(waiting.also_waiting.map(q => q.question_id), others.map(q => q.id))
   ok(waiting.also_waiting.at(-1).needs_user, '其他会话待办超过十条也不能漏掉最后的审批')
+
+  for (const delivered of ['queued', 'steered', 'started']) {
+    const read = useClient({
+      status: () => snapshot(delivered === 'started' ? running : quiet),
+      'session.send': () => ({ delivered })
+    })
+    assert.equal((await read('send', { text, delivery: delivered === 'steered' ? 'steer' : 'queue' })).delivered, delivered)
+  }
+  ok(true, '回合边界以电脑端回执为准，不按发送前的快照猜是否入队')
 })

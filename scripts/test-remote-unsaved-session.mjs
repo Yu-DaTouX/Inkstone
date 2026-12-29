@@ -144,6 +144,28 @@ try {
     assert.equal((await host.executeRemoteCommand({ action: 'thinking', sessionId: 'pending-2', level: 'high' })).status, 400, '不支持的思考档位不写入')
   }
 
+  {
+    const send = agent.send
+    let items
+    agent.queueItems = () => items
+    for (const [mode, lane, delivered] of [['followUp', 'followUp', 'queued'], ['steer', 'steering', 'steered']]) {
+      for (const enqueued of [true, false]) {
+        unsaved.running = !enqueued
+        items = { steering: [], followUp: [] }
+        agent.send = async (text, _images, requested) => {
+          assert.equal(requested, mode)
+          if (enqueued) items[lane].push({ id: 'q', text })
+          return { ok: true }
+        }
+        const result = await host.executeRemoteCommand({ action: 'send', agent: 'fixture', sessionId: 'pending-2', mode, text: '相同内容' })
+        assert.equal(result.data.delivered, enqueued ? delivered : 'started', '回合切换时以本次消息是否仍在队列为准')
+      }
+    }
+    unsaved.running = false
+    agent.send = send
+    delete agent.queueItems
+  }
+
   const missing = await host.executeRemoteCommand({ action: 'send', sessionId: 'nowhere', text: 'hi' })
   assert.equal(missing.status, 404, '既不落盘也没有运行实例时仍然 404')
 

@@ -997,7 +997,12 @@ export async function executeRemoteCommand(command: RemoteCommand): Promise<Remo
       userMessageSent(agent.getState()?.sessionId)
       const text = command.agent ? buildAgentMessage(command.agent, command.text, randomUUID()) : command.text
       const result = await sendProjectMessage(agent, command.text, () => agent.send(text, command.images, command.mode, undefined, generation, command.taskId))
-      return result.ok ? { ok: true, data: { ...result, runId, sessionId: summary.id } } : { ok: false, status: 409, error: result.error ?? pick('目标会话未能接收消息', 'The session could not accept the message') }
+      if (!result.ok) return { ok: false, status: 409, error: result.error ?? pick('目标会话未能接收消息', 'The session could not accept the message') }
+      // MCP 包装内有本次投递的 UUID；并发发送相同正文也不会认成别人的队列项。
+      const queue = command.agent ? agent.queueItems() : undefined
+      const delivered = queue?.steering.some(item => item.text === text) ? 'steered'
+        : queue?.followUp.some(item => item.text === text) ? 'queued' : 'started'
+      return { ok: true, data: { ...result, runId, sessionId: summary.id, ...(queue ? { delivered } : {}) } }
     })
   }
   if (command.action === 'model') {

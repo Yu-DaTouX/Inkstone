@@ -45,6 +45,16 @@ await runSuite(import.meta.url, async (ok, compile) => {
   const steered = await host.applyRemoteQueueOp(agent, { op: 'steer', id: 'q-3', expect: digest(longText) })
   ok(steered.ok && calls.at(-1)[0] === 'steer', '原文哈希一致时可立即插话')
 
+  const consumed = { ...state, followUp: state.followUp.filter(q => q.id !== 'q-3') }
+  const original = state
+  state = consumed
+  for (const op of ['edit', 'remove', 'steer']) {
+    const result = await host.applyRemoteQueueOp(agent, { op, id: 'q-3', expect: digest(longText), text: '新' })
+    ok(result.status === 409 && result.code === 'queue_changed', op + ' 拿锁前消息已开始执行，不能修改后继消息')
+  }
+  state = original
+  ok(queue.items.followUp.map(q => q.id).join() === 'q-3,q-4', '滤掉通知不改变同一队列里的先后次序')
+
   const seen = digest('先看测试')
   const racing = { ...agent, removeQueued: async (id, guard) => {
     state = { ...state, steering: [{ id: 'q-1', text: '桌面刚改成别的' }] }

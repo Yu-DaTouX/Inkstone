@@ -362,12 +362,13 @@ export function createTools(client: InkstoneClient, timing: { pollMs?: number; g
       const prior = given ? await snapshot() : undefined
       const busy = prior && runnerOf(prior, id)?.running === true
       stage = 'send'
-      await client.call('session.send', { sessionId: id, text: outgoing.text, agent, mode: delivery === 'steer' ? 'steer' : 'followUp', ...(outgoing.images.length ? { images: outgoing.images } : {}) }, { key, timeoutMs: 90_000 })
-      if (!retry && !busy) {
+      const receipt = await client.call<{ delivered?: string }>('session.send', { sessionId: id, text: outgoing.text, agent, mode: delivery === 'steer' ? 'steer' : 'followUp', ...(outgoing.images.length ? { images: outgoing.images } : {}) }, { key, timeoutMs: 90_000 })
+      const delivered = receipt?.delivered ?? (!busy ? 'started' : delivery === 'steer' ? 'steered' : 'queued')
+      if (!retry && delivered === 'started') {
         starting.set(id, { at: Date.now(), since: prior?.generatedAt })
         for (const [session, pending] of starting) if (Date.now() - pending.at >= graceMs) starting.delete(session)
       }
-      const result = { accepted: true, session_id: id, ...(given ? {} : { new_session: true }), delivered: !busy ? 'started' : delivery === 'steer' ? 'steered' : 'queued', ...applied, ...(outgoing.sent.length ? { files: outgoing.sent } : {}) }
+      const result = { accepted: true, session_id: id, ...(given ? {} : { new_session: true }), delivered, ...applied, ...(outgoing.sent.length ? { files: outgoing.sent } : {}) }
       return seconds ? { ...result, progress: await progress(id, { messages: 4, seconds, signal }).catch((error: unknown) => ({ error: error instanceof Error ? error.message : String(error) })) } : result
     } catch (error) {
       const failure = error instanceof InkstoneError ? error : new InkstoneError(error instanceof Error ? error.message : String(error), 'failed')
