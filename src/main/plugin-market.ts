@@ -1,5 +1,5 @@
 import { readBoundedStream } from './net/response-body'
-import type { CodegraphStatus, MarketSearchResult, PluginExportResult } from '../shared/plugin-market'
+import type { CodegraphStatus, MarketPackage, MarketSearchResult, PluginExportResult } from '../shared/plugin-market'
 import { buildNativeMcpDocument } from '../shared/mcp-native'
 import { execFile, spawn } from 'node:child_process'
 import { killProcessTree } from './git-service'
@@ -10,7 +10,8 @@ import { atomicWrite, nativeMcpTextFingerprint } from './mcp/config-write'
 
 export const CODEGRAPH_MCP_NAME = 'codegraph'
 export const CODEGRAPH_MCP_SERVER = { command: 'codegraph', args: ['serve', '--mcp'] }
-export const CODEGRAPH_INSTALL = 'npm i -g @colbymchenry/codegraph'
+export const CODEGRAPH_PACKAGE = '@colbymchenry/codegraph'
+export const CODEGRAPH_INSTALL = `npm i -g ${CODEGRAPH_PACKAGE}`
 
 export function commandOnPath(command: string): Promise<boolean> {
   return new Promise(done => {
@@ -114,6 +115,35 @@ function httpsLink(value: unknown): string | undefined {
 const cache = new Map<string, { expires: number; result: MarketSearchResult }>()
 const NAME = /^(?:@[a-z0-9._-]+\/)?[a-z0-9][a-z0-9._-]*$/
 
+async function fetchPiPackagePage(text: string, from: number, size: number, request: typeof fetch): Promise<{ entries: MarketPackage[]; total: number }> {
+  const url = new URL('https://registry.npmjs.org/-/v1/search')
+  url.searchParams.set('text', `keywords:pi-package ${text}`)
+  url.searchParams.set('size', String(size))
+  url.searchParams.set('from', String(from))
+  const response = await request(url, { signal: AbortSignal.timeout(12000), redirect: 'error' })
+  if (!response.ok) throw new Error(`npm HTTP ${response.status}`)
+  if (!response.body) throw new Error('Empty catalog response')
+  const bytes = await readBoundedStream(response.body, 1024 * 1024)
+  if (!bytes) throw new Error('Catalog response too large')
+  const body = JSON.parse(bytes.toString('utf8'))
+  if (!Array.isArray(body.objects) || !Number.isFinite(body.total)) throw new Error('Invalid catalog response')
+  const entries = body.objects.slice(0, size).flatMap((item: { package?: Record<string, unknown>; downloads?: { monthly?: unknown } }) => {
+    const pkg = item?.package
+    if (!pkg || typeof pkg.name !== 'string' || !NAME.test(pkg.name) || pkg.name.length > 214 ||
+        !Array.isArray(pkg.keywords) || !pkg.keywords.includes('pi-package')) return []
+    const publisher = pkg.publisher as { username?: unknown } | undefined
+    const links = (pkg.links ?? {}) as { homepage?: unknown; repository?: unknown }
+    const homepage = httpsLink(links.repository) ?? httpsLink(links.homepage)
+    const keywords = pkg.keywords.filter((item): item is string => typeof item === 'string' && item.length <= 40).slice(0, 12)
+    const downloads = item.downloads?.monthly
+    return [{ name: pkg.name, source: `npm:${pkg.name}`, version: String(pkg.version ?? '').slice(0, 80),
+      description: String(pkg.description ?? '').slice(0, 1000), publisher: String(publisher?.username ?? '').slice(0, 100),
+      npmUrl: `https://www.npmjs.com/package/${pkg.name}`, ...(homepage ? { homepage } : {}), ...(keywords.length ? { keywords } : {}),
+      ...(typeof downloads === 'number' && Number.isFinite(downloads) ? { downloads } : {}) }]
+  })
+  return { entries, total: Math.max(0, body.total) }
+}
+
 export async function searchPiPackages(query: string, offset = 0, request: typeof fetch = fetch): Promise<MarketSearchResult> {
   const text = query.trim().slice(0, 100)
   const from = Math.max(0, Math.min(10000, Math.floor(offset)))
@@ -121,35 +151,70 @@ export async function searchPiPackages(query: string, offset = 0, request: typeo
   const hit = cache.get(key)
   if (request === fetch && hit && hit.expires > Date.now()) return hit.result
   try {
-    const url = new URL('https://registry.npmjs.org/-/v1/search')
-    url.searchParams.set('text', `keywords:pi-package ${text}`)
-    url.searchParams.set('size', '24')
-    url.searchParams.set('from', String(from))
-    const response = await request(url, { signal: AbortSignal.timeout(12000), redirect: 'error' })
-    if (!response.ok) throw new Error(`npm HTTP ${response.status}`)
-    if (!response.body) throw new Error('Empty catalog response')
-    const bytes = await readBoundedStream(response.body, 1024 * 1024)
-    if (!bytes) throw new Error('Catalog response too large')
-    const body = JSON.parse(bytes.toString('utf8'))
-    if (!Array.isArray(body.objects) || !Number.isFinite(body.total)) throw new Error('Invalid catalog response')
-    const entries = body.objects.slice(0, 24).flatMap((item: { package?: Record<string, unknown> }) => {
-      const pkg = item?.package
-      if (!pkg || typeof pkg.name !== 'string' || !NAME.test(pkg.name) || pkg.name.length > 214 ||
-          !Array.isArray(pkg.keywords) || !pkg.keywords.includes('pi-package')) return []
-      const publisher = pkg.publisher as { username?: unknown } | undefined
-      const links = (pkg.links ?? {}) as { homepage?: unknown; repository?: unknown }
-      const homepage = httpsLink(links.repository) ?? httpsLink(links.homepage)
-      const keywords = pkg.keywords.filter((item): item is string => typeof item === 'string' && item.length <= 40).slice(0, 12)
-      return [{ name: pkg.name, source: `npm:${pkg.name}`, version: String(pkg.version ?? '').slice(0, 80),
-        description: String(pkg.description ?? '').slice(0, 1000), publisher: String(publisher?.username ?? '').slice(0, 100),
-        npmUrl: `https://www.npmjs.com/package/${pkg.name}`, ...(homepage ? { homepage } : {}), ...(keywords.length ? { keywords } : {}) }]
-    })
-    const result = { ok: true, entries, total: Math.max(0, body.total) }
+    const result = { ok: true, ...await fetchPiPackagePage(text, from, 24, request) }
     if (request === fetch) {
       if (cache.size >= 20) cache.delete(cache.keys().next().value!)
       cache.set(key, { result, expires: Date.now() + 300000 })
     }
     return result
+  } catch (error) {
+    return { ok: false, entries: [], total: 0, error: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+const RANK_PAGE = 250
+const RANK_BLOCK = 1000
+interface RankedBlock { entries: MarketPackage[]; total: number }
+const rankedBlocks = new WeakMap<typeof fetch, Map<string, { expires: number; block: Promise<RankedBlock> }>>()
+
+function rankedBlock(text: string, index: number, request: typeof fetch): Promise<RankedBlock> {
+  let blocks = rankedBlocks.get(request)
+  if (!blocks) rankedBlocks.set(request, blocks = new Map())
+  const key = `${text}:${index}`
+  const hit = blocks.get(key)
+  if (hit && hit.expires > Date.now()) return hit.block
+  const load = async (): Promise<RankedBlock> => {
+    const start = index * RANK_BLOCK
+    const pages = await Promise.allSettled(Array.from({ length: RANK_BLOCK / RANK_PAGE }, (_, page) => fetchPiPackagePage(text, start + page * RANK_PAGE, RANK_PAGE, request)))
+    const first = pages[0]!
+    if (first.status === 'rejected') throw first.reason
+    // 后面几页缺了也先给结果，但不留缓存，下次重取
+    if (pages.some((page) => page.status === 'rejected')) blocks.delete(key)
+    const entries = pages.flatMap((page) => page.status === 'fulfilled' ? page.value.entries : [])
+    return { entries: entries.sort((a, b) => (b.downloads ?? -1) - (a.downloads ?? -1)), total: first.value.total }
+  }
+  const block = load()
+  if (blocks.size >= 20) blocks.delete(blocks.keys().next().value!)
+  blocks.set(key, { block, expires: Date.now() + 300000 })
+  block.catch(() => blocks.delete(key))
+  return block
+}
+
+/** npm 不支持按下载量排，它的相关度顺序又大致跟着下载量走：每次取 1000 条排好再分页。 */
+export async function searchPiPackagesByDownloads(query: string, offset = 0, request: typeof fetch = fetch): Promise<MarketSearchResult> {
+  const text = query.trim().slice(0, 100)
+  const from = Math.max(0, Math.min(10000, Math.floor(offset)))
+  try {
+    const terms = text.toLowerCase().split(/\s+/).filter(Boolean)
+    if (terms.length) {
+      // npm 对关键词只打分不过滤，直接按下载量排会让热门但无关的包占满前排
+      const block = await rankedBlock(text, 0, request)
+      const matched = block.entries.filter((entry) => {
+        const haystack = [entry.name, entry.description, entry.publisher, ...(entry.keywords ?? [])].join(' ').toLowerCase()
+        return terms.every((term) => haystack.includes(term))
+      })
+      if (!matched.length) return await searchPiPackages(query, offset, request)
+      return { ok: true, entries: matched.slice(from, from + 24), total: matched.length }
+    }
+    const seen = new Map<string, MarketPackage>()
+    let total = 0
+    for (let index = 0; index * RANK_BLOCK < from + 24; index++) {
+      const block = await rankedBlock(text, index, request)
+      if (index === 0) total = block.total
+      for (const entry of block.entries) if (!seen.has(entry.name)) seen.set(entry.name, entry)
+      if ((index + 1) * RANK_BLOCK >= total) break
+    }
+    return { ok: true, entries: [...seen.values()].slice(from, from + 24), total }
   } catch (error) {
     return { ok: false, entries: [], total: 0, error: error instanceof Error ? error.message : String(error) }
   }

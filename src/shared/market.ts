@@ -126,6 +126,8 @@ export interface MarketItem {
   url?: string
   npmUrl?: string
   tags: string[]
+  /** 近 30 天 npm 下载量；只有发布在 npm 上的条目才有 */
+  downloads?: number
   toolCount?: number
   skillCount?: number
   examples?: string[]
@@ -221,6 +223,7 @@ export interface MarketSearchRequest {
   origins?: MarketOrigin[]
   hideTuiOnly?: boolean
   offset?: number
+  sort?: 'downloads'
 }
 
 export interface MarketSearchResponse {
@@ -345,6 +348,15 @@ export function rankPiPackages(items: readonly MarketItem[]): MarketItem[] {
   return items.map(item => item.kind === 'pi-package' ? packages[index++]! : item)
 }
 
+// 只在 pi 包、MCP 各自占的位置里重排；没有下载量的排在同类最后，保持原有先后。
+export function rankByDownloads(items: readonly MarketItem[]): MarketItem[] {
+  const queues = new Map((['pi-package', 'mcp'] as const).map((kind) => [
+    kind as MarketKind,
+    items.filter((item) => item.kind === kind).sort((a, b) => (b.downloads ?? -1) - (a.downloads ?? -1))
+  ]))
+  return items.map((item) => queues.get(item.kind)?.shift() ?? item)
+}
+
 export function installedNpmCompat(items: readonly MarketItem[], source: string, version: string): PiCompatReport | undefined {
   if (!version || !source.startsWith('npm:')) return undefined
   const name = canonicalPiPackageName(source)
@@ -445,6 +457,7 @@ export function dedupeMarketItems(items: readonly MarketItem[]): MarketItem[] {
       ...winner,
       installed: winner.installed || loser.installed,
       enabled: winner.enabled ?? loser.enabled,
+      ...((winner.downloads ?? loser.downloads) !== undefined ? { downloads: winner.downloads ?? loser.downloads } : {}),
       installedVersion: winner.installedVersion ?? loser.installedVersion,
       installedSource: winner.installedSource ?? loser.installedSource,
       ...(mergedInstances.length ? { matchedInstances: mergedInstances } : {})

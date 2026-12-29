@@ -90,6 +90,65 @@ function pluginFiles() {
   }
 }
 
+async function runDownloadRankTests(ok) {
+  await build({ entryPoints: ['src/main/market/npm-downloads.ts'], outfile: 'out/test/npm-downloads.mjs', bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
+  const { searchPiPackagesByDownloads } = await import(pathToFileURL('out/test/plugin-market.mjs').href)
+  const { npmMonthlyDownloads, npmPackageOfCommand } = await import(pathToFileURL('out/test/npm-downloads.mjs').href)
+
+  // 相关度顺序里第 n 个包的下载量故意打乱，第二个千条块整体更低
+  const monthly = n => n < 1000 ? 100_000 + (n * 7919) % 1000 : 1100 - n
+  const total = 1030
+  let calls = 0, failFrom = -1
+  const registry = async url => {
+    calls++
+    const from = Number(url.searchParams.get('from')), size = Number(url.searchParams.get('size'))
+    if (from === failFrom) return new Response('', { status: 503 })
+    return Response.json({ total, objects: Array.from({ length: Math.max(0, Math.min(size, total - from)) }, (_, i) => ({
+      package: { name: `pi-n${from + i}`, keywords: ['pi-package'], version: '1.0.0' }, downloads: { monthly: monthly(from + i), weekly: 1 } })) })
+  }
+  const all = []
+  for (let offset = 0; offset < total; offset += 24) all.push(...(await searchPiPackagesByDownloads('', offset, registry)).entries)
+  ok(all.length === total && new Set(all.map(e => e.name)).size === total, '按下载量翻页：跨千条块不漏不重')
+  ok(all.every((e, i) => i === 0 || all[i - 1].downloads >= e.downloads), '按下载量翻页：整体从高到低')
+  ok(calls === 8, `按下载量翻页：同一批结果只取一次（请求 ${calls} 次）`)
+  failFrom = 500
+  const flaky = async url => registry(url)
+  const partial = await searchPiPackagesByDownloads('', 0, flaky)
+  failFrom = -1
+  const again = await searchPiPackagesByDownloads('', 0, flaky)
+  ok(partial.ok && partial.entries.length === 24 && again.entries[0].downloads === 100_999, '个别页失败：先给其余结果，下次重取')
+  const loose = async url => Response.json({ total: 16000, objects: Number(url.searchParams.get('from')) ? [] : [
+    { package: { name: 'pi-popular', keywords: ['pi-package'], description: 'Unrelated' }, downloads: { monthly: 900 } },
+    { package: { name: 'pi-web', keywords: ['pi-package', 'browser'], description: 'Fast' }, downloads: { monthly: 5 } },
+    { package: { name: 'pi-browser', keywords: ['pi-package'], description: 'Drives Chrome' }, downloads: { monthly: 50 } }
+  ] })
+  const found = await searchPiPackagesByDownloads('Browser', 0, loose)
+  ok(found.total === 2 && found.entries.map(e => e.name).join() === 'pi-browser,pi-web', '关键词搜索：热门但无关的包不混进来')
+  ok((await searchPiPackagesByDownloads('浏览器', 0, loose)).entries[0].name === 'pi-popular', '关键词一个都没命中：沿用 npm 的顺序')
+  ok(!(await searchPiPackagesByDownloads('', 0, async () => new Response('', { status: 503 }))).ok, '按下载量：首页失败返回错误')
+
+  ok(npmPackageOfCommand('npx', ['-y', '@playwright/mcp@latest']) === '@playwright/mcp' && npmPackageOfCommand('npx', ['-y', 'docker-mcp']) === 'docker-mcp' &&
+    npmPackageOfCommand('uvx', ['mcp-server-fetch']) === undefined && npmPackageOfCommand('npx', ['-y', '../x']) === undefined, '从 npx 命令取 npm 包名')
+  const asked = []
+  const counts = async url => {
+    asked.push(url)
+    const names = url.split('/last-month/')[1].split(',')
+    if (names[0] === '@s/gone') return new Response('{}', { status: 404 })
+    if (names[0] === '@s/limited') return new Response('', { status: 429 })
+    if (names[0] === '@s/slow') await new Promise(done => setTimeout(done, 80))
+    return Response.json(names.length === 1 ? { downloads: 7 } : Object.fromEntries(names.map(n => [n, n === 'none' ? null : { downloads: 5 }])))
+  }
+  const names = ['a', 'b', 'none', '@s/one', '@s/gone', '@s/limited']
+  const got = await npmMonthlyDownloads(names, counts)
+  ok(got.size === 3 && got.get('a') === 5 && got.get('@s/one') === 7 && asked.filter(u => u.includes(',')).length === 1 && !asked.some(u => u.includes(',') && u.includes('@')), '下载量：普通包批量查，带作用域的逐个查')
+  asked.length = 0
+  await npmMonthlyDownloads(names, counts)
+  ok(asked.length === 1 && asked[0].endsWith('@s/limited'), '下载量：查到和确认没有的都进缓存，被限流的下次重试')
+  ok((await npmMonthlyDownloads(['@s/slow'], counts, 10)).size === 0, '下载量：超时先返回，不拖住列表')
+  await new Promise(done => setTimeout(done, 120))
+  ok((await npmMonthlyDownloads(['@s/slow'], counts, 10)).get('@s/slow') === 7, '下载量：超时后查到的下次可用')
+}
+
 export async function runPluginMarketTests(ok) {
   await build({ entryPoints: ['src/main/plugin-market.ts'], outfile: 'out/test/plugin-market.mjs', bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
   const { searchPiPackages, exportHermesPlugin, HERMES_PLUGIN_FILES } = await import(pathToFileURL('out/test/plugin-market.mjs').href)
@@ -109,6 +168,7 @@ export async function runPluginMarketTests(ok) {
   ok(response.entries[0].npmUrl === 'https://www.npmjs.com/package/@fixture/pi-browser' && response.entries[0].homepage === 'https://github.com/fixture/pi-browser', '原链接：npm 页面与 https 仓库地址')
   ok(response.entries[1].homepage === undefined, '非 https 主页不展示')
   ok(!(await searchPiPackages('', 0, async () => new Response('', { status: 503 }))).ok, '目录失败明确返回错误')
+  await runDownloadRankTests(ok)
   ok(!(await searchPiPackages('', 0, async () => Response.json({ objects: 'bad', total: 1 }))).ok, '拒绝无效目录格式')
   ok(!(await searchPiPackages('', 0, async () => new Response('x'.repeat(1024 * 1024 + 1)))).ok, '目录响应限制大小')
   await withTestDir('inkstone-market-', async (temp) => {

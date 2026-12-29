@@ -58,6 +58,11 @@ await runSuite(import.meta.url, async (ok) => {
   const standard = compat.assessPiPackageMeta({ name: 'pi-browser-mcp', description: 'Browser automation tools and skills', keywords: ['pi-package'] })
   ok(standard.level === 'unknown', '仅有元数据的工具包待验证')
   const pkg = (level, id = level) => ({ id, kind: 'pi-package', compat: { ...standard, level } })
+  const byDownloads = market.rankByDownloads([
+    { id: 'm1', kind: 'mcp' }, { id: 'p1', kind: 'pi-package', downloads: 1 }, { id: 's1', kind: 'skill' }, { id: 'p0', kind: 'pi-package' },
+    { id: 'm2', kind: 'mcp', downloads: 9 }, { id: 'p2', kind: 'pi-package', downloads: 2 }, { id: 'm3', kind: 'mcp' }
+  ]).map((item) => item.id).join()
+  ok(byDownloads === 'm2,p2,s1,p1,m1,p0,m3', `按下载量排：各类占位不变，没有数据的排同类最后（${byDownloads}）`)
   const ordered = market.rankPiPackages([pkg('unknown'), { id: 'mcp', kind: 'mcp' }, pkg('unsupported'), pkg('adapted'), pkg('likely'), pkg('verified'), pkg('unknown', 'next')])
   ok(ordered.map(i => i.id).join() === 'verified,mcp,likely,adapted,unknown,next,unsupported', '跨页已验证优先，同级稳定且不移动其他类型')
   const empty = compat.analyzePiPackageCompat({ source: 'npm:empty', manifest: {}, files: [] })

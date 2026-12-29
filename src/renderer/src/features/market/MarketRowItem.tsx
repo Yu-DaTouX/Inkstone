@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactElement } from 'react'
 import type { MarketItem } from '../../../../shared/market'
-import { Check, CheckCircle2, Plus, Sparkles, Users } from '../../ui/icons'
+import { Check, CheckCircle2, Download, Plus, Sparkles, Users } from '../../ui/icons'
 import { isTerminalOnly } from '../../../../shared/market'
 import { compatBadgeTone, marketText } from './market-text'
 import { launchAiInstall } from './ai-install'
@@ -89,6 +89,12 @@ export function MarketRowItem({
         <div className="market-row-meta">
           <span>{metaParts.join(' · ')}</span>
           {multiAccount ? <Users className="size-3" aria-hidden="true" /> : null}
+          {item.downloads !== undefined ? (
+            <span className="market-row-downloads" title={txt.downloadsHint(item.downloads.toLocaleString(lang))} data-testid="market-row-downloads">
+              <Download className="size-3" aria-hidden="true" />
+              {item.downloads.toLocaleString(lang, { notation: 'compact', maximumFractionDigits: 1 })}
+            </span>
+          ) : null}
         </div>
       </div>
 

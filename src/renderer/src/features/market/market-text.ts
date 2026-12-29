@@ -30,6 +30,8 @@ export function marketText(lang: string) {
       : '搜索 MCP、Skill、插件，或粘贴 npm: / GitHub 仓库 / 本地路径…',
     searchBtn: en ? 'Search' : '搜索',
     hideTuiOnly: en ? 'Hide TUI-only pi' : '隐藏仅 TUI',
+    sortDownloads: en ? 'By downloads' : '按下载量',
+    downloadsHint: (count: string) => (en ? `${count} npm downloads in the last 30 days` : `近 30 天 npm 下载 ${count} 次`),
     bilingualTranslate: en ? 'Auto translate' : '流式对照翻译',
     translating: en ? 'Translating...' : '正在流式翻译…',
     modeBilingual: en ? 'Bilingual' : '双语对照',
