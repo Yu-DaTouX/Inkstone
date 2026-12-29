@@ -190,6 +190,8 @@ try {
   await mkdir(join(repo, 'pkg'))
   await writeFile(join(repo, 'pkg', 'own.txt'), 'own\n')
   for (const name of ['.env', 'server.pem', 'auth.json.bak']) await writeFile(join(repo, name), 'plain-looking-value\n')
+  await mkdir(join(repo, '.inkstone-mcp'))
+  await writeFile(join(repo, '.inkstone-mcp', 'fixture.json'), 'fixture-private')
   await writeFile(join(repo, '.env.example'), 'PORT=3000\n')
   await writeFile(join(repo, 'blob.bin'), Buffer.from([0, 1, 2, 3, 0]))
   await writeFile(join(repo, 'hex.txt'), 'ab'.repeat(50_000) + '\ntail\n')
@@ -198,6 +200,7 @@ try {
   const spent = performance.now() - began
   const kinds = Object.fromEntries(more.data.files.map((file) => [file.path, file]))
   for (const name of ['.env', 'server.pem', 'auth.json.bak']) assert.deepEqual([kinds[name].omitted, kinds[name].patch], ['sensitive', undefined], `${name} 整份不给手机`)
+  assert.equal(kinds['.inkstone-mcp/fixture.json'].omitted, 'sensitive', '配对目录不可经会话改动转发')
   assert.match(kinds['.env.example'].patch, /^\+PORT=3000$/m, '示例配置照常能看')
   assert.equal(kinds['blob.bin'].omitted, 'binary')
   assert.match(kinds['hex.txt'].patch, /^\+tail$/m, '超长的一行只给字数，同文件其他行照常')

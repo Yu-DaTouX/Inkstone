@@ -44,7 +44,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { isSubagentNotice } from '../shared/subagent-notice'
 import { isHostTextNotice } from '../shared/host-notice-text'
 import { buildAgentMessage, isMailedMessage, parseAgentMessage } from '../shared/session-message'
-import { isSecretFile, redactPatch } from '../shared/redact-patch'
+import { redactPatch } from '../shared/redact-patch'
 import { planQueueEditOp } from './queue-edit'
 import type { GitChangeEntry } from '../shared/git'
 import type { AssistantArtifact, ExtensionUiRequest, ModelInfo, QueueItem, QueueState, RunnerStatus, SessionStats, SessionState, SessionSummary, SessionTodo, SubagentRun, UIToolCall } from '../shared/ipc'
@@ -352,7 +352,7 @@ export async function remoteSessionDiff(sessionId: string): Promise<RemoteOperat
   let left = REMOTE_DIFF_MAX_CHARS
   const files = changes.files.map((file, index): RemoteDiffFile => {
     const { path, origPath } = result.files[index]
-    if (isSecretFile(path) || (origPath && isSecretFile(origPath))) return { ...file, omitted: 'sensitive' }
+    if (privateTransferFile(path) || (origPath && privateTransferFile(origPath))) return { ...file, omitted: 'sensitive' }
     const found = result.patches?.[path]
     if (found?.state === 'binary') return { ...file, omitted: 'binary' }
     if (found?.state === 'too-large') return { ...file, omitted: 'large' }
