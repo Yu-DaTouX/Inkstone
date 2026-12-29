@@ -1,5 +1,6 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
+import { makeRunnerAgent } from './lib/runner-test-fixture.mjs'
 import { execFileSync } from 'node:child_process'
 import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
@@ -105,6 +106,46 @@ try {
     assert.equal(results.filter(r => r.status === 409 && /上限|limit/i.test(r.error) && r.error.includes('2')).length, 2)
     assert.equal(opened.length, 2, '并发超限不能留下无人使用的工作树')
     assert.deepEqual(remembered, opened)
+    mod.configureRemoteHost(fakeHost)
+  }
+
+  {
+    const fixture = await build({
+      stdin: { contents: `
+        export { RunnerRegistry } from './src/main/runners'
+        export { createTools } from './src/main/inkstone-mcp/tools'
+        export { InkstoneError } from './src/main/inkstone-mcp/connection'
+      `, resolveDir: ROOT, loader: 'ts' },
+      bundle: true, write: false, platform: 'node', format: 'esm', target: 'node20', logLevel: 'silent', plugins: [stubPlugin]
+    })
+    const file = join(scratch, 'full-registry.mjs')
+    await writeFile(file, fixture.outputFiles[0].text)
+    const { RunnerRegistry, createTools, InkstoneError } = await import(pathToFileURL(file).href)
+    const registry = new RunnerRegistry({
+      limit: 5,
+      createAgent: (id, cwd) => makeRunnerAgent({ state: { sessionId: 'session-' + id, cwd, isAgentRunning: true } })
+    })
+    for (let i = 0; i < 5; i++) assert.ok((await registry.select({ cwd: repo })).ok)
+    const before = registry.statuses().map(r => r.sessionId)
+    assert.equal(before.length, 5)
+    let opened = 0
+    mod.configureRemoteHost({
+      ...fakeHost, runners: () => registry, rememberRunnerSession: async () => {},
+      openSessionWorktree: async () => { opened++; return { ok: true, cwd: join(scratch, 'unused') } }
+    })
+    const tools = createTools({ call: async (action, args) => {
+      if (action === 'info') return {}
+      assert.equal(action, 'session.new')
+      const result = await mod.executeRemoteCommand({ action: 'new', ...args })
+      if (!result.ok) throw new InkstoneError(result.error, result.code, result.status)
+      return result.data
+    } })
+    const response = await tools('inkstone_send', { text: '任务', project_id: 'p', worktree: true }, { agent: 'fixture' })
+    const denied = JSON.parse(response.content[0].text)
+    assert.equal(denied.code, 'session_limit')
+    assert.match(denied.error, /5/)
+    assert.equal(opened, 0, '五个会话全忙时不能先创建工作树')
+    assert.deepEqual(registry.statuses().map(r => r.sessionId), before)
     mod.configureRemoteHost(fakeHost)
   }
 
