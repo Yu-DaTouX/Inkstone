@@ -58,6 +58,7 @@ export interface ApprovalAnswer {
 export interface ApprovalDecision {
   decision: 'allow' | 'deny' | 'timeout'
   feedback?: string
+  approvalId?: string
 }
 
 export type ApprovalPhase = 'pending' | 'sending' | 'resolved'
@@ -84,6 +85,7 @@ export interface ApprovalRequest {
   phase?: ApprovalPhase
   sessionId?: string
   runId?: string
+  taskId?: string
   subagentId?: string
   toolCallId?: string
   kind: ApprovalKind
@@ -111,6 +113,7 @@ export interface SessionGrantInfo {
 export interface ApprovalReceipt {
   id: string
   toolCallId: string
+  taskId?: string
   subagentId?: string
   kind: ApprovalKind
   tool: string

@@ -56,13 +56,13 @@ export class ApprovalBroker {
     this.grants = new ApprovalSessionGrants({ persistFile: deps.grantsFile })
   }
 
-  async ask(input: ApprovalAskInput, signal?: AbortSignal): Promise<ApprovalAnswer | null> {
-    const outcome = await this.open(input, signal)
+  async ask(input: ApprovalAskInput, signal?: AbortSignal, onOpened?: (id: string) => void): Promise<ApprovalAnswer | null> {
+    const outcome = await this.open(input, signal, undefined, onOpened)
     return outcome === 'timeout' ? null : outcome
   }
 
-  askTimed(input: ApprovalAskInput, timeoutMs: number, signal?: AbortSignal): Promise<ApprovalOutcome> {
-    return this.open(input, signal, timeoutMs)
+  askTimed(input: ApprovalAskInput, timeoutMs: number, signal?: AbortSignal, onOpened?: (id: string) => void): Promise<ApprovalOutcome> {
+    return this.open(input, signal, timeoutMs, onOpened)
   }
 
   hold(id: string, identity?: ApprovalAnswerIdentity): boolean {
@@ -79,18 +79,19 @@ export class ApprovalBroker {
     return true
   }
 
-  private async open(input: ApprovalAskInput, signal?: AbortSignal, timeoutMs?: number): Promise<ApprovalOutcome> {
+  private async open(input: ApprovalAskInput, signal?: AbortSignal, timeoutMs?: number, onOpened?: (id: string) => void): Promise<ApprovalOutcome> {
     if (this.deps.unrestricted && !signal?.aborted && await this.deps.unrestricted()) return signal?.aborted ? null : { choice: 'once' }
-    return this.openCard(input, signal, timeoutMs)
+    return this.openCard(input, signal, timeoutMs, onOpened)
   }
 
-  private openCard(input: ApprovalAskInput, signal?: AbortSignal, timeoutMs?: number): Promise<ApprovalOutcome> {
+  private openCard(input: ApprovalAskInput, signal?: AbortSignal, timeoutMs?: number, onOpened?: (id: string) => void): Promise<ApprovalOutcome> {
     if (signal?.aborted || !this.deps.canAsk()) return Promise.resolve(null)
     const scope = scopeOf(input)
     if (this.ledger.isCurrent(scope, input.owner) && this.grants.allows(scope, input)) return Promise.resolve({ choice: 'once' })
     const createdAt = Date.now()
     const request = this.ledger.add({ ...input, id: randomUUID(), createdAt, ...(timeoutMs ? { expiresAt: createdAt + timeoutMs } : {}) }, scope)
     if (!request) return Promise.resolve(null)
+    onOpened?.(request.id)
     return new Promise((resolve) => {
       const timer = timeoutMs
         ? setTimeout(() => this.expire(request.id), timeoutMs)

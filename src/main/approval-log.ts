@@ -11,10 +11,11 @@ const PER_SESSION_LIMIT = 200
 const TEXT_LIMIT = 200
 const REASONS_LIMIT = 8
 const KINDS: readonly ApprovalKind[] = ['permission', 'delete', 'danger', 'outside', 'consent', 'move', 'message']
-const ENTRY_KEYS = new Set(['id', 'toolCallId', 'subagentId', 'kind', 'tool', 'title', 'reasons', 'choice', 'feedback', 'reviewer', 'askedAt', 'at'])
+const ENTRY_KEYS = new Set(['id', 'toolCallId', 'taskId', 'subagentId', 'kind', 'tool', 'title', 'reasons', 'choice', 'feedback', 'reviewer', 'askedAt', 'at'])
 
 export interface ModelReviewReceiptInput {
   toolCallId: string
+  taskId?: string
   subagentId?: string
   tool: string
   title: string
@@ -55,6 +56,7 @@ function sanitizeEntry(raw: unknown): ApprovalReceipt | null {
   const at = time(value.at)
   const kind = KINDS.find((item) => item === value.kind)
   if (!id || !toolCallId || at === null || !kind || !isApprovalChoice(value.choice)) return null
+  const taskId = text(value.taskId)
   const subagentId = text(value.subagentId)
   const reviewer = value.reviewer === 'model' ? 'model' : undefined
   const feedback = value.choice === 'deny' || reviewer ? normalizeApprovalFeedback(value.feedback) : undefined
@@ -64,6 +66,7 @@ function sanitizeEntry(raw: unknown): ApprovalReceipt | null {
     ...unknownFields(value, ENTRY_KEYS),
     id,
     toolCallId,
+    ...(taskId ? { taskId } : {}),
     ...(subagentId ? { subagentId } : {}),
     kind,
     tool: text(value.tool, 40),
@@ -82,6 +85,7 @@ export function approvalReceiptOf(request: ApprovalRequest, answer: ApprovalAnsw
   return sanitizeEntry({
     id: request.id,
     toolCallId: request.toolCallId,
+    taskId: request.taskId,
     subagentId: request.subagentId,
     kind: request.kind,
     tool: request.tool,
@@ -111,6 +115,7 @@ export class ApprovalLogStore extends SessionLogStore<ApprovalReceipt> {
     const entry = sanitizeEntry({
       id: randomUUID(),
       toolCallId: review.toolCallId,
+      taskId: review.taskId,
       subagentId: review.subagentId,
       kind: 'danger',
       tool: review.tool,

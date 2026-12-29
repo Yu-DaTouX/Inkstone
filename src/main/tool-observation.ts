@@ -5,12 +5,17 @@ import type { FileDiff } from '../shared/ipc'
 // handler gives us an independent execution boundary for a host-backed call.
 export interface ToolObservation {
   callId: string
+  tool?: string
   attempt: number
+  requestedAt?: number
+  endedAt?: number
   elapsedMs: number
   outcome: 'pending' | 'ok' | 'error' | 'cancelled' | 'denied'
+  executed?: boolean
   hostCalls?: number
   hostMs?: number
   resourceWaitMs?: number
+  approvalId?: string
   approvalMs?: number
   approval?: 'deny' | 'allow' | 'timeout' | 'cancelled'
   fileStatus?: FileDiff['status']
@@ -31,25 +36,34 @@ export class ToolObservations {
   private readonly calls = new Map<string, { start: number; observation: ToolObservation }>()
   attempt = 0
 
-  start(callId: string): void {
+  start(callId: string, tool?: string, requestedAt = Date.now()): void {
     if (!callId || this.calls.has(callId)) return
     this.calls.set(callId, {
       start: performance.now(),
-      observation: { callId, attempt: this.attempt, elapsedMs: 0, outcome: 'pending' }
+      observation: {
+        callId,
+        ...(tool ? { tool } : {}),
+        attempt: this.attempt,
+        requestedAt,
+        elapsedMs: 0,
+        outcome: 'pending'
+      }
     })
   }
 
-  approval(callId: string, decision: ToolObservation['approval'], waitMs: number): void {
+  approval(callId: string, decision: ToolObservation['approval'], waitMs: number, approvalId?: string): void {
     const call = this.calls.get(callId)?.observation
     if (!call || call.outcome !== 'pending') return
     call.approval = decision
     call.approvalMs = (call.approvalMs ?? 0) + Math.max(0, waitMs)
+    if (approvalId) call.approvalId = approvalId
   }
 
   async host<T>(callId: string | undefined, run: () => Promise<T>): Promise<T> {
     const call = callId ? this.calls.get(callId)?.observation : undefined
     if (!call || call.outcome !== 'pending') return run()
     call.hostCalls = (call.hostCalls ?? 0) + 1
+    call.executed = true
     const start = performance.now()
     try {
       return await current.run(call, run)
@@ -58,11 +72,15 @@ export class ToolObservations {
     }
   }
 
-  end(callId: string, outcome: ToolObservation['outcome'], fileStatus?: FileDiff['status']): void {
+  end(callId: string, outcome: ToolObservation['outcome'], fileStatus?: FileDiff['status'], endedAt = Date.now()): void {
     const match = this.calls.get(callId)
     if (!match || match.observation.outcome !== 'pending') return
     match.observation.outcome = outcome
     match.observation.elapsedMs = Math.round(performance.now() - match.start)
+    match.observation.endedAt = endedAt
+    if (match.observation.executed === undefined) {
+      match.observation.executed = outcome === 'ok' || outcome === 'error' || (match.observation.hostCalls ?? 0) > 0
+    }
     if (fileStatus) match.observation.fileStatus = fileStatus
   }
 

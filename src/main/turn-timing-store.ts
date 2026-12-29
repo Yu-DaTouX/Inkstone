@@ -1,5 +1,6 @@
 import { appendFile, mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import type { ApprovalReceipt } from '../shared/approval'
 import type { GenerationTiming, TurnTerminalReason, TurnTimingMeta, UIMessage } from '../shared/ipc'
 import type { ToolObservation } from './tool-observation'
 import type { WaitSpan } from '../shared/turns'
@@ -137,14 +138,17 @@ function parseObservations(raw: unknown[]): ToolObservation[] {
   const calls: ToolObservation[] = []
   for (const item of raw) {
     if (!item || typeof item !== 'object') continue
-    const { callId, attempt, elapsedMs, outcome, approval, fileStatus } = item as ToolObservation
+    const obs = item as ToolObservation
+    const { callId, attempt, elapsedMs, outcome, approval, fileStatus } = obs
     if (typeof callId !== 'string' || !callId || !Number.isSafeInteger(attempt) || attempt < 0 ||
         !Number.isFinite(elapsedMs) || elapsedMs < 0 || !['pending', 'ok', 'error', 'cancelled', 'denied'].includes(outcome)) continue
     const call: ToolObservation = { callId, attempt, elapsedMs, outcome }
-    const { hostCalls } = item as ToolObservation
-    if (typeof hostCalls === 'number' && Number.isSafeInteger(hostCalls) && hostCalls > 0) call.hostCalls = hostCalls
-    for (const key of ['hostMs', 'resourceWaitMs', 'approvalMs'] as const) {
-      const ms = (item as ToolObservation)[key]
+    if (typeof obs.tool === 'string' && obs.tool) call.tool = obs.tool.slice(0, 80)
+    if (typeof obs.approvalId === 'string' && obs.approvalId) call.approvalId = obs.approvalId.slice(0, 128)
+    if (typeof obs.executed === 'boolean') call.executed = obs.executed
+    if (typeof obs.hostCalls === 'number' && Number.isSafeInteger(obs.hostCalls) && obs.hostCalls > 0) call.hostCalls = obs.hostCalls
+    for (const key of ['requestedAt', 'endedAt', 'hostMs', 'resourceWaitMs', 'approvalMs'] as const) {
+      const ms = obs[key]
       if (typeof ms === 'number' && Number.isFinite(ms) && ms >= 0) call[key] = ms
     }
     if (approval && ['deny', 'allow', 'timeout', 'cancelled'].includes(approval)) call.approval = approval
@@ -152,6 +156,97 @@ function parseObservations(raw: unknown[]): ToolObservation[] {
     calls.push(call)
   }
   return calls
+}
+
+export interface ToolCallCorrelation {
+  callId: string
+  logicalTurnId: string
+  anchorId?: string
+  anchorEntryId?: string
+  taskId?: string
+  segmentRunId?: string
+  request: {
+    tool?: string
+    attempt: number
+    requestedAt?: number
+  }
+  approval?: {
+    decision?: ToolObservation['approval']
+    waitMs?: number
+    approvalId?: string
+    receipt?: ApprovalReceipt
+  }
+  execution: {
+    executed: boolean
+    hostCalls?: number
+    hostMs?: number
+    resourceWaitMs?: number
+  }
+  result: {
+    outcome: ToolObservation['outcome']
+    elapsedMs: number
+    endedAt?: number
+    fileStatus?: ToolObservation['fileStatus']
+  }
+}
+
+/** 将任一工具调用的申请、审批、执行与结果串回所属的用户请求（anchor / taskId）。 */
+export function correlateToolCall(
+  records: readonly TurnTimingRecord[],
+  receipts: readonly ApprovalReceipt[],
+  callId: string
+): ToolCallCorrelation | null {
+  if (!callId) return null
+  for (let i = records.length - 1; i >= 0; i -= 1) {
+    const record = records[i]
+    const segments = record.segments?.length
+      ? record.segments
+      : [{ taskId: record.taskId, runId: record.runId, observations: record.observations }]
+    for (const segment of segments) {
+      const obs = segment.observations?.find((entry) => entry.callId === callId)
+      if (!obs) continue
+      const taskId = segment.taskId ?? record.taskId
+      const receipt = (obs.approvalId ? receipts.find((r) => r.id === obs.approvalId) : undefined)
+        ?? receipts.find((r) => r.toolCallId === callId && (!taskId || !r.taskId || r.taskId === taskId))
+      const hasApproval = obs.approval !== undefined || obs.approvalId !== undefined || obs.approvalMs !== undefined || receipt !== undefined
+      return {
+        callId,
+        logicalTurnId: record.logicalTurnId,
+        ...(record.anchorId ? { anchorId: record.anchorId } : {}),
+        ...(record.anchorEntryId ? { anchorEntryId: record.anchorEntryId } : {}),
+        ...(taskId ? { taskId } : {}),
+        ...(segment.runId ? { segmentRunId: segment.runId } : {}),
+        request: {
+          ...(obs.tool ? { tool: obs.tool } : {}),
+          attempt: obs.attempt,
+          ...(obs.requestedAt !== undefined ? { requestedAt: obs.requestedAt } : {})
+        },
+        ...(hasApproval
+          ? {
+              approval: {
+                ...(obs.approval ? { decision: obs.approval } : {}),
+                ...(obs.approvalMs !== undefined ? { waitMs: obs.approvalMs } : {}),
+                ...(obs.approvalId ?? receipt?.id ? { approvalId: obs.approvalId ?? receipt?.id } : {}),
+                ...(receipt ? { receipt } : {})
+              }
+            }
+          : {}),
+        execution: {
+          executed: obs.executed ?? (obs.outcome === 'ok' || obs.outcome === 'error' || (obs.hostCalls ?? 0) > 0),
+          ...(obs.hostCalls !== undefined ? { hostCalls: obs.hostCalls } : {}),
+          ...(obs.hostMs !== undefined ? { hostMs: obs.hostMs } : {}),
+          ...(obs.resourceWaitMs !== undefined ? { resourceWaitMs: obs.resourceWaitMs } : {})
+        },
+        result: {
+          outcome: obs.outcome,
+          elapsedMs: obs.elapsedMs,
+          ...(obs.endedAt !== undefined ? { endedAt: obs.endedAt } : {}),
+          ...(obs.fileStatus ? { fileStatus: obs.fileStatus } : {})
+        }
+      }
+    }
+  }
+  return null
 }
 
 function parseWaitSpans(raw: unknown[]): WaitSpan[] {

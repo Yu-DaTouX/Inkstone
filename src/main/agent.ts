@@ -317,6 +317,7 @@ export interface DangerConfirmPrompt {
   outsideDirs?: string[]
   outsideTruncated?: boolean
   owner?: ApprovalOwner
+  taskId?: string
   toolCallId?: string
   signal?: AbortSignal
   timeoutMs?: number
@@ -329,6 +330,7 @@ export interface ToolConsentPrompt {
   verdict: ConsentVerdict
   cwd: string
   owner?: ApprovalOwner
+  taskId?: string
   sessionGrant?: false
 }
 export type CapabilityAuthorizationPrompt = {
@@ -547,24 +549,28 @@ export class AgentController extends EventEmitter {
       permissionMode: async () => this.getPermissionMode?.(),
       confirmToolConsent: async (request: ToolConsentPrompt) => {
         if (!this.confirmToolConsent) return null
+        const taskId = request.taskId ?? this.state?.taskId
         await this.releaseBeforeAsking()
-        return this.confirmToolConsent(request)
+        return this.confirmToolConsent(taskId ? { ...request, taskId } : request)
       },
       confirmDanger: async (request: DangerConfirmPrompt) => {
         if (!this.confirmDanger) return null
         const tools = this.turn.tools
-        const taskId = this.state?.taskId
+        const taskId = request.taskId ?? this.state?.taskId
         await this.releaseBeforeAsking()
         if (taskId && taskId !== this.state?.taskId) return null
         const start = performance.now()
-        const decision = await this.confirmDanger(request)
-        if (request.toolCallId) tools.approval(request.toolCallId, decision?.decision ?? 'cancelled', Math.round(performance.now() - start))
+        const decision = await this.confirmDanger(taskId ? { ...request, taskId } : request)
+        if (request.toolCallId) tools.approval(request.toolCallId, decision?.decision ?? 'cancelled', Math.round(performance.now() - start), decision?.approvalId)
         return decision
       },
       approvalOwner: () => this.approvalOwner(),
       computerUseRequested: () => !!this.computerRequest && this.computerRequest === this.state?.sessionId,
       computerAppNames: () => this.computerAppNames(),
-      recordDangerReview: (review: ModelReviewReceiptInput) => this.recordDangerReview?.(this.state?.sessionId, review),
+      recordDangerReview: (review: ModelReviewReceiptInput) => {
+        const taskId = review.taskId ?? this.state?.taskId
+        return this.recordDangerReview?.(this.state?.sessionId, taskId ? { ...review, taskId } : review)
+      },
       trashItem: () => this.capabilityOpts?.trashItem,
       session: () => ({ sessionId: this.state?.sessionId, sessionFile: this.state?.sessionFile }),
       sessionMover: () => this.requestSessionMove,
@@ -2482,7 +2488,7 @@ export class AgentController extends EventEmitter {
         if (!started) break
         if (started.created) this.push({ ch: 'msg-add', payload: started.created })
         const call = started.call
-        this.turn.tools.start(call.id)
+        this.turn.tools.start(call.id, call.name)
         if (isWriteTool(call.name)) {
           const path = writePathOf(call.args)
           if (path) snapshotBefore(`${this.turn.taskId}:${call.id}`, path, isAbsolute(path) ? path : resolve(this.cwd, path))
@@ -2747,6 +2753,7 @@ export class AgentController extends EventEmitter {
       }
 
       case 'entry_appended': {
+        if (typeof evt.sessionId === 'string' && evt.sessionId && this.state?.sessionId && evt.sessionId !== this.state.sessionId) break
         const entry = evt.entry as { type?: unknown; id?: unknown; customType?: unknown } | undefined
         if (entry?.type === 'usage') void this.refreshStats()
         if (entry?.type === 'custom' && entry.customType === 'inkstone.branch-selection' && typeof entry.id === 'string') {
