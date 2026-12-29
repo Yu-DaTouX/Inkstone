@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { getSettings } from '../settings'
 import { completePath } from '../credentials'
-import { listDir, searchFiles } from '../files'
+import { listDir } from '../files'
 import { searchFileContents } from '../file-content-search'
 import { readEditableFile, writeEditableFile } from '../file-editor'
 import { grantFiles, readGrantedText, readPreview, readPreviewBytes, statPreview } from '../file-refs'
@@ -24,8 +24,7 @@ import { savePastedText } from '../pasted-text'
 import { saveSessionQuote } from '../session-quote'
 import type {
   FileContentSearchRequest,
-  FileRequestContext,
-  FileSearchRequest
+  FileRequestContext
 } from '../../shared/ipc'
 
 export type FileContextResult =
@@ -178,23 +177,6 @@ export function registerFilesIpc(ipc: IpcRegistrar, deps: FilesIpcDeps): void {
       }
     }
     return listDir(resolved.context.cwd, typeof rel === 'string' ? rel : '', showHidden === true, resolved.context)
-  })
-
-  rawHandle('yan:searchFiles', async (event, rawRequest: unknown) => {
-    const s = await getSettings()
-    const request = isObject(rawRequest) ? rawRequest : undefined
-    const requestedCwd = request && typeof request.cwd === 'string' ? request.cwd : s.cwd
-    const resolved = await resolveFileContext(s, requestedCwd, request)
-    const finalRequest: FileSearchRequest = { ...resolved.context, ...searchRequestFields(request) }
-    if (!resolved.ok || !isSearchRequest(request)) {
-      return { request: finalRequest, entries: [], status: 'invalid' as const, truncated: false, scannedDirs: 0, skippedDirs: 0 }
-    }
-    const controller = searchAbortController(event.sender, 'names')
-    try {
-      return await searchFiles(finalRequest, controller.signal)
-    } finally {
-      releaseSearchController(event.sender, 'names', controller)
-    }
   })
 
   rawHandle('yan:files:searchNames', async (event, rawRequest: unknown) => {

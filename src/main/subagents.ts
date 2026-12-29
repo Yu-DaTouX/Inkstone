@@ -1091,7 +1091,7 @@ export class SubagentController {
     if (!fromWorkflow && this.manualRunningCount >= MAX_CONCURRENT) {
       return { ok: false, error: pick(`同时最多运行 ${MAX_CONCURRENT} 个子 Agent（当前 ${this.manualRunningCount} 个），先等一个结束或停掉它`, `At most ${MAX_CONCURRENT} subagents can run at once (${this.manualRunningCount} running); wait for one to finish or stop it`) }
     }
-    const ctx: SubagentOptions = context ? { ...this.opts, ...context } : this.opts
+    const ctx: SubagentOptions = context ? { ...this.opts, ...context } : { ...this.opts }
     if (fork && ctx.fastMode !== undefined) return { ok: false, error: forkFastModeError() }
     if (ctx.fastMode && model?.includes('/') && !supportsFastMode(model)) return { ok: false, error: fastModeError(model) }
     const mcp = !!(fork || ctx.mcp)
@@ -1650,6 +1650,7 @@ export class SubagentController {
     if (memoryError) return { ok: false, error: memoryError, code: SUBAGENT_MEMORY_ERROR_CODE }
     const ticket = { cancelled: false }
     const generation = this.launchGeneration
+    const callerOpts: SubagentOptions = { ...this.opts }
     this.resuming.set(id, ticket)
     const release = this.reservePreparing(mcp, fromWorkflow)
     let settleLaunch: () => void = () => {}
@@ -1724,13 +1725,13 @@ export class SubagentController {
       const storedLaunch = previous?.launch ?? record?.resume?.launch
       const resolvedLaunch = resolveResumeLaunch(
         storedLaunch ? { launch: storedLaunch, digest: record?.resume?.launchDigest ?? launchDigest(storedLaunch) } : undefined,
-        { appendSystemPrompt: this.opts.appendSystemPrompt, extensions: this.opts.extensions, readOnlyExtension: this.opts.readOnlyExtension },
+        { appendSystemPrompt: callerOpts.appendSystemPrompt, extensions: callerOpts.extensions, readOnlyExtension: callerOpts.readOnlyExtension },
         existsSync
       )
       const stale = this.staleOwners.has(id)
-      const parentSessionFile = previous?.parentSessionFile ?? record?.resume?.parentSessionFile ?? (snapshot.parentSessionId && snapshot.parentSessionId === this.opts.parentSessionId ? this.opts.parentSessionFile : undefined)
+      const parentSessionFile = previous?.parentSessionFile ?? record?.resume?.parentSessionFile ?? (snapshot.parentSessionId && snapshot.parentSessionId === callerOpts.parentSessionId ? callerOpts.parentSessionFile : undefined)
       const restoredUserMessages = previous?.userMessages ?? (Array.isArray(record?.resume?.userMessages) ? record.resume.userMessages.filter((item): item is string => typeof item === 'string' && !!item.trim()) : [])
-      const ctx: SubagentOptions = { ...this.opts, ...resolvedLaunch.launch, parentSessionId: snapshot.parentSessionId, parentSessionFile, parentRunId: stale ? undefined : snapshot.parentRunId, parentGeneration: stale ? undefined : snapshot.parentGeneration, parentMessageId: snapshot.parentMessageId, projectId: snapshot.projectId, thinkingLevel: nextThinking, fastMode: overrides.fastMode ?? previous?.fastMode ?? savedFastMode(record) ?? snapshot.fastMode, mcp: !!(overrides.mcp || snapshot.mcp) }
+      const ctx: SubagentOptions = { ...callerOpts, ...resolvedLaunch.launch, parentSessionId: snapshot.parentSessionId, parentSessionFile, parentRunId: stale ? undefined : snapshot.parentRunId, parentGeneration: stale ? undefined : snapshot.parentGeneration, parentMessageId: snapshot.parentMessageId, projectId: snapshot.projectId, thinkingLevel: nextThinking, fastMode: overrides.fastMode ?? previous?.fastMode ?? savedFastMode(record) ?? snapshot.fastMode, mcp: !!(overrides.mcp || snapshot.mcp) }
       let brief: SubagentBrief
       let protocolEnv: Record<string, string>
       let rpc: SubagentRpc
@@ -1778,7 +1779,7 @@ export class SubagentController {
       run.pendingMessages = [text]
       run.launch = resolvedLaunch.launch
       clearTimeout(run.timer)
-      const resumedIn = from === 'parent' && this.opts.parentMessageId && this.opts.parentSessionId === run.parentSessionId ? this.opts.parentMessageId : undefined
+      const resumedIn = from === 'parent' && callerOpts.parentMessageId && callerOpts.parentSessionId === run.parentSessionId ? callerOpts.parentMessageId : undefined
       const earlier = [...(run.parentMessageIds ?? []), ...(run.parentMessageId ? [run.parentMessageId] : [])]
       // 新工作树里还没发过消息，启动阶段失败就删掉它并退回原记录，原记录可再次续接
       const resumeRollback: Run['resumeRollback'] = switched || rebased
@@ -1787,7 +1788,7 @@ export class SubagentController {
       const priorActiveMs = subagentActiveMs(snapshot, now)
       Object.assign(run, {
         resumeRollback,
-        ...(resumedIn ? { parentTaskId: this.opts.parentTaskId } : {}),
+        ...(resumedIn ? { parentTaskId: callerOpts.parentTaskId } : {}),
         ...(resumedIn && resumedIn !== run.parentMessageId ? { parentMessageId: resumedIn, parentMessageIds: [...new Set(earlier)].slice(-20), anchoredAt: now } : {}),
         ...(switched || rebased ? { isolation: workspace.isolation, cwd: workspace.cwd, workspace } : {}),
         ...(rebased ? { review: 'pending', savedOutputsPath: undefined, outputsOverflow: undefined, pendingOutputs: undefined } : {}),

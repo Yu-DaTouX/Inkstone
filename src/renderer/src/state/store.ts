@@ -4,7 +4,6 @@ import type {
   Attachment,
   AuthProviderInfo,
   BrowserState,
-  ChromeSyncReport,
   ExtensionUiRequest,
   QuestionLogEntry,
   ApprovalReceipt,
@@ -312,8 +311,6 @@ export interface Store {
   stopSubagent: (id: string) => Promise<void>
   openExternalChrome: (url?: string) => Promise<void>
   closeExternalChrome: () => Promise<void>
-  syncLocalProfile: () => Promise<ChromeSyncReport>
-  syncPageStorage: () => Promise<ChromeSyncReport>
   patchSettings: (p: Partial<AppSettings>) => Promise<void>
   removeGuardAllowRoot: (path: string) => Promise<void>
   answerApproval: (id: string, choice: ApprovalChoice, identity?: ApprovalAnswerIdentity, feedback?: string) => Promise<boolean>
@@ -703,8 +700,6 @@ export const useStore = create<Store>((rawSet, get) => {
       }
       return receivedFull(session) ? [] : api.getMessages()
     }))
-    const statsTask = timedBoot('getStats', api.getStats().catch(() => null))
-    const todosTask = timedBoot('todos', api.refreshTodos().catch(() => [] as SessionTodo[]))
 
     let loadedSettings: Awaited<ReturnType<typeof api.getSettings>>
     let titles: Record<string, string>
@@ -747,20 +742,27 @@ export const useStore = create<Store>((rawSet, get) => {
     performance.mark('yan:bootstrap-fetched')
     const current = stillViewing() && bootPushes === pushed
     if (!current || receivedFull(session)) messages = []
-    const fetchedIds = new Set(messages.map((item) => item.id))
+    const liveMessages = get().messages
+    let mergedMessages: UIMessage[]
+    if (pushed.messages) {
+      const seen = new Set(messages.map((item) => item.id))
+      mergedMessages = [...messages, ...liveMessages.filter((item) => !seen.has(item.id))]
+    } else {
+      mergedMessages = messages.length ? messages : liveMessages
+    }
 
     set({
       bootstrapError: null,
       session: !current || pushed.state ? get().session : session ?? get().session,
-      messages: pushed.messages ? [...messages, ...get().messages.filter((item) => !fetchedIds.has(item.id))] : messages.length ? messages : get().messages
+      messages: mergedMessages
     })
     settleBoot()
-    void statsTask.then((stats) => {
+    void timedBoot('getStats', api.getStats().catch(() => null)).then((stats) => {
       if (stats && !get().stats) set({ stats })
-    }).catch(() => undefined)
-    void todosTask.then((todos) => {
+    })
+    void timedBoot('todos', api.refreshTodos().catch(() => [] as SessionTodo[])).then((todos) => {
       if (todos.length && !get().todos.length) set({ todos })
-    }).catch(() => undefined)
+    })
 
     performance.mark('yan:bootstrap-set')
     void get().reloadModels()
@@ -773,9 +775,11 @@ export const useStore = create<Store>((rawSet, get) => {
       }
       for (const item of get().approvals) if (!approvalChanges.has(item.id)) byId.set(item.id, item)
       set({ approvals: [...byId.values()] })
+    }).catch(() => undefined).finally(() => {
+      if (bootstrapApprovals !== approvalBootstrapSeq) return
       approvalChanges.clear()
       approvalsBootstrapped = true
-    }).catch(() => undefined)
+    })
     stopUpdateWatch ??= watchAppUpdates((phase, version) => {
       set({
         notices: [
@@ -900,41 +904,67 @@ export const useStore = create<Store>((rawSet, get) => {
         return
       }
     }
-    if (route.patch) set(route.patch)
+    let pendingRoutePatch = route.patch
+    const flushRoutePatch = (): void => {
+      if (!pendingRoutePatch) return
+      const patch = pendingRoutePatch
+      pendingRoutePatch = null
+      set(patch)
+    }
+    const setMerged = (patch: Partial<Store>): void => {
+      const base = pendingRoutePatch
+      pendingRoutePatch = null
+      set(base ? { ...base, ...patch } : patch)
+    }
+    if (m.ch === 'quota-wait') {
+      flushRoutePatch()
+      if (m.payload?.cancel === true) get().cancelQuotaResume(m.runtime?.sessionId)
+      else if (route.project && m.payload?.ifWindowFull === true) void stopRetryWhenQuotaWindowFull()
+      return
+    }
     if (!route.project) {
-      if (m.ch === 'session-title') set(titlePatch(get(), m.payload))
+      const runtimes = route.patch?.sessionRuntimes ?? s.sessionRuntimes
+      if (m.ch === 'session-title') setMerged(titlePatch(s, m.payload))
+      else flushRoutePatch()
       if (m.ch === 'ui-resolved' && m.payload.by === 'timeout' && m.runtime) {
         const expired = s.sessionRuntimes[sessionRuntimeKey(m.runtime)]?.uiRequests.find((r) => r.id === m.payload.id)
         if (expired) useLateQuestions.getState().note(expired, m.runtime.sessionId)
       }
       if (m.ch === 'ui-request' && route.patch && !m.replay) alertAttention(s.settings, 'question', m.payload.message ?? m.payload.title, undefined, null, m.runtime?.sessionId || undefined, m.payload.id)
-      if (m.ch === 'turn-settled' && route.patch?.sessionRuntimes && m.payload.sessionId) {
+      if (m.ch === 'turn-settled' && m.payload.sessionId) {
         const event = attentionForOutcome(m.payload.outcome)
         const sid = m.payload.sessionId
-        const runtime = route.patch.sessionRuntimes[sid]
-        if (event && !runtime?.session?.isAgentRunning) {
-          const label = s.manualTitles[sid] || s.titles[sid] || runtime?.session?.sessionName || ''
-          alertTurnSettled(s.settings, event, sid, label, runtime?.messages ?? [], runtime?.session?.model ?? null)
+        const runtime = runtimes[sid]
+        if (event && runtime && !runtime.session?.isAgentRunning) {
+          const label = s.manualTitles[sid] || s.titles[sid] || runtime.session?.sessionName || ''
+          alertTurnSettled(s.settings, event, sid, label, runtime.messages ?? [], runtime.session?.model ?? null)
         }
       }
       return
     }
 
-    if (m.ch === 'quota-wait') {
-      if ((m.payload as { cancel?: boolean } | undefined)?.cancel === true) get().cancelQuotaResume(m.runtime?.sessionId)
-      else if ((m.payload as { ifWindowFull?: boolean } | undefined)?.ifWindowFull === true) void stopRetryWhenQuotaWindowFull()
+    const consumerSet: typeof set = (partial) => {
+      if (pendingRoutePatch && typeof partial === 'object' && partial !== null) {
+        const base = pendingRoutePatch
+        pendingRoutePatch = null
+        set({ ...base, ...partial })
+        return
+      }
+      flushRoutePatch()
+      set(partial)
+    }
+    const ctx = { get, set: consumerSet, alertAttention, pushNotice, applyBrowserVisibility: () => applyBrowserVisibility(get), revealBrowser: () => revealBrowserPane(get, false), revealTerminal: (owner: string, terminalId: string) => revealTerminalPane(get, owner, terminalId), resyncSubagents, t: uiText }
+    if (consumeShellPush(m, s, ctx) || consumeQuestionPush(m, s, ctx) || consumeSubagentPush(m, s, ctx) || consumeTaskStatePush(m, s, ctx)) {
+      flushRoutePatch()
       return
     }
-
-    const ctx = { get, set, alertAttention, pushNotice, applyBrowserVisibility: () => applyBrowserVisibility(get), revealBrowser: () => revealBrowserPane(get, false), revealTerminal: (owner: string, terminalId: string) => revealTerminalPane(get, owner, terminalId), resyncSubagents, t: uiText }
-    if (consumeShellPush(m, s, ctx) || consumeQuestionPush(m, s, ctx) || consumeSubagentPush(m, s, ctx) || consumeTaskStatePush(m, s, ctx)) return
 
     switch (m.ch) {
       case 'sync': {
         const incoming = m.runtime?.sessionId
         if (!pushBelongsToView(s, incoming)) break
         deltaRead = undefined
-        set({
+        setMerged({
           messages: reuseIfSame(s.messages, m.resync ? adoptResyncSnapshot(m.payload, s.messages) : mergeSyncHistory(m.payload, s.messages, syncProtectedTail(s, m.runtime))) as typeof s.messages,
           peekedPath: null,
           peekedSessionId: null,
@@ -1041,10 +1071,10 @@ export const useStore = create<Store>((rawSet, get) => {
         break
       }
       case 'session-title':
-        set(titlePatch(s, m.payload))
+        setMerged(titlePatch(s, m.payload))
         break
       case 'artifact':
-        set({ messages: patchArtifact(s.messages, m.payload.messageId, m.payload.artifact) })
+        setMerged({ messages: patchArtifact(s.messages, m.payload.messageId, m.payload.artifact) })
         break
       case 'tool': {
         const { msgId, call, outputDelta } = m.payload
@@ -1066,7 +1096,7 @@ export const useStore = create<Store>((rawSet, get) => {
         } else {
           calls.push(outputDelta ? { ...call, output: outputDelta } : call)
         }
-        set({ messages: patchMessage(s.messages, msgId, { toolCalls: calls }) })
+        setMerged({ messages: patchMessage(s.messages, msgId, { toolCalls: calls }) })
         break
       }
       case 'turn-settled': {
@@ -1095,31 +1125,37 @@ export const useStore = create<Store>((rawSet, get) => {
         const runTail = !nowRunning ? null
           : !wasRunning && s.session?.sessionId === m.payload.sessionId && tailId ? { sessionId: m.payload.sessionId, id: tailId }
             : s.runTail?.sessionId === m.payload.sessionId ? s.runTail : null
-        const cacheNow = get().sessionRuntimes
+        const cacheNow = pendingRoutePatch?.sessionRuntimes ?? s.sessionRuntimes
         const migratedDrafts = migratePathDraft(cacheNow, m.payload.sessionFile, m.payload.sessionId)
-        set({ session: s.session ? keepRef(s.session, m.payload) : m.payload, runTail, ...(migratedDrafts !== cacheNow ? { sessionRuntimes: migratedDrafts } : {}) })
+        const statePatch: Partial<Store> = {
+          session: s.session ? keepRef(s.session, m.payload) : m.payload,
+          runTail,
+          ...(migratedDrafts !== cacheNow ? { sessionRuntimes: migratedDrafts } : {})
+        }
         if (endedRun?.status === 'failed') {
-          set({ notices: pushNotice(get().notices, 'error', uiText('state.compact.failed', { error: compactionErrorText(uiText, endedRun.error) })) })
+          statePatch.notices = pushNotice(s.notices, 'error', uiText('state.compact.failed', { error: compactionErrorText(uiText, endedRun.error) }))
         }
         if (Array.isArray(m.payload.availableThinkingLevels)) {
-          const levels = keepRef(get().thinkingLevels, m.payload.availableThinkingLevels)
-          if (levels !== get().thinkingLevels) set({ thinkingLevels: levels })
+          const levels = keepRef(s.thinkingLevels, m.payload.availableThinkingLevels)
+          if (levels !== s.thinkingLevels) statePatch.thinkingLevels = levels
         }
+        setMerged(statePatch)
         break
       }
       case 'msg-add': {
         const patch: Partial<Store> = { messages: [...s.messages, m.payload], runTail: null }
         if (s.startupPhase) patch.startupPhase = false
-        set(patch)
+        setMerged(patch)
         break
       }
       case 'stats':
-        set({ stats: m.payload })
+        setMerged({ stats: m.payload })
         break
       case 'queue':
-        set({ queue: m.payload })
+        setMerged({ queue: m.payload })
         break
     }
+    flushRoutePatch()
   },
 
   redetectPi: async () => {
@@ -1169,12 +1205,16 @@ export const useStore = create<Store>((rawSet, get) => {
     connWatchActive = true
     let tries = 0
     const tick = async (): Promise<void> => {
-      const cur = get().conn
+      if (get().conn === 'ready') {
+        connWatchActive = false
+        return
+      }
+      const before = get().conn
       try {
         const st = await window.yan.agentStatus()
         if (st && (st.state !== get().conn || (st.state === 'error' && st.detail !== get().connDetail))) {
           set({ conn: st.state, connDetail: st.detail })
-          if (st.state === 'ready' && cur !== 'ready') {
+          if (st.state === 'ready' && before !== 'ready') {
             void get().reloadModels()
             void get().reloadCommands()
             void get().refreshSessions()
@@ -1182,8 +1222,12 @@ export const useStore = create<Store>((rawSet, get) => {
         }
       } catch {
       }
-      if (cur === 'ready') tries = 0
-      const delay = cur === 'ready' ? 5000 : tries++ < 20 ? 500 : 3000
+      const after = get().conn
+      if (after === 'ready') {
+        connWatchActive = false
+        return
+      }
+      const delay = tries++ < 20 ? 500 : 3000
       setTimeout(() => void tick(), delay)
     }
     void tick()

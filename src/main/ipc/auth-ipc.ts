@@ -49,7 +49,6 @@ export function registerAuthIpc(ipc: IpcRegistrar, deps: AuthIpcDeps): void {
     }
     return r
   }
-  handle('yan:setApiKey', saveKey)
   handle('yan:clearAuth', async (provider: string) => {
     if (isRestoredReadonly()) return { ok: false, error: restoredReadonlyMessage() }
     const r = provider === 'openai-codex' ? await clearCodexAccounts()

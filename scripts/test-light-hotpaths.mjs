@@ -67,7 +67,7 @@ try {
   const ports = { runners, deps: { runners: () => runners }, reserveWorkspaceMutation: () => () => {}, warnSharedCwdOnce: () => {}, userMessageSent: () => {},
     getSettings: async () => ({ checkpointsEnabled: true }), captureCheckpoint: async () => { captured++ }, ac: () => agent,
     startAgent: async () => { throw Error('unexpected restart') } }
-  const send = await compileHandler('send', "  handle('yan:steer'", ports)
+  const send = await compileHandler('send', '  const queueAgent =', ports)
   check((await send('normal message')).ok && sent[0] === 'normal message', '普通发送无需旧目标/模式存储即可到达当前实例')
   check(captured === 1, '普通发送保留检查点')
   await send('steer message', undefined, 'steer')

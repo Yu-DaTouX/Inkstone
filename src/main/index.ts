@@ -17,7 +17,7 @@ import { createQuotaCache, readTextHead, remoteJobsFor, remoteQuotaOf, remoteSto
 import { stopTerminalJob } from './terminal-job-stop'
 import { disposeGitReadHost } from './git-read-host'
 import { disposeContentSearch } from './file-content-search'
-import { join, dirname, isAbsolute, resolve } from 'node:path'
+import { join, dirname, resolve } from 'node:path'
 import { release as osRelease } from 'node:os'
 import { identifyAppRequests } from './net-identity'
 import { appendFileSync, existsSync, writeFileSync } from 'node:fs'
@@ -48,7 +48,9 @@ import { AUTO_COMPACT_WINDOW_RATIO, DEFAULT_AUTO_COMPACT_TOKENS } from '../share
 import { registerWorkspaceDataIpc } from './ipc/workspace-data-ipc'
 import { getSessionLayout, moveSessionLayout, rememberSession } from './session-layout'
 import { disposeKeepAwake, updateKeepAwake, watchPowerSource } from './keep-awake'
-import { rewriteSessionCwd, movedSessionContinuationPrompt, beginSessionMove, restoreSessionHeaderCwd, type SessionMoveAnswer, type SessionMovePrompt, type SessionMoveLease } from './session-move'
+import { SessionMoveCoordinator, normalizeCwdForIdentity } from './session-move-coordinator'
+import { WindowMaterialController, initialWindowBackground } from './window-material'
+import type { SessionMoveAnswer, SessionMovePrompt } from './session-move'
 import { resolveSessionOpenTarget } from './session-open-target'
 import { historyFiles, readChainMessages } from './session-history'
 import { normalizeChainKey } from '../shared/session-chain'
@@ -71,7 +73,7 @@ import { smokeStagedPiPackage } from './capabilities/pi-package-smoke'
 import { allowTrust, trustStatus } from './project-trust'
 import { askPackageConsent } from './capabilities/package-consent'
 import { resolvePi } from './protocol'
-import { applyZoom, clampScale, peekUiScale, stepScale, zoomState } from './zoom'
+import { applyZoom, clampScale, displayScaleFactor, peekUiScale, stepScale, zoomState } from './zoom'
 import { BrowserController, DOWNLOAD_CONFIRM_BYTES, type LargeDownload } from './browser'
 import { userBrowser } from './user-browser/service'
 import { shouldRegisterBridge } from './user-browser/native-host'
@@ -169,7 +171,7 @@ import { createSubagentQuotaWatch } from './subagent-quota-watch'
 import { activeAccountKey, switchToSpareAccount, type SpareAccountOptions } from './account-autoswitch'
 import { botIconDirs, botIconFile, notificationBotMood, type NotificationBotKind } from './bot-icon'
 import type { ModelRef } from '../shared/model-brand'
-import { APPROVAL_DETAIL_MAX, DANGER_CONFIRM_TIMEOUT_MS, withDenyFeedback, type ApprovalDecision, type ApprovalRequest } from '../shared/approval'
+import { APPROVAL_DETAIL_MAX, DANGER_CONFIRM_TIMEOUT_MS, type ApprovalDecision, type ApprovalRequest } from '../shared/approval'
 import { configureRemoteHost, remoteSnapshot, remoteHistory, remoteModels, remoteSubagents, remoteInsight, remoteSessionDiff, remoteUnreadSessions, remoteStopSubagent, remoteReviewSubagent, remoteSendSubagent, remoteQueueEdit, remoteSessionKeys, remoteSetSessionFlag, remoteDeleteSession, remoteCompact, remoteBranches, remoteSwitchBranch, remoteSearch, executeRemoteCommand, remoteQuestions, remoteAnswer, remoteHumanApproval, remoteProtectedAnswer, remoteArtifact, remoteMessageImage, remoteSessions, remoteSessionList, remoteApprovals, resolveChainSession, withRemoteSession, filterChainRepresentatives, projectDisplayName } from './remote-host'
 import { registerVoiceIpc, voiceTranscriber } from './ipc/voice-ipc'
 import { registerAndroidIpc } from './ipc/android-ipc'
@@ -807,6 +809,8 @@ const APPROVAL_REMIND_MS = 120_000
 
 const unrestrictedMode = async (): Promise<boolean> => (await getSettings()).permissionMode === 'open'
 
+const approvalRemindTimers = new Map<string, ReturnType<typeof setTimeout>>()
+
 const approvals = new ApprovalBroker({
   canAsk: () => !!win && !win.isDestroyed(),
   unrestricted: unrestrictedMode,
@@ -832,12 +836,22 @@ const approvals = new ApprovalBroker({
       }).catch(() => undefined)
     }
     notifyApproval()
-    setTimeout(() => {
+    const prior = approvalRemindTimers.get(request.id)
+    if (prior) clearTimeout(prior)
+    const remind = setTimeout(() => {
+      approvalRemindTimers.delete(request.id)
       if (approvals.list().some((item) => item.id === request.id)) notifyApproval()
     }, APPROVAL_REMIND_MS)
+    remind.unref?.()
+    approvalRemindTimers.set(request.id, remind)
     refreshTaskbar()
   },
   close: (id, sessionId) => {
+    const remind = approvalRemindTimers.get(id)
+    if (remind) {
+      clearTimeout(remind)
+      approvalRemindTimers.delete(id)
+    }
     runsHost?.resolveApproval(id)
     push({ ch: 'approval-close', payload: { id, ...(sessionId ? { sessionId } : {}) } })
     refreshTaskbar()
@@ -848,7 +862,6 @@ const approvals = new ApprovalBroker({
     push({ ch: 'approval-review', payload: request })
   },
   reviewDone: (id) => push({ ch: 'approval-review-done', payload: { id } }),
-  publish: (snapshot) => push({ ch: 'approval-snapshot', payload: snapshot }),
   record: (request, answer) => {
     const update = approvalLog.record(request, answer)
     if (update) push({ ch: 'approval-log', payload: update })
@@ -874,20 +887,6 @@ async function askLargeDownloadApproval(download: LargeDownload): Promise<boolea
     title: `网页要下载一个 ${megabytes} MB 的文件，继续吗？`,
     detail: `文件：${download.filename}\n来源：${download.source}\n保存到：下载文件夹`,
     reasons: [`单个下载超过 ${DOWNLOAD_CONFIRM_BYTES / 1024 / 1024} MB`],
-    cwd: settings.cwd,
-    canRemember: false
-  })
-  return answer?.choice === 'once' || answer?.choice === 'remember'
-}
-
-async function askProfileSyncApproval(): Promise<boolean> {
-  const settings = await getSettings()
-  const answer = await approvals.ask({
-    kind: 'permission',
-    tool: 'chrome-profile-sync',
-    title: '把本机 Chrome 的资料复制到砚的浏览器目录？',
-    detail: '连接本机 Chrome 需要一份独立的浏览器资料，同意后会从本机 Chrome 复制一份；断开连接或退出砚时自动删除。',
-    reasons: ['复制会把本机 Chrome 的登录状态带进砚的浏览器资料目录'],
     cwd: settings.cwd,
     canRemember: false
   })
@@ -1678,7 +1677,7 @@ function capabilityProjectId(settings: Awaited<ReturnType<typeof getSettings>>, 
 }
 
 async function relocateMissingCwd(missing: string): Promise<string | null> {
-  if (!win) return null
+  if (!win || win.isDestroyed()) return null
   const choice = await dialog.showMessageBox(win, {
     type: 'warning',
     title: pick('项目文件夹找不到了', 'Project folder not found'),
@@ -1689,151 +1688,31 @@ async function relocateMissingCwd(missing: string): Promise<string | null> {
     cancelId: 1,
     noLink: true
   })
-  if (choice.response !== 0) return null
+  if (choice.response !== 0 || !win || win.isDestroyed()) return null
   let near = dirname(resolve(missing))
   while (!existsSync(near) && dirname(near) !== near) near = dirname(near)
   const picked = await dialog.showOpenDialog(win, { title: pick('选择这个会话的项目文件夹', 'Choose the project folder for this session'), defaultPath: near, properties: ['openDirectory'] })
   return picked.canceled ? null : picked.filePaths[0] ?? null
 }
 
-interface SessionMoveJob {
-  sessionId: string
-  sessionFile: string
-  target: string
-  registry: RunnerRegistry
-  origin: PinnedSendTarget
-  continuation: (afterHostStop?: boolean) => boolean
-  claimed?: boolean
-}
+const sessionMoveCoordinator = new SessionMoveCoordinator({
+  runners: () => runners,
+  isShuttingDown: () => shuttingDown,
+  pinSendTarget: (runId) => pinSendTarget(runId),
+  pinnedTargetMatches: (pin) => pinnedTargetMatches(pin),
+  validateCwd,
+  askApproval: (request) => approvals.ask(request),
+  sessionHost: () => sessionHost,
+  push,
+  pushRunners,
+  reportError: reportMainError,
+  getSettings,
+  patchSettings,
+  moveSessionLayout
+})
 
-const pendingSessionMoves = new Map<string, SessionMoveJob>()
-
-async function requestSessionMove(request: SessionMovePrompt): Promise<SessionMoveAnswer> {
-  const key = normalizeCwdForIdentity(request.sessionFile)
-  const registry = runners
-  const hit = registry?.statuses().find(status => !!status.sessionFile && normalizeCwdForIdentity(status.sessionFile) === key)
-  const origin = hit ? pinSendTarget(hit.id) : null
-  if (!registry || !origin || origin.sessionId !== request.sessionId) return { decision: 'invalid', message: '来源会话已变化，没有移动。' }
-  if (pendingSessionMoves.has(key)) return { decision: 'invalid', message: '这条会话已有待完成的移动，请勿重复请求。' }
-  const job: SessionMoveJob = { sessionId: request.sessionId, sessionFile: request.sessionFile, target: request.dir, registry, origin, continuation: origin.agent.captureSessionMoveContinuation() }
-  pendingSessionMoves.set(key, job)
-  let scheduled = false
-  try {
-    const checked = await validateCwd(isAbsolute(request.dir) ? request.dir : resolve(request.cwd || process.cwd(), request.dir))
-    if (!checked.ok) return { decision: 'invalid', message: `${checked.error}。会话留在当前文件夹。` }
-    const target = job.target = checked.cwd
-    if (normalizeCwdForIdentity(target) === normalizeCwdForIdentity(request.cwd)) {
-      return { decision: 'same', target, message: '会话已经在这个文件夹里，不需要移动。' }
-    }
-    const choice = await approvals.ask({
-      kind: 'move', tool: 'session', title: '允许把这次会话移到另一个文件夹？', detail: target,
-      reasons: [
-        ...(request.reason ? [request.reason] : []),
-        '本轮正常结束后切换并继续尚未完成的原任务：对话保留，后续命令在新目录运行；人工停止或失败时不自动继续。'
-      ],
-      cwd: request.cwd, canRemember: false
-    })
-    if (choice?.choice !== 'once' && choice?.choice !== 'remember') {
-      return { decision: choice?.choice === 'deny' ? 'denied' : 'no-answer', target,
-        ...(choice?.feedback ? { feedback: choice.feedback } : {}),
-        message: choice?.choice === 'deny' ? withDenyFeedback('用户拒绝移动，继续在当前文件夹工作。', choice.feedback) : '没有得到答复，会话留在当前文件夹。' }
-    }
-    if (runners !== registry || !pinnedTargetMatches(origin)) return { decision: 'invalid', target, message: '批准期间来源会话已变化，没有移动。' }
-    scheduled = true
-    void moveSessionWhenIdle(job).catch(error => reportMainError('session-move', error)).finally(() => {
-      if (pendingSessionMoves.get(key) === job) pendingSessionMoves.delete(key)
-    })
-    return { decision: 'approved', target,
-      message: `已批准：本轮结束后，会话的工作目录切换到 ${target}。请用一两句话说明下一步并结束本轮；正常收尾后宿主会在新目录自动续接一次，不要在当前目录继续操作。人工停止或失败时不会自动续接。` }
-  } finally {
-    if (!scheduled && pendingSessionMoves.get(key) === job) pendingSessionMoves.delete(key)
-  }
-}
-
-async function continueMovedSession(job: SessionMoveJob, projectId?: string): Promise<{ continued: boolean; continuationError?: string }> {
-  try {
-    if (shuttingDown || runners !== job.registry || !job.continuation(true)) throw new Error('原回合已停止、失败或失效，未自动继续')
-    const scope = projectId ? 'project' : 'global'
-    const selected = await job.registry.select({ sessionFile: job.sessionFile, sessionId: job.sessionId, cwd: job.target, projectId, scope, activate: false })
-    if (!selected.ok || !selected.id) throw new Error(selected.error ?? '无法在新目录恢复会话')
-    const pin = pinSendTarget(selected.id)
-    const fresh = pin?.agent.captureSessionMoveContinuation()
-    const selectedRuntime = { runId: selected.runId ?? selected.id, generation: selected.generation, sessionId: selected.sessionId }
-    const current = () => !shuttingDown && runners === job.registry && !!pin && pinnedTargetMatches(pin) &&
-      RuntimeRef.matches(pin, selectedRuntime, 'envelope') && pin.sessionId === job.sessionId &&
-      normalizeCwdForIdentity(pin.agent.getState()?.cwd ?? '') === normalizeCwdForIdentity(job.target) &&
-      job.continuation(true) && fresh?.() === true
-    if (!pin || !current()) throw new Error('恢复目标已变化，未自动继续')
-    await sessionHost.rememberRunnerSession(selected, { cwd: job.target, projectId, scope })
-    if (!current()) throw new Error('恢复期间会话已停止或变化，未自动继续')
-    const guard = job.registry.guardExecute(selected.id)
-    if (!guard.ok) throw new Error(guard.error)
-    const sent = await pin.agent.send(movedSessionContinuationPrompt(job.target))
-    if (!sent.ok) throw new Error(sent.error ?? '续接指令没有发出')
-    void sessionHost.pushRunnerSnapshot(selected.id)
-    return { continued: true }
-  } catch (error) {
-    return { continued: false, continuationError: error instanceof Error ? error.message : String(error) }
-  }
-}
-
-async function moveSessionWhenIdle(job: SessionMoveJob): Promise<void> {
-  const key = normalizeCwdForIdentity(job.sessionFile)
-  if (pendingSessionMoves.get(key) !== job || job.claimed) return
-  job.claimed = true
-  let lease: SessionMoveLease | null = null
-  let stopped = false
-  let headerCwd: string | undefined
-  let failure: string | undefined
-  try {
-    const deadline = Date.now() + 30 * 60_000
-    for (;;) {
-      if (shuttingDown || runners !== job.registry || !pinnedTargetMatches(job.origin)) throw new Error('来源会话已关闭或变化，没有移动')
-      const state = job.origin.agent.getState()
-      if (!state?.isAgentRunning && !state?.isStreaming && !state?.isCompacting && job.origin.agent.getPendingUiCount() === 0) break
-      if (Date.now() > deadline) throw new Error('等这一轮结束超时，会话没有移动')
-      await new Promise(resolve => setTimeout(resolve, 500))
-    }
-    const resume = job.continuation()
-    lease = beginSessionMove(job.sessionFile)
-    if (!lease) throw new Error(pick('这条会话已有正在进行的移动，没有移动', 'This session is already being moved; nothing was moved'))
-    await job.registry.stopOne(job.origin.runId)
-    stopped = !job.origin.agent.running
-    if (shuttingDown || job.origin.agent.running) throw new Error('原会话进程未安全关闭，没有改写会话文件')
-    const { previousCwd } = await rewriteSessionCwd(job.sessionFile, job.target, lease)
-    headerCwd = previousCwd
-    let settings = await getSettings()
-    const before = settings
-    const projectOf = (current: typeof settings) => current.projects.find(p => !p.archived && normalizeCwdForIdentity(p.cwd) === normalizeCwdForIdentity(job.target))
-    const previousProjectId = before.projects.find(p => normalizeCwdForIdentity(p.cwd) === normalizeCwdForIdentity(headerCwd ?? ''))?.id ?? null
-    try {
-      if (!projectOf(settings)) settings = await patchSettings({ recentCwds: [job.target, ...(settings.recentCwds ?? [])] })
-      await moveSessionLayout({ sessionId: job.sessionId, sessionFile: job.sessionFile, cwd: job.target }, projectOf(settings)?.id ?? null)
-    } catch (error) {
-      const rollbackCwd = headerCwd ?? job.origin.agent.getState()?.cwd ?? ''
-      const restored = await restoreSessionHeaderCwd(job.sessionFile, rollbackCwd, lease)
-      if (settings !== before) await patchSettings({ recentCwds: before.recentCwds }).catch(() => undefined)
-      await moveSessionLayout({ sessionId: job.sessionId, sessionFile: job.sessionFile, cwd: rollbackCwd }, previousProjectId).catch(() => undefined)
-      headerCwd = rollbackCwd
-      const reason = error instanceof Error ? error.message : String(error)
-      throw new Error(restored
-        ? pick(`保存会话位置失败，已回滚会话文件：${reason}`, `Could not save the session location; the session file was rolled back: ${reason}`)
-        : pick(`保存会话位置失败，会话文件回滚失败：${reason}`, `Could not save the session location, and rolling the session file back failed: ${reason}`))
-    }
-    const continuation = resume ? await continueMovedSession(job, projectOf(settings)?.id) :
-      { continued: false, continuationError: '原回合已停止、失败或有新的输入，未自动继续' }
-    push({ ch: 'session-moved', payload: { sessionId: job.sessionId, sessionFile: job.sessionFile, cwd: job.target, ok: true, ...continuation } })
-  } catch (error) {
-    failure = error instanceof Error ? error.message : String(error)
-    if (stopped && !shuttingDown && runners === job.registry) {
-      const reopened = await job.registry.select({ sessionFile: job.sessionFile, cwd: headerCwd ?? job.origin.agent.getState()?.cwd ?? '' })
-      if (!reopened.ok && reopened.error) failure = pick(`${failure}；重新打开原会话失败：${reopened.error}`, `${failure}; reopening the original session failed: ${reopened.error}`)
-    }
-    push({ ch: 'session-moved', payload: { sessionId: job.sessionId, sessionFile: job.sessionFile, cwd: job.target, ok: false, error: failure } })
-  } finally {
-    lease?.release()
-    pushRunners()
-  }
+function requestSessionMove(request: SessionMovePrompt): Promise<SessionMoveAnswer> {
+  return sessionMoveCoordinator.requestMove(request)
 }
 
 type FileContextResult =
@@ -1842,10 +1721,6 @@ type FileContextResult =
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
-}
-
-function normalizeCwdForIdentity(value: string): string {
-  return value.replace(/[\\/]+/g, '/').replace(/\/$/, '').toLowerCase()
 }
 
 async function resolveFileContext(
@@ -2641,7 +2516,7 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
     sessionsDir: SESSIONS_DIR,
     sessionsDirFor: (cwd) => join(SESSIONS_DIR, encodeSessionDirName(cwd)),
     pickImportFolder: async () => {
-      if (!win) return null
+      if (!win || win.isDestroyed()) return null
       const r = await dialog.showOpenDialog(win, {
         title: pick('选择会话的工作目录', 'Choose a working folder for the session'),
         properties: ['openDirectory', 'createDirectory']
@@ -2654,7 +2529,7 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
     },
     reveal: (path) => shell.showItemInFolder(path),
     pickExportPath: async (suggested, format) => {
-      if (!win) return null
+      if (!win || win.isDestroyed()) return null
       const r = await dialog.showSaveDialog(win, {
         title: pick('导出会话', 'Export session'),
         defaultPath: join(app.getPath('documents'), suggested),
@@ -2663,7 +2538,7 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
       return r.canceled ? null : r.filePath ?? null
     },
     pickImportFile: async () => {
-      if (!win) return null
+      if (!win || win.isDestroyed()) return null
       const r = await dialog.showOpenDialog(win, {
         title: pick('选择会话包', 'Choose session bundle'),
         properties: ['openFile'],
@@ -2913,7 +2788,7 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
 }
 
 function pushWinState(): void {
-  if (!win) return
+  if (!win || win.isDestroyed()) return
   push({
     ch: 'win-state',
     payload: { maximized: win.isMaximized(), alwaysOnTop: win.isAlwaysOnTop() }
@@ -2928,46 +2803,14 @@ async function setUiScale(v: unknown): Promise<ReturnType<typeof zoomState>> {
   return st
 }
 
-const WIN11_MATERIAL_MIN_BUILD = 22621
-
-let windowMaterialActive = false
-
-function windowsBuildNumber(): number {
-  const build = Number(osRelease().split('.')[2])
-  return Number.isFinite(build) ? build : 0
-}
-
-function resolveWindowMaterial(): 'acrylic' | 'mica' | 'none' {
-  if (process.platform !== 'win32') return 'none'
-  const forced = process.env.YAN_WINDOW_MATERIAL
-  if (forced === 'acrylic' || forced === 'mica' || forced === 'none') return forced
-  return windowsBuildNumber() >= WIN11_MATERIAL_MIN_BUILD ? 'acrylic' : 'none'
-}
-
-function glassUsesNativeMaterial(glass: string | undefined): boolean {
-  return glass === 'side' || glass === 'full'
-}
-
-const WINDOW_BACKGROUND = { dark: '#0f0f0f', oled: '#000000', light: '#fafafa' } as const
+const windowMaterial = new WindowMaterialController()
 
 function syncNativeThemeSource(theme: 'light' | 'dark', darkStyle?: 'gray' | 'oled', followSystem?: boolean): void {
-  // Following the system needs themeSource 'system', otherwise prefers-color-scheme in the renderer echoes our own choice.
-  if (windowMaterialActive) nativeTheme.themeSource = followSystem ? 'system' : theme
-  else if (win && !win.isDestroyed()) win.setBackgroundColor(WINDOW_BACKGROUND[theme === 'dark' && darkStyle === 'oled' ? 'oled' : theme])
+  windowMaterial.syncNativeThemeSource(win, theme, darkStyle, followSystem)
 }
 
 function syncWindowMaterial(glass: string | undefined, theme: 'light' | 'dark', darkStyle?: 'gray' | 'oled', followSystem?: boolean): void {
-  const supported = resolveWindowMaterial()
-  const want = supported !== 'none' && glassUsesNativeMaterial(glass)
-  if (win && !win.isDestroyed() && want !== windowMaterialActive) {
-    windowMaterialActive = want
-    try {
-      win.setBackgroundMaterial(want ? supported : 'none')
-    } catch {
-      windowMaterialActive = false
-    }
-  }
-  syncNativeThemeSource(theme, darkStyle, followSystem)
+  windowMaterial.syncWindowMaterial(win, glass, theme, darkStyle, followSystem)
 }
 
 function createWindow(initialSettings?: Awaited<ReturnType<typeof getSettings>>): void {
@@ -2979,11 +2822,8 @@ function createWindow(initialSettings?: Awaited<ReturnType<typeof getSettings>>)
   const fixedSize = sized || !!process.env.YAN_PROBE
   const placed = placeWindow(fixedSize ? null : readWindowState(), screen.getAllDisplays().map((display) => display.workArea), screen.getPrimaryDisplay().workArea)
   const resumed = takeUpdateResume(process.argv)
-  const supportedMaterial = resolveWindowMaterial()
-  windowMaterialActive = supportedMaterial !== 'none' && glassUsesNativeMaterial(initialSettings?.windowGlass)
-  const initialBg = initialSettings
-    ? WINDOW_BACKGROUND[initialSettings.theme === 'dark' && initialSettings.darkStyle === 'oled' ? 'oled' : initialSettings.theme]
-    : WINDOW_BACKGROUND.dark
+  const { supported: supportedMaterial, active: materialActive } = windowMaterial.init(initialSettings?.windowGlass)
+  const initialBg = initialWindowBackground(initialSettings?.theme, initialSettings?.darkStyle)
 
   win = new BrowserWindow({
     icon: trayResources.iconPath(),
@@ -3006,7 +2846,7 @@ function createWindow(initialSettings?: Awaited<ReturnType<typeof getSettings>>)
       spellcheck: false
     }
   })
-  if (windowMaterialActive) win.setBackgroundMaterial(supportedMaterial)
+  if (materialActive) win.setBackgroundMaterial(supportedMaterial)
   if (!fixedSize) {
     trackWindowState(win)
     if (placed.maximized && !resumed) win.once('ready-to-show', () => win?.maximize())
@@ -3082,35 +2922,53 @@ function createWindow(initialSettings?: Awaited<ReturnType<typeof getSettings>>)
   win.on('restore', clearHiddenTrim)
   win.once('closed', clearHiddenTrim)
 
-  void getSettings().then((s) => {
-    if (!win) return
+  const applyWindowSettings = (s: Awaited<ReturnType<typeof getSettings>>): void => {
+    if (!win || win.isDestroyed()) return
     syncNativeThemeSource(s.theme, s.darkStyle, s.themeFollowSystem)
     if (s.alwaysOnTop) {
       win.setAlwaysOnTop(true)
       pushWinState()
     }
     applyZoom(win, s.uiScale)
-  })
-
-  win.webContents.on('dom-ready', () => {
-    void getSettings().then((s) => {
-      if (win && !win.isDestroyed()) applyZoom(win, s.uiScale)
-    })
-  })
-
-  const reapply = (): void => {
-    void getSettings().then((s) => {
-      if (win && !win.isDestroyed()) applyZoom(win, s.uiScale)
-    })
   }
-  win.on('moved', reapply)
-  screen.on('display-metrics-changed', reapply)
-  screen.on('display-added', reapply)
-  screen.on('display-removed', reapply)
+  if (initialSettings) applyWindowSettings(initialSettings)
+  else void getSettings().then(applyWindowSettings).catch(() => undefined)
+
+  let lastScaleFactor = displayScaleFactor(win)
+  win.webContents.on('dom-ready', () => {
+    if (!win || win.isDestroyed()) return
+    const st = applyZoom(win, peekUiScale())
+    lastScaleFactor = st.scaleFactor
+  })
+
+  let reapplyTimer: ReturnType<typeof setTimeout> | null = null
+  const reapply = (force = false): void => {
+    if (reapplyTimer) clearTimeout(reapplyTimer)
+    reapplyTimer = setTimeout(() => {
+      reapplyTimer = null
+      if (!win || win.isDestroyed()) return
+      const nextFactor = displayScaleFactor(win)
+      if (!force && nextFactor === lastScaleFactor) return
+      lastScaleFactor = nextFactor
+      const st = applyZoom(win, peekUiScale())
+      push({ ch: 'ui-scale', payload: st })
+    }, 120)
+    reapplyTimer.unref?.()
+  }
+  const onMoved = (): void => reapply(false)
+  const onDisplayChanged = (): void => reapply(true)
+  win.on('moved', onMoved)
+  screen.on('display-metrics-changed', onDisplayChanged)
+  screen.on('display-added', onDisplayChanged)
+  screen.on('display-removed', onDisplayChanged)
   win.once('closed', () => {
-    screen.removeListener('display-metrics-changed', reapply)
-    screen.removeListener('display-added', reapply)
-    screen.removeListener('display-removed', reapply)
+    if (reapplyTimer) {
+      clearTimeout(reapplyTimer)
+      reapplyTimer = null
+    }
+    screen.removeListener('display-metrics-changed', onDisplayChanged)
+    screen.removeListener('display-added', onDisplayChanged)
+    screen.removeListener('display-removed', onDisplayChanged)
   })
 
   win.once('ready-to-show', () => {
@@ -3123,13 +2981,13 @@ function createWindow(initialSettings?: Awaited<ReturnType<typeof getSettings>>)
     } else {
       win?.show()
     }
-    setTimeout(() => {
+    const diagTimer = setTimeout(() => {
       if (!win || win.isDestroyed()) return
       void reportExtensionSources().catch(error => console.error('[来源] 扩展诊断失败', error))
-      void getSettings().then((s) => {
-        if (win && !win.isDestroyed()) applyZoom(win, s.uiScale)
-      })
+      const st = applyZoom(win, peekUiScale())
+      lastScaleFactor = st.scaleFactor
     }, 1200)
+    diagTimer.unref?.()
 
     if (win) armProbeShots(win)
   })
@@ -3249,7 +3107,9 @@ function createWindow(initialSettings?: Awaited<ReturnType<typeof getSettings>>)
     trayMotionAllowed = false
     refreshTaskbar()
   })
+  const created = win
   win.on('closed', () => {
+    if (win === created) win = null
     runnerVisibility.reset()
     trayMotionAllowed = false
   })
@@ -3396,7 +3256,7 @@ app.whenReady().then(async () => {
   ])
   restoreReady.catch(() => undefined)
   watchPowerSource()
-  browser = new BrowserController(() => win, push, askProfileSyncApproval, askLargeDownloadApproval)
+  browser = new BrowserController(() => win, push, askLargeDownloadApproval)
   browser.setDefaultZoom(initialSettings.browserZoom ?? 1)
   const resourcesRoot = app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources')
   setUserHandoffRelease((sessionId) => browser?.releaseUserControlFor(sessionId))
@@ -3540,13 +3400,23 @@ app.whenReady().then(async () => {
   await pinnedGuardReady
   createWindow(initialSettings)
   disposeUnlockWindow()
-  // 窗口已创建并开始加载渲染端，再初始化托盘与延后的后台服务
-  trayResources.ensureAssets()
-  attention?.ensureTray()
-  const deferredFallback = setTimeout(startDeferredBackgroundServices, 1500)
+  // 托盘图标解码与非首屏后台任务全部错峰延后到窗口首帧出现后，避免抢占冷启动 CPU 与磁盘 IO
+  let trayReady = false
+  const ensureTrayReady = (): void => {
+    if (trayReady || shuttingDown) return
+    trayReady = true
+    trayResources.ensureAssets()
+    attention?.ensureTray()
+  }
+  const deferredFallback = setTimeout(() => {
+    ensureTrayReady()
+    startDeferredBackgroundServices()
+  }, 1500)
   deferredFallback.unref?.()
   win?.once('ready-to-show', () => {
     clearTimeout(deferredFallback)
+    const trayTimer = setTimeout(ensureTrayReady, 120)
+    trayTimer.unref?.()
     const timer = setTimeout(startDeferredBackgroundServices, 600)
     timer.unref?.()
   })
@@ -3676,7 +3546,7 @@ app.whenReady().then(async () => {
       },
       send: (model, signal, account) => sendSubscriptionPing(model.startsWith('anthropic/') ? 'anthropic' : 'openai-codex', model, signal, account)
     }).start()
-    app.once('will-quit', stop)
+    stopMaintenance.push(stop)
   }
 
   mainStallMonitor.setPhase('ready')
@@ -3684,7 +3554,7 @@ app.whenReady().then(async () => {
   if (initialControl) void dispatchControlCommand(initialControl)
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    if (BrowserWindow.getAllWindows().length === 0) void getSettings().then((s) => createWindow(s), () => createWindow())
     else if (!ac()?.running) void startAgent()
   })
 }).catch((error) => {

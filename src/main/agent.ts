@@ -101,9 +101,8 @@ import { isSafeSessionId } from './session-id'
 
 import { questionLog } from './question-log'
 import { approvalLog } from './approval-log'
-import { parseQuestionAnswers, parseQuestionFields, parseQuestionOptions, QuestionFormError, separateSecrets, summarizeAnswers, withoutPreviews, type QuestionField, type QuestionFieldOption } from '../shared/question-form'
-
-import { requestedTimeout } from '../shared/ui-timeout'
+import { runQuestionCommand } from './agent-commands/question-command'
+import { runImageCommand } from './agent-commands/image-command'
 import { createStreamLoopDetector, type LoopHit } from '../shared/stream-loop-detector'
 import { AutoContinueBudget, StreamLoopGuard, streamLoopGuardEnabled } from './stream-loop-guard'
 import { skillsFromCommands, type RawSkillCommand } from './capabilities/skill-service'
@@ -142,7 +141,6 @@ import type { QueueEditOp } from '../shared/ipc'
 import type { BrowserActionOptions, BrowserActionReceipt, BrowserObserveOptions } from './browser/receipt'
 import { ArtifactStore } from './artifacts'
 import { hasBash } from './git-runtime'
-import { defaultImageModel, detectImageProviders, generateImage, imageProviderEndpoint, imageProviderNeedsConfirmation, isImageProvider, resolveImageProvider, waitForImage, type ImageGenerationRequest } from './image-generation'
 import {
   capabilitySnapshot,
   modelKeyOf,
@@ -160,7 +158,6 @@ import type {
   ExtensionUiRequest,
   MainPush,
   AssistantArtifact,
-  ImageGenerationProgress,
   ModelInfo,
   QueueItem,
   QueueSnapshot,
@@ -351,52 +348,6 @@ function stateModelKey(data: unknown): string | undefined {
 
 function normalizeQueueMode(v: unknown): QueueMode | undefined {
   return v === 'all' || v === 'one-at-a-time' ? v : undefined
-}
-
-function imageFailureDetail(error: unknown): string {
-  const code = error && typeof error === 'object' && 'code' in error
-    ? String((error as { code?: unknown }).code ?? 'image_generation_failed')
-    : error instanceof Error
-      ? error.message
-      : 'image_generation_failed'
-  const labels: Record<string, string> = {
-    external_api_denied: '已取消外部图像 API 请求',
-    image_cancelled: '已停止生图',
-    image_provider_unavailable: '没有可用的图像模型',
-    image_provider_unknown: '不认识的图像服务',
-    image_result_empty: '图像服务返回了空文件',
-    artifact_empty: '生成结果为空文件',
-    codex_auth_missing: 'ChatGPT 登录不可用或已过期，请在设置里重新登录',
-    codex_auth_rejected: 'ChatGPT 登录被拒绝，请在设置里重新登录',
-    codex_rate_limited: 'ChatGPT 额度已用尽或请求过于频繁',
-    codex_image_result_missing: '图像服务没有返回图片数据',
-    codex_image_tool_not_called: '图像服务只回了文字，没有调用出图工具',
-    codex_response_failed: 'ChatGPT 生图失败',
-    image_api_result_missing: '图像 API 没有返回图片数据',
-    image_api_auth_rejected: '图像 API 拒绝了凭证',
-    image_api_rate_limited: '图像 API 额度不足或请求过于频繁',
-    google_api_key_missing: '没有配置 Google Gemini API key',
-    google_auth_rejected: 'Google Gemini 拒绝了 API key',
-    google_rate_limited: 'Google Gemini 额度不足或请求过于频繁',
-    google_image_blocked: 'Google Gemini 拦截了这次生成',
-    google_image_result_missing: 'Google Gemini 没有返回图片',
-    doubao_api_key_missing: '没有配置火山方舟（豆包）API key',
-    doubao_auth_rejected: '火山方舟拒绝了 API key（或未开通该模型）',
-    doubao_rate_limited: '火山方舟额度不足或请求过于频繁',
-    doubao_image_result_missing: '火山方舟没有返回图片',
-    local_service_missing: '本机没有可用的生图服务',
-    local_timeout: '本机生图超时',
-    image_source_outside_project: '参考图必须在当前项目或砚的产物目录内',
-    image_source_missing: '找不到参考图',
-    image_source_unsupported: '参考图只支持 PNG / JPEG / WebP',
-    image_source_too_large: '参考图超过 20 MB',
-    image_source_too_many: '参考图最多 4 张'
-  }
-  const reason = error && typeof error === 'object' && 'reason' in error && typeof (error as { reason?: unknown }).reason === 'string'
-    ? (error as { reason: string }).reason
-    : ''
-  const label = labels[code] ?? (/_http_\d+$/.test(code) ? `图像服务返回 HTTP ${code.replace(/^.*_http_/, '')}` : `生成失败：${code}`)
-  return reason ? `${label}：${reason}` : label
 }
 
 export interface CapabilityRunOptions {
@@ -1007,53 +958,66 @@ export class AgentController extends EventEmitter {
     this.runObserver = opts.observeRun
   }
 
-  private async ensureCapability(): Promise<void> {
+  private capabilityStarting: Promise<void> | null = null
+
+  private ensureCapability(): Promise<void> {
     const opts = this.capabilityOpts
-    if (!opts || this.capabilityServer || this.yanCliEnv) return
-    let server: CapabilityServer | undefined
-    try {
-      const handlers: CapabilityHandlers = {
-        run: (command, params, _ctx, signal) => command.startsWith('memory.') && this.memory
-          ? this.memory.command(command, params, {
-              cwd: this.cwd, file: this.state?.sessionFile, sessionId: this.state?.sessionId, current: this.sessionReadCurrent()
-            }, this.agentRunning, signal)
-          : this.turn.tools.host(questionToolCallId(params), () => this.runCapabilityCommand(command, params, signal))
+    if (!opts || this.capabilityServer || this.yanCliEnv) return Promise.resolve()
+    if (this.capabilityStarting) return this.capabilityStarting
+    const task = (async () => {
+      let server: CapabilityServer | undefined
+      try {
+        const handlers: CapabilityHandlers = {
+          run: (command, params, _ctx, signal) => command.startsWith('memory.') && this.memory
+            ? this.memory.command(command, params, {
+                cwd: this.cwd, file: this.state?.sessionFile, sessionId: this.state?.sessionId, current: this.sessionReadCurrent()
+              }, this.agentRunning, signal)
+            : this.turn.tools.host(questionToolCallId(params), () => this.runCapabilityCommand(command, params, signal))
+        }
+        server = new CapabilityServer({
+          opsDir: opts.opsDir,
+          handlers,
+          toolBacked: this.toolBackedCommands(),
+          ...(opts.preserveResult ? { preserveResult: opts.preserveResult } : {})
+        })
+        const { url, token, toolToken } = await server.start({
+          sessionId: opts.sessionId,
+          projectId: opts.projectId
+        })
+        if (this.stopping) {
+          server.stop()
+          return
+        }
+        const launcher = ensureYanLauncher({
+          packagedResourcesDir: process.resourcesPath,
+          devResourcesDir: opts.devResourcesDir,
+          execPath: process.execPath,
+          binDir: opts.binDir,
+          onNodeLauncherError: (error) => logMainEvent('yan-node', `yan-node launcher update failed: ${error instanceof Error ? error.message : String(error)}`)
+        })
+        if (!launcher) {
+          server.stop()
+          this.noteCapabilityProblem('找不到随包的 yan CLI（检查打包是否包含 resources/yan-cli）')
+          return
+        }
+        this.capabilityServer = server
+        this.yanCliEnv = {
+          url,
+          token,
+          toolToken,
+          sessionId: opts.sessionId,
+          projectId: opts.projectId,
+          binDir: launcher.binDir
+        }
+      } catch (err) {
+        if (server && this.capabilityServer !== server) server.stop()
+        this.noteCapabilityProblem(`能力服务启动失败：${err instanceof Error ? err.message : String(err)}`)
       }
-      server = new CapabilityServer({
-        opsDir: opts.opsDir,
-        handlers,
-        toolBacked: this.toolBackedCommands(),
-        ...(opts.preserveResult ? { preserveResult: opts.preserveResult } : {})
-      })
-      const { url, token, toolToken } = await server.start({
-        sessionId: opts.sessionId,
-        projectId: opts.projectId
-      })
-      const launcher = ensureYanLauncher({
-        packagedResourcesDir: process.resourcesPath,
-        devResourcesDir: opts.devResourcesDir,
-        execPath: process.execPath,
-        binDir: opts.binDir,
-        onNodeLauncherError: (error) => logMainEvent('yan-node', `yan-node launcher update failed: ${error instanceof Error ? error.message : String(error)}`)
-      })
-      if (!launcher) {
-        server.stop()
-        this.noteCapabilityProblem('找不到随包的 yan CLI（检查打包是否包含 resources/yan-cli）')
-        return
-      }
-      this.capabilityServer = server
-      this.yanCliEnv = {
-        url,
-        token,
-        toolToken,
-        sessionId: opts.sessionId,
-        projectId: opts.projectId,
-        binDir: launcher.binDir
-      }
-    } catch (err) {
-      if (server && this.capabilityServer !== server) server.stop()
-      this.noteCapabilityProblem(`能力服务启动失败：${err instanceof Error ? err.message : String(err)}`)
-    }
+    })().finally(() => {
+      if (this.capabilityStarting === task) this.capabilityStarting = null
+    })
+    this.capabilityStarting = task
+    return task
   }
 
   private projectRouter?: string
@@ -1135,7 +1099,19 @@ export class AgentController extends EventEmitter {
     this.push({ ch: 'proc', payload: { state, detail } })
   }
 
+  private startingTask: Promise<{ ok: boolean; error?: string; openedSessionFile?: string }> | null = null
+
   async start(opts?: { sessionFile?: string }): Promise<{ ok: boolean; error?: string; openedSessionFile?: string }> {
+    if (this.rpc?.running) return { ok: true }
+    if (this.startingTask) return this.startingTask
+    const task = this.startImpl(opts).finally(() => {
+      if (this.startingTask === task) this.startingTask = null
+    })
+    this.startingTask = task
+    return task
+  }
+
+  private async startImpl(opts?: { sessionFile?: string }): Promise<{ ok: boolean; error?: string; openedSessionFile?: string }> {
     if (this.rpc?.running) return { ok: true }
 
     this.stopping = false
@@ -1561,7 +1537,10 @@ export class AgentController extends EventEmitter {
     if (!stillOwned()) return superseded()
     void this.refreshTodos()
 
-    this.titleTried.clear()
+    const activeSessionId = this.state?.sessionId
+    for (const id of [...this.titleTried]) {
+      if (id !== activeSessionId) this.titleTried.delete(id)
+    }
     this.lastTitle = undefined
     void this.maybeGenerateTitle()
     return { ok: true }
@@ -1772,111 +1751,17 @@ export class AgentController extends EventEmitter {
     this.pushApprovalLog()
   }
 
-  private async runQuestionForm(
-    question: string,
+  private runQuestionCommand(
     params: Record<string, unknown>,
     signal?: AbortSignal
   ): Promise<{ data?: unknown; summary: Record<string, unknown>; secrets?: Record<string, string> }> {
-    let fields: QuestionField[]
-    try {
-      fields = parseQuestionFields(params.fields)
-    } catch (error) {
-      if (error instanceof QuestionFormError) throw new CapabilityCommandError('question_form_invalid', error.message)
-      throw error
-    }
-    const toolCallId = questionToolCallId(params)
-    const current = this.sessionReadCurrent()
-    const asksSecret = fields.some((field) => field.kind === 'secret')
-    if (asksSecret && !toolCallId) throw new CapabilityCommandError('question_secret_needs_tool', 'secret fields only work through the question tool')
-    const response = await this.ui.requestHostUi({ method: 'input', message: question, form: fields, timeout: requestedTimeout(params.timeout), signal, ...(asksSecret ? { sensitive: true } : {}), ...(toolCallId ? { toolCallId } : {}) })
-    if (!current()) throw new CapabilityCommandError('session_changed', GENERATION_MISMATCH_ERROR)
-    const raw = typeof response.value === 'string' ? response.value : null
-    const parsed = raw !== null ? parseQuestionAnswers(fields, raw) : null
-    const separated = parsed && raw !== null ? separateSecrets(fields, parsed, raw) : null
-    const answers = separated?.answers ?? null
-    const secrets = separated && Object.keys(separated.secrets).length ? separated.secrets : undefined
-    if (secrets) this.installHost.privateInputs.remember(secrets)
-    const freeText = !answers && !asksSecret && raw?.trim() ? raw.trim().slice(0, 4000) : null
-    const answer = answers ? summarizeAnswers(fields, answers) : freeText
-    const cancelled = response.cancelled === true || answer === null
-    const entries = questionLog.append(this.state?.sessionId, { question, options: [], answer, cancelled, at: Date.now() })
-    if (entries) this.pushQuestionLog()
-    return {
-      data: { question, fields: withoutPreviews(fields), answers, answer, cancelled, autonomous: false },
-      summary: { kind: 'question', action: 'ask', mode: 'standard', form: true, answered: answer !== null, cancelled },
-      ...(secrets ? { secrets } : {})
-    }
-  }
-
-  private async runQuestionCommand(
-    params: Record<string, unknown>,
-    signal?: AbortSignal
-  ): Promise<{ data?: unknown; summary: Record<string, unknown> }> {
-    const question = typeof params.question === 'string' ? params.question.trim() : ''
-    if (!question) throw new CapabilityCommandError('question_missing', 'question ask 需要 question')
-    if (question.length > 4000) throw new CapabilityCommandError('question_too_long', '问题不能超过 4000 个字符')
-
-    if (params.fields !== undefined) return this.runQuestionForm(question, params, signal)
-
-    const current = this.sessionReadCurrent()
-    const rawOptions = params.options
-    if (Array.isArray(rawOptions) && rawOptions.length > 6) throw new CapabilityCommandError('question_options_too_many', '问题最多提供 6 个选项')
-    let details: QuestionFieldOption[]
-    try {
-      details = parseQuestionOptions(Array.isArray(rawOptions) ? rawOptions.filter((item) => item !== '') : [], 'options', 'choice', 60)
-    } catch (error) {
-      if (error instanceof QuestionFormError) throw new CapabilityCommandError('question_option_invalid', error.message)
-      throw error
-    }
-    const options = details.map((option) => option.label)
-    const compares = options.length > 1 && details.some((option) => option.preview)
-
-    const timeout = requestedTimeout(params.timeout)
-    const toolCallId = questionToolCallId(params)
-    let response: HostUiResponse
-    if (options.length === 0) {
-      response = await this.ui.requestHostUi({
-        method: 'input',
-        message: question,
-        timeout,
-        signal,
-        ...(toolCallId ? { toolCallId } : {})
-      })
-    } else if (compares) {
-      // 要对比示意图的题先选后交，不能一点就答
-      const form: QuestionField[] = [{ name: 'answer', kind: 'choice', label: question, options: details }]
-      response = await this.ui.requestHostUi({ method: 'input', message: question, form, timeout, signal, ...(toolCallId ? { toolCallId } : {}) })
-      const picked = typeof response.value === 'string' ? parseQuestionAnswers(form, response.value)?.answer : null
-      response = { ...response, value: typeof picked === 'string' ? picked : undefined }
-    } else {
-      response = await this.ui.requestHostUi({
-        method: 'select',
-        message: question,
-        options,
-        ...(details.some((option) => option.description || option.recommended) ? { optionDetails: details } : {}),
-        timeout,
-        signal,
-        ...(toolCallId ? { toolCallId } : {})
-      })
-    }
-
-    if (!current()) throw new CapabilityCommandError('session_changed', GENERATION_MISMATCH_ERROR)
-    const answer = typeof response.value === 'string' && response.value.trim()
-      ? response.value.trim()
-      : null
-    const cancelled = response.cancelled === true || (answer === null && response.confirmed !== true)
-    const entries = questionLog.append(this.state?.sessionId, {
-      question,
-      options,
-      answer,
-      cancelled,
-      at: Date.now()
-    })
-    if (entries) this.pushQuestionLog()
-    return {
-      data: { question, options, answer, cancelled, autonomous: false },
-      summary: { kind: 'question', action: 'ask', mode: 'standard', answered: answer !== null, cancelled }
-    }
+    return runQuestionCommand({
+      sessionId: () => this.state?.sessionId,
+      sessionReadCurrent: () => this.sessionReadCurrent(),
+      requestHostUi: (request) => this.ui.requestHostUi(request),
+      rememberSecrets: (secrets) => this.installHost.privateInputs.remember(secrets),
+      pushQuestionLog: () => this.pushQuestionLog()
+    }, params, signal)
   }
 
   startHostUiTimer(id: string): { ok: boolean; timeout?: number; deadline?: number; error?: string } {
@@ -1944,85 +1829,18 @@ export class AgentController extends EventEmitter {
     for (const controller of this.imageRequests) controller.abort()
   }
 
-  private async runImageCommand(params: Record<string, unknown>): Promise<{ data?: unknown; summary: Record<string, unknown> }> {
-    const request = params as unknown as ImageGenerationRequest
-    const prompt = typeof request.prompt === 'string' ? request.prompt.trim() : ''
-    if (!prompt) throw new CapabilityCommandError('image_prompt_missing', 'image.generate 需要 prompt')
-    if (request.provider !== undefined && !isImageProvider(request.provider)) {
-      throw new CapabilityCommandError('image_provider_unknown', 'image.generate 的 provider 只能是 auto、codex、openai、compatible、google、doubao、local')
-    }
-    const messageId = this.latestAssistantMessageId()
-    const sessionFile = this.state?.sessionFile
-    if (!sessionFile) throw new CapabilityCommandError('session_not_saved', '当前会话尚未保存，暂时不能生成并关联产物')
-    const controller = new AbortController()
-    this.imageRequests.add(controller)
-    const cwd = this.cwd
-    const progressId = `image-${randomUUID()}`
-    let startedAt = Date.now()
-    let provider: Exclude<NonNullable<ImageGenerationRequest['provider']>, 'auto'> | undefined
-    let model = ''
-    let terminal = false
-    const publishProgress = (stage: ImageGenerationProgress['stage'], detail?: string, artifactId?: string): void => {
-      if (terminal || (controller.signal.aborted && stage !== 'error')) return
-      if (this.state?.sessionFile !== sessionFile) return
-      terminal = stage === 'done' || stage === 'error'
-      const progress: ImageGenerationProgress = {
-        id: progressId, stage, startedAt, updatedAt: Date.now(),
-        ...(artifactId ? { artifactId } : {}),
-        ...(terminal ? { endedAt: Date.now() } : {}),
-        ...(provider ? { provider } : {}), model,
-        ...(detail ? { detail } : {})
-      }
-      const message = this.messages.find((item) => item.id === messageId)
-      if (!message) return
-      const previous = message.imageProgress ?? []
-      message.imageProgress = previous.some((item) => item.id === progressId)
-        ? previous.map((item) => item.id === progressId ? progress : item)
-        : [...previous, progress]
-      this.push({ ch: 'msg-update', payload: { id: messageId, patch: { imageProgress: message.imageProgress } } })
-    }
-    const checkCancelled = (): void => {
-      if (controller.signal.aborted) throw new CapabilityCommandError('image_cancelled', '已停止生图')
-    }
-
-    publishProgress('queued', pick('已加入当前回合', 'Added to the current turn'))
-    try {
-      const availability = await waitForImage(detectImageProviders(), controller.signal)
-      checkCancelled()
-      const resolved = resolveImageProvider(request.provider, availability)
-      provider = resolved === 'unavailable' ? undefined : resolved
-      model = typeof request.model === 'string' && request.model.trim() ? request.model.trim() : defaultImageModel(resolved, availability, request)
-      if (resolved !== 'unavailable' && resolved !== 'codex' && resolved !== 'mock' && imageProviderNeedsConfirmation(resolved, availability)) {
-        publishProgress('confirming', pick('等待确认外部图像 API 请求', 'Waiting for approval of the external image API request'))
-        const allowed = await waitForImage(Promise.resolve(this.confirmExternalApi?.({
-          provider: resolved, endpoint: imageProviderEndpoint(resolved, availability), model, prompt, cwd
-        })), controller.signal)
-        checkCancelled()
-        if (!allowed) throw new CapabilityCommandError('external_api_denied', '已取消：未获得外部图像 API 请求确认')
-        startedAt = Date.now()
-      }
-      const result = await generateImage({ ...request, prompt, ...(provider ? { provider } : {}) }, {
-        cwd, availability, sessionFile, messageId,
-        artifactDir: this.capabilityOpts?.artifactDir ?? join(YAN_DIR, 'artifacts'),
-        signal: controller.signal,
-        onProgress: (stage, detail) => { if (stage !== 'done') publishProgress(stage, detail) }
-      })
-      checkCancelled()
-      model = result.model
-      publishProgress('saving', undefined, result.artifact.id)
-      await this.attachArtifact(result.artifact, messageId, sessionFile)
-      publishProgress('done', `${result.artifact.filename} · ${result.artifact.bytes} bytes`, result.artifact.id)
-      return {
-        data: { artifact: result.artifact, provider: result.provider, model: result.model, revisedPrompt: result.revisedPrompt },
-        summary: { provider: result.provider, model: result.model, artifactId: result.artifact.id, filename: result.artifact.filename, path: result.artifact.path, bytes: result.artifact.bytes }
-      }
-    } catch (error) {
-      const failure = controller.signal.aborted ? new CapabilityCommandError('image_cancelled', '已停止生图') : error
-      publishProgress('error', imageFailureDetail(failure))
-      throw failure
-    } finally {
-      this.imageRequests.delete(controller)
-    }
+  private runImageCommand(params: Record<string, unknown>): Promise<{ data?: unknown; summary: Record<string, unknown> }> {
+    return runImageCommand({
+      cwd: this.cwd,
+      artifactDir: this.capabilityOpts?.artifactDir ?? join(YAN_DIR, 'artifacts'),
+      sessionFile: () => this.state?.sessionFile,
+      latestAssistantMessageId: () => this.latestAssistantMessageId(),
+      findMessage: (id) => this.messages.find((item) => item.id === id),
+      imageRequests: this.imageRequests,
+      confirmExternalApi: this.confirmExternalApi,
+      attachArtifact: (artifact, messageId, sessionFile) => this.attachArtifact(artifact, messageId, sessionFile),
+      push: (msg) => this.push(msg)
+    }, params)
   }
 
   getLegacyMcpHolderSnapshot(): { services: Array<{ serverId: string; status: McpServerStatus }> } {
@@ -2376,7 +2194,8 @@ export class AgentController extends EventEmitter {
           const added = this.items.liveMessageStart(m, Date.now())
           if (added) this.push({ ch: 'msg-add', payload: added })
         } else if (m?.role === 'assistant') {
-          const started = this.items.liveMessageStart(m, Date.now())!
+          const started = this.items.liveMessageStart(m, Date.now())
+          if (!started) break
           const id = started.id
           const requestStartMono = this.pendingRequestMono
           this.pendingRequestMono = undefined
@@ -2806,7 +2625,7 @@ export class AgentController extends EventEmitter {
           void this.abortRetry()
           break
         }
-        if (isRateLimitError(retryError)) this.push({ ch: 'quota-wait', payload: { ifWindowFull: true } } as unknown as MainPush)
+        if (isRateLimitError(retryError)) this.push({ ch: 'quota-wait', payload: { ifWindowFull: true } })
         this.retrySeenThisRun = true
         if (this.pendingModelError) this.pendingModelError.retried = true
         this.setRetryRun({
@@ -3176,7 +2995,7 @@ export class AgentController extends EventEmitter {
       logModelEvent('key-failover', { provider, outcome: moved ? (moved.switched ? 'switched' : 'recent') : 'none', from: moved?.from, to: moved?.to, session: scope.sessionId })
       if (!moved || !this.canAutoContinue(scope)) return false
       this.quotaExhausted = false
-      this.push({ ch: 'quota-wait', payload: { cancel: true } } as unknown as MainPush)
+      this.push({ ch: 'quota-wait', payload: { cancel: true } })
       this.push({ ch: 'notify', payload: { id: `key-failover-${Date.now()}`, method: 'notify', notifyType: 'info',
         message: moved.switched
           ? pick(`${moved.from ?? '当前 Key'} 不可用，已切到 ${moved.to} 继续`, `${moved.from ?? 'The current key'} is unusable; continuing with ${moved.to}`)
@@ -3195,11 +3014,11 @@ export class AgentController extends EventEmitter {
     const account = !this.autoContinue.spent ? await this.switchSpareAccount?.(provider).catch(() => null) : null
     if (!this.autoContinue.spent) logModelEvent('account-switch', { provider, reason: 'quota', outcome: account ? (account.switched ? 'switched' : 'recent') : 'none', to: accountLogId(account?.key), session: scope.sessionId })
     if (!account || !this.canAutoContinue(scope)) {
-      if (this.canAutoContinue(scope)) this.push({ ch: 'quota-wait', payload: {} } as unknown as MainPush)
+      if (this.canAutoContinue(scope)) this.push({ ch: 'quota-wait', payload: { provider } })
       return false
     }
     this.quotaExhausted = false
-    this.push({ ch: 'quota-wait', payload: { cancel: true } } as unknown as MainPush)
+    this.push({ ch: 'quota-wait', payload: { cancel: true } })
     this.push({ ch: 'notify', payload: { id: `account-switch-${Date.now()}`, method: 'notify', notifyType: 'info',
       message: account.switched
         ? pick(`额度用完，已换到 ${account.label} 继续`, `Quota exhausted; continuing on ${account.label}`)

@@ -1,5 +1,5 @@
 import type { IpcRegistrar } from './registrar'
-import { linkSources, listImagesForSession, removeImage, saveImage, verifyFiles } from '../sources'
+import { linkSources, listImagesForSession, saveImage, verifyFiles } from '../sources'
 import { pick } from '../../shared/ui-lang'
 
 export function registerSourcesIpc(ipc: IpcRegistrar): void {
@@ -58,15 +58,6 @@ export function registerSourcesIpc(ipc: IpcRegistrar): void {
       })
     } catch (error) {
       return { ok: false, added: 0, skipped: 0, error: error instanceof Error ? error.message : String(error) }
-    }
-  })
-
-  handle('yan:sources:removeImage', async (req: unknown) => {
-    const raw = (req ?? {}) as Record<string, unknown>
-    try {
-      return removeImage(String(raw.sessionId ?? ''), String(raw.sourceId ?? ''))
-    } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error) }
     }
   })
 }

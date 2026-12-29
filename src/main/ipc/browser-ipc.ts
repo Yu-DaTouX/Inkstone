@@ -94,9 +94,6 @@ export function registerBrowserIpc(
   rawHandle('yan:browser:openExternal', (_e, url?: string) => browserOf()?.openExternal(url) ?? notReady())
   rawHandle('yan:browser:openExternalChrome', (_e, url?: string) => browserOf()?.openExternalChromeFromUser(url) ?? notReady())
   rawHandle('yan:browser:closeExternalChrome', () => browserOf()?.closeExternalChromeFromUser())
-  rawHandle('yan:browser:syncLocalProfile', () =>
-    browserOf()?.syncLocalProfile() ?? { found: false, copied: [], failed: [], chromeRunning: false, cookiesSynced: false }
-  )
   rawHandle('yan:browser:clearData', () => browserOf()?.clearData() ?? Promise.reject(new Error(notReady().error)))
   rawHandle('yan:browser:loginImportSources', () => browserOf()?.loginImportSources() ?? { firefox: [] })
   rawHandle('yan:browser:importFirefoxLogin', (_event, profileId?: unknown) =>
@@ -106,7 +103,6 @@ export function registerBrowserIpc(
   rawHandle('yan:browser:showLoginImportExtension', () => browserOf()?.showLoginImportExtension() ?? Promise.reject(new Error(pick('浏览器未初始化', 'Browser is not initialized'))))
   rawHandle('yan:browser:loginImportStatus', (_event, id: string) => browserOf()?.loginImportStatus(id) ?? { id, phase: 'cancelled' })
   rawHandle('yan:browser:cancelLoginImport', (_event, id: string) => browserOf()?.cancelLoginImport(id) ?? { id, phase: 'cancelled' })
-  rawHandle('yan:browser:syncPageStorage', () => browserOf()?.syncPageStorage() ?? Promise.reject(new Error('浏览器未初始化')))
   rawHandle('yan:browser:setPermission', (_e, permission: string, origin: string, allowed: boolean) =>
     browserOf()?.setPermission(String(permission ?? ''), String(origin ?? ''), Boolean(allowed)) ?? notReady()
   )

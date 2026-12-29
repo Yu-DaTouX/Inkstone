@@ -19,7 +19,7 @@ import type {
   VideoExportProgress
 } from '../shared/ipc'
 import type { AndroidFrame } from '../shared/android-sdk'
-import type { AuxPush, QuickAskSubmit } from '../main/windows/aux-types'
+import type { AuxPush, QuickAskSubmit } from '../shared/aux-types'
 import type { IpcArgs, IpcChannel, IpcResult } from '../shared/ipc-channels'
 
 const invokeUnmapped = (ch: string, ...args: unknown[]): Promise<unknown> =>
@@ -36,13 +36,21 @@ const invoke = <C extends IpcChannel>(ch: C, ...args: IpcArgs<C>): Promise<IpcRe
 
 const call = <C extends IpcChannel>(ch: C) => (...args: IpcArgs<C>): Promise<IpcResult<C>> => invoke(ch, ...args)
 
+type BoundMethods<P extends string, K extends string> = {
+  [Name in K]: `${P}:${Name}` extends infer C
+    ? C extends IpcChannel
+      ? (...args: IpcArgs<C>) => Promise<IpcResult<C>>
+      : never
+    : never
+}
+
 function bind<P extends string, const K extends string>(
   prefix: P,
   methods: readonly (K & (`${P}:${K}` extends IpcChannel ? K : never))[]
-): Record<K, (...args: never[]) => Promise<never>> {
+): BoundMethods<P, K> {
   const out = {} as Record<string, (...args: unknown[]) => Promise<unknown>>
   for (const name of methods) out[name] = (...args) => invokeUnmapped(`${prefix}:${name}`, ...args)
-  return out as unknown as Record<K, (...args: never[]) => Promise<never>>
+  return out as unknown as BoundMethods<P, K>
 }
 
 function listen<T>(channel: string, cb: (payload: T) => void, requireTruthy = false): () => void {
@@ -59,10 +67,10 @@ let rendererReadySent = false
 
 const api: YanBridge = {
   ...bind('yan', [
-    'start', 'send', 'steer', 'followUp', 'steerQueued', 'removeQueued', 'queueEdit', 'abort',
-    'newSession', 'switchSession', 'selectSession', 'moveSession', 'setSessionArchived', 'translateText',
+    'start', 'send', 'steerQueued', 'removeQueued', 'queueEdit', 'abort',
+    'newSession', 'selectSession', 'moveSession', 'setSessionArchived', 'translateText',
     'archivedCompression', 'setSessionPinned', 'setSessionSnoozed', 'setSessionMarkedUnread',
-    'setVisibleRunnerSessions', 'nativeSession', 'runnerStatuses', 'stopRunner',
+    'setVisibleRunnerSessions', 'nativeSession', 'runnerStatuses',
     'compact', 'compactionInfo', 'renameSession', 'fork', 'clone', 'exportHtml', 'deleteSession', 'restoreSession',
     'listArtifactLibrary', 'saveInlineArtifact', 'runBash', 'abortBash',
     'listModels', 'setModel', 'setThinking', 'listThinkingLevels', 'listCommands',
@@ -74,7 +82,7 @@ const api: YanBridge = {
     'searchSessions', 'sessionTimeClues', 'usageStats', 'setMagpieSync', 'yearRecap', 'yearMaterial', 'writeYearLetter', 'cancelYearLetter',
     'usageRates', 'peekSession', 'authProviders', 'codexLogin', 'codexLoginCancel',
     'oauthAccounts', 'oauthAccountSwitch', 'oauthAccountRemove', 'oauthAccountRename',
-    'oauthLogin', 'oauthLoginAnswer', 'oauthLoginCancel', 'setApiKey', 'clearAuth',
+    'oauthLogin', 'oauthLoginAnswer', 'oauthLoginCancel', 'clearAuth',
     'apiKeys', 'addApiKey', 'checkApiKey', 'switchApiKey', 'renameApiKey', 'removeApiKey',
     'authFileInfo', 'credentialBackups', 'removeCredentialBackups', 'portablePasswordState', 'setPortablePassword',
     'accountQuota', 'accountResetCredit', 'codexAccounts', 'codexAccountSwitch', 'codexAccountRemove',
@@ -87,7 +95,7 @@ const api: YanBridge = {
     'prepareHtmlWidget', 'statPreview', 'projectMemory', 'getSettings', 'patchSettings', 'loginStartup',
     'openNetworkSettings', 'removeGuardAllowRoot', 'pickCwd', 'setCwd', 'respondUi', 'extendUi', 'startUiTimer',
     'notifyAttention', 'openPath', 'logsDir', 'backup', 'revealPath', 'exportHtmlImage',
-    'getZoom', 'setUiScale', 'searchFiles', 'searchFileContents', 'readEditableFile', 'writeEditableFile', 'providerQuota'
+    'getZoom', 'setUiScale', 'searchFileContents', 'readEditableFile', 'writeEditableFile', 'providerQuota'
   ]),
   probeMode: process.argv.includes('--yan-isolated-probe'),
   windowMaterial: (process.argv.find((a) => a.startsWith('--yan-window-material=')) ?? '').slice('--yan-window-material='.length),
@@ -130,20 +138,20 @@ const api: YanBridge = {
     onProgress: (cb) => listen<VideoExportProgress>(VIDEO_EXPORT_PROGRESS_CHANNEL, cb, true)
   },
   subagents: {
-    ...bind('yan:subagents', ['list', 'get', 'start', 'askSideQuestion', 'stop', 'send', 'dismiss', 'stopAll', 'merge', 'discard', 'watch', 'storage']),
+    ...bind('yan:subagents', ['list', 'get', 'start', 'askSideQuestion', 'stop', 'send', 'dismiss', 'merge', 'discard', 'watch', 'storage']),
     clearFinished: call('yan:subagents:clear')
   },
   workflows: {
     ...bind('yan:workflows', ['list', 'pause', 'resume', 'stop', 'modelCalls', 'modelIo']),
     modelCall: call('yan:workflows:model-call')
   },
-  sources: bind('yan:sources', ['list', 'addImage', 'verifyFiles', 'link', 'removeImage']),
+  sources: bind('yan:sources', ['list', 'addImage', 'verifyFiles', 'link']),
   searchOps: { read: call(SEARCH_OPS_READ_CHANNEL), siteIcon: call(SEARCH_SITE_ICON_CHANNEL) },
   packages: {
     ...bind('yan:packages', ['search', 'exportPlugin', 'addMcp', 'minecraft', 'codegraphStatus', 'codegraphIndex', 'list', 'action']),
     catalog: (refresh) => invoke('yan:packages:catalog', refresh === true)
   },
-  market: bind('yan:market', ['overview', 'search', 'inspectPi', 'adaptPi', 'installSkill', 'installMcp', 'installArchive', 'removeArchive', 'saveSources']),
+  market: bind('yan:market', ['overview', 'search', 'inspectPi', 'adaptPi', 'installMcp', 'installArchive', 'removeArchive', 'saveSources']),
   piCustom: bind('yan:piCustom', [
     'stack', 'readInstruction', 'saveInstruction', 'packageComponents', 'savePackageComponents',
     'toggleLocalExtension', 'createLocalExtension', 'createLocalSkill', 'openPath', 'reloadSession',
@@ -152,12 +160,12 @@ const api: YanBridge = {
     'listProfiles', 'saveProfile', 'deleteProfile', 'applyProfile'
   ]),
   image: bind('yan:image', ['config', 'update', 'setKey', 'clearKey']),
-  search: bind('yan:search', ['doctor', 'apiConfig', 'setApiKey', 'clearApiKey', 'setApiHintDismissed']),
+  search: bind('yan:search', ['apiConfig', 'setApiKey', 'clearApiKey', 'setApiHintDismissed']),
   computerUse: bind('yan:computerUse', ['status', 'resolveInteraction', 'set']),
   capabilities: {
     ...bind('yan:capabilities', [
       'readGlobalInstructions', 'saveGlobalInstructions', 'promptDirectories', 'openPromptDirectory',
-      'createPromptTemplate', 'discover', 'revealSkill', 'verify', 'verification', 'cancelVerification',
+      'createPromptTemplate', 'discover', 'revealSkill', 'verify', 'verification',
       'mcpServices', 'changeMcpService', 'applyMcpServices'
     ]),
     snapshot: call('yan:capabilities:settings'),
@@ -180,7 +188,7 @@ const api: YanBridge = {
     'activateSession', 'getState', 'open', 'observe', 'network', 'newTab', 'switchTab', 'closeTab', 'close',
     'navigate', 'siteAccess', 'remoteImage', 'allowedSites', 'addAllowedSite', 'removeAllowedSite', 'clearAllowedSites',
     'siteAskAnswer', 'back', 'forward', 'reload', 'stop', 'openExternal', 'releaseUserControl', 'openExternalChrome',
-    'closeExternalChrome', 'syncLocalProfile', 'syncPageStorage', 'clearData', 'loginImportSources',
+    'closeExternalChrome', 'clearData', 'loginImportSources',
     'importFirefoxLogin', 'startLoginImport', 'showLoginImportExtension', 'loginImportStatus', 'cancelLoginImport',
     'userBrowserStatus', 'showUserBrowserExtension', 'setPermission', 'setBounds', 'setVisible', 'snapshot',
     'setViewport', 'localServers', 'stopLocalServer'

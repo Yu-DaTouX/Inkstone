@@ -74,12 +74,25 @@ export async function selectSessionWithHost(host: SessionHost, target: SelectedS
         projectIdForCwd: (cwd) => host.projectIdForCwd(settings, cwd)
       })
     : null
+  if (recorded?.missingCwd && !target.preview && host.relocateMissingCwd) {
+    const picked = await host.relocateMissingCwd(recorded.missingCwd)
+    const checked = picked ? await host.validateCwd(picked) : null
+    if (!checked) {
+      return {
+        ok: false,
+        error: pick(`这个会话的项目文件夹不在了：${recorded.missingCwd}`, `The project folder for this session no longer exists: ${recorded.missingCwd}`)
+      }
+    }
+    if (!checked.ok) return checked
+    recorded.cwd = checked.cwd
+    recorded.missingCwd = undefined
+  }
   const owned = recorded?.fromSession === true && !recorded.missingCwd ? recorded : null
-  const cwd = owned?.cwd ?? cwdResult.cwd
-  const scope = owned?.scope ?? target.scope
+  const cwd = owned?.cwd ?? (recorded?.missingCwd ? recorded.cwd : cwdResult.cwd)
+  const scope = owned?.scope ?? recorded?.scope ?? target.scope
   const projectId = scope === 'global'
     ? undefined
-    : (owned ? owned.projectId : (target.projectId ?? (scope === 'pending' ? undefined : host.projectIdForCwd(settings, cwd))))
+    : (owned ? owned.projectId : recorded?.projectId ?? (target.projectId ?? (scope === 'pending' ? undefined : host.projectIdForCwd(settings, cwd))))
   const res = await host.runners()!.select({
     ...target,
     cwd,
@@ -277,44 +290,6 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
   handle('yan:selectSession', async (target: SelectedSessionTarget) => selectSessionWithHost(host, target))
 
   handle('yan:runnerStatuses', async () => host.runners()?.statuses() ?? [])
-
-  handle('yan:stopRunner', async (id: string) => {
-    const done = (await host.runners()?.stopOne(id)) ?? false
-    host.pushRunners()
-    return done
-  })
-
-  handle('yan:switchSession', async (path: string) => {
-    const registry = host.runners()
-    if (!registry) return { ok: false, error: pick('pi 未运行', 'pi is not running') }
-    if (sessionMoveInProgress(path)) return { ok: false, error: pick('这条会话正在移动工作目录，稍后再打开', 'This session is moving folders; open it again shortly') }
-    const settings = await getSettings()
-    const fallback = await host.validateCwd(settings.cwd)
-    if (!fallback.ok) return fallback
-    const target = await resolveSessionOpenTarget({
-      sessionFile: path,
-      fallbackCwd: fallback.cwd,
-      usable: (cwd) => host.validateCwd(cwd),
-      projectIdForCwd: (cwd) => host.projectIdForCwd(settings, cwd)
-    })
-    if (target.missingCwd && host.relocateMissingCwd) {
-      const picked = await host.relocateMissingCwd(target.missingCwd)
-      const checked = picked ? await host.validateCwd(picked) : null
-      if (!checked) return { ok: false, error: pick(`这个会话的项目文件夹不在了：${target.missingCwd}`, `The project folder for this session no longer exists: ${target.missingCwd}`) }
-      if (!checked.ok) return checked
-      target.cwd = checked.cwd
-    }
-    const res = await registry.select({ sessionFile: path, cwd: target.cwd, ...(target.projectId ? { projectId: target.projectId } : {}), scope: target.scope })
-    await host.rememberRunnerSession(res, {
-      sessionFile: path,
-      cwd: target.cwd,
-      projectId: target.projectId,
-      scope: target.scope
-    })
-    if (res.ok && res.id) void host.pushRunnerSnapshot(res.id)
-    host.pushRunners()
-    return res.ok ? { ok: true } : { ok: false, error: res.error }
-  })
   handle('yan:compact', async (customInstructions: string | undefined, expected: ExpectedRuntimeOwner) => {
     if (customInstructions !== undefined && typeof customInstructions !== 'string') return { ok: false, error: pick('压缩要求必须是文本', 'Compaction instructions must be text') }
     return requiredSessionActionAgent(host, expected)?.compact(customInstructions) ?? { ok: false, error: sessionActionChanged() }

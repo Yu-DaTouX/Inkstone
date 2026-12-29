@@ -4,7 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 
 import { join } from 'node:path'
 
-export async function runFileListingTests(ok, { listDir, searchFiles }) {
+export async function runFileListingTests(ok, { listDir }) {
   await withTestDir('yan-files-', async (root) => {
     await mkdir(join(root, 'src', 'main'), { recursive: true })
     await mkdir(join(root, 'docs'), { recursive: true })
@@ -40,22 +40,6 @@ export async function runFileListingTests(ok, { listDir, searchFiles }) {
     await Promise.all(Array.from({ length: 505 }, (_, i) => writeFile(join(manyDir, `file-${String(i).padStart(3, '0')}.txt`), 'x')))
     const many = await listDir(root, 'many', false, context)
     ok(many.truncated && many.entries.length === 500 && many.totalEntries === 505, '文件树对过大目录有界截断并报告总数')
-
-    const searchRequest = { ...context, requestId: 'search-1', query: 'agent', limit: 20 }
-    const found = await searchFiles(searchRequest)
-    ok(found.status === 'ok' && found.entries.some((entry) => entry.path === 'src/main/agent.ts'), '项目搜索能找到嵌套文件')
-    ok(!found.entries.some((entry) => entry.path.includes('node_modules') || entry.path.includes('.git')), '项目搜索跳过依赖与 git 目录')
-    ok(found.request.requestId === 'search-1' && found.request.cwd === root, '项目搜索回显请求身份')
-
-    const limited = await searchFiles({ ...context, requestId: 'search-2', query: 'e', limit: 1 })
-    ok(limited.entries.length === 1 && limited.truncated, '项目搜索对结果数量设上限并报告截断')
-    const noMatch = await searchFiles({ ...context, requestId: 'search-3', query: 'definitely-no-such-file', limit: 20 })
-    ok(noMatch.status === 'empty' && noMatch.entries.length === 0, '项目搜索区分无匹配')
-
-    const controller = new AbortController()
-    controller.abort()
-    const cancelled = await searchFiles({ ...context, requestId: 'search-4', query: 'agent', limit: 20 }, controller.signal)
-    ok(cancelled.status === 'cancelled', '项目搜索响应 AbortSignal 取消')
   })
 }
 

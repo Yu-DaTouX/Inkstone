@@ -7,10 +7,7 @@ import type {
   DirEntry,
   DirEntryLink,
   DirListing,
-  FileRequestContext,
-  FileSearchEntry,
-  FileSearchRequest,
-  FileSearchResult
+  FileRequestContext
 } from '../shared/ipc'
 
 const OPAQUE = new Set(['node_modules', '.git', '.svn', '.hg'])
@@ -20,9 +17,6 @@ function isDotName(name: string): boolean {
 }
 
 const MAX_ENTRIES = 500
-
-const MAX_SEARCH_RESULTS = 200
-const MAX_SEARCH_DIRS = 2000
 
 export { isWithin, pathKey, statusForError }
 
@@ -52,8 +46,15 @@ async function describeLink(rootReal: string, dirReal: string, name: string): Pr
 }
 
 const HOME = homedir()
+const HOME_LOWER = HOME.toLowerCase()
 
 function displayPath(abs: string): string {
+  if (process.platform === 'win32') {
+    const lower = abs.toLowerCase()
+    if (lower === HOME_LOWER) return '~'
+    if (lower.startsWith(HOME_LOWER + sep)) return '~' + abs.slice(HOME.length).replace(/\\/g, '/')
+    return abs.replace(/\\/g, '/')
+  }
   if (abs === HOME) return '~'
   if (abs.startsWith(HOME + sep)) return '~' + abs.slice(HOME.length).replace(/\\/g, '/')
   return abs.replace(/\\/g, '/')
@@ -175,100 +176,4 @@ export async function listDir(
     ...(request ? { request } : {}),
     ...(rel ? {} : { rootName: basename(realDir) || realDir })
   }
-}
-
-export async function searchFiles(request: FileSearchRequest, signal?: AbortSignal): Promise<FileSearchResult> {
-  const limit = Math.max(1, Math.min(MAX_SEARCH_RESULTS, Math.floor(request.limit ?? MAX_SEARCH_RESULTS)))
-  const query = String(request.query ?? '').trim().toLocaleLowerCase()
-  const baseResult = (status: FileSearchResult['status'], entries: FileSearchEntry[] = [], truncated = false, scannedDirs = 0, skippedDirs = 0): FileSearchResult => ({
-    request,
-    entries,
-    status,
-    truncated,
-    scannedDirs,
-    skippedDirs
-  })
-
-  if (!query) return baseResult('empty')
-
-  let root: string
-  try {
-    root = await realpath(request.cwd)
-    if (!(await stat(root)).isDirectory()) return baseResult('invalid')
-  } catch (error) {
-    return baseResult(statusForError(error))
-  }
-
-  const entries: FileSearchEntry[] = []
-  const queue: Array<{ abs: string; rel: string }> = [{ abs: root, rel: '' }]
-  let scannedDirs = 0
-  let skippedDirs = 0
-  let hadReadError = false
-  let truncated = false
-
-  const matches = (name: string, rel: string): boolean =>
-    name.toLocaleLowerCase().includes(query) || rel.toLocaleLowerCase().includes(query)
-
-  while (queue.length) {
-    if (signal?.aborted) return baseResult('cancelled', entries, truncated, scannedDirs, skippedDirs)
-    if (scannedDirs >= MAX_SEARCH_DIRS) {
-      truncated = true
-      break
-    }
-
-    const current = queue.shift()!
-    scannedDirs += 1
-    let dirents: Dirent[]
-    try {
-      dirents = await readdir(current.abs, { withFileTypes: true })
-    } catch (error) {
-      hadReadError = true
-      if (current.rel === '') return baseResult(statusForError(error), entries, truncated, scannedDirs, skippedDirs)
-      continue
-    }
-
-    const dirs: Dirent[] = []
-    const files: Dirent[] = []
-    for (const entry of dirents) {
-      if (signal?.aborted) return baseResult('cancelled', entries, truncated, scannedDirs, skippedDirs)
-      if (entry.isSymbolicLink()) continue
-      if (entry.name.startsWith('.')) continue
-      if (entry.isDirectory()) {
-        if (OPAQUE.has(entry.name)) {
-          skippedDirs += 1
-          continue
-        }
-        dirs.push(entry)
-      } else {
-        files.push(entry)
-      }
-    }
-    dirs.sort(nameSort)
-    files.sort(nameSort)
-
-    for (const entry of [...dirs, ...files]) {
-      const rel = current.rel ? `${current.rel}/${entry.name}` : entry.name
-      if (matches(entry.name, rel)) {
-        entries.push({ path: rel, name: entry.name, dir: entry.isDirectory() })
-        if (entries.length >= limit) {
-          truncated = true
-          break
-        }
-      }
-      if (entry.isDirectory()) {
-        if (scannedDirs + queue.length >= MAX_SEARCH_DIRS) {
-          truncated = true
-          break
-        }
-        queue.push({ abs: join(current.abs, entry.name), rel })
-      }
-    }
-    if (truncated) break
-
-    await new Promise<void>((resolveNext) => setImmediate(resolveNext))
-  }
-
-  const status: FileSearchResult['status'] =
-    signal?.aborted ? 'cancelled' : hadReadError ? (entries.length ? 'partial' : 'permission') : truncated ? 'partial' : entries.length ? 'ok' : 'empty'
-  return baseResult(status, entries, truncated, scannedDirs, skippedDirs)
 }

@@ -1,7 +1,6 @@
 import { pick } from '../../shared/ui-lang'
 import { verificationErrorText } from '../mcp/verification-error'
 import type { IpcRegistrar } from './registrar'
-import { searchDoctor } from '../search/search'
 import { clearSearchKey, searchApiConfig, setSearchHintDismissed, setSearchKey } from '../search/config'
 import { isSearchProviderId } from '../../shared/search'
 import { IMAGE_KEY_SERVICES, IMAGE_MODEL_SERVICES, type ImageConfigPatch, type ImageKeyService, type ImageModelService } from '../../shared/image-config'
@@ -61,7 +60,6 @@ export function registerCapabilitiesIpc(ipc: IpcRegistrar, deps: CapabilitiesIpc
   const { handle } = ipc
   const { currentAgent, registry, settings, isProjectTrusted } = deps
 
-  handle('yan:search:doctor', async () => searchDoctor())
   handle('yan:search:apiConfig', async () => searchApiConfig())
   handle('yan:search:setApiKey', async (provider: unknown, key: unknown) =>
     isSearchProviderId(provider) ? setSearchKey(provider, String(key ?? '')) : { ok: false, error: pick('不认识的搜索服务', 'Unknown search provider') }
@@ -323,19 +321,5 @@ export function registerCapabilitiesIpc(ipc: IpcRegistrar, deps: CapabilitiesIpc
       ...(operation.toolCount !== undefined ? { toolCount: operation.toolCount } : {}),
       ...(operation.state === 'error' && operation.error ? { error: operation.error } : {})
     }
-  })
-  handle('yan:capabilities:cancelVerification', async (value: unknown) => {
-    const operation = capabilityVerifications.get(typeof value === 'string' ? value : '')
-    if (!operation || operation.state !== 'connecting') return { ok: false, error: pick('验证已结束或不存在', 'Verification ended or does not exist') }
-    const current = registry()?.runtimeOf(operation.runnerId)
-    if (!current || current.generation !== operation.generation || registry()?.agentOf(operation.runnerId) !== operation.agent) {
-      operation.state = 'stale'
-      operation.updatedAt = Date.now()
-      return { ok: false, error: pick('运行实例已切换，未对新实例执行断开操作', 'Runtime changed; the new runtime was not disconnected') }
-    }
-    const disconnected = await operation.agent.disconnectCapabilityMcp(operation.serverId)
-    operation.state = disconnected ? 'cancelled' : 'stale'
-    operation.updatedAt = Date.now()
-    return { ok: disconnected, ...(disconnected ? {} : { error: pick('MCP 服务已不存在', 'MCP service no longer exists') }) }
   })
 }

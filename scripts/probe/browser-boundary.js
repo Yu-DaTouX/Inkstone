@@ -226,23 +226,6 @@
   }
 
   out.push('')
-  out.push('=== 6. Cookie 复制（内置 → 本机 Chrome） ===')
-  await store.getState().openBrowser(`${BOUNDARY}/`)
-  await sleep(1500)
-  if (!connected) {
-    skip('Cookie 真实转移', '本机 Chrome 没接上')
-  } else {
-    const report = await window.yan.browser.syncLocalProfile()
-    out.push(`  · 复制报告：${JSON.stringify(report ?? null)}`)
-    await store.getState().openExternalChrome(`${BOUNDARY}/whoami`)
-    await sleep(2500)
-    const viaChrome = await docText()
-    const hash = /hash=([0-9a-f]{8})/.exec(viaChrome)?.[1] ?? ''
-    ok(/cookie=present/.test(viaChrome), 'Chrome 打开的页面看得到那个 Cookie', viaChrome.trim().slice(0, 32))
-    if (hash) out.push(`  · cookieHash=${hash}`)
-  }
-
-  out.push('')
   out.push('=== 7. 远程页面 → 本机服务 ===')
   await store.getState().openBrowser('https://example.com/')
   const remoteOk = await until(async () => /example\.com/.test(await docUrl()), 25000)

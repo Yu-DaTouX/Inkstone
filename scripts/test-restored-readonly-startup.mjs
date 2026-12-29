@@ -94,8 +94,6 @@ try {
     for (const [channel, args] of [
       ['yan:runBash', ['fixture-command']],
       ['yan:send', ['fixture-message']],
-      ['yan:steer', ['fixture-message']],
-      ['yan:followUp', ['fixture-message']],
       ['yan:steerQueued', ['fixture-id']],
       ['yan:removeQueued', ['fixture-id']],
       ['yan:queueEdit', [{ op: 'fixture' }]],
