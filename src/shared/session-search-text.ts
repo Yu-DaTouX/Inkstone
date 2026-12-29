@@ -8,9 +8,14 @@ import { visibleTextOfBlock } from './thinking-narration'
 const MAX_TOKENS = 6
 const SNIPPET_RADIUS = 36
 
+export type VisibleMessageRole = 'user' | 'assistant' | 'notice' | 'agent'
+
 export interface VisibleMessage {
-  // notice：以用户身份写进会话、但不是用户说的话
-  role: 'user' | 'assistant' | 'notice'
+  /** 原会话中的条目编号，用于定位与分段读取 */
+  entryId: string
+  // notice：以用户身份写进会话、但不是用户说的话；agent：外部 Agent 经 MCP 发来的消息
+  role: VisibleMessageRole
+  sender?: string
   at: number
   text: string
 }
@@ -27,7 +32,7 @@ export function visibleMessage(line: string): VisibleMessage | null {
   } catch {
     return null
   }
-  const entry = parsed as { timestamp?: unknown; message?: { role?: unknown; content?: unknown } } | null
+  const entry = parsed as { id?: unknown; timestamp?: unknown; message?: { role?: unknown; content?: unknown } } | null
   const message = entry?.message
   if (!message || (message.role !== 'user' && message.role !== 'assistant')) return null
   const parts: string[] = []
@@ -39,26 +44,32 @@ export function visibleMessage(line: string): VisibleMessage | null {
     }
   }
   const raw = parts.join('\n')
-  const text = (message.role === 'user' ? parseAgentMessage(raw)?.body ?? raw : raw).replace(/\s+/g, ' ').trim()
+  const agent = message.role === 'user' ? parseAgentMessage(raw) : null
+  const text = (agent ? agent.body : raw).replace(/\s+/g, ' ').trim()
   if (!text) return null
   if (message.role === 'assistant' && isNoOutputReply(text)) return null
   const at = typeof entry.timestamp === 'string' ? Date.parse(entry.timestamp) : NaN
-  return { role: message.role === 'user' && isInjected(raw) ? 'notice' : message.role, at: Number.isFinite(at) ? at : 0, text }
+  const entryId = typeof entry.id === 'string' ? entry.id : ''
+  const role: VisibleMessageRole = agent ? 'agent' : message.role === 'user' && isInjected(raw) ? 'notice' : message.role
+  return { entryId, role, ...(agent ? { sender: agent.agent } : {}), at: Number.isFinite(at) ? at : 0, text }
 }
 
 export function queryTokens(query: string): string[] {
   return [...new Set(query.trim().split(/\s+/).filter(Boolean))].slice(0, MAX_TOKENS)
 }
 
-export function snippetAround(text: string, tokens: readonly string[]): string {
+export function snippetAround(text: string, tokens: readonly string[], maxChars = SNIPPET_RADIUS * 3): string {
+  const limit = Math.max(24, maxChars)
+  const before = Math.max(12, Math.floor(limit / 3))
+  const after = Math.max(12, limit - before)
   let first = Number.POSITIVE_INFINITY
   for (const token of tokens) {
     const at = token ? text.search(new RegExp(escapeRegExp(token), 'i')) : -1
     if (at >= 0) first = Math.min(first, at)
   }
   if (!Number.isFinite(first)) first = 0
-  const start = Math.max(0, first - SNIPPET_RADIUS)
-  const end = Math.min(text.length, first + SNIPPET_RADIUS * 2)
+  const start = Math.max(0, first - before)
+  const end = Math.min(text.length, first + after)
   const slice = text.slice(start, end).replace(/\s+/g, ' ').trim()
   return `${start > 0 ? '…' : ''}${slice}${end < text.length ? '…' : ''}`
 }

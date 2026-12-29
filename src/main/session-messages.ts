@@ -1,9 +1,11 @@
 import { CapabilityCommandError } from './capability-server'
-import type { SessionListEntry, SessionMessageOrigin, SessionMessenger } from './agent-commands/session-message'
+import type { SessionListEntry, SessionMessageOrigin, SessionMessenger, SessionReadAroundAnswer, SessionSearchCommandAnswer, SessionSearchCommandInput, SessionSearchGroup, SessionSearchHitItem } from './agent-commands/session-message'
 import type { AgentController } from './agent'
 import type { ApprovalAskInput } from './approval-broker'
 import { createSessionMailbox, type MailSendResult, type MailTarget, type SessionMailbox } from './session-mailbox'
 import type { MailboxStore } from './session-mailbox-store'
+import { readSessionAroundFiles } from './session-history-read'
+import type { SessionMessageSearchOptions, SessionMessageSearchResult } from './session-index'
 import { normalizePermissionMode, type ApprovalAnswer, type PermissionMode, type SessionGrantInfo } from '../shared/approval'
 import type { RunnerStatus, SessionQuoteResult, SessionSummary, UIMessage } from '../shared/ipc'
 import { isUserSpeech, senderUserWords, sessionMessageTitle, sessionMessageTrigger, SESSION_MESSAGE_HOPS_MAX } from '../shared/session-message'
@@ -32,6 +34,10 @@ export interface SessionMessagesDeps {
   runningSubagents(sessionId: string): boolean
   projectName(projectId: string): Promise<string | undefined>
   cwdKey(cwd: string): string
+  historySearchEnabled?(): Promise<boolean>
+  historySearchExcludedProjects?(): Promise<string[]>
+  searchIndex?(options: SessionMessageSearchOptions): Promise<SessionMessageSearchResult>
+  chainPaths?(path: string): Promise<string[]>
   store?: MailboxStore
   now?(): number
   manual?: boolean
@@ -64,6 +70,24 @@ export function widerThan(
 
 function fail(code: string, message: string): never {
   throw new CapabilityCommandError(code, message)
+}
+
+function parseBoundaryDate(raw: string | undefined, endOfDay: boolean): number | undefined {
+  if (!raw?.trim()) return undefined
+  const value = raw.trim()
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const [y, m, d] = value.split('-').map(Number)
+    const dt = endOfDay ? new Date(y, m - 1, d, 23, 59, 59, 999) : new Date(y, m - 1, d, 0, 0, 0, 0)
+    const ts = dt.getTime()
+    if (Number.isFinite(ts)) return ts
+  }
+  const parsed = Date.parse(value)
+  if (!Number.isFinite(parsed)) fail('session_search_invalid_date', pick(`日期格式无效：${value}（建议 YYYY-MM-DD）`, `Invalid date: ${value} (use YYYY-MM-DD)`))
+  return parsed
+}
+
+function pathKeyOf(file: string): string {
+  return process.platform === 'win32' ? file.replace(/\\/g, '/').toLowerCase() : file
 }
 
 export function createSessionMessages(deps: SessionMessagesDeps): SessionMessages {
@@ -179,6 +203,180 @@ export function createSessionMessages(deps: SessionMessagesDeps): SessionMessage
         }
       }))
       return { sessions: entries, more: Math.max(0, matched.length - entries.length) }
+    },
+
+    async search(origin, query: SessionSearchCommandInput): Promise<SessionSearchCommandAnswer> {
+      if (deps.historySearchEnabled && !(await deps.historySearchEnabled())) {
+        fail('session_history_search_disabled', pick('已在设置里关闭「查阅历史会话」。如需搜索历史，请在设置 → 记忆中开启。', 'History search is turned off in Settings → Memory.'))
+      }
+      if (!deps.searchIndex) {
+        fail('session_search_unavailable', pick('历史会话索引暂不可用', 'Session history index is unavailable'))
+      }
+      const allSessions = await deps.sessions()
+      const own = allSessions.find((item) => item.id === origin.sessionId)
+      const ownProject = own?.projectId ?? statusOf(origin.sessionId)?.projectId
+      const excludedProjects = new Set((await deps.historySearchExcludedProjects?.()) ?? [])
+      const names = new Map<string, string | undefined>()
+      const nameOf = async (projectId: string | undefined): Promise<string | undefined> => {
+        if (!projectId) return undefined
+        if (!names.has(projectId)) names.set(projectId, await deps.projectName(projectId))
+        return names.get(projectId)
+      }
+
+      const belongsToOriginProject = (item: SessionSummary): boolean =>
+        ownProject ? item.projectId === ownProject : sameCwd(item.cwd, origin.cwd)
+
+      // 单向隔离：被排除的项目不让其他项目查到，在本项目内仍可查本项目
+      const visibleToOrigin = (item: SessionSummary): boolean => {
+        if (!item.projectId || !excludedProjects.has(item.projectId)) return true
+        return ownProject === item.projectId
+      }
+
+      const projectFilterRaw = query.project?.trim()
+      const projectFilter = projectFilterRaw && projectFilterRaw.toLowerCase() !== 'all' && projectFilterRaw !== '全部' ? projectFilterRaw : undefined
+
+      let explicitTargetId: string | undefined
+      if (query.session) {
+        const resolved = await deps.resolve(query.session)
+        if (!resolved.ok) fail('session_not_found', resolved.error)
+        if (!visibleToOrigin(resolved.summary)) {
+          fail('session_search_project_excluded', pick('该会话所属项目已设为「不让其他项目查到」', 'That session belongs to a project excluded from cross-project search'))
+        }
+        explicitTargetId = resolved.summary.id
+      }
+
+      const pathToRep = new Map<string, SessionSummary>()
+      const allowPaths: string[] = []
+      const excludePaths: string[] = []
+      const boostPaths: string[] = []
+
+      for (const item of allSessions) {
+        if (!item.path) continue
+        const segments = (await deps.chainPaths?.(item.path).catch(() => [item.path])) ?? [item.path]
+        const uniqSegments = segments.length ? segments : [item.path]
+        for (const seg of uniqSegments) pathToRep.set(pathKeyOf(seg), item)
+
+        const isSelf = item.id === origin.sessionId
+        if (!visibleToOrigin(item)) {
+          excludePaths.push(...uniqSegments)
+          continue
+        }
+        if (explicitTargetId) {
+          if (item.id === explicitTargetId) allowPaths.push(...uniqSegments)
+          continue
+        }
+        if (isSelf) {
+          excludePaths.push(...uniqSegments)
+          continue
+        }
+        if (projectFilter) {
+          const isCurrentAlias = projectFilter.toLowerCase() === 'current' || projectFilter === '当前'
+          const pName = await nameOf(item.projectId)
+          const matchesProject = isCurrentAlias
+            ? belongsToOriginProject(item)
+            : item.projectId === projectFilter ||
+              (pName !== undefined && pName.toLowerCase().includes(projectFilter.toLowerCase())) ||
+              item.cwd.toLowerCase().includes(projectFilter.toLowerCase())
+          if (matchesProject) allowPaths.push(...uniqSegments)
+        } else if (belongsToOriginProject(item)) {
+          boostPaths.push(...uniqSegments)
+        }
+      }
+
+      if ((explicitTargetId || projectFilter) && !allowPaths.length) {
+        return { total: 0, widened: false, terms: query.query.trim().split(/\s+/).filter(Boolean), results: [] }
+      }
+
+      const after = parseBoundaryDate(query.after, false)
+      const before = parseBoundaryDate(query.before, true)
+      const raw = await deps.searchIndex({
+        query: query.query,
+        limit: Math.min(80, Math.max(20, query.limit * 4)),
+        hitsPerFile: 3,
+        ...(query.from ? { from: query.from } : {}),
+        ...(after !== undefined ? { after } : {}),
+        ...(before !== undefined ? { before } : {}),
+        ...(explicitTargetId || projectFilter ? { paths: allowPaths } : {}),
+        ...(excludePaths.length ? { excludePaths } : {}),
+        ...(boostPaths.length ? { boostPaths } : {})
+      })
+
+      // 将同一条接续链的多个文件结果合并成一条，并对分叉相同消息去重
+      const grouped = new Map<string, { summary: SessionSummary; score: number; hits: SessionSearchHitItem[]; seen: Set<string> }>()
+      for (const fileHit of raw.files) {
+        const rep = pathToRep.get(pathKeyOf(fileHit.path))
+        if (!rep) continue
+        if (!visibleToOrigin(rep)) continue
+        if (!explicitTargetId && rep.id === origin.sessionId) continue
+        let bucket = grouped.get(rep.id)
+        if (!bucket) {
+          bucket = { summary: rep, score: fileHit.score, hits: [], seen: new Set() }
+          grouped.set(rep.id, bucket)
+        } else {
+          bucket.score = Math.max(bucket.score, fileHit.score)
+        }
+        for (const hit of fileHit.hits) {
+          if (bucket.hits.length >= 3) break
+          const dedupeKey = `${hit.role}\u0000${hit.at}\u0000${hit.text}`
+          if (bucket.seen.has(dedupeKey)) continue
+          bucket.seen.add(dedupeKey)
+          bucket.hits.push({
+            message: hit.entryId,
+            at: hit.at ? new Date(hit.at).toISOString() : '',
+            from: hit.role,
+            ...(hit.sender ? { sender: hit.sender } : {}),
+            excerpt: hit.excerpt,
+            link: hit.entryId ? `inkstone-session:${rep.id}#${hit.entryId}` : `inkstone-session:${rep.id}`
+          })
+        }
+      }
+
+      const sorted = [...grouped.values()]
+        .filter((item) => item.hits.length > 0)
+        .sort((a, b) => b.score - a.score || (b.summary.lastActivityAt ?? b.summary.updatedAt) - (a.summary.lastActivityAt ?? a.summary.updatedAt))
+
+      const results: SessionSearchGroup[] = await Promise.all(sorted.slice(0, query.limit).map(async ({ summary, hits }) => {
+        const project = await nameOf(summary.projectId)
+        return {
+          id: summary.id,
+          title: titleOf(summary),
+          ...(project ? { project } : {}),
+          archived: Boolean(summary.archivedAt),
+          updatedAt: new Date(summary.lastActivityAt ?? summary.updatedAt).toISOString(),
+          hits
+        }
+      }))
+
+      return { total: sorted.length, widened: raw.widened, terms: raw.tokens, results }
+    },
+
+    async readAround(origin, id, options): Promise<SessionReadAroundAnswer> {
+      if (deps.historySearchEnabled && !(await deps.historySearchEnabled())) {
+        fail('session_history_search_disabled', pick('已在设置里关闭「查阅历史会话」。如需读取历史片段，请在设置 → 记忆中开启。', 'History search is turned off in Settings → Memory.'))
+      }
+      const summary = await resolveTarget(id)
+      const excludedProjects = new Set((await deps.historySearchExcludedProjects?.()) ?? [])
+      const allSessions = await deps.sessions()
+      const ownProject = allSessions.find((item) => item.id === origin.sessionId)?.projectId ?? statusOf(origin.sessionId)?.projectId
+      if (summary.projectId && excludedProjects.has(summary.projectId) && summary.projectId !== ownProject) {
+        fail('session_search_project_excluded', pick('该会话所属项目已设为「不让其他项目查到」', 'That session belongs to a project excluded from cross-project search'))
+      }
+      if (!summary.path) fail('session_read_failed', pick('这个会话还没有保存，或会话文件读不出来', 'This session is not saved yet, or its file could not be read'))
+      const segments = (await deps.chainPaths?.(summary.path).catch(() => [summary.path!])) ?? [summary.path]
+      const files = segments.length ? segments : [summary.path]
+      const around = await readSessionAroundFiles(files, options)
+      if (!around) {
+        fail('session_message_not_found', pick(`在会话「${titleOf(summary)}」中找不到消息 ${options.around}`, `Message ${options.around} was not found in session "${titleOf(summary)}"`))
+      }
+      const project = summary.projectId ? await deps.projectName(summary.projectId) : undefined
+      return {
+        ...around,
+        id: summary.id,
+        title: titleOf(summary),
+        ...(project ? { project } : {}),
+        archived: Boolean(summary.archivedAt),
+        linkPrefix: `inkstone-session:${summary.id}#`
+      }
     },
 
     async read(_origin, id) {

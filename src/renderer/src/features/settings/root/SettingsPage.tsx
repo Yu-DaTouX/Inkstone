@@ -514,6 +514,13 @@ export function SettingsPage({ isOpen = true, onClose, onShowOnboarding }: Setti
     searchInput.current?.select()
   }
 
+  const [memoryPending, setMemoryPending] = useState(0)
+  useEffect(() => {
+    let alive = true
+    void window.yan?.projectMemory?.().then((v) => { if (alive) setMemoryPending(v?.pending ?? 0) }).catch(() => undefined)
+    return () => { alive = false }
+  }, [section])
+
   const isCurrent = useCallback((entry: SettingsNavEntry): boolean =>
     !legacy && entry.section === section && (!entry.tab || entry.tab === capsTab), [legacy, section, capsTab])
 
@@ -525,7 +532,7 @@ export function SettingsPage({ isOpen = true, onClose, onShowOnboarding }: Setti
           <SettingsNavItem
             key={entry.key}
             icon={SECTION_ICON[entry.icon]}
-            label={navLabel(entry)}
+            label={entry.section === 'memory' && memoryPending > 0 ? `${navLabel(entry)} · ${memoryPending}` : navLabel(entry)}
             current={isCurrent(entry)}
             onPress={() => selectEntry(entry)}
             data-testid={navTestId(entry)}
@@ -533,7 +540,7 @@ export function SettingsPage({ isOpen = true, onClose, onShowOnboarding }: Setti
         ))}
       </SettingsNavGroup>
     )
-  }), [text, navLabel, isCurrent, selectEntry])
+  }), [text, navLabel, isCurrent, selectEntry, memoryPending])
 
   const searchField = (
     <SettingsSearch

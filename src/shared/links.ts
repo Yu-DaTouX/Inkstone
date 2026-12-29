@@ -8,7 +8,10 @@ import { isNetworkPath } from './network-path'
 export type LinkTarget =
   | { kind: 'url'; url: string }
   | { kind: 'file'; path: string; line?: number; lineEnd?: number }
+  | { kind: 'session'; sessionId: string; entryId?: string }
   | { kind: 'invalid'; reason: 'empty' | 'protocol' | 'network' }
+
+const SESSION_LINK_RE = /^inkstone-session:([A-Za-z0-9._-]{1,200})(?:#([A-Za-z0-9._-]{1,200}))?$/i
 
 export function parseFileLink(
   value: string
@@ -89,6 +92,15 @@ function classifyRawLink(href: string | undefined | null): LinkTarget {
   const raw = (href ?? '').trim()
   if (!raw) return { kind: 'invalid', reason: 'empty' }
   if (raw.includes('\0')) return { kind: 'invalid', reason: 'protocol' }
+
+  const sessionMatch = SESSION_LINK_RE.exec(raw)
+  if (sessionMatch) {
+    return {
+      kind: 'session',
+      sessionId: sessionMatch[1],
+      ...(sessionMatch[2] ? { entryId: sessionMatch[2] } : {})
+    }
+  }
 
   if (raw.includes('#')) {
     const parsed = parseFileLink(raw)

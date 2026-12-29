@@ -284,7 +284,7 @@ export interface Store {
   renameSession: (name: string) => Promise<void>
   setManualTitle: (sessionId: string, name: string) => Promise<void>
   regenerateTitle: (sessionId: string) => Promise<void>
-  deleteSession: (path: string) => Promise<{ ok: boolean; undoToken?: string }>
+  deleteSession: (path: string, opts?: { forgetMemoryIds?: string[] }) => Promise<{ ok: boolean; undoToken?: string }>
   restoreDeletedSession: (undoToken: string) => Promise<{ ok: boolean; error?: string }>
   /** images：那条消息的图片，一起放进新会话的输入框 */
   fork: (entryId: string, images?: readonly UIMessageImage[]) => Promise<boolean>

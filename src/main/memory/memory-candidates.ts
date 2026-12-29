@@ -1,0 +1,264 @@
+import { randomUUID } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import type { MemoryCandidate, MemoryCategory, MemoryEvidenceRef, MemoryOrganizeStatus, MemoryScope } from '../../shared/project-memory'
+import { atomicWriteFile } from '../atomic-write'
+import { resolveEvidenceQuotes } from './memory-history'
+import { similarText, usableText } from './memory-index'
+
+export const CANDIDATES_FILENAME = 'candidates.json'
+export const CANDIDATE_TTL_MS = 30 * 24 * 3600 * 1000
+export const MAX_VISIBLE_CANDIDATES = 5
+export const ORGANIZE_MIN_SESSIONS = 3
+export const ORGANIZE_MIN_DAYS = 2
+const MAX_EVIDENCE = 5
+const MAX_DISMISSED = 200
+
+export interface StoredCandidate {
+  id: string
+  text: string
+  category: MemoryCategory
+  scope: MemoryScope
+  home?: string
+  sourceCwd?: string
+  sourceProjectId?: string
+  reason: 'organized' | 'tainted_explicit'
+  evidence: MemoryEvidenceRef[]
+  createdAt: number
+  expiresAt: number
+}
+
+export interface DismissedCandidate {
+  text: string
+  at: number
+}
+
+export interface CandidateStoreFile {
+  version: 1
+  candidates: StoredCandidate[]
+  dismissed: DismissedCandidate[]
+  lastRunAt?: number
+  lastRunDay?: string
+  lastError?: string
+  lastSkippedReason?: string
+}
+
+export interface CandidateProposal {
+  text: string
+  category: MemoryCategory
+  scope: MemoryScope
+  home?: string
+  sourceCwd?: string
+  sourceProjectId?: string
+  reason: 'organized' | 'tainted_explicit'
+  evidence: MemoryEvidenceRef[]
+}
+
+export function localDayKey(now: number): string {
+  const d = new Date(now)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+export function meetsOrganizedThreshold(evidence: readonly MemoryEvidenceRef[]): boolean {
+  const sessions = new Set<string>()
+  const days = new Set<string>()
+  for (const ref of evidence) {
+    if (!ref.sessionId || !ref.entryId) continue
+    sessions.add(ref.sessionId)
+    if (ref.at > 0) days.add(localDayKey(ref.at))
+  }
+  return sessions.size >= ORGANIZE_MIN_SESSIONS && days.size >= ORGANIZE_MIN_DAYS
+}
+
+function dedupeEvidence(list: readonly MemoryEvidenceRef[]): MemoryEvidenceRef[] {
+  const seen = new Set<string>()
+  const out: MemoryEvidenceRef[] = []
+  for (const ref of list) {
+    const key = `${ref.sessionId}\u0000${ref.entryId}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(ref)
+    if (out.length >= MAX_EVIDENCE) break
+  }
+  return out
+}
+
+export class CandidateStore {
+  private chain = Promise.resolve()
+  private readonly file: string
+  private readonly now: () => number
+
+  constructor(private readonly options: { root: string; sessions: string; readonly: boolean; now?: () => number }) {
+    this.file = join(options.root, CANDIDATES_FILENAME)
+    this.now = options.now ?? Date.now
+  }
+
+  private async loadRaw(): Promise<CandidateStoreFile> {
+    if (!existsSync(this.file)) {
+      return { version: 1, candidates: [], dismissed: [] }
+    }
+    try {
+      const parsed = JSON.parse(await readFile(this.file, 'utf8')) as Partial<CandidateStoreFile>
+      return {
+        version: 1,
+        candidates: Array.isArray(parsed.candidates) ? parsed.candidates : [],
+        dismissed: Array.isArray(parsed.dismissed) ? parsed.dismissed : [],
+        ...(typeof parsed.lastRunAt === 'number' ? { lastRunAt: parsed.lastRunAt } : {}),
+        ...(typeof parsed.lastRunDay === 'string' ? { lastRunDay: parsed.lastRunDay } : {}),
+        ...(typeof parsed.lastError === 'string' ? { lastError: parsed.lastError } : {}),
+        ...(typeof parsed.lastSkippedReason === 'string' ? { lastSkippedReason: parsed.lastSkippedReason } : {})
+      }
+    } catch {
+      return { version: 1, candidates: [], dismissed: [] }
+    }
+  }
+
+  private prune(state: CandidateStoreFile): boolean {
+    const now = this.now()
+    const before = state.candidates.length
+    state.candidates = state.candidates.filter((c) => c.expiresAt > now && c.evidence.length > 0)
+    if (state.dismissed.length > MAX_DISMISSED) state.dismissed = state.dismissed.slice(-MAX_DISMISSED)
+    return state.candidates.length !== before
+  }
+
+  private transaction<T>(update: (state: CandidateStoreFile) => Promise<T> | T): Promise<T> {
+    const result = this.chain.then(async () => {
+      if (this.options.readonly) throw new Error('Read-only profile')
+      const state = await this.loadRaw()
+      this.prune(state)
+      const value = await update(state)
+      await atomicWriteFile(this.file, JSON.stringify(state), { strictReplace: true })
+      return value
+    })
+    this.chain = result.then(() => undefined, () => undefined)
+    return result
+  }
+
+  async status(): Promise<MemoryOrganizeStatus> {
+    await this.chain
+    const state = await this.loadRaw()
+    return {
+      running: false,
+      ...(state.lastRunAt !== undefined ? { lastRunAt: state.lastRunAt } : {}),
+      ...(state.lastRunDay !== undefined ? { lastRunDay: state.lastRunDay } : {}),
+      ...(state.lastError !== undefined ? { lastError: state.lastError } : {}),
+      ...(state.lastSkippedReason !== undefined ? { lastSkippedReason: state.lastSkippedReason } : {})
+    }
+  }
+
+  async recordRun(patch: { ran?: boolean; error?: string; skippedReason?: string }): Promise<void> {
+    await this.transaction((state) => {
+      const now = this.now()
+      if (patch.ran) {
+        state.lastRunAt = now
+        state.lastRunDay = localDayKey(now)
+      }
+      if (patch.error !== undefined) state.lastError = patch.error || undefined
+      else if (patch.ran) delete state.lastError
+      if (patch.skippedReason !== undefined) state.lastSkippedReason = patch.skippedReason || undefined
+      else if (patch.ran) delete state.lastSkippedReason
+    })
+  }
+
+  async propose(proposals: readonly CandidateProposal[], existingTexts: readonly string[]): Promise<{ added: StoredCandidate[]; updated: number }> {
+    if (!proposals.length) return { added: [], updated: 0 }
+    return this.transaction((state) => {
+      const now = this.now()
+      const added: StoredCandidate[] = []
+      let updated = 0
+      for (const raw of proposals) {
+        const text = raw.text.replace(/\s+/g, ' ').trim()
+        if (!usableText(text) || Array.from(text).length > 200) continue
+        const evidence = dedupeEvidence(raw.evidence)
+        if (!evidence.length) continue
+        if (raw.reason === 'organized' && !meetsOrganizedThreshold(evidence)) continue
+        if (existingTexts.some((t) => similarText(t, text))) continue
+        if (state.dismissed.some((d) => similarText(d.text, text))) continue
+
+        const dup = state.candidates.find((c) => similarText(c.text, text))
+        if (dup) {
+          dup.evidence = dedupeEvidence([...dup.evidence, ...evidence])
+          dup.expiresAt = now + CANDIDATE_TTL_MS
+          updated++
+          continue
+        }
+        const entry: StoredCandidate = {
+          id: randomUUID(),
+          text,
+          category: raw.category,
+          scope: raw.scope,
+          ...(raw.home ? { home: raw.home } : {}),
+          ...(raw.sourceCwd ? { sourceCwd: raw.sourceCwd } : {}),
+          ...(raw.sourceProjectId ? { sourceProjectId: raw.sourceProjectId } : {}),
+          reason: raw.reason,
+          evidence,
+          createdAt: now,
+          expiresAt: now + CANDIDATE_TTL_MS
+        }
+        state.candidates.unshift(entry)
+        added.push(entry)
+      }
+      // 优先保留最新与证据更充分的候选，后台最多保存 30 条，展示时截断为 5 条
+      state.candidates.sort((a, b) => (b.reason === 'tainted_explicit' ? 1 : 0) - (a.reason === 'tainted_explicit' ? 1 : 0) || b.evidence.length - a.evidence.length || b.createdAt - a.createdAt)
+      state.candidates = state.candidates.slice(0, 30)
+      return { added, updated }
+    })
+  }
+
+  async take(id: string): Promise<StoredCandidate | null> {
+    return this.transaction((state) => {
+      const idx = state.candidates.findIndex((c) => c.id === id)
+      if (idx < 0) return null
+      const [item] = state.candidates.splice(idx, 1)
+      return item
+    })
+  }
+
+  async dismiss(id: string): Promise<boolean> {
+    return this.transaction((state) => {
+      const idx = state.candidates.findIndex((c) => c.id === id)
+      if (idx < 0) return false
+      const [item] = state.candidates.splice(idx, 1)
+      if (!state.dismissed.some((d) => similarText(d.text, item.text))) {
+        state.dismissed.push({ text: item.text, at: this.now() })
+      }
+      return true
+    })
+  }
+
+  async listVisible(): Promise<MemoryCandidate[]> {
+    await this.chain
+    const state = await this.loadRaw()
+    const now = this.now()
+    const live = state.candidates
+      .filter((c) => c.expiresAt > now && c.evidence.length > 0)
+      .slice(0, MAX_VISIBLE_CANDIDATES)
+    const out: MemoryCandidate[] = []
+    for (const item of live) {
+      const quotes = await resolveEvidenceQuotes(this.options.sessions, item.evidence)
+      const sessionIds = new Set(item.evidence.map((e) => e.sessionId))
+      out.push({
+        id: item.id,
+        text: item.text,
+        category: item.category,
+        scope: item.scope,
+        ...(item.sourceCwd ? { sourceCwd: item.sourceCwd } : {}),
+        ...(item.sourceProjectId ? { sourceProjectId: item.sourceProjectId } : {}),
+        reason: item.reason,
+        sessionCount: sessionIds.size,
+        evidence: quotes,
+        createdAt: item.createdAt,
+        expiresAt: item.expiresAt
+      })
+    }
+    return out
+  }
+
+  async countVisible(): Promise<number> {
+    await this.chain
+    const state = await this.loadRaw()
+    const now = this.now()
+    return Math.min(MAX_VISIBLE_CANDIDATES, state.candidates.filter((c) => c.expiresAt > now && c.evidence.length > 0).length)
+  }
+}

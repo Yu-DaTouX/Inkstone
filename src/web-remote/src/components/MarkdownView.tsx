@@ -176,6 +176,9 @@ export const MarkdownView = memo(function MarkdownView({ text, live = false }: {
             )
           },
           a({ href, children }) {
+            if (href && /^inkstone-session:/i.test(href)) {
+              return <span className="v3-md-link" data-link-kind="session">{children}</span>
+            }
             const safe = href && /^(https?:|mailto:)/i.test(href) ? href : undefined
             return (
               <a className="v3-md-link" data-link-kind={safe ? 'url' : undefined} href={safe} target="_blank" rel="noopener noreferrer">

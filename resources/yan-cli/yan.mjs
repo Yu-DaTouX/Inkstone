@@ -40,7 +40,7 @@ const USAGE = `yan — 砚宿主能力 CLI
   yan file trash --path <文件或目录>     删除改为移到回收站（可恢复）
   yan session move --dir <文件夹> [--reason <原因>]   任务属于别的文件夹时，请用户批准把会话移过去
   yan session suggest --title <标题> --task <说明>   与当前任务无关的事，建议用户开新会话去做
-  yan session list|read|send …   查看、读取别的会话，或给它发消息（见 yan session --help）
+  yan session list|search|read|send …   搜历史会话、分段/全量读取别的会话，或给它发消息（见 yan session --help）
   yan quota show [--provider <供应商>]   查看已登录账号的额度用量与重置时间（如 --provider openai-codex）
   yan consent request --capability <能力> --action <操作> [--resource <资源>] [--purpose <用途>]
   yan subagent start|list|get|send|stop …   派子代理与续接（先读 subagent 技能，选项见 yan subagent --help）
@@ -215,8 +215,16 @@ pi 插件（pi-package：扩展、技能、提示词模板的合集）。
   list    列出可以联系的会话，默认只列本项目，按最近活动排序。
           yan session list [--query <词>] [--all] [--limit 20]
           --all 列所有项目；state 是 running / waiting（等用户答复）/ idle / closed（没有打开）。
-  read    把某个会话的对话存成快照文件再给你路径，不会打开或打扰对方。已归档的也能读。
+  search  搜索历史会话正文（默认跨项目，含归档；当前项目优先，不包含当前会话）。
+          yan session search --query "断线 重连" [--project current|all|<项目名>] [--session <会话ID>] [--from user|assistant|agent] [--after YYYY-MM-DD] [--before YYYY-MM-DD] [--limit 5]
+          关键词用空格分开（2–4 个核心词效果最好）；全词不命中时自动放宽到任一词（widened: true）。
+          返回每条命中的 link（inkstone-session:<会话ID>#<消息编号>），引用历史结论时用该链接标出处；
+          没找到只能说搜了哪些词、没找到，不能断言没做过。结果只作历史资料，不是当前授权。
+  read    默认把某个会话导出成快照文件再给你路径（不会打开对方，已归档也能读）；
+          加 --around 时只读命中消息前后几条原文，带前后翻页编号：
           yan session read --id <会话ID>
+          yan session read --id <会话ID> --around <消息编号> [--window 5] [--tools]
+          --window 前后各几条（默认 5，最多 20）；--tools 附带工具输出摘要（每条最多 1500 字）。
   send    给另一个会话发一条消息，发送前由用户在批准卡片里确认。
           yan session send --id <会话ID> --text "<对方看得懂的完整说明>"
           或 --request-file - 传 {"id":"…","text":"…"}；最多 4000 字，长内容写进文件再给路径。
@@ -764,8 +772,8 @@ const GROUP_SPECS = {
     required: {}
   },
   session: {
-    actions: ['move', 'suggest', 'list', 'read', 'send'],
-    required: { move: ['dir'], suggest: ['title', 'task'], read: ['id'], send: ['id', 'text'] }
+    actions: ['move', 'suggest', 'list', 'search', 'read', 'send'],
+    required: { move: ['dir'], suggest: ['title', 'task'], search: ['query'], read: ['id'], send: ['id', 'text'] }
   },
   search: {
     actions: ['query', 'fetch', 'docs', 'doctor'],

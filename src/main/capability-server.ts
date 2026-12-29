@@ -120,6 +120,7 @@ export const KNOWN_COMMANDS = new Set([
   'session.move',
   'session.suggest',
   'session.list',
+  'session.search',
   'session.read',
   'session.send',
   'session.senders',

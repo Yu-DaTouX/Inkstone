@@ -145,8 +145,8 @@ export function createSessionListSlice({ set, get }: SliceContext): SessionListS
     }
     if (get().manualTitles[sid]) await get().setManualTitle(sid, res.title)
   },
-  deleteSession: async (path) => {
-    const res = await piCall(() => window.yan.deleteSession(path))
+  deleteSession: async (path, opts) => {
+    const res = await piCall(() => window.yan.deleteSession(path, opts))
     if (!res.ok) {
       set({ notices: pushNotice(get().notices, 'error', res.error ?? uiText('state.error.deleteFailed')) })
       return { ok: false }

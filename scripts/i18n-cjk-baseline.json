@@ -352,7 +352,6 @@
   "src/shared/subscription-schedule.ts": 1,
   "src/shared/system-error.ts": 17,
   "src/shared/task-plan.ts": 13,
-  "src/shared/time-clues.ts": 10,
   "src/shared/title-samples.ts": 1,
   "src/shared/tool-consent.ts": 7,
   "src/shared/user-skill.ts": 18,

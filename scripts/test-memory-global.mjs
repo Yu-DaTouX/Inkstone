@@ -25,37 +25,38 @@ await runSuite(import.meta.url, async (ok, compile) => {
         { type: 'message', id: 'a1', parentId: 'u1', message: { role: 'assistant', content: '已记录' } }
       ]
       await writeFile(join(sessions, source.file), rows.map(r => JSON.stringify(r)).join('\n') + '\n')
-      const items = ['note', 'episode', 'checkpoint'].map(kind => ({
-        id: project + kind, kind, title: '同名' + kind, text: project + kind, updatedAt: 1,
-        sessionId, source, entryId: 'a1', version: 1, pinned: kind === 'note', anchors: [project]
-      }))
-      const old = { project, enabled: true, model: 'old/paid', day: new Date().toISOString().slice(0, 10), calls: 2, jobs: [{due: 1}], items }
+      const items = [
+        { id: project + 'note', kind: 'note', title: '同名note', text: project + 'note', updatedAt: 1, sessionId, source, entryId: 'a1', version: 1, pinned: true, anchors: [project] },
+        { id: project + 'pref', kind: 'preference', scope: 'global', title: '同名pref', text: project + 'pref', updatedAt: 2, sessionId, source, entryId: 'a1', version: 1, pinned: false, anchors: [project] },
+        { id: project + 'episode', kind: 'episode', title: '同名episode', text: project + 'episode', updatedAt: 1, sessionId, source, entryId: 'a1', version: 1, pinned: false, anchors: [project] },
+        { id: project + 'checkpoint', kind: 'checkpoint', title: '同名checkpoint', text: project + 'checkpoint', updatedAt: 1, sessionId, source, entryId: 'a1', version: 1, pinned: false, anchors: [project] }
+      ]
+      const old = { project, enabled: true, model: 'old/paid', day: new Date().toISOString().slice(0, 10), calls: 2, jobs: [{ due: 1 }], items }
       await writeFile(path(project), JSON.stringify(old))
     }
     const readonly = new ProjectMemory({ ...opts, readonly: true })
     const preview = await readonly.manage()
-    ok(preview.items.length === 6 && !preview.enabled && (await readdir(root)).length === 2, '只读预览合并所有旧记录，不回写或沿用项目级开关')
+    ok(preview.items.length === 4 && !preview.enabled && (await readdir(root)).length === 2, '只读预览合并全部旧正式习惯并隐藏压缩/旧版摘要，不回写文件')
+    ok(preview.items.filter(i => i.category === 'project').length === 2 && preview.items.filter(i => i.category === 'workflow').length === 2, '旧数据平滑归类到新三组（项目约定 / 做事方式）')
     const memory = new ProjectMemory(opts)
-    const view = await memory.manage({action:'configure', enabled:true})
-    ok(!view.pending && view.items.length === 6 && view.items.every(i => i.scope === 'project'), '共享全部笔记和摘要，旧条目默认仅限来源项目，不重放旧队列')
-    const inspect = await memory.manage({action:'inspect', id:'Bnote', version:1})
-    ok(inspect.origin.entryId === 'u1' && inspect.origin.excerpt === 'B 对应的原文' && inspect.items.find(i=>i.id==='Bnote').sourceProjectId === 'B', '迁移保留项目、会话与关联原文，不误选文件相邻旁支')
+    const view = await memory.manage({ action: 'configure', enabled: true })
+    ok(!view.pending && view.items.length === 4, '共享全部习惯条目，不重放旧队列也不展示旧摘要')
+    const inspect = await memory.manage({ action: 'inspect', id: 'Bnote', version: 1 })
+    ok(inspect.origin.entryId === 'u1' && inspect.origin.excerpt === 'B 对应的原文' && inspect.items.find(i => i.id === 'Bnote').sourceProjectId === 'B', '迁移保留项目、会话与关联原文，不误选文件相邻旁支')
     const ctx = await memory.begin('C', 'C', join(sessions, 'C.jsonl'), null, () => true)
-    const list = await memory.use(ctx, {action:'search'}, null)
-    ok(list.total === 6 && list.items.filter(i=>i.pinned).length === 2, '其他项目直接搜索同名条目，均保留锁定状态')
-    ok(list.items.every(i=>i.sourceProject===i.id[0] && !i.sameWorkspace), '召回目录标记来源项目及当前工作区是否相同')
-    for (const id of ['Anote','Bepisode','Acheckpoint']) {
-      const {item} = await memory.use(ctx, {action:'read',id}, null)
+    const list = await memory.use(ctx, { action: 'search' }, null)
+    ok(list.total === 4 && list.items.filter(i => i.pinned).length === 2, '其他项目直接搜索同名条目，均保留锁定状态且不返回旧摘要')
+    for (const id of ['Anote', 'Bpref']) {
+      const { item } = await memory.use(ctx, { action: 'read', id }, null)
       assert.equal(item.text, id)
-      assert.equal(item.sourceProject, id[0])
       assert.ok(!('source' in item) && !('sourceCwd' in item))
     }
-    await memory.manage({action:'forget', id:'Bnote', version:1})
+    await memory.manage({ action: 'forget', id: 'Bnote', version: 1 })
     const reopened = new ProjectMemory(opts)
     const left = (await reopened.manage()).items
-    ok(left.length === 5 && !left.some(i=>i.id==='Bnote') && !(await readFile(path('B'),'utf8')).includes('Bnote'), '重启不重复导入已遗忘条目，遗忘只删除这一条')
-    await reopened.manage({action:'configure',enabled:false})
-    await assert.rejects(memory.use(ctx,{action:'search'},null),/scope/)
-    ok(!(await reopened.begin('A','session-A',join(sessions,'session-A.jsonl'),null,()=>true)), '关闭全局开关后，任意来源会话和存量授权均不能调用')
-  } finally { await rm(base,{recursive:true,force:true}) }
+    ok(left.length === 3 && !left.some(i => i.id === 'Bnote') && !(await readFile(path('B'), 'utf8')).includes('Bnote'), '重启不重复导入已遗忘条目，遗忘只删除这一条')
+    await reopened.manage({ action: 'configure', enabled: false })
+    await assert.rejects(memory.use(ctx, { action: 'search' }, null), /scope/)
+    ok(!(await reopened.begin('A', 'session-A', join(sessions, 'session-A.jsonl'), null, () => true)), '关闭开关后，任意来源会话和存量授权均不能调用')
+  } finally { await rm(base, { recursive: true, force: true }) }
 })

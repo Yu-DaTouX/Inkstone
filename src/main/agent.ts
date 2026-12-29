@@ -969,11 +969,22 @@ export class AgentController extends EventEmitter {
       let server: CapabilityServer | undefined
       try {
         const handlers: CapabilityHandlers = {
-          run: (command, params, _ctx, signal) => command.startsWith('memory.') && this.memory
-            ? this.memory.command(command, params, {
-                cwd: this.cwd, file: this.state?.sessionFile, sessionId: this.state?.sessionId, current: this.sessionReadCurrent()
+          run: (command, params, _ctx, signal) => {
+            if (command.startsWith('memory.') && this.memory) {
+              return this.memory.command(command, params, {
+                cwd: this.cwd,
+                file: this.state?.sessionFile,
+                sessionId: this.state?.sessionId,
+                current: this.sessionReadCurrent(),
+                recentUserMessages: async () => this.messages
+                  .filter((m) => m.role === 'user' && !m.agent && typeof m.text === 'string' && m.text.trim().length > 0)
+                  .slice(-3)
+                  .map((m) => ({ entryId: m.entryId, text: m.text, at: m.timestamp }))
               }, this.agentRunning, signal)
-            : this.turn.tools.host(questionToolCallId(params), () => this.runCapabilityCommand(command, params, signal))
+            }
+            this.memory?.markCommand(command)
+            return this.turn.tools.host(questionToolCallId(params), () => this.runCapabilityCommand(command, params, signal))
+          }
         }
         server = new CapabilityServer({
           opsDir: opts.opsDir,
@@ -2299,7 +2310,9 @@ export class AgentController extends EventEmitter {
       }
 
       case 'tool_execution_start': {
-        if (evt.toolName === 'memory') this.memory?.tool(String(evt.toolCallId ?? ''), true)
+        const startedToolName = String(evt.toolName ?? 'tool')
+        if (startedToolName === 'memory') this.memory?.tool(String(evt.toolCallId ?? ''), true)
+        else this.memory?.markTool(startedToolName)
         const started = this.items.liveToolStart({
           toolCallId: String(evt.toolCallId ?? ''),
           toolName: String(evt.toolName ?? 'tool'),

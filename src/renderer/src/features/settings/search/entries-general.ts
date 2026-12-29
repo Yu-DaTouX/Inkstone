@@ -31,8 +31,9 @@ export const GENERAL_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   { id: 'appearance-transcript-view', section: 'appearance', zh: '对话显示方式', en: 'Conversation display', keywords: ['简洁', '侧边推理', '思考模式', '推理', '折叠', 'concise', 'side', 'thinking', 'reasoning'] },
   { id: 'appearance-smooth-text', section: 'appearance', zh: '柔和字体渲染', en: 'Smooth text rendering', keywords: ['抗锯齿', '灰度', '彩边', 'ClearType', 'antialiasing', 'LCD', 'blurry'], more: true },
 
-  { id: 'memory-sharing', section: 'memory', zh: '全局记忆', en: 'Global memory', keywords: ['项目记忆', '跨项目', '跨会话记忆', 'cross-chat memory', '偏好', '纠正', '记忆开关', 'preferences', 'corrections', 'project memory'] },
-  { id: 'memory-library', section: 'memory', zh: '已保存的记忆', en: 'Saved memories', keywords: ['编辑记忆', '笔记', '遗忘', '压缩摘要', 'edit memory', 'notes', 'forget'] },
+  { id: 'memory-sharing', section: 'memory', zh: '查阅历史会话与记住习惯', en: 'Search past sessions & remember habits', keywords: ['查阅历史会话', '历史搜索', '记住我的习惯', '项目排除', '跨项目', '偏好', '习惯', 'history search', 'habits', 'preferences', 'memory'] },
+  { id: 'memory-pending', section: 'memory', zh: '待确认习惯与自动整理', en: 'Pending habits & auto-organize', keywords: ['待确认', '整理', '自动整理', '整理模型', 'organize', 'pending', 'candidates'] },
+  { id: 'memory-library', section: 'memory', zh: '砚对你的了解', en: 'What Inkstone knows about you', keywords: ['做事方式', '背景与爱好', '项目约定', '编辑习惯', '锁定', '忘掉', '恢复', 'working style', 'conventions', 'forget'] },
   { id: 'session-compact-now', section: 'session', zh: '立即压缩', en: 'Compact now', keywords: ['上下文', '压缩', '已用', 'context', 'compact', 'token'] },
   { id: 'session-auto-compact', section: 'session', zh: '自动压缩', en: 'Auto-compaction', keywords: ['上下文', '压缩', 'context', 'compaction'] },
   { id: 'session-compact-at', section: 'session', zh: '自动压缩上限', en: 'Auto-compaction limit', keywords: ['阈值', '上限', '压缩点', 'threshold', 'limit'] },

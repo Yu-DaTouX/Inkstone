@@ -3,6 +3,7 @@ import { useI18n, useT } from '../../i18n'
 import { useStore } from '../../state/store'
 import { Menu } from '../../ui-coss/menu'
 import { ConfirmDialog } from '../../ui-coss/form-dialogs'
+import { Checkbox } from '../../ui/Checkbox'
 import { leaveSessionAfter } from './session-advance'
 import { deleteSessionWithUndo } from './session-undo-toast'
 import { v3Text } from '../../app/v3-text'
@@ -124,6 +125,23 @@ export function SessionMenu({ item, title, isCurrent, anchor, pointAnchor, open,
     }
   }
 
+  const [exclusiveMemories, setExclusiveMemories] = useState<Array<{ id: string; text: string }>>([])
+  const [forgetExclusive, setForgetExclusive] = useState(false)
+  const deleteDialogOpen = !!deleting && menuSettled
+
+  useEffect(() => {
+    if (!deleteDialogOpen) {
+      setExclusiveMemories([])
+      setForgetExclusive(false)
+      return
+    }
+    let alive = true
+    void window.yan?.sessionExclusiveMemories?.(item.path).then((list) => {
+      if (alive) setExclusiveMemories(Array.isArray(list) ? list : [])
+    }).catch(() => undefined)
+    return () => { alive = false }
+  }, [deleteDialogOpen, item.path])
+
   return (
     <>
       <Menu open={open} onOpenChange={onOpenChange}>
@@ -131,7 +149,7 @@ export function SessionMenu({ item, title, isCurrent, anchor, pointAnchor, open,
       </Menu>
 
       <ConfirmDialog
-        isOpen={!!deleting && menuSettled}
+        isOpen={deleteDialogOpen}
         onOpenChange={closeDelete}
         onCloseComplete={restoreFocus}
         title={text.deleteConfirmTitle}
@@ -139,10 +157,32 @@ export function SessionMenu({ item, title, isCurrent, anchor, pointAnchor, open,
         cancelLabel={text.cancel}
         confirmLabel={text.deleteConfirm}
         tone="danger"
-        onConfirm={() => void deleteSessionWithUndo(item.path, title, t)}
+        onConfirm={() => void deleteSessionWithUndo(
+          item.path,
+          title,
+          t,
+          forgetExclusive && exclusiveMemories.length ? { forgetMemoryIds: exclusiveMemories.map((m) => m.id) } : undefined
+        )}
         confirmTestId="v3-session-delete-confirm"
         data-testid="v3-session-delete"
-      />
+      >
+        {exclusiveMemories.length > 0 && (
+          <div className="mt-2 flex flex-col gap-1.5 rounded-md bg-muted/40 p-2.5 text-xs">
+            <Checkbox isSelected={forgetExclusive} onChange={setForgetExclusive}>
+              <span className="text-foreground">
+                {lang === 'en-US'
+                  ? `Also forget ${exclusiveMemories.length} habit(s) that only cite this session`
+                  : `同时忘掉仅靠这个会话作依据的 ${exclusiveMemories.length} 条习惯`}
+              </span>
+            </Checkbox>
+            <ul className="m-0 list-disc ps-5 text-muted-foreground">
+              {exclusiveMemories.slice(0, 4).map((m) => (
+                <li key={m.id} className="truncate">{m.text}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </ConfirmDialog>
     </>
   )
 }

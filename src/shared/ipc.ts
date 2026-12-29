@@ -751,6 +751,14 @@ export interface AppSettings {
   translateService?: 'bing' | 'google' | 'model'
   translateTarget?: 'auto' | 'zh-Hans' | 'zh-Hant' | 'en' | 'ja' | 'ko'
   translateModel?: string
+  /** 是否允许 Agent 搜索与分段读取历史会话（默认开） */
+  historySearchEnabled?: boolean
+  /** 设为「不让其他项目查到」的项目 ID 列表 */
+  historySearchExcludedProjects?: string[]
+  /** 是否开启后台自动整理习惯（默认关） */
+  memoryAutoOrganize?: boolean
+  /** 后台整理所选模型（provider/modelId），未选时不运行 */
+  memoryOrganizeModel?: string
   recentCwds: string[]
   projectNames: Record<string, string>
   projects: ProjectRecord[]
@@ -1653,7 +1661,7 @@ export interface YanBridge {
   fork(entryId: string, expected: ExpectedRuntimeOwner): Promise<{ ok: boolean; error?: string; text?: string }>
   clone(expected: ExpectedRuntimeOwner): Promise<{ ok: boolean; error?: string; path?: string }>
   exportHtml(outputPath: string | undefined, expected: ExpectedRuntimeOwner): Promise<{ ok: boolean; path?: string; error?: string }>
-  deleteSession(path: string): Promise<{ ok: boolean; undoToken?: string; error?: string }>
+  deleteSession(path: string, opts?: { forgetMemoryIds?: string[] }): Promise<{ ok: boolean; undoToken?: string; error?: string }>
   restoreSession(undoToken: string): Promise<{ ok: boolean; error?: string }>
   listArtifactLibrary(): Promise<ArtifactLibraryResult>
   saveInlineArtifact(input: SaveInlineArtifactInput): Promise<SaveInlineArtifactResult>
@@ -1717,7 +1725,8 @@ export interface YanBridge {
     revertFile(path: string, version: string): Promise<SessionFileRevert>
   }
   searchSessions(query: string, limit?: number): Promise<SessionSearchResult>
-  sessionTimeClues(days?: number): Promise<import('./time-clues').SessionCluesResult>
+  resolveSessionLink(sessionId: string): Promise<{ exists: true; sessionId: string; path: string; title: string; archived?: boolean } | { exists: false }>
+  sessionExclusiveMemories(path: string): Promise<Array<{ id: string; text: string }>>
   usageStats(range: UsageRange): Promise<UsageStatsResult>
   setMagpieSync(on: boolean): Promise<MagpieResult>
   yearRecap(year: number): Promise<YearRecap | null>

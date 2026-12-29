@@ -26,4 +26,7 @@ export interface SessionHost {
   readHistoryTail?(sessionFile: string): ReturnType<typeof readChainMessages>
   historyPreviewVersion(sessionFile: string): Promise<string | undefined>
   projectIdForCwd(settings: Awaited<ReturnType<typeof getSettings>>, cwd: string): string | undefined
+  exclusiveMemoriesForSessions?(sessionIds: ReadonlySet<string>): Promise<Array<{ id: string; text: string }>>
+  softForgetMemories?(ids: readonly string[]): Promise<string[]>
+  restoreSoftForgottenMemories?(archivedIds: readonly string[]): Promise<void>
 }

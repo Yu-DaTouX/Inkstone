@@ -6,24 +6,36 @@ interface Owner {
   file?: string
   cwd: string
   current: () => boolean
+  recentUserMessages?: () => Promise<readonly { entryId?: string; text: string; at?: number }[]>
 }
 
 const START_WAIT_MS = 1500
+const EXTERNAL_TOOL_RE = /^(?:web_|mcp|browser)/i
+const EXTERNAL_COMMANDS = new Set([
+  'search.query',
+  'search.fetch',
+  'search.docs',
+  'mcp.call',
+  'session.search',
+  'session.read',
+  'office.read'
+])
 
 export class MemoryRun {
   private scope?: MemoryContext
-  private checkpoint?: string
   private calls = new Set<string>()
   private waiting = new Map<string, () => void>()
   private generation = 0
+  /** 本轮是否已读过网页、外部工具或历史会话 */
+  private tainted = false
 
   constructor(private readonly store: ProjectMemory) {}
 
   reset(): void {
     this.scope = undefined
-    this.checkpoint = undefined
     this.calls.clear()
     this.generation++
+    this.tainted = false
   }
 
   tool(id: string, start: boolean): void {
@@ -35,10 +47,28 @@ export class MemoryRun {
     this.waiting.get(id)?.()
   }
 
+  /** 本轮任意原生外部工具开始执行时打污点标记（与 memory toolCall 注册分开） */
+  markTool(toolName: string): void {
+    if (EXTERNAL_TOOL_RE.test(toolName)) {
+      this.tainted = true
+    }
+  }
+
+  /** 拦截经 yan CLI (capability-server) 触发的外部内容读取，补齐 bash 通道污点检测 */
+  markCommand(command: string): void {
+    if (EXTERNAL_COMMANDS.has(command) || command.startsWith('browser.')) {
+      this.tainted = true
+    }
+  }
+
+  isTainted(): boolean {
+    return this.tainted
+  }
+
   // The tool's HTTP request and pi's start event use different pipes, and the RPC reader may still hold the event.
   private async started(id: string): Promise<boolean> {
     if (this.calls.has(id)) return true
-    await new Promise<void>(resolve => {
+    await new Promise<void>((resolve) => {
       const timer = setTimeout(resolve, START_WAIT_MS)
       this.waiting.set(id, () => { clearTimeout(timer); resolve() })
     })
@@ -46,7 +76,7 @@ export class MemoryRun {
     return this.calls.has(id)
   }
 
-  async command(command: string, params: Record<string, unknown>, owner: Owner, busy: boolean, signal?: AbortSignal): Promise<CapabilityCommandResult> {
+  async command(command: string, params: Record<string, unknown>, owner: Owner, _busy: boolean, signal?: AbortSignal): Promise<CapabilityCommandResult> {
     const { sessionId, file } = owner
     const leaf = typeof params.leaf === 'string' ? params.leaf : null
     if (!sessionId || !file || sessionId !== params.sessionId || !owner.current()) throw new Error('Memory session changed')
@@ -66,10 +96,8 @@ export class MemoryRun {
     }
     const scope = this.scope
     if (!scope || scope.sessionId !== sessionId || !scope.current()) throw new Error('Memory disabled or stale')
-    if (command === 'memory.checkpoint' && typeof params.id === 'string') {
-      if (!scope.record) return { summary: {} }
-      this.checkpoint = params.id
-      if (!busy) await this.settle(scope, params.id)
+    if (command === 'memory.checkpoint') {
+      // 压缩摘要不再写入记忆
       return { summary: {} }
     }
     const id = (params.toolCall as { id?: string })?.id
@@ -77,20 +105,17 @@ export class MemoryRun {
       throw new Error('Inactive memory call')
     }
     const current = () => scope.current() && this.calls.has(id) && !signal?.aborted
-    return { summary: await this.store.use({ ...scope, current }, params.input as Record<string, unknown>, leaf) }
+    const liveUserMessages = await owner.recentUserMessages?.().catch(() => undefined)
+    return {
+      summary: await this.store.use(
+        { ...scope, tainted: this.tainted, ...(liveUserMessages ? { liveUserMessages } : {}), current },
+        params.input as Record<string, unknown>,
+        leaf
+      )
+    }
   }
 
-  finish(leaf: () => Promise<string | null | undefined>): void {
-    const scope = this.scope
-    if (!scope?.record || !scope.current()) return
-    void leaf().then(end => end && scope.current() ? this.settle(scope, end) : undefined).catch(() => undefined)
-  }
-
-  private async settle(scope: MemoryContext, end: string): Promise<void> {
-    const checkpoint = this.checkpoint
-    this.checkpoint = undefined
-    await this.store.settled(scope, end, checkpoint)
-    if (scope.current()) this.scope = { ...scope, before: end }
-    if (checkpoint) void this.store.tick().catch(() => undefined)
+  finish(_leaf: () => Promise<string | null | undefined>): void {
+    // 压缩摘要不再写入记忆；保留空方法兼容宿主调用
   }
 }

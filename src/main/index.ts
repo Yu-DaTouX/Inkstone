@@ -9,7 +9,7 @@ import { app, shell, BrowserWindow, crashReporter, dialog, screen, Menu, Notific
 import { unsavedFiles } from './unsaved-files'
 import { disposeFileNameSearch } from './file-name-search'
 import { disposeUsageStatsWorker, readUsageStatsOffThread } from './usage-stats-host'
-import { disposeSessionSearch } from './session-search'
+import { disposeSessionSearch, recentUserMessages, searchSessionMessages } from './session-search'
 import { accountQuotaReport } from './account-quota'
 import { noteClaudeRuns } from './claude-usage'
 import { providerQuotaWithFallback } from './quota'
@@ -122,6 +122,7 @@ import { dailyRequests } from './subscription-schedule'
 import { appModelRuntime, completePluginText, setModelCallProviderExtensions } from './plugin-completion'
 import { callModel } from './model-call'
 import { ProjectMemory } from './memory/project-memory'
+import { MemoryOrganizer } from './memory/memory-organizer'
 import { cwdKey } from './memory/memory-history'
 import { runModelAsk } from './model-ask'
 import { decideQuotaResume } from '../shared/quota-resume'
@@ -477,6 +478,14 @@ const sessionMessages = (): SessionMessages => sessionMessagesInstance ??= creat
     return project && projectDisplayName(project, settings.projectNames)
   },
   cwdKey: normalizeCwdForIdentity,
+  historySearchEnabled: async () => (await getSettings()).historySearchEnabled !== false,
+  historySearchExcludedProjects: async () => (await getSettings()).historySearchExcludedProjects ?? [],
+  searchIndex: (options) => searchSessionMessages(options),
+  chainPaths: async (filePath) => {
+    await sessionChains.load()
+    const chain = sessionChains.chainOf(filePath)
+    return chain && chain.segments.length > 0 ? chain.segments.map((seg) => seg.sessionFile) : [filePath]
+  },
   store: createMailboxStore(join(YAN_DIR, 'session-messages.json'))
 })
 
@@ -1050,10 +1059,15 @@ const isolation = createIsolationView({
   onChange: () => pushRunners()
 })
 
+let memoryOrganizerInstance: MemoryOrganizer | null = null
 const projectMemory = new ProjectMemory({
   root: join(YAN_DIR, 'memory'),
   sessions: SESSIONS_DIR,
   readonly: isRestoredReadonly(),
+  onOrganizeNow: async (model) => {
+    await memoryOrganizerInstance?.run({ manual: true, model })
+  },
+  organizeRunning: () => memoryOrganizerInstance?.isRunning() ?? false,
   resolveProject: async (cwd) => {
     const projects = (await getSettings()).projects
     const exact = projects.find(p => cwdKey(p.cwd) === cwdKey(cwd))
@@ -1061,6 +1075,19 @@ const projectMemory = new ProjectMemory({
     const record = await isolation.recordFor(cwd)
     return record ? projects.find(p => !p.archived && cwdKey(p.cwd) === cwdKey(record.mainCwd))?.id : undefined
   }
+})
+memoryOrganizerInstance = new MemoryOrganizer({
+  memory: projectMemory,
+  sessionsRoot: SESSIONS_DIR,
+  getSettings: async () => {
+    const s = await getSettings()
+    return { memoryAutoOrganize: s.memoryAutoOrganize, memoryOrganizeModel: s.memoryOrganizeModel }
+  },
+  isIdle: () => !runners?.statuses().some((r) => r.running || r.waiting),
+  listSessions: async () => filterChainRepresentatives(await remoteSessions(500)),
+  recentUserMessages: (since) => recentUserMessages(since, 2500),
+  checkQuota: (provider) => providerQuotaWithFallback(provider).catch(() => null),
+  invokeModel: async (req) => callModel(req, await appModelRuntime())
 })
 
 function piDown(): string {
@@ -3154,7 +3181,10 @@ const sessionHost: SessionHost = {
     const bucket = timingKey(file)
     return historyPreviewVersion(file, sessionChains, artifactStore, bucket ? turnTimingFile(YAN_DIR, bucket) : undefined, liveTimingRunIdOf(file))
   },
-  projectIdForCwd
+  projectIdForCwd,
+  exclusiveMemoriesForSessions: (ids) => projectMemory.exclusiveItemsForSessions(ids),
+  softForgetMemories: (ids) => projectMemory.softForgetByIds(ids),
+  restoreSoftForgottenMemories: (ids) => projectMemory.restoreSoftForgotten(ids)
 }
 
 configureRemoteHost({
@@ -3305,9 +3335,9 @@ app.whenReady().then(async () => {
       stopMaintenance.push(startSessionPurgeSweep())
       const timer = setInterval(() => {
         if (!runners?.statuses().some(r => r.running || r.waiting)) {
-          void projectMemory.tick().catch(() => logMainEvent('memory', 'Memory queue unavailable', 'warn'))
+          void memoryOrganizerInstance?.tickAuto().catch(() => logMainEvent('memory', 'Memory organizer unavailable', 'warn'))
         }
-      }, 30_000)
+      }, 10 * 60_000)
       timer.unref()
       stopMaintenance.push(() => { clearInterval(timer); projectMemory.stop() })
       void getSettings().then((settings) => refreshComputerUseEntry(settings.permissionMode)).catch(() => undefined)

@@ -6,8 +6,7 @@ import type { SessionSearchResult } from '../shared/ipc'
 import { pick } from '../shared/ui-lang'
 import { YAN_DIR } from './paths'
 import type { YearRecap } from '../shared/year-recap'
-import type { SessionCluesResult } from '../shared/time-clues'
-import type { SessionIndex, SessionIndexJob, YearIndexMaterial } from './session-index'
+import type { IndexedUserUtterance, SessionIndex, SessionIndexJob, SessionMessageSearchOptions, SessionMessageSearchResult, YearIndexMaterial } from './session-index'
 import type { SessionIndexRequest } from './session-index-worker'
 import { SESSIONS_DIR } from './sessions'
 import { createUtilityWorker, createWorkerRequests } from './utility-worker'
@@ -96,8 +95,12 @@ export function yearIndexMaterial(year: number): Promise<YearIndexMaterial | nul
   return run({ kind: 'material', year }) as Promise<YearIndexMaterial | null>
 }
 
-export function sessionTimeClues(days = 30): Promise<SessionCluesResult> {
-  return run({ kind: 'clues', days }) as Promise<SessionCluesResult>
+export function searchSessionMessages(options: SessionMessageSearchOptions): Promise<SessionMessageSearchResult> {
+  return run({ kind: 'search-messages', options }) as Promise<SessionMessageSearchResult>
+}
+
+export function recentUserMessages(since: number, limit?: number): Promise<IndexedUserUtterance[]> {
+  return run({ kind: 'user-messages', since, ...(limit !== undefined ? { limit } : {}) }) as Promise<IndexedUserUtterance[]>
 }
 
 export function disposeSessionSearch(): void {

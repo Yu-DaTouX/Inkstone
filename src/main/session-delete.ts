@@ -19,7 +19,11 @@ function friendlyDeleteError(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-export async function deleteSessionChain(host: SessionHost, path: string): Promise<{ ok: boolean; undoToken?: string; error?: string }> {
+export async function deleteSessionChain(
+  host: SessionHost,
+  path: string,
+  options?: { forgetMemoryIds?: string[] }
+): Promise<{ ok: boolean; undoToken?: string; error?: string }> {
   const tokens: string[] = []
   try {
     await host.sessionChains.load()
@@ -42,13 +46,22 @@ export async function deleteSessionChain(host: SessionHost, path: string): Promi
       return { ok: false, error: pick('不能删除当前正在使用的会话', 'Cannot delete the session in use') }
     }
     for (const target of affected) await host.runners()?.stopBySessionFile(target)
+    let archivedMemoryIds: string[] = []
+    if (options?.forgetMemoryIds?.length && host.softForgetMemories) {
+      archivedMemoryIds = await host.softForgetMemories(options.forgetMemoryIds).catch(() => [])
+    }
     // 撤销令牌逐段消费；删除事务本身回滚时链尚未移除。
     let remaining = 0
-    const onRestore = chain ? async (): Promise<void> => {
+    const onRestore = chain || archivedMemoryIds.length ? async (): Promise<void> => {
       if (!remaining) return
       if (--remaining === 0) {
-        try { await host.sessionChains.restore(chain) }
-        catch (error) { remaining++; throw error }
+        if (chain) {
+          try { await host.sessionChains.restore(chain) }
+          catch (error) { remaining++; throw error }
+        }
+        if (archivedMemoryIds.length && host.restoreSoftForgottenMemories) {
+          await host.restoreSoftForgottenMemories(archivedMemoryIds).catch(() => undefined)
+        }
       }
     } : undefined
     for (const target of targets) {
@@ -61,7 +74,8 @@ export async function deleteSessionChain(host: SessionHost, path: string): Promi
     }
     for (const target of targets) closeTerminalsForOwner(target)
     await closeBrowserForSessions(sessionIds)
-    if (await host.sessionChains.forget(path).catch(() => false)) remaining = tokens.length
+    const forgotChain = await host.sessionChains.forget(path).catch(() => false)
+    if (forgotChain || archivedMemoryIds.length) remaining = tokens.length
     host.pushRunners()
     return { ok: true, undoToken: tokens.join('|') }
   } catch (e) {

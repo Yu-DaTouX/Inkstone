@@ -4,14 +4,14 @@ import { open, type FileHandle } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { SessionSearchHit, SessionSearchResult } from '../shared/ipc'
-import { queryTokens, snippetAround, visibleMessage, type VisibleMessage } from '../shared/session-search-text'
-import { buildSessionClues, type IndexedClueMessage, type SessionCluesResult } from '../shared/time-clues'
+import { redactSecretText } from '../shared/redact-diagnostic'
+import { queryTokens, snippetAround, visibleMessage, type VisibleMessage, type VisibleMessageRole } from '../shared/session-search-text'
 import { buildYearRecap, type RecapMessage, type YearRecap } from '../shared/year-recap'
 import { listSessionFiles, versionOf, type SessionFile } from './session-files'
 import { indexTerms, matchExpression } from './session-index-terms'
 import { indexMaterial, type IndexedMaterial } from './year-material'
 
-const SCHEMA_VERSION = 2
+const SCHEMA_VERSION = 3
 // 消息行号 = 会话编号 × MESSAGES_PER_FILE + 会话内序号，命中后不必回表就知道属于哪个会话
 const MESSAGES_PER_FILE = 2 ** 20
 const FINGERPRINT_BYTES = 4096
@@ -20,6 +20,7 @@ const MAX_LINE_BYTES = 32 * 1024 * 1024
 const TOOL_RESULT_PROBE_BYTES = 512
 const MATCH_CAP_PER_TOKEN = 20
 const MATCH_CAP = 40
+const HIT_EXCERPT_MAX = 300
 const SQLITE_CORRUPT = 11
 const SQLITE_NOTADB = 26
 
@@ -42,20 +43,64 @@ interface Scanned {
   messages: VisibleMessage[]
 }
 
+export interface SessionMessageSearchOptions {
+  query: string
+  limit?: number
+  hitsPerFile?: number
+  from?: 'user' | 'assistant' | 'agent'
+  after?: number
+  before?: number
+  paths?: readonly string[]
+  excludePaths?: readonly string[]
+  boostPaths?: readonly string[]
+}
+
+export interface SessionIndexedMessageHit {
+  entryId: string
+  role: VisibleMessageRole
+  sender?: string
+  at: number
+  text: string
+  excerpt: string
+}
+
+export interface SessionIndexedFileHit {
+  path: string
+  mtime: number
+  score: number
+  hits: SessionIndexedMessageHit[]
+}
+
+export interface SessionMessageSearchResult {
+  widened: boolean
+  tokens: string[]
+  files: SessionIndexedFileHit[]
+  indexed: number
+}
+
+export interface IndexedUserUtterance {
+  path: string
+  entryId: string
+  at: number
+  text: string
+}
+
 export type SessionIndexJob =
   | { kind: 'warm' }
   | { kind: 'search'; query: string; limit: number }
+  | { kind: 'search-messages'; options: SessionMessageSearchOptions }
+  | { kind: 'user-messages'; since: number; limit?: number }
   | { kind: 'recap' | 'material'; year: number }
-  | { kind: 'clues'; days: number }
 
 export type YearIndexMaterial = IndexedMaterial & { paths: Record<number, string> }
 
 export interface SessionIndex {
   refresh(): Promise<void>
   search(query: string, limit: number): Promise<SessionSearchResult>
+  searchMessages(options: SessionMessageSearchOptions): Promise<SessionMessageSearchResult>
+  userMessagesSince(since: number, limit?: number): Promise<IndexedUserUtterance[]>
   recap(year: number): Promise<YearRecap | null>
   material(year: number): Promise<YearIndexMaterial | null>
-  clues(days: number): Promise<SessionCluesResult>
   close(): void
 }
 
@@ -71,7 +116,7 @@ function openDatabase(file: string): DatabaseSync {
         drop table if exists message;
         drop table if exists term;
         create table file(id integer primary key, path text not null unique, version text not null, mtime real not null, offset integer not null, messages integer not null, head text not null, tail text not null);
-        create table message(id integer primary key, role text not null, at integer not null, text text not null);
+        create table message(id integer primary key, entry_id text not null default '', role text not null, sender text not null default '', at integer not null, text text not null);
         create virtual table term using fts5(body, content='', contentless_delete=1, tokenize='ascii');
         pragma user_version = ${SCHEMA_VERSION};
         commit;
@@ -173,8 +218,9 @@ async function grewByAppend(handle: FileHandle, row: FileRow, size: number): Pro
 
 export function runSessionIndexJob(index: SessionIndex, job: SessionIndexJob): Promise<unknown> {
   if (job.kind === 'search') return index.search(job.query, job.limit)
+  if (job.kind === 'search-messages') return index.searchMessages(job.options)
+  if (job.kind === 'user-messages') return index.userMessagesSince(job.since, job.limit)
   if (job.kind === 'material') return index.material(job.year)
-  if (job.kind === 'clues') return index.clues(job.days)
   return job.kind === 'recap' ? index.recap(job.year) : index.refresh()
 }
 
@@ -247,12 +293,12 @@ export function createSessionIndex(options: { sessionsDir: string; indexFile: st
       const id = known
         ? (current.prepare('update file set version = ?, mtime = ?, offset = ?, messages = ?, head = ?, tail = ? where id = ?').run(...values, known.id), known.id)
         : Number(current.prepare('insert into file(version, mtime, offset, messages, head, tail, path) values (?, ?, ?, ?, ?, ?, ?)').run(...values, file.path).lastInsertRowid)
-      const addMessage = current.prepare('insert into message(id, role, at, text) values (?, ?, ?, ?)')
+      const addMessage = current.prepare('insert into message(id, entry_id, role, sender, at, text) values (?, ?, ?, ?, ?, ?)')
       const addTerms = current.prepare('insert into term(rowid, body) values (?, ?)')
       for (const message of scanned.messages) {
         if (sequence >= MESSAGES_PER_FILE) break
         const rowid = id * MESSAGES_PER_FILE + sequence++
-        addMessage.run(rowid, message.role, message.at, message.text)
+        addMessage.run(rowid, message.entryId, message.role, message.sender ?? '', message.at, message.text)
         addTerms.run(rowid, indexTerms(message.text))
       }
     })
@@ -345,6 +391,120 @@ export function createSessionIndex(options: { sessionsDir: string; indexFile: st
     return buildYearRecap({ year, messages, replies: replies.count })
   }
 
+  function pathKey(path: string): string {
+    return process.platform === 'win32' ? path.replace(/\\/g, '/').toLowerCase() : path
+  }
+
+  function findMessages(tokens: readonly string[], options: SessionMessageSearchOptions): SessionMessageSearchResult {
+    const current = database()
+    const allowSet = options.paths ? new Set(options.paths.map(pathKey)) : null
+    const excludeSet = options.excludePaths ? new Set(options.excludePaths.map(pathKey)) : null
+    const boostSet = options.boostPaths ? new Set(options.boostPaths.map(pathKey)) : null
+    const limit = Math.max(1, Math.min(80, Math.floor(options.limit ?? 20)))
+    const hitsPerFile = Math.max(1, Math.min(10, Math.floor(options.hitsPerFile ?? 3)))
+
+    const collect = (mode: 'and' | 'or'): Map<number, { rowids: Map<number, number>; tokenCount: number; matches: number }> => {
+      const matching = current.prepare('select rowid from term where term match ? limit 4000')
+      const perToken = tokens.map((token) => {
+        const byFile = new Map<number, number[]>()
+        for (const row of matching.all(matchExpression(token)) as Array<{ rowid: number }>) {
+          const fileId = Math.floor(row.rowid / MESSAGES_PER_FILE)
+          const file = files.get(fileId)
+          if (!file) continue
+          const key = pathKey(file.path)
+          if (allowSet && !allowSet.has(key)) continue
+          if (excludeSet?.has(key)) continue
+          const list = byFile.get(fileId)
+          if (list) {
+            if (list.length < MATCH_CAP_PER_TOKEN * 2) list.push(row.rowid)
+          } else {
+            byFile.set(fileId, [row.rowid])
+          }
+        }
+        return byFile
+      })
+
+      const out = new Map<number, { rowids: Map<number, number>; tokenCount: number; matches: number }>()
+      if (mode === 'and') {
+        const [first, ...rest] = perToken
+        for (const [fileId] of first) {
+          if (rest.some((map) => !map.has(fileId))) continue
+          const rowids = new Map<number, number>()
+          let matches = 0
+          for (const map of perToken) {
+            const list = map.get(fileId)!
+            matches += Math.min(list.length, MATCH_CAP_PER_TOKEN)
+            for (const rowid of list) rowids.set(rowid, (rowids.get(rowid) ?? 0) + 1)
+          }
+          out.set(fileId, { rowids, tokenCount: tokens.length, matches })
+        }
+      } else {
+        for (const map of perToken) {
+          for (const [fileId, list] of map) {
+            let entry = out.get(fileId)
+            if (!entry) {
+              entry = { rowids: new Map(), tokenCount: 0, matches: 0 }
+              out.set(fileId, entry)
+            }
+            entry.tokenCount += 1
+            entry.matches += Math.min(list.length, MATCH_CAP_PER_TOKEN)
+            for (const rowid of list) entry.rowids.set(rowid, (entry.rowids.get(rowid) ?? 0) + 1)
+          }
+        }
+      }
+      return out
+    }
+
+    const fetchRow = current.prepare('select id, entry_id, role, sender, at, text from message where id = ?')
+    const evaluate = (candidates: Map<number, { rowids: Map<number, number>; tokenCount: number; matches: number }>): SessionIndexedFileHit[] => {
+      const now = Date.now()
+      const scored: SessionIndexedFileHit[] = []
+      for (const [fileId, bucket] of candidates) {
+        const file = files.get(fileId)
+        if (!file) continue
+        const orderedRowIds = [...bucket.rowids.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0]).slice(0, hitsPerFile * 6)
+        const hits: SessionIndexedMessageHit[] = []
+        const seen = new Set<string>()
+        for (const [rowid] of orderedRowIds) {
+          const row = fetchRow.get(rowid) as { id: number; entry_id: string; role: VisibleMessageRole; sender: string; at: number; text: string } | undefined
+          if (!row) continue
+          if (options.from && row.role !== options.from) continue
+          if (typeof options.after === 'number' && Number.isFinite(options.after) && row.at < options.after) continue
+          if (typeof options.before === 'number' && Number.isFinite(options.before) && row.at > options.before) continue
+          const dedupeKey = `${row.role}\u0000${row.at}\u0000${row.text}`
+          if (seen.has(dedupeKey)) continue
+          seen.add(dedupeKey)
+          hits.push({
+            entryId: row.entry_id,
+            role: row.role,
+            ...(row.sender ? { sender: row.sender } : {}),
+            at: row.at,
+            text: row.text,
+            excerpt: redactSecretText(snippetAround(row.text, tokens, HIT_EXCERPT_MAX))
+          })
+          if (hits.length >= hitsPerFile) break
+        }
+        if (!hits.length) continue
+        const allSecondary = hits.every((hit) => hit.role === 'agent' || hit.role === 'notice')
+        const boost = boostSet?.has(pathKey(file.path)) ? 12 : 0
+        const penalty = allSecondary ? -6 : 0
+        const recency = Math.max(0, 8 - (now - file.mtime) / (3 * 24 * 3600 * 1000))
+        const score = bucket.tokenCount * 20 + Math.min(bucket.matches, MATCH_CAP) + recency + boost + penalty
+        scored.push({ path: file.path, mtime: file.mtime, score, hits })
+      }
+      scored.sort((a, b) => b.score - a.score || b.mtime - a.mtime)
+      return scored.slice(0, limit)
+    }
+
+    let widened = false
+    let ranked = evaluate(collect('and'))
+    if (!ranked.length && tokens.length > 1) {
+      widened = true
+      ranked = evaluate(collect('or'))
+    }
+    return { widened, tokens: [...tokens], files: ranked, indexed: files.size }
+  }
+
   return {
     refresh,
     search: (query, limit) => rebuildIfDamaged(async () => {
@@ -352,6 +512,26 @@ export function createSessionIndex(options: { sessionsDir: string; indexFile: st
       if (!tokens.length) return { hits: [], indexed: files.size, total: files.size }
       await refresh()
       return { hits: find(tokens, limit), indexed: files.size, total: files.size }
+    }),
+    searchMessages: (options) => rebuildIfDamaged(async () => {
+      const tokens = queryTokens(options.query)
+      if (!tokens.length) return { widened: false, tokens: [], files: [], indexed: files.size }
+      await refresh()
+      return findMessages(tokens, options)
+    }),
+    userMessagesSince: (since, limit = 2000) => rebuildIfDamaged(async () => {
+      await refresh()
+      const safeLimit = Math.max(1, Math.min(5000, Math.floor(limit)))
+      const rows = database()
+        .prepare(`select entry_id, at, text, id / ${MESSAGES_PER_FILE} as fileId from message where role = 'user' and at >= ? order by at desc limit ?`)
+        .all(since, safeLimit) as Array<{ entry_id: string; at: number; text: string; fileId: number }>
+      const out: IndexedUserUtterance[] = []
+      for (const row of rows) {
+        const file = files.get(row.fileId)
+        if (!file) continue
+        out.push({ path: file.path, entryId: row.entry_id, at: row.at, text: row.text })
+      }
+      return out
     }),
     recap: (year) => rebuildIfDamaged(async () => {
       await refresh()
@@ -364,21 +544,6 @@ export function createSessionIndex(options: { sessionsDir: string; indexFile: st
       if (!recap) return null
       const indexed = indexMaterial(messages, recap)
       return { ...indexed, paths: Object.fromEntries(indexed.sessions.flatMap(({ id }) => (files.has(id) ? [[id, files.get(id)!.path]] : []))) }
-    }),
-    clues: (days) => rebuildIfDamaged(async () => {
-      await refresh()
-      const safeDays = Math.max(1, Math.min(90, Math.round(days || 30)))
-      const since = Date.now() - safeDays * 86_400_000
-      const rows = database()
-        .prepare(`select role, at, text, id / ${MESSAGES_PER_FILE} as fileId from message where at >= ? order by at desc limit 1200`)
-        .all(since) as Array<{ role: string; at: number; text: string; fileId: number }>
-      const items: IndexedClueMessage[] = []
-      for (const row of rows) {
-        const file = files.get(row.fileId)
-        if (!file) continue
-        items.push({ path: file.path, role: row.role, at: row.at, text: row.text })
-      }
-      return buildSessionClues(items)
     }),
     close
   }

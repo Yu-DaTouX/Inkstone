@@ -80,9 +80,9 @@ async function leaveForNewSession(path: string): Promise<boolean> {
   return opened.ok
 }
 
-export async function deleteSessionWithUndo(path: string, title: string, t: TFunc): Promise<void> {
+export async function deleteSessionWithUndo(path: string, title: string, t: TFunc, opts?: { forgetMemoryIds?: string[] }): Promise<void> {
   if (!(await leaveForNewSession(path))) return
-  const res = await useStore.getState().deleteSession(path)
+  const res = await useStore.getState().deleteSession(path, opts)
   if (!res.ok) return
   const ticket = createUndoTicket(res.undoToken, path, title)
   if (!ticket) return

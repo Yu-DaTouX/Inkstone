@@ -31,7 +31,7 @@ export function capabilityGuide(tools = false, { codemode = true, phoneTools = f
     '- workflow: batch agents/model() (subagent skill). model: one tool-free call.',
     '- office: read docx/xlsx/pptx/pdf. Before modifying one, copy it to a new backup path unless its current version is committed to Git.',
     '- image, artifact, capabilities, subagent: follow their skills.',
-    '- file: recoverable delete. session: move/suggest/list/read/message. operations: results.',
+    '- file: recoverable delete. session: search/read history (cite inkstone-session:<id>#<msg>), move/suggest/list/message. operations: results.',
     'Local tasks without a specified method: prefer local tools/scripts, then skills, CLI/API, then MCP.'
   ].filter(Boolean).join('\n')
 }

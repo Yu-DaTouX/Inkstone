@@ -3,7 +3,8 @@ import { open, realpath } from 'node:fs/promises'
 import { isAbsolute, relative, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { createHash } from 'node:crypto'
-import type { MemoryOrigin } from '../../shared/project-memory'
+import type { MemoryEvidenceQuote, MemoryEvidenceRef, MemoryOrigin } from '../../shared/project-memory'
+import { isMailedMessage, parseAgentMessage } from '../../shared/session-message'
 import { nativeActiveBranch } from '../native-session-history'
 import { usableText } from './memory-index'
 
@@ -85,6 +86,10 @@ function projectEntry(raw: Record<string, unknown>): Entry {
   const text = typeof content === 'string' ? content : Array.isArray(content)
     ? content.filter(p => p?.type === 'text' && typeof p.text === 'string').map(p => p.text).join('\n') : ''
   if (m.role === 'assistant' && (m.stopReason === 'toolUse' || m.stopReason === 'error' || m.stopReason === 'aborted')) return entry
+  if (m.role === 'user' && (parseAgentMessage(text) || isMailedMessage(text))) {
+    entry.blocked = true
+    return entry
+  }
   if (!usableText(text) || notice.test(text)) entry.blocked = true
   else entry.line = `${m.role}: ${text.slice(0, 3000)}`
   return entry
@@ -93,6 +98,199 @@ function projectEntry(raw: Record<string, unknown>): Entry {
 const hash = (text: string): string => createHash('sha256').update(text).digest('hex')
 
 export interface EvidenceRef { id: string; digest: string }
+
+const MIN_QUOTE_CHARS = 4
+
+export function normalizeQuote(text: string): string {
+  return text
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^[\p{P}\p{S}\s]+|[\p{P}\p{S}\s]+$/gu, '')
+}
+
+export function quoteDigest(userText: string): string {
+  return hash(`user: ${userText.slice(0, 3000)}`)
+}
+
+export function isVerifiedRealUserText(raw: string): boolean {
+  if (!raw || !raw.trim()) return false
+  if (notice.test(raw)) return false
+  if (parseAgentMessage(raw) || isMailedMessage(raw)) return false
+  return usableText(raw)
+}
+
+export function quoteMatchesMessage(quote: string, messageText: string): boolean {
+  const needle = normalizeQuote(quote)
+  if (Array.from(needle).length < MIN_QUOTE_CHARS) return false
+  const haystack = normalizeQuote(messageText)
+  if (!haystack) return false
+  if (haystack.includes(needle)) return true
+  // 去掉所有标点空格后二次容错，避免模型抄原话漏一个逗号被误拒
+  const compactNeedle = needle.replace(/[\p{P}\p{S}\s]+/gu, '')
+  if (Array.from(compactNeedle).length < MIN_QUOTE_CHARS) return false
+  const compactHaystack = haystack.replace(/[\p{P}\p{S}\s]+/gu, '')
+  return compactHaystack.includes(compactNeedle)
+}
+
+export interface VerifiedUserQuote {
+  entryId: string
+  at: number
+  digest: string
+  quote: string
+}
+
+/** 核对模型提交的原话是否确出自当前会话真实用户的最近消息；防止伪造、外部内容注入或外部 Agent 冒充 */
+export async function verifyUserQuoteInSession(
+  file: string,
+  quote: string,
+  options: { leafId?: string | null; recentUserLimit?: number; liveUserMessages?: readonly { entryId?: string; text: string; at?: number }[] } = {}
+): Promise<VerifiedUserQuote | null> {
+  if (Array.from(normalizeQuote(quote)).length < MIN_QUOTE_CHARS) return null
+  const recentLimit = Math.max(1, options.recentUserLimit ?? 3)
+  const entries: Array<Entry & { at: number; rawUser?: string }> = []
+  const seen = new Set<string>()
+  const input = createReadStream(file, { encoding: 'utf8' })
+  const reader = createInterface({ input, crlfDelay: Infinity })
+  try {
+    for await (const line of reader) {
+      if (!line.trim()) continue
+      let raw: Record<string, unknown>
+      try { raw = JSON.parse(line) as Record<string, unknown> } catch { continue }
+      if (raw.type === 'session' || typeof raw.id !== 'string' || seen.has(raw.id)) continue
+      seen.add(raw.id)
+      const projected = projectEntry(raw)
+      const at = typeof raw.timestamp === 'string' ? Date.parse(raw.timestamp) : NaN
+      const rawUser = projected.line?.startsWith('user: ') ? projected.line.slice(6) : undefined
+      entries.push({ ...projected, at: Number.isFinite(at) ? at : 0, rawUser })
+    }
+  } finally {
+    reader.close()
+    input.destroy()
+  }
+
+  const leaf = options.leafId && seen.has(options.leafId) ? options.leafId : entries.at(-1)?.id
+  const branch = leaf ? (nativeActiveBranch(entries, leaf) as Array<Entry & { at: number; rawUser?: string }>) : entries
+  const userEntries = branch.filter((item) => !item.blocked && typeof item.rawUser === 'string' && item.rawUser.trim().length > 0)
+  const recent = userEntries.slice(-recentLimit).reverse()
+  for (const candidate of recent) {
+    if (quoteMatchesMessage(quote, candidate.rawUser!)) {
+      return {
+        entryId: candidate.id,
+        at: candidate.at || Date.now(),
+        digest: quoteDigest(candidate.rawUser!),
+        quote: candidate.rawUser!.slice(0, 400)
+      }
+    }
+  }
+  // 极短竞态兜底：本轮刚发出的用户消息尚未完全落盘时，查宿主提供的内存态真实用户消息
+  if (options.liveUserMessages?.length) {
+    const recentLive = options.liveUserMessages.slice(-recentLimit).reverse()
+    for (const msg of recentLive) {
+      if (!isVerifiedRealUserText(msg.text)) continue
+      if (quoteMatchesMessage(quote, msg.text)) {
+        return {
+          entryId: msg.entryId ?? '',
+          at: msg.at ?? Date.now(),
+          digest: quoteDigest(msg.text),
+          quote: msg.text.slice(0, 400)
+        }
+      }
+    }
+  }
+  return null
+}
+
+/** 核对指定会话文件中某条 entryId 确为真实用户消息且匹配原话（用于第三步整理防伪造） */
+export async function verifyEvidenceEntry(
+  sessionsRoot: string,
+  ref: { sessionId: string; file: string; entryId: string; quote: string }
+): Promise<MemoryEvidenceRef | null> {
+  if (!ref.entryId || Array.from(normalizeQuote(ref.quote)).length < MIN_QUOTE_CHARS) return null
+  const file = await sourcePath(sessionsRoot, { sessionId: ref.sessionId, file: ref.file, cwd: '' })
+  if (!file) return null
+  const input = createReadStream(file, { encoding: 'utf8' })
+  const reader = createInterface({ input, crlfDelay: Infinity })
+  try {
+    for await (const line of reader) {
+      if (!line.trim()) continue
+      let raw: Record<string, unknown>
+      try { raw = JSON.parse(line) as Record<string, unknown> } catch { continue }
+      if (raw.id !== ref.entryId) continue
+      const projected = projectEntry(raw)
+      if (projected.blocked || !projected.line?.startsWith('user: ')) return null
+      const userText = projected.line.slice(6)
+      if (!quoteMatchesMessage(ref.quote, userText)) return null
+      const at = typeof raw.timestamp === 'string' ? Date.parse(raw.timestamp) : NaN
+      return {
+        sessionId: ref.sessionId,
+        file: ref.file,
+        entryId: ref.entryId,
+        at: Number.isFinite(at) ? at : 0,
+        digest: quoteDigest(userText)
+      }
+    }
+  } finally {
+    reader.close()
+    input.destroy()
+  }
+  return null
+}
+
+/** 按位置和校验值从原会话动态回读原话，不另存第二份转录本 */
+export async function resolveEvidenceQuotes(sessionsRoot: string, refs: readonly MemoryEvidenceRef[]): Promise<MemoryEvidenceQuote[]> {
+  if (!refs.length) return []
+  const byFile = new Map<string, MemoryEvidenceRef[]>()
+  for (const ref of refs) {
+    const key = `${ref.sessionId}\u0000${ref.file}`
+    const list = byFile.get(key)
+    if (list) list.push(ref)
+    else byFile.set(key, [ref])
+  }
+  const results: MemoryEvidenceQuote[] = []
+  for (const group of byFile.values()) {
+    const sample = group[0]
+    const file = await sourcePath(sessionsRoot, { sessionId: sample.sessionId, file: sample.file, cwd: '' })
+    if (!file) continue
+    const wanted = new Map(group.map((ref) => [ref.entryId, ref]))
+    let title: string | undefined
+    const input = createReadStream(file, { encoding: 'utf8' })
+    const reader = createInterface({ input, crlfDelay: Infinity })
+    try {
+      for await (const line of reader) {
+        if (!line.trim()) continue
+        let raw: Record<string, unknown>
+        try { raw = JSON.parse(line) as Record<string, unknown> } catch { continue }
+        if (raw.type === 'session_info' && usableText(raw.name)) title = raw.name.slice(0, 160)
+        if (typeof raw.id !== 'string') continue
+        const ref = wanted.get(raw.id)
+        if (!ref) continue
+        const projected = projectEntry(raw)
+        if (!projected.blocked && projected.line?.startsWith('user: ') && hash(projected.line) === ref.digest) {
+          results.push({
+            sessionId: ref.sessionId,
+            entryId: ref.entryId,
+            at: ref.at,
+            quote: projected.line.slice(6, 406),
+            ...(title ? { sessionTitle: title } : {})
+          })
+        }
+        wanted.delete(raw.id)
+        if (wanted.size === 0 && title) break
+      }
+    } finally {
+      reader.close()
+      input.destroy()
+    }
+    if (title) {
+      for (const item of results) {
+        if (item.sessionId === sample.sessionId && !item.sessionTitle) item.sessionTitle = title
+      }
+    }
+  }
+  return results
+}
 
 // A tool write points at the active leaf, not necessarily the user message. Follow parents, not file order.
 export async function memoryOrigin(file: string, entryId: string | null): Promise<MemoryOrigin> {

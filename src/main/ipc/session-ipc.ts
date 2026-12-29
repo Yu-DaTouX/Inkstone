@@ -15,8 +15,8 @@ import { getSettings } from '../settings'
 import { createRatesService } from '../exchange-rates'
 import { compactionInfo } from '../compaction'
 import { DEFAULT_AUTO_COMPACT_TOKENS } from '../../shared/context-limits'
-import { listSessionArchiveCandidates, listSessions, readTitleSamples, restoreSession, isSessionFileInSessionsDir } from '../sessions'
-import { searchSessionText, sessionTimeClues, yearIndexMaterial, yearRecap } from '../session-search'
+import { listSessionArchiveCandidates, listSessions, readTitleSamples, restoreSession, isSessionFileInSessionsDir, sessionsToDelete } from '../sessions'
+import { searchSessionText, yearIndexMaterial, yearRecap } from '../session-search'
 import { joinMaterial } from '../year-material'
 import { cancelYearLetter, writeYearLetter } from '../year-letter'
 import { archiveSessionsBatch, getSessionLayout, moveSessionLayout, setSessionFlags } from '../session-layout'
@@ -170,7 +170,27 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
       return { ok: false as const, error: error instanceof Error ? error.message : String(error) }
     }
   })
-  handle('yan:deleteSession', async (path: string) => deleteSessionChain(host, path))
+  handle('yan:sessionExclusiveMemories', async (path: unknown) => {
+    const targetPath = typeof path === 'string' ? path.trim() : ''
+    if (!targetPath || !host.exclusiveMemoriesForSessions) return []
+    await host.sessionChains.load()
+    const chain = host.sessionChains.chainOf(targetPath)
+    const targets = chain && chain.segments.length > 1 ? chain.segments.map((seg) => seg.sessionFile) : [targetPath]
+    const sessionIds = new Set<string>()
+    for (const seg of targets) {
+      for (const item of await sessionsToDelete(seg).catch(() => [])) {
+        if (item.sessionId) sessionIds.add(item.sessionId)
+      }
+    }
+    return host.exclusiveMemoriesForSessions(sessionIds)
+  })
+  handle('yan:deleteSession', async (path: string, opts?: unknown) => {
+    const raw = opts && typeof opts === 'object' ? (opts as { forgetMemoryIds?: unknown }) : undefined
+    const forgetMemoryIds = Array.isArray(raw?.forgetMemoryIds)
+      ? raw.forgetMemoryIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0).slice(0, 100)
+      : undefined
+    return deleteSessionChain(host, path, forgetMemoryIds?.length ? { forgetMemoryIds } : undefined)
+  })
   handle('yan:restoreSession', async (undoToken: string) => {
     try {
       const tokens = String(undoToken ?? '')
@@ -343,7 +363,27 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
   handle('yan:refreshTodos', async () => host.ac()?.refreshTodos() ?? [])
   ipc.rawHandle('yan:searchSessions', async (event, query: unknown, limit?: unknown) =>
     searchSessionText(typeof query === 'string' ? query.slice(0, 200) : '', typeof limit === 'number' ? limit : 30, `sender:${event.sender.id}`))
-  handle('yan:sessionTimeClues', async (days?: unknown) => sessionTimeClues(typeof days === 'number' ? days : 30))
+  handle('yan:resolveSessionLink', async (sessionId: unknown) => {
+    const sid = typeof sessionId === 'string' ? sessionId.trim() : ''
+    if (!sid || !/^[A-Za-z0-9._-]{1,200}$/.test(sid)) return { exists: false as const }
+    const settings = await getSettings()
+    const all = await filterChainRepresentatives(await listSessionArchiveCandidates(settings.projects))
+    let match = all.find((item) => item.id === sid)
+    if (!match) {
+      await host.sessionChains.load()
+      for (const item of all) {
+        const chain = item.path ? host.sessionChains.chainOf(item.path) : undefined
+        if (chain?.segments.some((seg) => seg.sessionId === sid || seg.sessionFile.includes(sid))) {
+          match = item
+          break
+        }
+      }
+    }
+    if (!match?.path) return { exists: false as const }
+    const titles = { ...(await cachedTitles().catch(() => ({}))), ...(await manualTitles().catch(() => ({}))) }
+    const title = titles[match.id] || match.title || pick('未命名会话', 'Untitled session')
+    return { exists: true as const, sessionId: match.id, path: match.path, title, ...(match.archivedAt ? { archived: true } : {}) }
+  })
   handle('yan:listAllSessionRefs', async () => {
     const settings = await getSettings()
     const all = await filterChainRepresentatives(await listSessionArchiveCandidates(settings.projects))

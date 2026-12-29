@@ -2,7 +2,7 @@ import { createContext, Fragment, useContext, memo, startTransition, useEffect, 
 import ReactMarkdown, { type ExtraProps, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkCjkFriendly from 'remark-cjk-friendly'
-import { CircleDot, Folder, FolderGit2, GitCommitHorizontal, GitPullRequest, Globe, SquareTerminal, WrapText } from '../../ui/icons'
+import { BookOpen, CircleDot, Folder, FolderGit2, GitCommitHorizontal, GitPullRequest, Globe, SquareTerminal, WrapText } from '../../ui/icons'
 import { Button, IconButton } from '../../ui'
 import { FileTypeIcon } from '../../ui/FileTypeIcon'
 import { useI18n, useT } from '../../i18n'
@@ -38,6 +38,7 @@ import { openMessageMenu, type MessageMenuItem } from './message-menu'
 import { useSessionText } from './text'
 import { CitationLink, useCitation } from './web-search/citations'
 import { clickUrl, doubleClickUrl } from './link-open'
+import { openSessionCitation, resolveSessionCitation, type ResolvedSessionLink } from './open-session'
 import { fillTerminalCommand, terminalCommandOf } from '../terminal/terminal-fill'
 import { currentWorkspaceOwner } from '../workbench/use-owner'
 import '../../patterns/highlighted-code.css'
@@ -148,6 +149,11 @@ function useLinkMenu(target: LinkTarget, sourceCwd?: string, folder?: string): (
           { id: 'external', label: tt('menuOpenExternal'), run: () => void window.yan.browser.openExternal(target.url) },
           { id: 'copy', label: tt('menuCopyLink'), run: () => copyText(target.url) }
         ]
+      : target.kind === 'session'
+      ? [
+          { id: 'open-session', label: tt('menuOpenLink'), run: () => void openSessionCitation(target.sessionId, target.entryId) },
+          { id: 'copy', label: tt('menuCopyLink'), run: () => copyText(target.entryId ? `inkstone-session:${target.sessionId}#${target.entryId}` : `inkstone-session:${target.sessionId}`) }
+        ]
       : [
           { id: 'preview', label: tt('menuPreviewFile'), run: () => void previewFile(target.path, target.line, sourceCwd, target.lineEnd) },
           { id: 'reveal', label: tt('menuRevealFile'), run: () => void window.yan.revealPath(resolveAgainstCwd(target.path, sourceCwd)) },
@@ -190,6 +196,7 @@ function UrlLinkIcon({ url }: { url: string }): JSX.Element {
 
 function LinkKindIcon({ target, folder, site }: { target: ReturnType<typeof classifyLink>; folder?: boolean; site?: boolean }): JSX.Element | null {
   if (folder) return <><Folder size={13} strokeWidth={1.75} className="v3-md-link-icon" aria-hidden />{'\u2060'}</>
+  if (target.kind === 'session') return <><BookOpen size={13} strokeWidth={1.75} className="v3-md-link-icon" aria-hidden />{'\u2060'}</>
   if (target.kind === 'file') return <><FileLinkIcon path={target.path} />{'\u2060'}</>
   if (target.kind === 'url' && site && /^https?:/i.test(target.url)) return <><SiteLinkIcon url={target.url} />{'\u2060'}</>
   if (target.kind === 'url') return <><UrlLinkIcon url={target.url} />{'\u2060'}</>
@@ -251,6 +258,54 @@ function wrapsOnlyImages(node?: HastNode): boolean {
   return pictures.length > 0 && children.every((child) => pictures.includes(child) || (child.type === 'text' && !child.value?.trim()))
 }
 
+function SessionCitationAnchor({ sessionId, entryId, children, onContextMenu }: {
+  sessionId: string
+  entryId?: string
+  children?: ReactNode
+  onContextMenu?: (event: React.MouseEvent) => void
+}): JSX.Element {
+  const { lang } = useI18n()
+  const isEn = lang === 'en-US'
+  const [info, setInfo] = useState<ResolvedSessionLink | null>(null)
+  useEffect(() => {
+    let alive = true
+    void resolveSessionCitation(sessionId).then((res) => { if (alive) setInfo(res) })
+    return () => { alive = false }
+  }, [sessionId])
+  const label = textOf(children).trim()
+  const rawLinkLabel = !label || /^inkstone-session:/i.test(label)
+  const deleted = info !== null && !info.exists
+  const display = deleted
+    ? (isEn ? 'Source session deleted' : '来源会话已删除')
+    : info?.exists && rawLinkLabel
+      ? info.title
+      : children
+  const title = deleted
+    ? (isEn ? 'Source session was deleted' : '来源会话已删除')
+    : info?.exists
+      ? `${info.title}${entryId ? ` (#${entryId})` : ''}`
+      : `inkstone-session:${sessionId}${entryId ? `#${entryId}` : ''}`
+  return (
+    <a
+      href="#"
+      className={`v3-md-link ${deleted ? 'blocked' : ''}`}
+      data-link-kind="session"
+      title={title}
+      onClick={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        if (!deleted) void openSessionCitation(sessionId, entryId)
+      }}
+      onDoubleClick={(e) => { e.preventDefault(); e.stopPropagation() }}
+      onAuxClick={(e) => e.preventDefault()}
+      onContextMenu={deleted ? undefined : onContextMenu}
+    >
+      <BookOpen size={13} strokeWidth={1.75} className="v3-md-link-icon" aria-hidden />{'\u2060'}
+      {display}
+    </a>
+  )
+}
+
 function LinkAnchor({ href, children, ...rest }: AnchorProps): JSX.Element {
   const t = useT()
   const imageLink = useInRemoteImageGroup() && wrapsOnlyImages(rest.node as HastNode | undefined)
@@ -262,6 +317,9 @@ function LinkAnchor({ href, children, ...rest }: AnchorProps): JSX.Element {
   const target = classifyLink(href)
   const onContextMenu = useLinkMenu(target, sourceCwd)
   if (citation) return <CitationLink citation={citation} />
+  if (target.kind === 'session') {
+    return <SessionCitationAnchor sessionId={target.sessionId} entryId={target.entryId} onContextMenu={onContextMenu}>{children}</SessionCitationAnchor>
+  }
   if (typeof href === 'string' && href.startsWith('#')) {
     const anchorId = typeof rest['id'] === 'string' ? rest['id'] : undefined
     const describedBy = typeof rest['aria-describedby'] === 'string' ? rest['aria-describedby'] : undefined
@@ -356,7 +414,7 @@ function MarkdownImage(props: { src?: string; alt?: string; width?: unknown }): 
 function MarkdownImageBody({ src, alt }: { src?: string; alt?: string }): JSX.Element | null {
   const sourceCwd = useContext(MessageSourceCwd)
   const target = classifyLink(src)
-  if (target.kind === 'invalid') return alt ? <span className="v3-md-image-alt">{alt}</span> : null
+  if (target.kind === 'invalid' || target.kind === 'session') return alt ? <span className="v3-md-image-alt">{alt}</span> : null
   if (target.kind === 'url') {
     if (!/^https?:/i.test(target.url)) return null
     return <RemoteImage src={target.url} alt={alt} className="v3-md-image" />
@@ -374,7 +432,7 @@ function InlineCodeLink({ className, children }: { className?: string; children?
   const sourceCwd = useContext(MessageSourceCwd)
   const text = typeof children === 'string' ? children : Array.isArray(children) && children.length === 1 && typeof children[0] === 'string' ? children[0] : null
   const candidate = text && !className && !/\s/.test(text.trim()) &&
-    (/^(?:[a-zA-Z]:[\\/]|https?:\/\/|file:\/\/)/.test(text.trim()) || /^[\w.@-][^:*?"<>|]*[\\/][^\\/]*\.[a-zA-Z0-9]{1,8}(?::\d+)?$/.test(text.trim()) || /^[\w.@-][^:*?"<>|]*[\\/]$/.test(text.trim()))
+    (/^(?:[a-zA-Z]:[\\/]|https?:\/\/|file:\/\/|inkstone-session:)/i.test(text.trim()) || /^[\w.@-][^:*?"<>|]*[\\/][^\\/]*\.[a-zA-Z0-9]{1,8}(?::\d+)?$/.test(text.trim()) || /^[\w.@-][^:*?"<>|]*[\\/]$/.test(text.trim()))
     ? classifyLink(text.trim())
     : null
   const resolved = useResolvedPath(candidate?.kind === 'file' ? candidate.path : null, sourceCwd)
@@ -384,6 +442,7 @@ function InlineCodeLink({ className, children }: { className?: string; children?
   const activate = (): void => {
     if (folder) void window.yan.openPath(folder)
     else if (candidate.kind === 'url') void openLink(candidate.url)
+    else if (candidate.kind === 'session') void openSessionCitation(candidate.sessionId, candidate.entryId)
     else void previewFile(candidate.path, candidate.line, sourceCwd, candidate.lineEnd)
   }
   const open = (e: React.MouseEvent): void => {
@@ -398,7 +457,7 @@ function InlineCodeLink({ className, children }: { className?: string; children?
     if (candidate.kind === 'url') { doubleClickUrl(e, candidate.url); return }
     e.preventDefault()
     e.stopPropagation()
-    if (folder) return
+    if (folder || candidate.kind !== 'file') return
     void window.yan.revealPath(resolveAgainstCwd(candidate.path, sourceCwd))
   }
   const hint = t(folder ? 'link.folderHint' : candidate.kind === 'url' ? 'link.urlHint' : 'link.codeDblclickHint')
@@ -585,7 +644,7 @@ function useFootnoteOptions(): NonNullable<Options['remarkRehypeOptions']> {
 }
 
 const MD_URL_SCHEME = /^([a-zA-Z][a-zA-Z0-9+.-]*):/
-const MD_SAFE_SCHEMES = new Set(['http', 'https', 'mailto', 'tel', 'file'])
+const MD_SAFE_SCHEMES = new Set(['http', 'https', 'mailto', 'tel', 'file', 'inkstone-session'])
 
 function markdownUrlTransform(url: string): string {
   const trimmed = url.trim()
