@@ -8,6 +8,8 @@ await runSuite(import.meta.url, async (ok, compile) => {
   const { parseRemoteQueueOp } = await compile('src/main/remote-actions.ts')
 
   const NOTICE = '<subagent-notification id="sub-a" status="done">\n结果\n这是宿主自动发出的通知，不是用户的新消息：请据此继续原任务或汇总结果，不要复述本通知。'
+  const emoji = host.remoteQueueOf({ steering: ['中'.repeat(499) + '🌍'], followUp: [] })
+  ok(emoji.steering[0].isWellFormed() && emoji.steering[0].endsWith('…'), '队列预览不能留下半个代理对')
   const longText = 'x'.repeat(600)
   let state = {
     steering: [{ id: 'q-1', text: '先看测试' }],

@@ -220,7 +220,7 @@ function remoteModelError(payload: unknown): Record<string, unknown> {
 }
 
 const clip = (text: string | undefined, max: number): string | undefined =>
-  text === undefined ? undefined : text.length > max ? `${text.slice(0, max)}…` : text
+  text === undefined ? undefined : text.length > max ? `${text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '')}…` : text
 
 const REMOTE_SUBAGENT_DIFF_PATHS = 20
 
@@ -623,7 +623,7 @@ export function remoteQueueOf(
   hidden?: (text: string) => boolean,
   digest?: (text: string) => string
 ): RemoteQueue | undefined {
-  const clipText = (text: string) => text.length > QUEUE_TEXT_MAX ? `${text.slice(0, QUEUE_TEXT_MAX)}…` : text
+  const clipText = (text: string) => clip(text, QUEUE_TEXT_MAX)!
   const notice = hidden ?? ((text: string) => text.trimStart().startsWith('<subagent-notification'))
   if (state) {
     const visible = (list: QueueItem[]) => list.filter((item) => (item.text.trim() || item.images?.length) && !notice(item.text))
@@ -639,8 +639,8 @@ export function remoteQueueOf(
   if (!snapshot) return undefined
   const steering = snapshot.steering.filter((text) => text.trim() && !notice(text))
   const followUp = snapshot.followUp.filter((text) => text.trim() && !notice(text))
-  const clip = (list: string[]) => list.slice(0, QUEUE_ITEMS_MAX).map(clipText)
-  const queue = { steering: clip(steering), followUp: clip(followUp), total: steering.length + followUp.length }
+  const preview = (list: string[]) => list.slice(0, QUEUE_ITEMS_MAX).map(clipText)
+  const queue = { steering: preview(steering), followUp: preview(followUp), total: steering.length + followUp.length }
   return queue.steering.length || queue.followUp.length ? queue : undefined
 }
 
