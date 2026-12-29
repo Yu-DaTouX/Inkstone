@@ -39,7 +39,7 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
     const bundle = join(dir, 'inkstone-mcp.mjs')
     await buildMcp(bundle)
     const connection = join(dir, 'home', 'connection.json')
-    const env = { ...process.env, INKSTONE_MCP_CONNECTION: connection, LC_ALL: 'zh_CN.UTF-8', LANG: 'zh_CN.UTF-8' }
+    const env = { ...process.env, INKSTONE_MCP_CONNECTION: connection }
     delete env.WSL_DISTRO_NAME
 
     // 假会话：发了消息先跑一会儿，再停下
@@ -116,7 +116,7 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
       ok(unpaired.error && unpaired.data.code === 'not_paired', '没配对时工具说清楚怎么配对，进程不退出')
 
       const bad = await cli('pair', 'https://example.com/')
-      ok(bad.code === 1 && bad.stderr.includes('配对链接'), '不是配对链接就不配')
+      ok(bad.code === 1 && /配对链接|pairing link/.test(bad.stderr), '不是配对链接就不配')
       await access.apply({ enabled: true, bind: 'loopback', port, directUrl: `http://127.0.0.1:${port}` })
       await access.relayPair()
       const { link } = (await access.status()).relay.pairing
@@ -232,7 +232,7 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
 
       // 断线重连、撤销
       const checked = await cli('check')
-      ok(checked.code === 0 && checked.stdout.includes('已连上') && !checked.stdout.includes('还不认'), 'check 命令能报告连接')
+      ok(checked.code === 0 && /已连上|Connected to/.test(checked.stdout) && !/还不认|does not know/.test(checked.stdout), 'check 命令能报告连接')
       await access.apply({ enabled: false, bind: 'loopback', port })
       ok((await use('inkstone_overview')).data.code === 'offline', '砚关了手机接入时报连不上')
       await access.apply({ enabled: true, bind: 'loopback', port, directUrl: `http://127.0.0.1:${port}` })
