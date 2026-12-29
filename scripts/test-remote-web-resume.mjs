@@ -101,6 +101,24 @@ await runSuite(import.meta.url, async (ok, _, { compileInline }) => {
     await reconnect()
     await act(async () => lateQuestions.resolve({ questions: stale }))
     ok(!document.querySelector('[data-testid="remote-ask-dock"]'), '旧列表迟到不能恢复过期或已被其他端回答的卡片')
+    const previous = snapshotReads
+    await act(async () => { document.visibilityState = 'visible'; window.dispatchEvent(Object.assign(new window.Event('pageshow'), { persisted: true })) })
+    ok(snapshotReads === previous + 1, '从前进后退缓存恢复补读快照')
+    await act(async () => { clock.tick(500); document.dispatchEvent(new window.Event('resume')) })
+    await act(async () => { document.visibilityState = 'hidden'; document.dispatchEvent(new window.Event('visibilitychange')) })
+    await act(async () => { document.visibilityState = 'visible'; document.dispatchEvent(new window.Event('visibilitychange')) })
+    ok(snapshotReads === previous + 3, '页面解冻、回前台分别补读，退后台不触发')
+    const beforeWake = probes
+    await act(async () => { network.dispatchEvent(new window.Event('change')) })
+    ok(probes === beforeWake + 1, '网络类型切换触发探活')
+    const beforeRestore = snapshotReads
+    await act(async () => {
+      clock.tick(500)
+      document.dispatchEvent(new window.Event('resume'))
+      document.dispatchEvent(new window.Event('visibilitychange'))
+      window.dispatchEvent(Object.assign(new window.Event('pageshow'), { persisted: true }))
+    })
+    ok(snapshotReads === beforeRestore + 1, '同一次恢复的多个通知只补读一次', snapshotReads - beforeRestore)
   } finally { await act(async () => root.unmount()); clock.reset(); RelayTunnel.closeAll() }
   const counts = [probes, snapshotReads]
   network.dispatchEvent(new window.Event('change'))

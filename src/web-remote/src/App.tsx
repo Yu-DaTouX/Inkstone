@@ -812,18 +812,30 @@ export function App(): ReactElement {
       }
     })
     stream.start()
+    let lastWake = -Infinity
     const onVisible = (): void => {
-      if (document.visibilityState === 'visible') {
-        stream.wake()
-        void loadSnapshot(client)
+      if (document.visibilityState !== 'visible') {
+        lastWake = -Infinity
+        return
       }
+      // 从页面缓存回来时 resume、visibilitychange 和 pageshow 可能连着到。
+      const now = Date.now()
+      if (now >= lastWake && now - lastWake < 250) return
+      lastWake = now
+      stream.wake()
+      void loadSnapshot(client)
     }
+    const onPageShow = (event: PageTransitionEvent): void => { if (event.persisted) onVisible() }
     const network = (navigator as Navigator & { connection?: EventTarget }).connection
     const onNetwork = (): void => stream.networkChanged()
+    window.addEventListener('pageshow', onPageShow)
+    document.addEventListener('resume', onVisible)
     window.addEventListener('online', onNetwork)
     network?.addEventListener?.('change', onNetwork)
     document.addEventListener('visibilitychange', onVisible)
     return () => {
+      window.removeEventListener('pageshow', onPageShow)
+      document.removeEventListener('resume', onVisible)
       window.removeEventListener('online', onNetwork)
       network?.removeEventListener?.('change', onNetwork)
       document.removeEventListener('visibilitychange', onVisible)
