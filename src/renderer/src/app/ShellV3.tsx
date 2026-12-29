@@ -299,7 +299,7 @@ export default function ShellV3(): ReactElement {
   const appearanceKey = useStore((s) => {
     const cur = s.settings
     return cur
-      ? JSON.stringify([cur.density, cur.fontSizeUi, cur.fontUi, cur.fontUiCustom, cur.fontCode, cur.fontCodeCustom, cur.reduceMotion, cur.streamWidth, cur.glassOpacity, cur.sessionBarOpacity, cur.windowGlass, cur.windowGlassOpacity, cur.contrast, cur.panelMotionMs, cur.darkStyle])
+      ? JSON.stringify([cur.density, cur.fontSizeUi, cur.fontUi, cur.fontUiCustom, cur.fontCode, cur.fontCodeCustom, cur.reduceMotion, cur.scrollbars, cur.streamWidth, cur.glassOpacity, cur.sessionBarOpacity, cur.windowGlass, cur.windowGlassOpacity, cur.contrast, cur.panelMotionMs, cur.darkStyle])
       : null
   })
   useEffect(() => {

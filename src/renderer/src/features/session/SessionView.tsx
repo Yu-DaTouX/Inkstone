@@ -43,6 +43,7 @@ import { MessageMenuHost } from './MessageMenu'
 import { SessionFindBar, type VirtualFindSource } from './SessionFindBar'
 import { createTurnFindTexts } from './session-find'
 import { createStreamFloorController } from './stream-floor'
+import { attachPageKeys } from './page-keys'
 import { pageHidden } from './smooth-reveal'
 import { FLIGHT_FRAME_CAP_MS, FLIGHT_INSET_PX, FLIGHT_SETTLE_FRAMES, FLIGHT_SETTLE_STILL, flightPhase, flightTravel, ghostRuns, landingIndices, planFlight } from './timeline-flight'
 import { createGhostLayer, type GhostLayer } from './flight-ghosts'
@@ -543,6 +544,7 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
   useEffect(() => () => floor.dispose(), [floor])
   useEffect(() => floor.attachVisibility(), [floor])
   useEffect(() => floor.attachUserIntent(hostRef.current), [floor])
+  useEffect(() => (viewActive ? attachPageKeys(() => hostRef.current, floor) : undefined), [viewActive, floor])
 
   useLayoutEffect(() => {
     const probe = asideProbeRef.current

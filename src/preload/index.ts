@@ -183,7 +183,7 @@ const api: YanBridge = {
   autoBackups: { list: call('yan:backup:autoList'), trash: call('yan:backup:autoTrash'), restoreCore: call('yan:backup:autoRestoreCore') },
   storage: bind('yan:storage', ['info', 'pick', 'schedule', 'cancel', 'trashOldCopy']),
   incompleteRestores: { list: call('yan:backup:incomplete'), trash: call('yan:backup:incompleteTrash') },
-  attachments: bind('yan:attachments', ['usage', 'read', 'prune']),
+  attachments: bind('yan:attachments', ['usage', 'read', 'copyMessage', 'prune']),
   browser: bind('yan:browser', [
     'activateSession', 'getState', 'open', 'observe', 'network', 'newTab', 'switchTab', 'closeTab', 'close',
     'navigate', 'siteAccess', 'remoteImage', 'allowedSites', 'addAllowedSite', 'removeAllowedSite', 'clearAllowedSites',

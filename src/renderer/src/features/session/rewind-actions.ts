@@ -2,6 +2,9 @@ import { describeEntry, type NativeTreeEntry, type NativeTreeNode } from '../../
 import { useStore } from '../../state/store'
 import { composerDraftKey } from '../../state/composer-recovery'
 import { uiText } from '../../i18n/ui-text'
+import { attachMessageImages, type MessageImages } from '../../state/message-images'
+import { activateWorkspaceOwner, captureActivationTarget } from '../workbench/activation'
+import { sameViewPath, sessionViewIdentity, viewMatchesProjectedSession } from './view-state'
 import { loadPagerTree, navigatePagerBranch, type BranchPagerRequest } from './branch-pager-model'
 
 function bridge(): BranchPagerRequest | undefined {
@@ -95,8 +98,38 @@ export async function returnConversationTo(plan: ConversationRewind): Promise<{ 
   return navigate(sessionId, previousLeaf, previousLeaf)
 }
 
+const SESSION_READY_MS = 15_000
+
+/** 刚打开的旧会话只是看记录，后台还没启动；先启动并刷新存档，弹窗才不会自己关掉，也不会漏掉可回退的文件 */
+export async function activateForRewind(): Promise<string | null> {
+  const view = sessionViewIdentity(useStore.getState())
+  if (!(await activateWorkspaceOwner(captureActivationTarget()))) return null
+  const ready = (): boolean => viewMatchesProjectedSession(view, useStore.getState().session)
+  // 激活完成会清掉 peeked 标记，所以按会话身份判断有没有切走
+  const moved = (): boolean => {
+    const now = sessionViewIdentity(useStore.getState())
+    return !!now.key && now.sessionId !== view.sessionId && !sameViewPath(now.sessionFile, view.sessionFile)
+  }
+  if (!ready()) {
+    await new Promise<void>((resolve) => {
+      const done = (): void => { window.clearTimeout(timer); unsubscribe(); resolve() }
+      const timer = window.setTimeout(done, SESSION_READY_MS)
+      const unsubscribe = useStore.subscribe(() => { if (ready() || moved()) done() })
+    })
+  }
+  if (moved()) return null
+  if (!ready()) {
+    useStore.getState().notify('error', uiText('state.error.sessionNotActivated'))
+    return null
+  }
+  await useStore.getState().refreshCheckpoints()
+  const session = useStore.getState().session
+  return moved() || !session ? null : session.conversationId ?? session.sessionId ?? null
+}
+
 /** 把这句放回输入框；撤销后又回来一次时输入框里已经有了，不再重复放 */
-export function returnTextToComposer(text: string): void {
+export function returnTextToComposer(original: string, images: MessageImages = []): void {
+  const text = images.length ? attachMessageImages(images, original) : original
   if (!text) return
   const state = useStore.getState()
   const key = composerDraftKey(state)

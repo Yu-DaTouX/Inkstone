@@ -319,15 +319,31 @@
   }
 
   .market-row-meta {
-    display: inline-flex;
+    display: flex;
     align-items: center;
     gap: 5px;
     margin-top: 2px;
     font-size: 11.5px;
     color: var(--fg3);
+    white-space: nowrap;
+  }
+
+  .market-row-meta > :first-child {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
+  }
+
+  .market-row-meta > svg {
+    flex-shrink: 0;
+  }
+
+  .market-row-downloads {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 3px;
+    font-variant-numeric: tabular-nums;
   }
 
   .market-row-action {

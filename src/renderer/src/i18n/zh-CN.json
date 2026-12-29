@@ -1646,6 +1646,7 @@
   "state.queue.editFailedRestored": "队列编辑失败，内容已放回输入框",
   "state.queue.restored": "已把 {count} 条排队内容放回输入框",
   "state.queue.imageName": "排队图片",
+  "state.message.imageName": "图片",
   "state.compact.failed": "压缩失败：{error}",
   "state.quota.otherWaiting": "另一个会话正在等额度续跑，请先取消它",
   "state.quota.noWindows": "这个模型服务没有可查询的额度窗口，无法自动续跑",

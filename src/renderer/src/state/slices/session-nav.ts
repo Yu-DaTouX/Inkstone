@@ -1,10 +1,12 @@
 import type { PeekResult, SessionState, UIMessage } from '../../../../shared/ipc'
 import { uiText } from '../../i18n/ui-text'
-import { sameComposerView, type ComposerSubmitIdentity } from '../composer-recovery'
+import { composerDraftKey, sameComposerView, type ComposerSubmitIdentity } from '../composer-recovery'
 import { beginSessionSwitch as markSessionSwitch, endSessionSwitch as unmarkSessionSwitch } from '../session-activation'
 import { mergePeekedHistory, restorePreviewText } from '../session-message-merge'
 import { migratePathDraft } from '../session-runtime'
 import { sameSessionFile } from '../view-identity'
+import { attachMessageImages, loadMessageImages } from '../message-images'
+import { stripImageLegend } from '../../features/composer/image-refs'
 import { rememberWorktreeSetup } from '../worktree-setups'
 import { discardPendingMessagePatches, type Store } from '../store'
 import { registerMemoryTrimmer, runMemoryTrim } from '../../lib/memory-trim'
@@ -323,7 +325,7 @@ export function createSessionNavSlice({ set, get }: SliceContext): SessionNavSli
     void get().reloadCommands()
     return true
   },
-  fork: async (entryId) => {
+  fork: async (entryId, images = []) => {
     nav.seq += 1
     ++nav.gate
     if (get().switchLoading) set({ switchLoading: false })
@@ -359,7 +361,19 @@ export function createSessionNavSlice({ set, get }: SliceContext): SessionNavSli
           : uiText('state.fork.done')
       )
     })
-    if (res.text) get().injectComposerText(res.text)
+    let text = res.text ?? ''
+    if (images.length) {
+      const loaded = await loadMessageImages(images)
+      const key = composerDraftKey(get())
+      if (branchState?.sessionId !== get().session?.sessionId || !key) {
+        await get().refreshSessions()
+        return true
+      }
+      // 先换成新会话的草稿，免得把旧会话没发出的图片带过来
+      get().hydrateComposerDraft(key)
+      text = attachMessageImages(loaded, stripImageLegend(text))
+    }
+    if (text) get().injectComposerText(text)
     await get().refreshSessions()
     return true
   },

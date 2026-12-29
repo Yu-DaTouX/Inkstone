@@ -38,19 +38,18 @@
     font-size: 0.625rem;
     font-variant-numeric: tabular-nums;
   }
-  .composer-v3 [data-chat-composer-surface] {
-    outline: 1px solid transparent;
-    outline-offset: -1px;
-    transition: outline-color var(--dur-2) var(--ease-linear), background-color var(--dur-1);
+  /* 焦点色直接染外壳那条描边；在内层另画一条会和外壳描边错开，露出缝 */
+  .composer-v3 :is(.t3-composer-host, .t3-composer-main)::after {
+    transition: border-color var(--dur-2) var(--ease-linear);
   }
-  .composer-v3 [data-chat-composer-surface]:has(.composer-text:focus) {
-    outline-color: color-mix(in srgb, var(--accent) 38%, transparent);
+  .composer-v3:has(.composer-text:focus) :is(.t3-composer-host, .t3-composer-main)::after {
+    border-color: color-mix(in srgb, var(--accent) 38%, transparent);
   }
-  .composer-v3[data-answering] [data-chat-composer-surface] {
-    outline-color: color-mix(in srgb, var(--ask-t) 60%, transparent);
+  .composer-v3[data-answering] :is(.t3-composer-host, .t3-composer-main)::after {
+    border-color: color-mix(in srgb, var(--ask-t) 60%, transparent);
   }
-  .composer-v3[data-answering] [data-chat-composer-surface]:has(.composer-text:focus) {
-    outline-color: var(--ask-t);
+  .composer-v3[data-answering]:has(.composer-text:focus) :is(.t3-composer-host, .t3-composer-main)::after {
+    border-color: var(--ask-t);
   }
   .composer-v3[data-answering] .t3-answer:enabled {
     animation: composer-answer-ready var(--dur-3) var(--ease-linear);

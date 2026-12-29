@@ -140,7 +140,7 @@
   }
 
   .wf-call-head:focus-visible {
-    outline: 2px solid var(--focus);
+    outline: var(--ring-outline);
     outline-offset: -2px;
   }
 

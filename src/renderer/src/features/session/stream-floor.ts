@@ -9,8 +9,10 @@ import {
   isScrollIntentKey,
   jumpThreshold,
   SCROLL_INTENT_EVENT,
+  pageStep,
   shouldSnapBottom,
   stepFollowGlide,
+  stepPageGlide,
   userScrollActive,
   VISIBILITY_SNAP_MS,
   wheelReachesBottom,
@@ -80,6 +82,7 @@ export interface StreamFloorController {
   setSettling(value: boolean): void
   setStick(value: boolean, opts?: { clearIntent?: boolean; showJump?: boolean }): void
   markUserIntent(): void
+  pageBy(direction: -1 | 1, covered: number): boolean
   readMetrics(): ScrollMetrics | null
   bottomTarget(gap?: number): number | null
   clampScrollTop(top: number): number
@@ -152,6 +155,8 @@ export function createStreamFloorController(host: StreamFloorHost): StreamFloorC
   let pendingSettle: SettleAnchor | null = null
 
   let glideFrame = 0
+  let pageFrame = 0
+  let pageRemaining = 0
   let scrollFrame = 0
   let virtualAnchorTimer: ReturnType<typeof setTimeout> | undefined
   let nonVirtualObserver: ResizeObserver | null = null
@@ -167,6 +172,13 @@ export function createStreamFloorController(host: StreamFloorHost): StreamFloorC
     if (!glideFrame) return
     cancelClockFrame(glideFrame)
     glideFrame = 0
+  }
+
+  const cancelPage = (): void => {
+    pageRemaining = 0
+    if (!pageFrame) return
+    cancelClockFrame(pageFrame)
+    pageFrame = 0
   }
 
   const cancelScrollFrame = (): void => {
@@ -246,6 +258,7 @@ export function createStreamFloorController(host: StreamFloorHost): StreamFloorC
     if (opts?.clearIntent) intentAt = null
     const nextJump = opts?.showJump !== undefined ? opts.showJump : (value ? false : showJump)
     if (!value) cancelGlide()
+    cancelPage()
     applyFollow(value, nextJump)
   }
 
@@ -469,9 +482,47 @@ export function createStreamFloorController(host: StreamFloorHost): StreamFloorC
   }
 
   const markUserIntent = (): void => {
+    cancelPage()
     host.onCancelNavigation()
     intentAt = now()
     if (stick) setStick(false)
+  }
+
+  // 按剩余距离走而不是奔着固定位置：虚拟列表量出新行高会改 scrollTop，固定目标会因此走多或走少
+  const pageBy = (direction: -1 | 1, covered: number): boolean => {
+    const box = host.getScroller()
+    if (!box || settling || isHidden() || box.clientHeight <= 0) return false
+    const pending = Math.sign(pageRemaining) === direction ? pageRemaining : 0
+    const top = box.scrollTop
+    const distance = clampScrollTop(top + pending + direction * pageStep(box.clientHeight, covered)) - top
+    if (Math.abs(distance) < 1) return false
+    markUserIntent()
+    if (prefersReducedMotion()) {
+      writeScrollTop(top + distance)
+      return true
+    }
+    pageRemaining = distance
+    let last = now()
+    const step = (frameNow: number): void => {
+      pageFrame = 0
+      const current = host.getScroller()
+      if (!current || !current.isConnected || settling || isHidden()) {
+        pageRemaining = 0
+        return
+      }
+      const move = stepPageGlide(pageRemaining, frameNow - last)
+      last = frameNow
+      intentAt = now()
+      if (!writeScrollTop(current.scrollTop + move)) {
+        pageRemaining = 0
+        return
+      }
+      pageRemaining -= move
+      if (Math.abs(pageRemaining) >= 0.5) pageFrame = requestClockFrame(step)
+      else pageRemaining = 0
+    }
+    pageFrame = requestClockFrame(step)
+    return true
   }
 
   const attachUserIntent = (container: HTMLElement | null): () => void => {
@@ -821,6 +872,7 @@ export function createStreamFloorController(host: StreamFloorHost): StreamFloorC
 
   const dispose = (): void => {
     cancelGlide()
+    cancelPage()
     cancelScrollFrame()
     clearAnchorTimer()
     releaseTailHold()
@@ -834,6 +886,7 @@ export function createStreamFloorController(host: StreamFloorHost): StreamFloorC
     get settling() { return settling },
     setIdentity(next: string) {
       if (identity === next) return
+      cancelPage()
       identity = next
       lastMetrics = null
       readingAnchor = null
@@ -850,6 +903,7 @@ export function createStreamFloorController(host: StreamFloorHost): StreamFloorC
     setSettling(value: boolean) { settling = value },
     setStick,
     markUserIntent,
+    pageBy,
     readMetrics,
     bottomTarget,
     clampScrollTop,

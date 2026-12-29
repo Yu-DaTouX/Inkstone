@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client'
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const stubs = {
-    '../../i18n': "export const useI18n = () => ({ lang: 'en-US', t: key => key })",
+    '../../i18n': "export const useI18n = () => ({ lang: 'en-US', t: key => key }), translate = (_lang, key) => key",
     '../../i18n/ui-text': 'export const uiText = key => key',
     '../../state/store': 'export const useStore = pick => pick(window.fixture); useStore.getState = () => window.fixture',
     '../../ui': 'export const Badge = p => p.children, Notice = Badge, Spinner = () => null',
@@ -20,6 +20,25 @@ await runSuite(import.meta.url, async (ok, compile) => {
       build.onLoad({ filter: /.*/, namespace: 'stub' }, ({ path }) => ({ contents: stubs[path], resolveDir: process.cwd() }))
     } }]
   })
+  const listeners = new Set()
+  globalThis.__rewindSubscribe = fn => { listeners.add(fn); return () => listeners.delete(fn) }
+  const store = globalThis.__rewindStore = { peekedSessionId: 'old', peekedPath: 'C:/old.jsonl', session: null, checkpoints: [], calls: [],
+    ensureActivated: async () => true, notify: (_type, text) => store.calls.push(text), refreshCheckpoints: async () => { store.calls.push('checkpoints') } }
+  const { activateForRewind } = await compile('src/renderer/src/features/session/rewind-actions.ts', {
+    plugins: [{ name: 'rewind-store', setup(build) {
+      const map = { ...stubs, '../../state/store': 'export const useStore = { getState: () => globalThis.__rewindStore, subscribe: globalThis.__rewindSubscribe }' }
+      build.onResolve({ filter: /.*/ }, args => args.path in map ? { path: args.path, namespace: 'stub' } : null)
+      build.onLoad({ filter: /.*/, namespace: 'stub' }, ({ path }) => ({ contents: map[path] }))
+    } }]
+  })
+  const change = patch => { Object.assign(store, patch); for (const fn of [...listeners]) fn() }
+  const activating = async patch => { const result = activateForRewind(); await new Promise(setImmediate); change(patch); return result }
+  globalThis.window = globalThis
+  ok(await activating({ peekedSessionId: null, peekedPath: null, session: { sessionId: 'old', conversationId: 'chat' } }) === 'chat' && store.calls.join() === 'checkpoints' && !listeners.size, '没激活的旧会话等后台就绪并读到存档后才放行')
+  Object.assign(store, { peekedSessionId: 'old', peekedPath: 'C:/old.jsonl', session: null, calls: [] })
+  ok(await activating({ peekedSessionId: 'other', peekedPath: 'C:/other.jsonl', session: { sessionId: 'other' } }) === null && !store.calls.length && !listeners.size, '等待时切到别的会话就作罢')
+  store.ensureActivated = async () => false
+  ok(await activateForRewind() === null, '激活失败不打开弹窗')
   const { window } = parseHTML('<html><body><div id="root"></div></body></html>')
   Object.assign(globalThis, { window, document: window.document, IS_REACT_ACT_ENVIRONMENT: true })
   const root = createRoot(document.getElementById('root'))

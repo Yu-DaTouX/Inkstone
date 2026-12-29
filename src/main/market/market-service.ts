@@ -2,7 +2,8 @@ import { existsSync } from 'node:fs'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { loadPluginCatalog } from '../plugin-catalog'
-import { codegraphStatus, searchPiPackages } from '../plugin-market'
+import { CODEGRAPH_PACKAGE, codegraphStatus, searchPiPackages, searchPiPackagesByDownloads } from '../plugin-market'
+import { npmMonthlyDownloads, npmPackageOfCommand } from './npm-downloads'
 import { listPackages, packageDirOf } from '../packages'
 import { PI_AGENT_DIR, YAN_DIR } from '../paths'
 import { allUserSkillPaths, disabledUserSkillNames } from '../user-skills'
@@ -16,6 +17,7 @@ import { curatedMcpMarketItems, filterRegistryCandidates } from '../../shared/ma
 import {
   canonicalPiPackageName,
   canonicalSkillName,
+  rankByDownloads,
   rankPiPackages,
   installedNpmCompat,
   isTerminalOnly,
@@ -477,6 +479,8 @@ export async function searchMarket(
   const items: MarketItem[] = []
   const sources: MarketSourceStatus[] = []
   let totalNpm = 0
+  const byDownloads = request.sort === 'downloads'
+  const npmNames = new Map<string, string>()
 
   // 1. 直连来源智能识别（npm / GitHub 仓 / git / 本地目录 / 远程目录 JSON）
   if (detected.kind === 'npm-package') {
@@ -588,6 +592,14 @@ export async function searchMarket(
     wantOrigin(item.origin) && wantKind(item.kind) && (!searchQuery || matchesFilter(item, searchQuery))
   )
   items.push(...localCatalogHits)
+  // 自定义目录里可能是私有包名，不拿去公网查
+  for (const item of localCatalogHits) {
+    if (item.origin !== 'official') continue
+    const target = item.actionTarget
+    const name = target.type === 'codegraph' ? CODEGRAPH_PACKAGE
+      : target.type === 'mcp' ? npmPackageOfCommand(target.spec.command, target.spec.args) : undefined
+    if (name) npmNames.set(item.id, name)
+  }
 
   // 3. 并发查询远程生态（空搜索时自动浏览热门列表，关键词搜索时精准检索）
   const browseMode = detected.kind === 'query' && searchQuery.length === 0
@@ -596,7 +608,7 @@ export async function searchMarket(
 
     if (config.enableNpmPi && wantOrigin('npm-pi') && wantKind('pi-package')) {
       tasks.push((async () => {
-        const res = await searchPiPackages(searchQuery, request.offset ?? 0, deps.fetch)
+        const res = await (byDownloads ? searchPiPackagesByDownloads : searchPiPackages)(searchQuery, request.offset ?? 0, deps.fetch)
         if (!res.ok) {
           sources.push({ id: 'npm-pi', label: 'npm pi-package', enabled: true, ok: false, count: 0, error: res.error })
           return
@@ -615,6 +627,7 @@ export async function searchMarket(
           url: pkg.homepage ?? pkg.npmUrl,
           npmUrl: pkg.npmUrl,
           tags: pkg.keywords ?? ['pi-package'],
+          ...(pkg.downloads !== undefined ? { downloads: pkg.downloads } : {}),
           compat: installedNpmCompat(overview.installedItems, pkg.source, pkg.version) ??
             assessPiPackageMeta({ name: pkg.name, source: pkg.source, version: pkg.version, description: pkg.description, keywords: pkg.keywords }),
           installed: isPiInstalled(pkg.source),
@@ -700,6 +713,7 @@ export async function searchMarket(
                   }
                 : null
             if (!spec) return []
+            if (candidate.localPackage?.registryType === 'npm') npmNames.set(candidate.candidateId, candidate.localPackage.identifier)
             const matched = installedMcp.raw
               .filter((svc) => mcpMatchesSpec(svc, spec))
               .map((svc) => ({ id: svc.name, scope: svc.scope, enabled: svc.enabled, connection: svc.connection }))
@@ -738,6 +752,15 @@ export async function searchMarket(
     await Promise.all(tasks)
   }
 
+  // 翻页只追加 pi 包，MCP 的下载量第一页已经查过
+  if (byDownloads && !request.offset && npmNames.size > 0) {
+    const counts = await npmMonthlyDownloads([...npmNames.values()], deps.fetch ?? fetch)
+    for (const [index, item] of items.entries()) {
+      const downloads = counts.get(npmNames.get(item.id) ?? '')
+      if (downloads !== undefined) items[index] = { ...item, downloads }
+    }
+  }
+
   // 跨来源规范化去重 & 排序（官方 > 精选 > 社区；pi 包按兼容度从高到低排；按需隐藏 tui-only）
   const deduped = dedupeMarketItems(items).filter((item) => {
     if (request.hideTuiOnly && isTerminalOnly(item)) return false
@@ -755,7 +778,7 @@ export async function searchMarket(
     ok: true,
     query: rawQuery,
     detectedInput: detected,
-    items: rankPiPackages(deduped),
+    items: byDownloads ? rankByDownloads(deduped) : rankPiPackages(deduped),
     sources,
     totalNpm
   }

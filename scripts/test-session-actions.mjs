@@ -52,12 +52,23 @@ const turnFile = 'src/renderer/src/features/session/TurnView.tsx'
 const turn = ts.createSourceFile(turnFile, readFileSync(turnFile, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
 const button = find(turn, node => ts.isJsxOpeningElement(node) && node.attributes.properties.some(prop => ts.isJsxAttribute(prop) && prop.name.getText(turn) === 'data-testid' && prop.initializer?.text === 'v3-msg-rewind'))
 const handler = button.attributes.properties.find(prop => ts.isJsxAttribute(prop) && prop.name.getText(turn) === 'onPress').initializer.expression
-const source = ts.transpileModule('globalThis.click = ' + handler.getText(turn), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+const openHere = find(turn, node => ts.isVariableDeclaration(node) && node.name.getText(turn) === 'openHere')
+const source = ts.transpileModule(`const ${openHere.getText(turn)}\nglobalThis.click = ${handler.getText(turn)}`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
 const opened = []
-const rewindContext = vm.createContext({ openRewind: target => opened.push(target.entryId), checkpoint: null, displayText: '继续', msg: { entryId: 'first', text: '继续' } })
+let activated = 'owner'
+const rewindContext = vm.createContext({ openRewind: target => opened.push(target.recordId ? `${target.entryId}:${target.recordId}` : target.entryId), checkpointId: null, rewindOwner: 'owner', displayText: '继续', msg: { entryId: 'first', text: '继续' },
+  setOpening() {}, activateForRewind: async () => activated, useStore: { getState: () => ({ checkpoints: ['saved'] }) }, ownedCheckpointId: (records, _msg, owner) => owner === 'owner' ? records[0] : null })
 vm.runInContext(source, rewindContext)
 rewindContext.click()
 rewindContext.msg = { entryId: 'second', text: '继续' }
 rewindContext.click()
 assert.deepEqual(opened, ['first', 'second'])
+rewindContext.rewindOwner = null
+rewindContext.click()
+await new Promise(setImmediate)
+assert.equal(opened.at(-1), 'second:saved', '会话没激活时先激活，再带上刚读到的存档打开')
+activated = null
+rewindContext.click()
+await new Promise(setImmediate)
+assert.equal(opened.length, 3, '激活失败或中途切走就不打开')
 console.log('PASS session actions: renderer target races, queued session/RPC/generation guards, duplicate-text rewind entry IDs')

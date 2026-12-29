@@ -7,6 +7,8 @@ export interface MarketPackage {
   npmUrl: string
   homepage?: string
   keywords?: string[]
+  /** 近 30 天 npm 下载量 */
+  downloads?: number
 }
 export interface MarketSearchResult {
   ok: boolean

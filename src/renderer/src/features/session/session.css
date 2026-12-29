@@ -54,6 +54,8 @@
     overflow-y: auto;
     overflow-x: hidden;
     scrollbar-gutter: stable;
+    /* 输入框浮在底部，Tab 滚到的控件要停在它上方 */
+    scroll-padding-bottom: calc(var(--composer-h, 0px) + var(--s-24));
   }
 
   .v3-stream[data-align-end] {

@@ -556,6 +556,7 @@ function floorFixture(run) {
     onPageHideNavigation: () => {}
   })
   fixture.controller = controller
+  fixture.box = box
   fixture.gap = () => fixture.size - 900 - top
   fixture.show = (visible) => { fixture.hidden = !visible; listeners.get('visibilitychange')() }
   fixture.frames = (count) => {
@@ -892,6 +893,39 @@ check('公式：独占一段的 $$…$$ 按块级公式渲染', () => {
   const single = code(0)
   math.rehypeDisplayDoubleDollar()({ type: 'root', children: [{ type: 'element', tagName: 'p', properties: {}, children: [single] }] }, { value: '$x$' })
   assert.deepEqual(single.properties.className, ['language-math', 'math-inline'])
+})
+
+check('翻页键：只认不带修饰键的 PageUp / PageDown，步长扣掉被输入框盖住的高度', () => {
+  const key = (name, extra = {}) => ({ key: name, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...extra })
+  assert.equal(follow.pageKeyDirection(key('PageUp')), -1)
+  assert.equal(follow.pageKeyDirection(key('PageDown')), 1)
+  assert.equal(follow.pageKeyDirection(key('Home')), 0)
+  assert.equal(follow.pageKeyDirection(key('PageDown', { ctrlKey: true })), 0, 'Ctrl+PageDown 留给右栏切标签')
+  assert.equal(follow.pageKeyDirection(key('PageUp', { shiftKey: true })), 0)
+  assert.equal(follow.pageKeyDirection(key('PageUp', { isComposing: true })), 0)
+  assert.equal(follow.pageStep(900, 100), 700)
+  assert.equal(follow.pageStep(900, 5000), 263, '输入框再高也至少翻三分之一屏')
+})
+
+check('翻页：连按累加，行高修正不影响翻过的距离，到顶停住，翻到底恢复跟随', () => {
+  floorFixture((f) => {
+    f.controller.restoreSession({ identity: 'floor-fixture', virtual: true, switchLoading: false })
+    f.frames(80)
+    assert.equal(f.controller.settling, false)
+    const bottom = f.box.scrollTop
+    assert.equal(f.controller.pageBy(-1, 100), true)
+    assert.equal(f.controller.stick, false, '往上翻立刻停止跟随')
+    f.frames(2)
+    f.box.scrollTop += 300
+    f.controller.pageBy(-1, 100)
+    f.frames(80)
+    assert.ok(Math.abs(bottom + 300 - f.box.scrollTop - 1400) <= 2, `连按两次共翻两页，实际 ${bottom + 300 - f.box.scrollTop}`)
+    for (let i = 0; i < 60; i++) { f.controller.pageBy(-1, 100); f.frames(40) }
+    assert.equal(f.box.scrollTop, 0)
+    assert.equal(f.controller.pageBy(-1, 100), false, '已经到顶不再动')
+    for (let i = 0; i < 60; i++) { f.controller.pageBy(1, 100); f.frames(40); f.controller.onVirtualScroll(); f.frames(2) }
+    assert.equal(f.controller.stick, true, '翻到底恢复跟随')
+  })
 })
 
 process.stdout.write(`\n${pass} 项通过\n`)

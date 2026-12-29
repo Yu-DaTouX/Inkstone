@@ -18,6 +18,7 @@ import { attachmentsUsage, listSessionFiles, pruneAttachments, referencedAttachm
 import { clearSessionReadCache } from '../session-reader'
 import { YAN_DIR } from '../paths'
 import { managedAttachment } from '../attachment-file'
+import { copyMessage } from '../message-clipboard'
 import { ATTACHMENT_SESSION_DIRS, SESSIONS_DIR } from '../sessions'
 import { htmlArtifactPreviews } from '../html-artifact-preview'
 import { savePastedText } from '../pasted-text'
@@ -272,6 +273,7 @@ export function registerFilesIpc(ipc: IpcRegistrar, deps: FilesIpcDeps): void {
       return { ok: true, data: buf.toString('base64'), mimeType: resolveImageMime(file.mimeType, buf) }
     } catch { return { ok: false } }
   })
+  handle('yan:attachments:copyMessage', copyMessage)
   handle('yan:attachments:usage',() => attachmentsUsage(join(YAN_DIR, 'attachments')))
   handle('yan:attachments:prune', async () => {
     if (deps.isSessionBusy()) throw new Error(pick('会话正在运行，请结束后再清理附件', 'The session is running; clean up attachments after it finishes'))

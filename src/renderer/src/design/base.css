@@ -28,6 +28,7 @@
   :focus-visible {
     outline: var(--ring-outline);
     outline-offset: 1px;
+    scroll-margin: var(--s-8);
   }
 
   :focus:not(:focus-visible) {
@@ -97,8 +98,14 @@
     background-clip: padding-box;
   }
 
+  :root[data-scrollbars='always'] ::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--fg3) 60%, transparent);
+    background-clip: padding-box;
+  }
+
   ::-webkit-scrollbar-thumb:hover,
-  ::-webkit-scrollbar-thumb:active {
+  ::-webkit-scrollbar-thumb:active,
+  :root[data-scrollbars='always'] ::-webkit-scrollbar-thumb:is(:hover, :active) {
     background: var(--fg3);
     background-clip: padding-box;
   }

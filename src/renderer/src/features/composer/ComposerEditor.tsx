@@ -64,7 +64,8 @@ interface ComposerEditorProps {
   onChange: (change: ComposerEditorChange) => void
   onCursorChange?: (cursor: number) => void
   onKeyDown?: (event: ComposerKeyEvent) => void
-  onPaste?: (event: ComposerPasteEvent) => void
+  /** 返回文字时用它代替剪贴板里的原文 */
+  onPaste?: (event: ComposerPasteEvent) => string | void
   onCompositionChange?: (composing: boolean) => void
 }
 
@@ -261,9 +262,9 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
       handlePaste(current, event) {
         const data = event.clipboardData
         if (!data) return false
-        propsRef.current.onPaste?.({ clipboardData: data, preventDefault: () => event.preventDefault() })
+        const replaced = propsRef.current.onPaste?.({ clipboardData: data, preventDefault: () => event.preventDefault() })
         if (event.defaultPrevented) return true
-        const text = data.getData('text/plain')
+        const text = replaced ?? data.getData('text/plain')
         if (!text) return false
         event.preventDefault()
         const normalized = text.replace(/\r\n?/g, '\n')

@@ -3,6 +3,8 @@ import type { CheckpointPreview, CheckpointRestoreResult } from '../../../../sha
 import { useI18n } from '../../i18n'
 import { defineLabels } from '../../i18n/define-labels'
 import { useStore } from '../../state/store'
+import { loadMessageImages } from '../../state/message-images'
+import { forkAt } from '../../lib/fork'
 import { Badge, Notice, Spinner, type BadgeTone } from '../../ui'
 import { Button } from '../../ui-coss/button'
 import { FormDialog, FormDialogBody, FormDialogFooter } from '../../ui-coss/form-dialogs'
@@ -114,7 +116,7 @@ export function RewindDialogV3({ ownerKey, active }: { ownerKey: string; active:
     if (mode === 'fork') {
       if (!entryId) return
       close()
-      void useStore.getState().fork(entryId)
+      void forkAt(entryId, rewind.composerImages)
       return
     }
     let conversation: ConversationRewind | undefined
@@ -149,6 +151,8 @@ export function RewindDialogV3({ ownerKey, active }: { ownerKey: string; active:
       setPhase('done')
       return
     }
+    const images = rewind.composerImages?.length ? await loadMessageImages(rewind.composerImages) : []
+    if (generation.current !== gen) return
     const moved = await moveConversationBefore(conversation).catch((error: unknown) => ({ ok: false as const, error: failure(error) }))
     if (generation.current !== gen) return
     if (!moved.ok) {
@@ -157,7 +161,7 @@ export function RewindDialogV3({ ownerKey, active }: { ownerKey: string; active:
       setPhase('failed')
       return
     }
-    returnTextToComposer(rewind.composerText)
+    returnTextToComposer(rewind.composerText, images)
     setOutcome({ undoId, conversation })
     setMessage(mode === 'both' ? t('rewind.doneBoth', { n: restored }) : t('rewind.doneChat'))
     setPhase('done')

@@ -75,7 +75,8 @@ export function registerMarketIpc(ipc: IpcRegistrar, deps: MarketIpcDeps): void 
       ...(Array.isArray(input.kinds) ? { kinds: input.kinds } : {}),
       ...(Array.isArray(input.origins) ? { origins: input.origins } : {}),
       ...(input.hideTuiOnly === true ? { hideTuiOnly: true } : {}),
-      ...(typeof input.offset === 'number' && Number.isFinite(input.offset) ? { offset: Math.max(0, Math.floor(input.offset)) } : {})
+      ...(typeof input.offset === 'number' && Number.isFinite(input.offset) ? { offset: Math.max(0, Math.floor(input.offset)) } : {}),
+      ...(input.sort === 'downloads' ? { sort: 'downloads' as const } : {})
     })
   })
   ipc.handle('yan:market:inspectPi', async (source: unknown, cwd: unknown) =>

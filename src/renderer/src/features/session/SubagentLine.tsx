@@ -38,7 +38,7 @@ import { useRunNow } from './run-clock'
 import './subagents.css'
 import { useSubagentModelName } from './subagent-model-name'
 import { findTurnModel } from './turn-model-label'
-import { Badge, Button, ProgressBar, ShimmerText } from '../../ui'
+import { Badge, Button, ShimmerText } from '../../ui'
 import { Card, CardStatus, CardSummary, CardTitle, type CardStatusTone } from '../../ui/Card'
 import { ContextGauge } from '../../patterns/ContextGauge'
 import { workflowIdOfAnchor } from '../../../../shared/workflows'
@@ -59,7 +59,6 @@ const OUTCOME_KEY: Record<SubagentOutcomeKey, MessageKey> = {
 }
 
 export const SUBAGENT_CARD_BOT = 20
-const SUBAGENT_GRID_MIN = 5
 const SUBAGENT_GRID_SHOWN = 12
 const SUBAGENT_ITEM = '[data-testid="v3-subagent-row"], [data-testid="v3-subagent-tile"]'
 const GRID_KEYS: Readonly<Record<string, string>> = { ArrowRight: 'ArrowDown', ArrowLeft: 'ArrowUp' }
@@ -96,39 +95,18 @@ function viewIdentityOf(s: ReturnType<typeof useStore.getState>): ReturnType<typ
   return sessionViewIdentity({ peekedSessionId: s.peekedSessionId, peekedPath: s.peekedPath, session: s.session })
 }
 
-function subagentCountsText(totals: SubagentListTotals, tt: SessionText): string {
-  return [
-    tt('subagentCount', { n: totals.total }),
-    totals.live ? tt('subagentLiveCount', { n: totals.live }) : null,
-    totals.failed ? tt('subagentFailedCount', { n: totals.failed }) : null,
-    totals.done ? tt('subagentDoneCount', { n: totals.done }) : null,
-    totals.interrupted ? tt('subagentInterruptedCount', { n: totals.interrupted }) : null,
-    totals.stopped ? tt('subagentStoppedCount', { n: totals.stopped }) : null
-  ].filter(Boolean).join(' · ')
-}
-
-type SubagentCount = 'awaiting' | 'live' | 'failed' | 'done' | 'interrupted' | 'stopped'
-
-const COUNT_KEY: Record<SubagentCount, SessionTextKey> = {
-  awaiting: 'subagentAwaitingCount',
-  live: 'subagentLiveCount',
-  failed: 'subagentFailedCount',
-  done: 'subagentDoneCount',
-  interrupted: 'subagentInterruptedCount',
-  stopped: 'subagentStoppedCount'
-}
-
-const COUNT_ORDER: readonly SubagentCount[] = ['awaiting', 'live', 'failed', 'done', 'interrupted', 'stopped']
-
-const LEAD_TONE: Record<SubagentCount, CardStatusTone> = { awaiting: 'ask', failed: 'fail', live: 'run', interrupted: 'muted', stopped: 'muted', done: 'ok' }
-
-const ALL_KEY: Record<SubagentCount, SessionTextKey> = {
-  awaiting: 'subagentAllAwaiting',
-  live: 'subagentAllLive',
-  failed: 'subagentAllFailed',
-  done: 'subagentAllDone',
-  interrupted: 'subagentAllInterrupted',
-  stopped: 'subagentAllStopped'
+function SubagentProgress({ totals }: { totals: SubagentListTotals }): JSX.Element {
+  return (
+    <svg className="v3-subagents-progress" viewBox="0 0 24 24" aria-hidden="true" data-testid="v3-subagents-progress">
+      <circle cx="12" cy="12" r="10" />
+      <circle
+        cx="12" cy="12" r="10" pathLength="100" strokeDasharray="100"
+        strokeDashoffset={100 - 100 * totals.done / totals.total}
+        strokeLinecap={totals.done ? 'round' : 'butt'}
+        data-complete={totals.done === totals.total || undefined}
+      />
+    </svg>
+  )
 }
 
 function sameAsSessionModel(run: Pick<SubagentRun, 'model' | 'thinkingLevel' | 'fork' | 'modelPinned'>, model: ModelInfo | undefined, thinking: string | undefined): boolean {
@@ -142,24 +120,24 @@ function doneLabel(row: Pick<SubagentTaskRow, 'state' | 'label' | 'description'>
   return row.label === `${generic}：${row.description}` || row.label === `${generic}: ${row.description}` ? row.description : row.label
 }
 
-function subagentSummary(listTotals: SubagentListTotals, awaiting: number, tt: SessionText, lang: string): {
+function subagentSummary(totals: SubagentListTotals, awaiting: number, tt: SessionText, lang: string): {
   tone: CardStatusTone
   status: string
-  title: string
   usage: string | null
 } {
-  const totals = { ...listTotals, awaiting, live: listTotals.live - awaiting }
-  const lead: SubagentCount | null = totals.awaiting ? 'awaiting' : totals.failed ? 'failed' : totals.live ? 'live' : totals.interrupted ? 'interrupted' : totals.stopped ? 'stopped' : null
-  const rest = lead ? COUNT_ORDER.filter((key) => key !== lead && totals[key] > 0).map((key) => tt(COUNT_KEY[key], { n: totals[key] })) : []
-  const usage = totals.ended
-    ? subagentSummaryLine({ toolCalls: totals.toolCalls, tokens: totals.tokens || null, durationMs: totals.spanMs }, rowLang(lang))
-    : null
-  const all = lead !== null && totals[lead] === totals.total
+  const { failed, interrupted, stopped, done } = totals
   return {
-    tone: lead ? LEAD_TONE[lead] : 'ok',
-    status: lead ? (all ? tt(ALL_KEY[lead]) : tt(COUNT_KEY[lead], { n: totals[lead] })) : tt('subagentAllDone'),
-    title: [tt('subagentCount', { n: totals.total }), ...rest].join(' · '),
-    usage
+    tone: awaiting ? 'ask' : failed ? 'fail' : done === totals.total ? 'ok' : 'muted',
+    status: [
+      awaiting ? tt('subagentAwaitingCount', { n: awaiting }) : null,
+      failed ? tt('subagentFailedCount', { n: failed }) : null,
+      interrupted ? tt('subagentInterruptedCount', { n: interrupted }) : null,
+      stopped ? tt('subagentStoppedCount', { n: stopped }) : null,
+      tt('subagentDoneCount', { n: done })
+    ].filter(Boolean).join(' · '),
+    usage: totals.ended
+      ? subagentSummaryLine({ toolCalls: totals.toolCalls, tokens: totals.tokens || null, durationMs: totals.spanMs }, rowLang(lang))
+      : null
   }
 }
 
@@ -186,12 +164,12 @@ function subagentContextUsage(
   return { tokens: usage.tokens, windowSize: usage.contextWindow, percent, tone }
 }
 
-function useSubagentModelParts(run: SubagentRun) {
+function useSubagentModelParts(run: SubagentRun, showModel = false) {
   const t = useT()
   const sameModel = useStore((s) => sameAsSessionModel(run, s.session?.model, s.session?.thinkingLevel))
   const modelName = useSubagentModelName(run.model)
   const noReasoning = useStore((s) => !!run.model && findTurnModel(run.model, s.models)?.reasoningStatus === 'unsupported')
-  const name = !sameModel ? modelName : null
+  const name = showModel || !sameModel ? modelName : null
   const level = run.thinkingLevel?.trim()
   // 模型本身不支持思考时，「Off」只是噪音，输入框那里也显示「不支持」
   const think = level && !(noReasoning && level === 'off') ? thinkLevelLabel(level) : null
@@ -207,6 +185,21 @@ function useSubagentModelParts(run: SubagentRun) {
     </>
   ) : null
   return { name, speedLabel, content }
+}
+
+function sharedGridModel(runs: readonly SubagentRun[]): SubagentRun | null {
+  const first = runs[0]
+  const shared = runs.every((run) =>
+    run.model === first.model && run.thinkingLevel === first.thinkingLevel &&
+    savedSpeed(run.fastMode) === savedSpeed(first.fastMode) &&
+    !!run.fork === !!first.fork && !!run.sideQuestion === !!first.sideQuestion
+  )
+  return shared ? first : null
+}
+
+function GridModel({ run }: { run: SubagentRun }): JSX.Element | null {
+  const { content } = useSubagentModelParts(run, true)
+  return content ? <span className="v3-sa-grid-model" title={run.model}>{content}</span> : null
 }
 
 function useAwaitingApproval(runId: string): boolean {
@@ -269,9 +262,9 @@ export function SubagentLine({ turn, scope }: { turn: AssistantTurn; scope?: Tur
   if (!ordered.length) return null
   const totals = subagentListTotals(ordered)
   const many = ordered.length > 1
-  const grid = ordered.length >= SUBAGENT_GRID_MIN
+  const sharedModel = many ? sharedGridModel(ordered) : null
   const open = !many || subagentListOpen(storedOpen, totals)
-  const { shown, hidden } = subagentListSlice(ordered, storedAll === true, selectedRunId, grid ? SUBAGENT_GRID_SHOWN : undefined)
+  const { shown, hidden } = subagentListSlice(ordered, storedAll === true, selectedRunId, SUBAGENT_GRID_SHOWN)
   const canFold = ordered.length > shown.length || storedAll === true
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
@@ -279,7 +272,7 @@ export function SubagentLine({ turn, scope }: { turn: AssistantTurn; scope?: Tur
     const rows = [...event.currentTarget.querySelectorAll<HTMLElement>(SUBAGENT_ITEM)]
     const index = rows.findIndex((row) => row === document.activeElement)
     if (index < 0) return
-    const target = subagentRowFocusTarget(grid ? GRID_KEYS[event.key] ?? event.key : event.key, index, rows.length)
+    const target = subagentRowFocusTarget(GRID_KEYS[event.key] ?? event.key, index, rows.length)
     if (target === null) return
     event.preventDefault()
     focusRow(event.currentTarget, target)
@@ -288,40 +281,31 @@ export function SubagentLine({ turn, scope }: { turn: AssistantTurn; scope?: Tur
   const awaiting = ordered.filter((run) => isLiveSubagentRun(run) && awaitingIds.includes(run.id)).length
   const summary = subagentSummary(totals, awaiting, tt, lang)
   const head = many ? (
-    <>
-      <CardSummary
-        className="v3-subagents-head"
-        expanded={open}
-        onPress={() => setStoredOpen(!open)}
-        title={open ? undefined : summary.usage ?? undefined}
-        data-failed={totals.failed ? '1' : undefined}
-        data-testid="v3-subagents-sum"
-      >
-        <CardStatus tone={summary.tone} icon={summary.tone === 'fail' ? <Icon name="warn" size={14} /> : summary.tone === 'ok' ? <Icon name="check" size={14} /> : undefined}>
-          {summary.status}
-        </CardStatus>
-        <CardTitle clamp>{summary.title}</CardTitle>
-      </CardSummary>
-      {totals.live ? (
-        <ProgressBar
-          className="v3-subagents-progress"
-          aria-label={subagentCountsText(totals, tt)}
-          value={totals.total - totals.live}
-          maxValue={totals.total}
-          data-testid="v3-subagents-progress"
-        />
-      ) : null}
-    </>
+    <CardSummary
+      className="v3-subagents-head"
+      expanded={open}
+      onPress={() => setStoredOpen(!open)}
+      title={open ? undefined : summary.usage ?? undefined}
+      data-failed={totals.failed ? '1' : undefined}
+      data-testid="v3-subagents-sum"
+    >
+      <SubagentProgress totals={totals} />
+      <span className="v3-sa-heading">
+        <CardTitle>{tt('subagentCount', { n: totals.total })}</CardTitle>
+        <CardStatus tone={summary.tone}>{summary.status}</CardStatus>
+      </span>
+      {sharedModel ? <GridModel run={sharedModel} /> : null}
+    </CardSummary>
   ) : null
 
   return (
     <div className="v3-subagents" ref={setRootEl} data-testid="v3-subagents" data-layout={many ? (open ? 'list' : 'summary') : 'single'}>
-      <Card padding="none" receipt={totals.ended} className="v3-sa-card">
+      <Card padding="none" receipt={totals.ended && !many} className="v3-sa-card">
         {head}
         {open ? (
-          <div className="v3-sa-list" data-layout={grid ? 'grid' : undefined} role="group" aria-label={tt('subagentListLabel')} onKeyDown={onKeyDown} data-testid="v3-subagent-list">
-            {shown.map((run, index) => grid ? (
-              <SubagentTile key={run.id} run={run} snapshot={snapshots[run.id]} index={index} />
+          <div className="v3-sa-list" data-layout={many ? 'grid' : undefined} role="group" aria-label={tt('subagentListLabel')} onKeyDown={onKeyDown} data-testid="v3-subagent-list">
+            {shown.map((run, index) => many ? (
+              <SubagentTile key={run.id} run={run} snapshot={snapshots[run.id]} index={index} sharedModel={!!sharedModel} />
             ) : (
               <SubagentRow key={run.id} run={run} snapshot={snapshots[run.id]} index={index} />
             ))}
@@ -430,23 +414,28 @@ const SubagentRow = memo(function SubagentRow({ run, snapshot, index = 0 }: { ru
   )
 })
 
-export const SubagentTile = memo(function SubagentTile({ run, snapshot, index = 0 }: { run: SubagentRun; snapshot?: RunSnapshot; index?: number }): JSX.Element {
+export const SubagentTile = memo(function SubagentTile({ run, snapshot, index = 0, sharedModel = false }: { run: SubagentRun; snapshot?: RunSnapshot; index?: number; sharedModel?: boolean }): JSX.Element {
   const tt = useSessionText()
   const t = useT()
   const { lang } = useI18n()
   const { model, status: phaseStatus } = useSubagentView(run, snapshot)
   const row = useSubagentRow(run)
   const selected = useSubagentPaneActive(run.id)
-  const { name: modelName, speedLabel, content: modelInfo } = useSubagentModelParts(run)
+  const { name: modelName, speedLabel, content: modelInfo } = useSubagentModelParts(run, true)
   const reviews = useModelReviews(run)
   const live = row.state === 'starting' || row.state === 'running'
   const awaiting = useAwaitingApproval(run.id) && live
-  const status = awaiting ? tt('awaitApproval') : phaseStatus
+  const completed = subagentRowLabel('done', '', rowLang(lang))
+  const status = awaiting ? tt('awaitApproval') : model.outcomeKey === 'done' ? completed : phaseStatus
   const awaitingReview = !live && (run.review === 'pending' || run.review === 'conflict')
-  const label = compactTaskPaths(live && row.description ? row.description : doneLabel(row, subagentRowLabel('done', '', rowLang(lang))))
+  const label = compactTaskPaths(live && row.description ? row.description : doneLabel(row, completed))
   const time = row.durationMs === null ? '' : formatDuration(row.durationMs, { minSeconds: 1 })
   const warning = awaiting ? tt('awaitApproval') : live ? run.progressWarning?.trim() : ''
-  const detail = live ? warning || row.latestActivity || '' : subagentRowUsage(row, model.error, t(OUTCOME_KEY[model.outcomeKey]), tt, lang)
+  const usage = live ? '' : subagentRowUsage(row, model.error, t(OUTCOME_KEY[model.outcomeKey]), tt, lang)
+  const detail = live ? warning || row.latestActivity || status : row.state === 'failed' ? usage : status
+  const context = subagentContextUsage(run.contextUsage)
+  const contextLabel = context ? t('composer.t3.contextUsageAria', { pct: `${Math.round(context.percent)}%` }) : null
+  const tileModel = sharedModel ? null : modelInfo
 
   return (
     <button
@@ -457,8 +446,8 @@ export const SubagentTile = memo(function SubagentTile({ run, snapshot, index = 
       data-state={row.state}
       data-selected={selected ? '' : undefined}
       aria-current={selected ? 'true' : undefined}
-      title={[model.task, tt('subagentOpenPane')].filter(Boolean).join('\n')}
-      aria-label={[label, status, detail, time, modelName, speedLabel].filter(Boolean).join(', ')}
+      title={[model.task, usage, contextLabel, tt('subagentOpenPane')].filter(Boolean).join('\n')}
+      aria-label={[label, status, detail !== status ? detail : usage, contextLabel, time, modelName, speedLabel].filter(Boolean).join(', ')}
       style={{ '--sa-index': index } as CSSProperties}
       onClick={() => openSubagentPane(run.id)}
     >
@@ -466,18 +455,18 @@ export const SubagentTile = memo(function SubagentTile({ run, snapshot, index = 
         <span className="v3-sa-bot" aria-hidden="true">
           <SubagentBot run={run} snapshot={snapshot} model={model} size={SUBAGENT_CARD_BOT} />
         </span>
+        <span className="v3-sa-title" data-testid="v3-subagent-task">{label}</span>
+        {time ? <span className="v3-sa-time">{time}</span> : null}
+      </span>
+      <span className="v3-sa-tile-activity">
         <span className="v3-sa-state">
           <SubagentStateIcon state={row.state} label={status} awaiting={awaiting} />
         </span>
-        <span className="v3-sa-title" data-testid="v3-subagent-task">
-          {live && !awaiting ? <ShimmerText className="v3-sa-shimmer">{label}</ShimmerText> : label}
-        </span>
-        {time ? <span className="v3-sa-time">{time}</span> : null}
+        <span className="v3-sa-tile-detail" data-warning={warning ? '' : undefined} title={live ? detail : undefined}>{detail}</span>
       </span>
-      <span className="v3-sa-tile-detail" data-warning={warning ? '' : undefined} title={detail || undefined}>{detail}</span>
-      {modelInfo || awaitingReview || reviews ? (
+      {tileModel || awaitingReview || reviews ? (
         <span className="v3-sa-tile-foot">
-          {modelInfo}
+          {tileModel ? <span className="v3-sa-tile-model" title={run.model}>{tileModel}</span> : null}
           {awaitingReview ? <Badge tone={run.review === 'conflict' ? 'stall' : 'ask'} className="v3-sa-review">{t('sa.reviewBadge')}</Badge> : null}
           {reviews ? (
             <Badge

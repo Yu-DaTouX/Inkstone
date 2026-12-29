@@ -1863,6 +1863,12 @@
     cursor: inherit;
   }
 
+  /* 拖动点贴着滚动区左缘、折叠区里的行贴着裁切边，外扩焦点环会缺边 */
+  .wb-rail-grip > .ui-btn:is([data-focus-visible], :focus-visible),
+  .wb-overview .ui-expand__clip .ui-btn:is([data-focus-visible], :focus-visible) {
+    box-shadow: var(--ring-focus-inset);
+  }
+
   .wb-tile[data-dragging='1'] .wb-rail-grip {
     cursor: grabbing;
   }

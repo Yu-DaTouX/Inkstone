@@ -23,6 +23,7 @@ import type {
   SlashCommand,
   SubagentRun,
   UIMessage,
+  UIMessageImage,
   UIToolCall,
   ApprovalAnswerIdentity,
   ApprovalChoice,
@@ -125,6 +126,7 @@ export interface RewindTarget {
   preview: string
   /** 回到这句之前后放回输入框的文字 */
   composerText: string
+  composerImages?: UIMessageImage[]
 }
 
 export interface Store {
@@ -284,7 +286,8 @@ export interface Store {
   regenerateTitle: (sessionId: string) => Promise<void>
   deleteSession: (path: string) => Promise<{ ok: boolean; undoToken?: string }>
   restoreDeletedSession: (undoToken: string) => Promise<{ ok: boolean; error?: string }>
-  fork: (entryId: string) => Promise<boolean>
+  /** images：那条消息的图片，一起放进新会话的输入框 */
+  fork: (entryId: string, images?: readonly UIMessageImage[]) => Promise<boolean>
   clone: () => Promise<void>
   exportHtml: (outputPath?: string) => Promise<{ ok: boolean; error?: string }>
   compact: (customInstructions?: string) => Promise<{ ok: boolean; error?: string }>

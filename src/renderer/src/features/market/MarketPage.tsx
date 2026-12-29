@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
-import { isTerminalOnly, rankPiPackages } from '../../../../shared/market'
+import { isTerminalOnly, rankByDownloads, rankPiPackages } from '../../../../shared/market'
 import type {
   MarketItem,
   MarketKind,
@@ -53,6 +53,8 @@ export function MarketPage(): ReactElement {
   const [appliedQuery, setAppliedQuery] = useState('')
   const [kindFilter, setKindFilter] = useState<MarketKind | 'all'>('all')
   const [hideTuiOnly, setHideTuiOnly] = useState(true)
+  const [sortDownloads, setSortDownloads] = useState(true)
+  const sortRef = useRef(true)
   const [autoTranslate, setAutoTranslate] = useState(() => lang !== 'en-US')
   const [loading, setLoading] = useState(true)
   const [searching, setSearching] = useState(false)
@@ -75,6 +77,7 @@ export function MarketPage(): ReactElement {
         cwd,
         hideTuiOnly: hideTui,
         offset,
+        ...(sortRef.current ? { sort: 'downloads' as const } : {}),
         ...(kind !== 'all' ? { kinds: kind === 'bundle' ? ['bundle', 'export'] : [kind] } : {})
       })
       if (mounted.current && searchGen.current === gen) {
@@ -124,7 +127,7 @@ export function MarketPage(): ReactElement {
   const discoverItems = useMemo(() => {
     const base = searchRes ? [...searchRes.items, ...extraItems] : (overview?.items ?? [])
     const seen = new Set<string>()
-    return rankPiPackages(base.filter((item) => {
+    return (sortDownloads ? rankByDownloads : rankPiPackages)(base.filter((item) => {
       if (seen.has(item.id)) return false
       seen.add(item.id)
       if (kindFilter === 'bundle') {
@@ -135,7 +138,7 @@ export function MarketPage(): ReactElement {
       if (hideTuiOnly && isTerminalOnly(item)) return false
       return true
     }))
-  }, [searchRes, extraItems, overview, kindFilter, hideTuiOnly])
+  }, [searchRes, extraItems, overview, kindFilter, hideTuiOnly, sortDownloads])
 
   const installedItems = useMemo(() => {
     const list = rankPiPackages(overview?.installedItems ?? [])
@@ -410,6 +413,19 @@ export function MarketPage(): ReactElement {
                           <Switch checked={autoTranslate} onCheckedChange={setAutoTranslate} />
                           <Languages className="size-3.5" aria-hidden="true" />
                           <span>{txt.bilingualTranslate}</span>
+                        </label>
+                      ) : null}
+                      {kindFilter === 'all' || kindFilter === 'mcp' || kindFilter === 'pi-package' ? (
+                        <label className="market-toggle-label" data-testid="market-sort-downloads">
+                          <Switch
+                            checked={sortDownloads}
+                            onCheckedChange={(checked) => {
+                              setSortDownloads(checked)
+                              sortRef.current = checked
+                              void runSearch(appliedQuery, hideTuiOnly, kindFilter)
+                            }}
+                          />
+                          <span>{txt.sortDownloads}</span>
                         </label>
                       ) : null}
                       {kindFilter === 'all' || kindFilter === 'pi-package' ? (

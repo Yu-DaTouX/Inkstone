@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type JSX } from 'react'
 import { useI18n } from '../../i18n'
 import { pushNotice, useStore } from '../../state/store'
+import { loadMessageImages } from '../../state/message-images'
 import { refreshLiveQuota, useLiveQuota } from '../../state/live-quota'
 import { quotaAutoBlocked } from '../../state/slices/quota-resume'
 import { QuotaResumeNotice } from './QuotaResumeNotice'
@@ -105,17 +106,6 @@ function isLatestTurn(sourceIds: readonly string[], messages: readonly { id: str
   return true
 }
 
-async function restoreImages(images: { data: string; mimeType: string; url?: string }[]): Promise<{ data: string; mimeType: string }[] | null> {
-  const out: { data: string; mimeType: string }[] = []
-  for (const image of images) {
-    if (image.data) { out.push({ data: image.data, mimeType: image.mimeType }); continue }
-    const read = image.url ? await window.yan.attachments.read(image.url).catch(() => null) : null
-    if (!read?.ok || !read.data) return null
-    out.push({ data: read.data, mimeType: read.mimeType ?? image.mimeType })
-  }
-  return out
-}
-
 export function ErrorCard({ sourceIds, error, readOnly = false, recovered = false }: { sourceIds: readonly string[]; error: string; readOnly?: boolean; recovered?: boolean }): JSX.Element | null {
   'use no memo' // 额度自动等待状态按当前时间判断
   const tt = useSessionText()
@@ -167,7 +157,8 @@ export function ErrorCard({ sourceIds, error, readOnly = false, recovered = fals
       const prompt = promptForTurn(sourceIds, useStore.getState().messages)
       if (!prompt) return
       forgetToolExpansion(toolExpansionScopeOf(view.sessionId, view.sessionFile))
-      void restoreImages(prompt.images).then((images) => {
+      void loadMessageImages(prompt.images).then((loaded) => {
+        const images = loaded.every((image) => image !== null) ? loaded : null
         if (!images) {
           useStore.setState((s) => ({ notices: pushNotice(s.notices, 'error', zh ? '原图读取失败，已取消重试' : 'Could not read the original images; retry cancelled') }))
           return
