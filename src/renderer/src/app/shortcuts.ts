@@ -1,41 +1,6 @@
-export type ShortcutId =
-  | 'commandPalette'
-  | 'newSession'
-  | 'switchSessionNext'
-  | 'switchSessionPrevious'
-  | 'toggleSidebar'
-  | 'toggleWorkspace'
-  | 'openSettings'
-  | 'shortcutSheet'
-  | 'goBack'
-  | 'stopRun'
-  | 'focusComposer'
-  | 'copyLastReply'
-  | 'openTerminal'
-  | 'workspaceTab1'
-  | 'workspaceTab2'
-  | 'workspaceTab3'
-  | 'workspaceTab4'
-  | 'workspaceTab5'
-  | 'workspaceTab6'
-  | 'workspaceClosePane'
-  | 'workspaceToggleMaximize'
-  | 'workspaceNewPanel'
-  | 'workspaceReopenPanel'
-  | 'splitFocusNext'
-  | 'splitFocusPrevious'
-  | 'splitNewRight'
-  | 'splitNewBelow'
-  | 'splitClose'
-  | 'splitFocusLeft'
-  | 'splitFocusRight'
-  | 'splitFocusUp'
-  | 'splitFocusDown'
-  | 'cycleTranscriptView'
-  | 'cycleModel'
-  | 'cycleModelBack'
-  | 'cycleThinking'
-  | 'quickAsk'
+import type { ShortcutId, ShortcutOverrides } from '../../../shared/shortcuts'
+
+export type { ShortcutId, ShortcutOverrides }
 
 export type ShortcutRegistration = 'renderer' | 'host'
 
@@ -50,8 +15,6 @@ export interface ShortcutDef {
   terminalsYield: boolean
   registeredBy: ShortcutRegistration
 }
-
-export type ShortcutOverrides = Readonly<Partial<Record<ShortcutId, readonly string[]>>>
 
 export const EMPTY_SHORTCUT_OVERRIDES: ShortcutOverrides = {}
 

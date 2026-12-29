@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import zhCN from './zh-CN.json'
 import enUS from './en-US.json'
 import { singularizeOne } from '../../../shared/ui-lang'
-import { readStoredLang, rememberLang, writeStoredLang, type Lang } from './lang'
+import { currentLang, readStoredLang, rememberLang, writeStoredLang, type Lang } from './lang'
 
 export { LANGS, currentLang, type Lang } from './lang'
 
@@ -36,7 +36,6 @@ export function translate(lang: Lang, key: MessageKey, vars?: TVars): string {
 interface I18nValue {
   lang: Lang
   setLang: (l: Lang) => void
-  toggleLang: () => void
   t: TFunc
 }
 
@@ -53,14 +52,10 @@ export function I18nProvider({ children }: { children: ReactNode }) {
 
   const t = useCallback<TFunc>((key, vars) => translate(lang, key, vars), [lang])
   const setLang = useCallback((l: Lang) => setLangState(l), [])
-  const toggleLang = useCallback(
-    () => setLangState((cur) => (cur === 'zh-CN' ? 'en-US' : 'zh-CN')),
-    []
-  )
 
   const value = useMemo<I18nValue>(
-    () => ({ lang, setLang, toggleLang, t }),
-    [lang, setLang, toggleLang, t]
+    () => ({ lang, setLang, t }),
+    [lang, setLang, t]
   )
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>
@@ -76,7 +71,7 @@ export function useT(): TFunc {
   return useI18n().t
 }
 
-const fallbackT: TFunc = (key, vars) => translate('zh-CN', key, vars)
+const fallbackT: TFunc = (key, vars) => translate(currentLang(), key, vars)
 
 export function useOptionalT(): TFunc {
   return useContext(I18nContext)?.t ?? fallbackT

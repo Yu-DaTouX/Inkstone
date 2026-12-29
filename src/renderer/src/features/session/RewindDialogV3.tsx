@@ -3,7 +3,6 @@ import type { CheckpointPreview, CheckpointRestoreResult } from '../../../../sha
 import { useI18n } from '../../i18n'
 import { defineLabels } from '../../i18n/define-labels'
 import { useStore } from '../../state/store'
-import { forkAt } from '../../lib/fork'
 import { Badge, Notice, Spinner, type BadgeTone } from '../../ui'
 import { Button } from '../../ui-coss/button'
 import { FormDialog, FormDialogBody, FormDialogFooter } from '../../ui-coss/form-dialogs'
@@ -115,7 +114,7 @@ export function RewindDialogV3({ ownerKey, active }: { ownerKey: string; active:
     if (mode === 'fork') {
       if (!entryId) return
       close()
-      void forkAt(entryId)
+      void useStore.getState().fork(entryId)
       return
     }
     let conversation: ConversationRewind | undefined

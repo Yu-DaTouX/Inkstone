@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path'
 const ALLOWED_ROOT_DOCS = new Set(['AGENTS.md', 'README.md', 'THIRD-PARTY.md'])
 const ALLOWED_NON_MJS_TESTS = new Set(['test-hermes-plugin.py'])
 const ELECTRON_LAUNCHERS = ['scripts/launch.mjs', 'scripts/test-live.mjs', 'debug/lib/env.mjs']
-const IMPORT_SPEC_RE = /(?:from|import)\s*['"]([^'"]+)['"]/g
+const IMPORT_SPEC_RE = /(?:(?:from|import)\s+|import\s*\(\s*)['"]([^'"]+)['"]/g
 
 function walkFiles(dir, out = []) {
   if (!existsSync(dir)) return out
@@ -100,6 +100,24 @@ export function findWebSharedLayerViolations(webFiles, read = (p) => readFileSyn
   return violations
 }
 
+export function findSharedImportViolations(files, read = (p) => readFileSync(p, 'utf8')) {
+  const violations = []
+  for (const file of files) {
+    const text = read(file)
+    for (const match of text.matchAll(IMPORT_SPEC_RE)) {
+      const spec = match[1]
+      if (
+        /(?:^|\/)(?:main|preload|renderer)(?:\/|$)/.test(spec) ||
+        spec === 'electron' ||
+        spec.startsWith('electron/')
+      ) {
+        violations.push(`${file} -> ${spec}`)
+      }
+    }
+  }
+  return violations
+}
+
 export function findUnexpectedPublicDocs(trackedFiles) {
   return trackedFiles
     .filter((file) => /\.(md|mdc|rules)$/i.test(file))
@@ -114,6 +132,14 @@ await runSuite(import.meta.url, async (ok) => {
   ok(
     findRendererImportViolations(['a.ts'], () => "import x from '../../main/agent'\nimport { app } from 'electron'").length === 2,
     '渲染端导入边界检查能捕获违规导入'
+  )
+
+  const sharedFiles = walkFiles('src/shared').filter((file) => /\.(ts|tsx)$/.test(file))
+  const sharedViolations = findSharedImportViolations(sharedFiles)
+  ok(sharedViolations.length === 0, '共享层不反向导入 main / preload / renderer / electron', sharedViolations.join('; '))
+  ok(
+    findSharedImportViolations(['s.ts'], () => "type X = import('../renderer/src/app/shortcuts').ShortcutOverrides").length === 1,
+    '共享层导入边界检查能捕获逆向依赖'
   )
 
   const webFiles = walkFiles('src/web-remote/src').filter((file) => /\.(ts|tsx)$/.test(file))
