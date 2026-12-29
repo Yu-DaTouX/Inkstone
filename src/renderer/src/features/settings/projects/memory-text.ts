@@ -38,6 +38,7 @@ const [ZH, EN] = defineLabels({
   pendingEmpty: ['暂时没有待确认的习惯。', 'No habits waiting for review.'],
   fromSessions: ['来自 {count} 个会话', 'From {count} session(s)'],
   fromExternalTurn: ['本轮读过外部内容，等你确认', 'Read external content this turn — awaiting review'],
+  replacesOld: ['替换原来的：', 'Replaces: '],
   viewQuotes: ['查看原话', 'View quotes'],
   hideQuotes: ['收起原话', 'Hide quotes'],
   accept: ['采纳', 'Accept'],

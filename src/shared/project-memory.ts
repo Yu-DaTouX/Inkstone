@@ -63,6 +63,8 @@ export interface MemoryCandidate {
   sourceCwd?: string
   sourceProjectId?: string
   reason: 'organized' | 'tainted_explicit'
+  /** 采纳后会替换掉的已有条目；text 缺失说明那条已经变了，不能再采纳 */
+  replaces?: { id: string; version: number; text?: string }
   sessionCount: number
   evidence: MemoryEvidenceQuote[]
   createdAt: number

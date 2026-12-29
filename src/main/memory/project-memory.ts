@@ -291,7 +291,14 @@ export class ProjectMemory {
         cwd,
         projectId
       }
-      const twin = book.items.find((i) => !derived(i) && (i.scope ?? 'project') === finalScope && (finalScope === 'global' || homeKey(i) === key) && similarText(i.text, fields.text))
+      const { replaces } = taken
+      const twin = book.items.find((i) => replaces
+        ? i.id === replaces.id
+        : !derived(i) && (i.scope ?? 'project') === finalScope && (finalScope === 'global' || homeKey(i) === key) && similarText(i.text, fields.text))
+      if (replaces) {
+        checkVersion(twin, replaces.version)
+        if (twin.pinned) throw new Error('Protected memory')
+      }
       if (twin) {
         pushArchived(book, twin, 'replaced', this.now(), twin.id)
         Object.assign(twin, fields, {
@@ -507,7 +514,11 @@ export class ProjectMemory {
         resident: picked(exposed.scope === 'global' ? undefined : homeKey(i)).has(i)
       }
     })
-    const candidates = await this.candidates.listVisible()
+    const candidates = (await this.candidates.listVisible()).map((c) => {
+      if (!c.replaces) return c
+      const { id, version } = c.replaces
+      return { ...c, replaces: { id, version, text: items.find((i) => i.id === id && i.version === version)?.text } }
+    })
     const organizeStatus = await this.candidates.status()
     const organize: MemoryOrganizeStatus = {
       ...organizeStatus,
@@ -596,6 +607,9 @@ export class ProjectMemory {
     if (!sessionFile || !ctx.current()) throw new Error('Session unavailable')
 
     if (action === 'forget') {
+      if (ctx.tainted) {
+        throw new Error('This turn read external content, so nothing was forgotten. Ask the user to repeat the request in a new message, or to remove the entry in Settings → Memory.')
+      }
       return this.transaction((book) => {
         this.check(ctx, book)
         const item = changeable(book, id, version, key)
@@ -646,9 +660,9 @@ export class ProjectMemory {
       digest: verified.digest
     }
 
-    // 若本轮已经读过网页或外部工具内容，新习惯降级进「待确认」，不直接生效
-    if (ctx.tainted && !id) {
-      const existing = await this.existingTexts()
+    // 若本轮已经读过网页或外部工具内容，新增和修改都降级进「待确认」，不直接生效
+    if (ctx.tainted) {
+      const existing = this.visible(saved).filter((item) => item !== target).map((item) => item.text)
       const proposal: CandidateProposal = {
         text: fields.text,
         category,
@@ -657,12 +671,15 @@ export class ProjectMemory {
         sourceCwd: ctx.cwd,
         sourceProjectId: ctx.projectId,
         reason: 'tainted_explicit',
+        ...(target ? { replaces: { id: target.id, version: target.version } } : {}),
         evidence: [evidenceRef]
       }
       const res = await this.candidates.propose([proposal], existing)
+      const candidate = res.added[0] ?? res.updated[0]
+      if (!candidate) throw new Error('Nothing was saved: a similar habit is already remembered, or the user ignored this one before.')
       return {
         queued: true,
-        candidateId: res.added[0]?.id,
+        candidateId: candidate.id,
         text: fields.text,
         category,
         scope,

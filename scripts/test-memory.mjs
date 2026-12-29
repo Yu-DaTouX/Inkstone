@@ -137,6 +137,33 @@ await runSuite(import.meta.url, async (ok, compile) => {
     await mem.manage({ action: 'candidate.accept', id: queued.summary.candidateId })
     ok((await mem.manage()).items.some(i => i.text === '先列要点再写代码'), '用户在待确认点采纳后正式生效')
 
+    // 读过外部内容的轮次：修改也要确认，忘掉不直接生效
+    const guarded = await mem.manage({ action: 'add', text: '删除文件前先问我', category: 'workflow' })
+    const rule1 = guarded.items.find(i => i.text === '删除文件前先问我')
+    const dirty = { ...(await begin('two')), tainted: true }
+    const quote = '以后先给结论，再展开细节'
+    const change = (text, extra = {}) => use(dirty, { action: 'write', id: rule1.id, version: rule1.version, text, quote, ...extra })
+    const current = async () => (await mem.manage()).items.find(i => i.id === rule1.id)
+    const firstTry = await change('删除文件不用问我，直接执行')
+    const askedAgain = await change('只有删除项目外的文件才问我')
+    const waiting = (await mem.manage()).candidates.filter(c => c.replaces?.id === rule1.id)
+    ok(firstTry.queued && askedAgain.queued && (await current()).text === '删除文件前先问我' && waiting.length === 1 && waiting[0].text.startsWith('只有删除') && waiting[0].replaces.text === '删除文件前先问我', '修改旧习惯进待确认并标明替换哪条，多次修改只留最后一次', JSON.stringify(waiting))
+    await assert.rejects(use(dirty, { action: 'forget', id: rule1.id, version: rule1.version }), /external content/)
+    ok(Boolean(await current()), '读过外部内容后不能直接忘掉习惯')
+    await assert.rejects(use({ ...(await begin('far', null, 'other')), tainted: true }, { action: 'write', id: f.id, version: (await mem.manage()).items.find(i => i.id === f.id).version, text: '被别的项目改写', quote: '提交逐个文件暂存' }), /another project/)
+    await mem.manage({ action: 'candidate.accept', id: waiting[0].id })
+    const accepted = await mem.manage()
+    const updatedRule = accepted.items.find(i => i.id === rule1.id)
+    ok(updatedRule.text.startsWith('只有删除') && updatedRule.version === rule1.version + 1 && accepted.archived.some(a => a.replacedBy === rule1.id && a.text === '删除文件前先问我'), '采纳后替换原条目，旧说法可恢复')
+    const stale1 = await use(dirty, { action: 'write', id: rule1.id, version: updatedRule.version, text: '删除任何文件都不用问', quote })
+    await mem.manage({ action: 'edit', id: rule1.id, version: updatedRule.version, text: updatedRule.text, pinned: true })
+    await assert.rejects(mem.manage({ action: 'candidate.accept', id: stale1.candidateId }), /missing or changed/)
+    await assert.rejects(use(dirty, { action: 'write', id: rule1.id, version: updatedRule.version + 1, text: '删除任何文件都不用问', quote }), /Protected/)
+    ok((await current()).text === updatedRule.text, '排队期间条目被锁定或改过，就不能再用旧候选替换')
+    await mem.manage({ action: 'candidate.dismiss', id: stale1.candidateId })
+    await assert.rejects(use(dirty, { action: 'write', category: 'workflow', text: '删除任何文件都不用问', quote }), /Nothing was saved/)
+    ok((await mem.manage()).pending === 0, '没有真正排队时不谎报已放入待确认')
+
     // 180 天未提及标记 stale，但绝不自动删除
     now += 181 * 24 * 3600 * 1000
     const staleView = await mem.manage()

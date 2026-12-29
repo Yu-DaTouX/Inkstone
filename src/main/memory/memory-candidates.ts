@@ -24,6 +24,7 @@ export interface StoredCandidate {
   sourceCwd?: string
   sourceProjectId?: string
   reason: 'organized' | 'tainted_explicit'
+  replaces?: { id: string; version: number }
   evidence: MemoryEvidenceRef[]
   createdAt: number
   expiresAt: number
@@ -52,6 +53,7 @@ export interface CandidateProposal {
   sourceCwd?: string
   sourceProjectId?: string
   reason: 'organized' | 'tainted_explicit'
+  replaces?: { id: string; version: number }
   evidence: MemoryEvidenceRef[]
 }
 
@@ -161,12 +163,12 @@ export class CandidateStore {
     })
   }
 
-  async propose(proposals: readonly CandidateProposal[], existingTexts: readonly string[]): Promise<{ added: StoredCandidate[]; updated: number }> {
-    if (!proposals.length) return { added: [], updated: 0 }
+  async propose(proposals: readonly CandidateProposal[], existingTexts: readonly string[]): Promise<{ added: StoredCandidate[]; updated: StoredCandidate[] }> {
+    if (!proposals.length) return { added: [], updated: [] }
     return this.transaction((state) => {
       const now = this.now()
       const added: StoredCandidate[] = []
-      let updated = 0
+      const updated: StoredCandidate[] = []
       for (const raw of proposals) {
         const text = raw.text.replace(/\s+/g, ' ').trim()
         if (!usableText(text) || Array.from(text).length > 200) continue
@@ -176,13 +178,15 @@ export class CandidateStore {
         if (existingTexts.some((t) => similarText(t, text))) continue
         if (state.dismissed.some((d) => similarText(d.text, text))) continue
 
-        const dup = state.candidates.find((c) => similarText(c.text, text))
-        if (dup) {
+        // 对同一条目的多次修改只留最后一次；它与普通候选即使文字相近也不合并，否则会丢掉要替换谁
+        const dup = state.candidates.find((c) => (raw.replaces ? c.replaces?.id === raw.replaces.id : !c.replaces && similarText(c.text, text)))
+        if (dup && !raw.replaces) {
           dup.evidence = dedupeEvidence([...dup.evidence, ...evidence])
           dup.expiresAt = now + CANDIDATE_TTL_MS
-          updated++
+          updated.push(dup)
           continue
         }
+        if (dup) state.candidates = state.candidates.filter((c) => c !== dup)
         const entry: StoredCandidate = {
           id: randomUUID(),
           text,
@@ -192,6 +196,7 @@ export class CandidateStore {
           ...(raw.sourceCwd ? { sourceCwd: raw.sourceCwd } : {}),
           ...(raw.sourceProjectId ? { sourceProjectId: raw.sourceProjectId } : {}),
           reason: raw.reason,
+          ...(raw.replaces ? { replaces: raw.replaces } : {}),
           evidence,
           createdAt: now,
           expiresAt: now + CANDIDATE_TTL_MS
@@ -249,6 +254,7 @@ export class CandidateStore {
         ...(item.sourceCwd ? { sourceCwd: item.sourceCwd } : {}),
         ...(item.sourceProjectId ? { sourceProjectId: item.sourceProjectId } : {}),
         reason: item.reason,
+        ...(item.replaces ? { replaces: item.replaces } : {}),
         sessionCount: sessionIds.size,
         evidence: quotes,
         createdAt: item.createdAt,
