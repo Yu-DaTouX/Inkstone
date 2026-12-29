@@ -662,11 +662,13 @@ export function NativeSessionSurfaces({ transport }: NativeSessionSurfacesProps)
 
   if (panel.mode === 'info') {
     const current = session?.sessionId === panel.sessionId ? session : undefined
+    // 会话文件太大时不数条数，记作 -1
+    const counted = summary && summary.messageCount >= 0 ? summary.messageCount : undefined
     const id = current?.sessionId ?? summary?.id ?? panel.sessionId
     const rows = [
       [t('composer.sessionInfo.name'), manualTitle || summary?.title || current?.sessionName],
       [t('composer.sessionInfo.id'), id],
-      [t('composer.sessionInfo.messages'), current?.messageCount ?? summary?.messageCount],
+      [t('composer.sessionInfo.messages'), current?.messageCount ?? counted],
       [t('composer.sessionInfo.model'), current?.model ? `${current.model.provider}/${current.model.id}` : summary?.model],
       [t('composer.sessionInfo.thinking'), current?.thinkingLevel],
       [t('composer.sessionInfo.cwd'), current?.cwd || summary?.cwd],

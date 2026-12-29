@@ -1,6 +1,6 @@
 import { createInterface } from 'node:readline/promises'
 import { rm } from 'node:fs/promises'
-import { Server } from '@modelcontextprotocol/server'
+import { CLIENT_INFO_META_KEY, Server, type Implementation } from '@modelcontextprotocol/server'
 import { serveStdio } from '@modelcontextprotocol/server/stdio'
 import type { RemoteInfo } from '../../shared/remote-protocol'
 import { pick, setUiLang } from '../../shared/ui-lang'
@@ -26,12 +26,16 @@ function serve(): void {
   // stdout 只走协议；依赖里的提示一律改到 stderr，否则客户端会断开
   console.log = console.info = console.debug = console.error
   const client = createClient(file)
-  let server: Server | null = null
-  const callTool = createTools(client, () => agentNameOf(name, server?.getClientVersion()))
+  const callTool = createTools(client)
   const handle = serveStdio(() => {
-    server = new Server({ name: 'inkstone', title: '砚 Inkstone', version: __INKSTONE_MCP_VERSION__ }, { capabilities: { tools: {} }, instructions: SERVER_INSTRUCTIONS })
+    const server = new Server({ name: 'inkstone', title: '砚 Inkstone', version: __INKSTONE_MCP_VERSION__ }, { capabilities: { tools: {} }, instructions: SERVER_INSTRUCTIONS })
     server.setRequestHandler('tools/list', async () => ({ tools: TOOLS }))
-    server.setRequestHandler('tools/call', async ({ params }, ctx) => callTool(params.name, params.arguments ?? {}, ctx.mcpReq.signal))
+    server.setRequestHandler('tools/call', async ({ params }, ctx) => {
+      // 2026-07-28 版协议不再握手，客户端在每个请求里说自己是谁；更早的版本只在握手时说一次
+      const envelope: { [CLIENT_INFO_META_KEY]?: Implementation } | undefined = ctx.mcpReq.envelope
+      const agent = agentNameOf(name, envelope?.[CLIENT_INFO_META_KEY] ?? server.getClientVersion())
+      return callTool(params.name, params.arguments ?? {}, { agent, signal: ctx.mcpReq.signal })
+    })
     return server
   }, { onerror: (error) => console.error(`[inkstone-mcp] ${error.message}`) })
   const stop = (): void => {
@@ -60,9 +64,9 @@ async function pair(): Promise<void> {
 async function check(): Promise<void> {
   const client = createClient(file)
   try {
-    const info = await client.call<RemoteInfo>('info', {})
+    const info = await client.call<RemoteInfo>('info', { agent: true })
     console.log(pick(`已连上「${info.computer?.name ?? ''}」。`, `Connected to "${info.computer?.name ?? ''}".`))
-    if (!info.device?.agent) console.log(pick('这版砚还不认程序设备：批准危险操作只由 MCP 自己拦着。更新砚后重新配对，砚也会拦。', 'This Inkstone version does not know program devices yet, so only the MCP blocks approvals. Update Inkstone and pair again to have Inkstone block them too.'))
+    if (!info.device?.agent) console.log(pick('这版砚还不认程序设备：批准危险操作只由 MCP 自己拦着。更新砚后砚也会拦。', 'This Inkstone version does not know program devices yet, so only the MCP blocks approvals. Update Inkstone to have it block them too.'))
   } finally {
     client.close()
   }

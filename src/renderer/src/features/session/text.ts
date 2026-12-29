@@ -332,7 +332,7 @@ const [ZH, EN] = defineLabels({
   messageSession: ['本会话都允许', 'Allow in this session'],
   messageSessionDesc: ['给其他会话发消息不再问', 'Won’t ask again before messaging other sessions'],
   messageArrived: ['由「{title}」从另一个会话发送', 'Sent by “{title}” from another session'],
-  messageFromAgent: ['由「{title}」发送', 'Sent by “{title}”'],
+  messageFromAgent: ['由 {title} 发送', 'Sent by “{title}”'],
   messageReplied: ['「{title}」已回复', '“{title}” replied'],
   messageReplyStopped: ['「{title}」已停止', '“{title}” was stopped'],
   messageReplyFailed: ['「{title}」出错结束', '“{title}” ended with an error'],

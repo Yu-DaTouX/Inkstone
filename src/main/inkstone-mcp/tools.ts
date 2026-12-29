@@ -135,7 +135,7 @@ const modelName = (value: { provider: string; id: string }): string => `${value.
 function sessionView(session: Session): object {
   return {
     session_id: session.id, title: session.title || pick('（无标题）', '(untitled)'), project_id: session.projectId, folder: session.cwdName, model: session.model,
-    updated_at: iso(session.lastActivityAt ?? session.updatedAt), ...(session.messageCount ? { messages: session.messageCount } : {}),
+    updated_at: iso(session.lastActivityAt ?? session.updatedAt), ...(session.messageCount! > 0 ? { messages: session.messageCount } : {}),
     ...(session.pinned ? { pinned: true } : {}), ...(session.archivedAt ? { archived: true } : {})
   }
 }
@@ -238,7 +238,9 @@ export function chooseModel(models: RemoteModel[], wanted: string): RemoteModel 
     : pick(`砚里没有「${wanted}」这个模型，用 inkstone_models 看可选的`, `Inkstone has no model "${wanted}"; see inkstone_models`), 'model_not_found')
 }
 
-export function createTools(client: InkstoneClient, agentName: () => string, timing: { pollMs?: number; graceMs?: number } = {}): (name: string, args: Args, signal?: AbortSignal) => Promise<CallToolResult> {
+export interface Caller { agent: string; signal?: AbortSignal }
+
+export function createTools(client: InkstoneClient, timing: { pollMs?: number; graceMs?: number } = {}): (name: string, args: Args, from: Caller) => Promise<CallToolResult> {
   const pollMs = timing.pollMs ?? POLL_MS
   const graceMs = timing.graceMs ?? START_GRACE_MS
   const snapshot = (): Promise<Snapshot> => client.call<Snapshot>('status', {})
@@ -317,7 +319,7 @@ export function createTools(client: InkstoneClient, agentName: () => string, tim
     return out
   }
 
-  const send = async (args: Args, signal?: AbortSignal): Promise<object> => {
+  const send = async (args: Args, { agent, signal }: Caller): Promise<object> => {
     const files = args.files ?? []
     if (!Array.isArray(files) || !files.every((file) => typeof file === 'string')) throw bad('files must be a list of absolute paths')
     const seconds = integer(args, 'wait_seconds', 0, MAX_WAIT_SECONDS, 0)
@@ -342,7 +344,7 @@ export function createTools(client: InkstoneClient, agentName: () => string, tim
       const applied = retry ? {} : await applyModel(id, wanted, level)
       const busy = given ? runnerOf(await snapshot(), id)?.running === true : false
       stage = 'send'
-      await client.call('session.send', { sessionId: id, text: outgoing.text, agent: agentName(), mode: delivery === 'steer' ? 'steer' : 'followUp', ...(outgoing.images.length ? { images: outgoing.images } : {}) }, { key, timeoutMs: 90_000 })
+      await client.call('session.send', { sessionId: id, text: outgoing.text, agent, mode: delivery === 'steer' ? 'steer' : 'followUp', ...(outgoing.images.length ? { images: outgoing.images } : {}) }, { key, timeoutMs: 90_000 })
       const result = { accepted: true, session_id: id, ...(given ? {} : { new_session: true }), delivered: !busy ? 'started' : delivery === 'steer' ? 'steered' : 'queued', ...applied, ...(outgoing.sent.length ? { files: outgoing.sent } : {}) }
       return seconds ? { ...result, progress: await progress(id, { messages: 4, seconds, started: true, signal }).catch((error: unknown) => ({ error: error instanceof Error ? error.message : String(error) })) } : result
     } catch (error) {
@@ -385,7 +387,7 @@ export function createTools(client: InkstoneClient, agentName: () => string, tim
     }
   }
 
-  const run = async (name: string, args: Args, signal?: AbortSignal): Promise<object> => {
+  const run = async (name: string, args: Args, from: Caller): Promise<object> => {
     switch (name) {
       case 'inkstone_overview': {
         const [info, snap, questions] = await Promise.all([client.call<RemoteInfo>('info', { agent: true }), snapshot(), questionsOf()])
@@ -452,9 +454,9 @@ export function createTools(client: InkstoneClient, agentName: () => string, tim
         }
       }
       case 'inkstone_send':
-        return send(args, signal)
+        return send(args, from)
       case 'inkstone_progress':
-        return progress(need(args, 'session_id'), { messages: integer(args, 'messages', 1, 20, 4), seconds: integer(args, 'wait_seconds', 0, MAX_WAIT_SECONDS, 0), signal })
+        return progress(need(args, 'session_id'), { messages: integer(args, 'messages', 1, 20, 4), seconds: integer(args, 'wait_seconds', 0, MAX_WAIT_SECONDS, 0), signal: from.signal })
       case 'inkstone_history': {
         const before = text(args, 'before', 2000)
         const page = await client.call<History>('session.history', { sessionId: need(args, 'session_id'), limit: integer(args, 'limit', 1, 100, 30), ...(before ? { before } : {}) })
@@ -526,11 +528,11 @@ export function createTools(client: InkstoneClient, agentName: () => string, tim
   // 每次连上先说明自己是程序：早先按普通设备配对的，砚从此也按程序设备限制它
   let introduced: Promise<unknown> | null = null
 
-  return async (name, args, signal) => {
+  return async (name, args, from) => {
     try {
       await (introduced ??= client.call('info', { agent: true }).catch((error: unknown) => { introduced = null; throw error }))
       if (name === 'inkstone_get_file') return await saveFile(args)
-      return { content: [{ type: 'text', text: JSON.stringify(await run(name, args, signal)) }] }
+      return { content: [{ type: 'text', text: JSON.stringify(await run(name, args, from)) }] }
     } catch (error) {
       const code = error instanceof InkstoneError ? error.code : 'failed'
       const message = error instanceof Error ? error.message : String(error)
