@@ -23,7 +23,7 @@ await runSuite(import.meta.url, async (ok, compile, { compileInline }) => {
       selectSession: async (target) => {
         selected.push(target.sessionFile ?? target.sessionId)
         await sleep(selectDelays.get(target.sessionId) ?? 0)
-        return target.sessionFile ? { ok: true, deferred: true, sessionId: target.sessionId } : { ok: true, runId: `run-${target.sessionId}`, sessionId: target.sessionId }
+        return target.sessionFile && target.preview ? { ok: true, deferred: true, sessionId: target.sessionId } : { ok: true, runId: `run-${target.sessionId}`, sessionId: target.sessionId }
       },
       newSession: async () => ({ ok: true, id: 'run-new', runId: 'run-new', sessionId: 'sess-new' }),
       runnerStatuses: async () => runnerStatusList,
@@ -41,6 +41,20 @@ await runSuite(import.meta.url, async (ok, compile, { compileInline }) => {
         activeRunnerId: 'r1', sessionRuntimes: {}, peekedPath: 'A', peekedSessionId: 'sess-a',
         peekNote: null, pendingActivation: null, goal: null, handoff: null, notices: [], ...over
       })
+
+      for (const messages of [[], [{ id: 'saved', role: 'user', text: '保留内容' }]]) {
+        resetView()
+        versionedPeek = { messages, sessionId: 'sess-a', damaged: true, truncated: 0, total: messages.length }
+        await useStore.getState().switchSession('A')
+        const damaged = useStore.getState()
+        ok(damaged.peekNote?.damaged && !damaged.switchLoading && !damaged.session, '损坏预览不显示新会话，也不挂接旧实例')
+        assert.deepEqual(damaged.messages, messages)
+        ok(!await damaged.ensureActivated() && !selected.length, '不能激活损坏文件或发往上一个会话')
+      }
+      versionedPeek = null
+      await useStore.getState().switchSession('B')
+      ok(!useStore.getState().peekNote && await useStore.getState().ensureActivated(), '切到正常会话解除只读')
+      selected.length = 0
 
       // stats-isolation
       resetView()

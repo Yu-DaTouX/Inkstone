@@ -200,6 +200,20 @@ export function createSessionNavSlice({ set, get }: SliceContext): SessionNavSli
         const stableId = peek.sessionId ?? sum?.id
         const before = get()
         const migrated = migratePathDraft(before.sessionRuntimes, path, stableId)
+        if (peek.damaged) {
+          // 只展示磁盘中可恢复的内容，不能混入旧实例快照或让预览触发实例重启。
+          set({
+            messages: peek.messages,
+            session: null,
+            peekedPath: path,
+            peekedSessionId: stableId ?? null,
+            peekNote: { damaged: true, truncated: peek.truncated, total: peek.total },
+            pendingActivation: null,
+            switchLoading: false,
+            ...(migrated !== before.sessionRuntimes ? { sessionRuntimes: migrated } : {})
+          })
+          return
+        }
         if (peek.messages.length) {
           set({
             messages: mergePeekedHistory(peek.messages, before.messages),
@@ -294,7 +308,7 @@ export function createSessionNavSlice({ set, get }: SliceContext): SessionNavSli
     for (let i = 0; i < 8 && nav.switchInFlight; i += 1) {
       await nav.switchInFlight.done
     }
-    if (nav.switchInFlight) return false
+    if (nav.switchInFlight || get().peekNote?.damaged) return false
     const pending = get().pendingActivation
     if (!pending) return true
     if (expected && hasComposerIdentity(expected) && !sameComposerView(get(), expected)) return false

@@ -15,6 +15,7 @@ import { OutlineRail, userTurnRenderIndex } from './OutlineRail'
 import { HomeBackdrop } from '../ambient/HomeBackdrop'
 import { asciiBackgroundEnabled } from '../ambient/ascii-field-model'
 import { Button } from '../../ui'
+import { StreamNotice } from '../../ui/StreamNotice'
 import { motionAllowed, usePresence } from '../../ui/motion-hooks'
 import { prefersReducedMotion } from '../../lib/reduced-motion'
 import { ChevronDown } from '../../ui/icons'
@@ -928,10 +929,16 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
   }, [identity, userCount, switchLoading, jumpToBottom, floor])
 
   {
+  const damageText = source.damaged ? t(turns.length ? 'chat.historyPartial' : 'chat.historyDamaged') : null
   const frame = { renderTurns, answers, outcomes, branchPager, subagentScope: source.subagentScope }
   return (
     <div className="v3-session" data-view-key={view.key} data-view-active={viewActive ? '1' : '0'} data-empty={empty && !readOnly ? '' : undefined}>
       <HomeBackdrop active={!readOnly && turns.length === 0 && !switchLoading} asciiEnabled={asciiBackgroundEnabled(settings)} lift={!pane} />
+      {damageText ? (
+        <div className="v3-history-damage" data-unreadable={!turns.length ? '' : undefined}>
+          <StreamNotice testId="session-history-damaged" title={damageText}>{damageText}</StreamNotice>
+        </div>
+      ) : null}
       <ToolExpansionScope.Provider value={expansionScope}>
       <ToolJumpScope.Provider value={jumpToTool}>
       <TurnScopeContext.Provider value={source.turnScope}>
@@ -963,7 +970,7 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
         ) : (
           <div className="v3-stream" data-align-end={turns.length > 0 ? '' : undefined} ref={setStreamNode} onScroll={onScroll}>
             <div className="v3-stream-inner">
-              {turns.length === 0 ? (readOnly ? <PeerEmpty running={!!(session?.isAgentRunning || session?.isStreaming)} /> : switchLoading ? <SwitchSkeleton label={t('chat.switchLoading')} /> : <V3EmptyState key={view.sessionId || identity} />) : renderTurns.map((item, index) =>
+              {turns.length === 0 ? (source.damaged ? null : readOnly ? <PeerEmpty running={!!(session?.isAgentRunning || session?.isStreaming)} /> : switchLoading ? <SwitchSkeleton label={t('chat.switchLoading')} /> : <V3EmptyState key={view.sessionId || identity} />) : renderTurns.map((item, index) =>
                 isPending(item)
                   ? <PendingRunNotice key={`${identity}|${turnKey(item.id)}`} />
                   : (

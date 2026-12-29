@@ -210,6 +210,8 @@
   "chat.imageMissing": "Image not loaded",
   "chat.jumpToBottom": "Jump to latest",
   "chat.switchLoading": "Opening session",
+  "chat.historyDamaged": "Session history is damaged and unreadable. Start a new session to continue.",
+  "chat.historyPartial": "Some records are damaged. This session is read-only.",
   "chat.questionTag": "Question",
   "chat.working": "Working",
   "chat.worktreeSetup.title": "Worktree created",

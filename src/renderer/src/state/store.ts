@@ -207,7 +207,7 @@ export interface Store {
 
   peekedPath: string | null
   peekedSessionId: string | null
-  peekNote: { truncated: number; total: number } | null
+  peekNote: { truncated: number; total: number; damaged?: true } | null
   switchLoading: boolean
   pendingActivation: {
     sessionFile?: string

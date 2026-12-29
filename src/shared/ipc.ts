@@ -551,6 +551,7 @@ export interface PeekOptions {
 }
 
 export interface PeekResult {
+  damaged?: true
   partialTail?: true
   sharedText?: {
     blocks: string[]

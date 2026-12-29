@@ -76,6 +76,16 @@
     padding: 0 var(--col-pr, var(--s-20)) 0 var(--col-pl, var(--s-20));
   }
 
+  .v3-history-damage { padding: var(--s-12) var(--s-20); }
+  .v3-history-damage[data-unreadable] {
+    position: absolute;
+    inset: 0 0 var(--composer-h, 0px);
+    display: grid;
+    align-content: center;
+    z-index: 1;
+  }
+  .v3-history-damage[data-unreadable] .ui-stream-notice__text { white-space: normal; text-align: center; }
+
   .v3-switch-skeleton {
     display: flex;
     flex-direction: column;
