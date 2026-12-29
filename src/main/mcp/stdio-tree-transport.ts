@@ -100,7 +100,7 @@ export class StdioTreeClientTransport extends StdioClientTransport {
     }
     let capTimer: ReturnType<typeof setTimeout> | undefined
     await Promise.race([
-      watch.snapshot({ fresh: this.keep !== undefined }),
+      watch.snapshot({ fresh: true }),
       new Promise<void>((resolve) => {
         capTimer = setTimeout(resolve, this.scanCapMs)
       })

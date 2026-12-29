@@ -127,6 +127,10 @@ linux:
       filter: ['inkstone-run']
 
 win:
+  extraResources:
+    - from: resources/win-sys
+      to: win-sys
+      filter: ['win-sys.node']
   target:
     - target: nsis
       arch: [x64]

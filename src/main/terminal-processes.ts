@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import { join } from 'node:path'
 import type { TerminalProcessEntry, TerminalProcessList } from '../shared/ipc'
+import { loadWinSysAddon } from './win-sys'
 
 export interface ProcessRow {
   pid: number
@@ -70,6 +71,17 @@ function run(file: string, args: string[]): Promise<string> {
 
 async function queryProcessTable(platform: NodeJS.Platform): Promise<ProcessRow[]> {
   if (platform === 'win32') {
+    const native = loadWinSysAddon()
+    if (native) {
+      try {
+        return native.listProcesses(false).map((row) => ({
+          pid: row.pid,
+          ppid: row.ppid,
+          name: row.name ?? ''
+        }))
+      } catch {
+      }
+    }
     const shell = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
     const output = await run(shell, [
       '-NoProfile',

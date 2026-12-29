@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import { get as httpGet } from 'node:http'
 import type { LocalServerInfo } from '../../shared/local-servers'
+import { loadWinSysAddon } from '../win-sys'
 
 export interface LocalServerListener {
   host: string
@@ -267,6 +268,25 @@ function runCommand(command: string, args: string[]): Promise<string> {
 
 async function readListeners(): Promise<LocalServerListener[]> {
   if (process.platform === 'win32') {
+    const native = loadWinSysAddon()
+    if (native) {
+      try {
+        const rawListeners = native.listTcpListeners()
+        const rawProcesses = native.listProcesses(false)
+        const names = new Map<number, string>()
+        for (const proc of rawProcesses) {
+          const name = proc.name ? proc.name.replace(/\.exe$/i, '') : proc.pid === 0 ? 'System Idle Process' : ''
+          if (name) names.set(proc.pid, name)
+        }
+        const listeners: LocalServerListener[] = []
+        for (const row of rawListeners) {
+          if (!isUserPort(row.port) || !isLocalListenHost(row.host)) continue
+          listeners.push({ host: row.host, port: row.port, pid: row.pid })
+        }
+        return attachProcessNames(listeners, names)
+      } catch {
+      }
+    }
     const [netstat, netstatV6, tasklist] = await Promise.all([
       runCommand('netstat', ['-ano', '-p', 'TCP']),
       runCommand('netstat', ['-ano', '-p', 'TCPv6']),

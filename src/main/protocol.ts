@@ -2,7 +2,7 @@ import { pick } from '../shared/ui-lang'
 import { spawn, execFile, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { existsSync, readFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { constants as osConstants, homedir, setPriority } from 'node:os'
 import { join, delimiter, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { PiInfo, PiSource, PiProbe, RpcResponse } from '../shared/ipc'
@@ -353,6 +353,12 @@ export class PiRpc extends EventEmitter {
       stdio: proxy ? ['pipe', 'pipe', 'pipe', 'ipc'] : 'pipe',
       windowsHide: true
     }) as ChildProcessWithoutNullStreams
+    if (child.pid) {
+      try {
+        setPriority(child.pid, osConstants.priority.PRIORITY_BELOW_NORMAL)
+      } catch {
+      }
+    }
     if (proxy) servePiProxy(child, proxy.resolve)
 
     this.child = child

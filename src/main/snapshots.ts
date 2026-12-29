@@ -8,6 +8,7 @@ import { gitReadLimited, gitRun, repoFilterGuard, resolveRepo } from './git-serv
 import { AUTO_READ_GIT_ENV } from './git-run-policy'
 import { parseStatusV2 } from '../shared/git'
 import type { GitStatusEntry, GitStatusParse } from '../shared/git'
+import { loadWinSysAddon } from './win-sys'
 
 const MAX_BYTES = 2 * 1024 * 1024
 const MAX_ENTRIES = 40
@@ -113,13 +114,13 @@ function compareFileSides(path: string, before: Side, after: Side): FileDiff {
   }
 }
 
-const WRITE_TOOLS = new Set(['edit', 'write', 'multi_edit', 'multiEdit', 'apply_patch', 'patch'])
+const WRITE_TOOLS = new Set(['edit', 'write', 'multi_edit', 'multiEdit', 'multiedit', 'apply_patch', 'patch'])
 
 export function isWriteTool(name: string): boolean {
   return WRITE_TOOLS.has(name)
 }
 
-const SHELL_TOOLS = new Set(['bash', 'powershell', 'shell', 'run', 'exec'])
+const SHELL_TOOLS = new Set(['bash', 'powershell', 'pwsh', 'shell', 'run', 'exec'])
 
 export function isShellTool(name: string): boolean {
   return SHELL_TOOLS.has(name)
@@ -446,6 +447,57 @@ async function captureGitTree(root: string, previous: TreeSnapshot | undefined, 
 }
 
 async function captureWalkTree(root: string, previous?: TreeSnapshot): Promise<TreeSnapshot> {
+  const native = loadWinSysAddon()
+  if (native?.walkSnapshotAsync || native?.walkSnapshot) {
+    try {
+      const hasPrev = previous !== undefined && previous.mode === 'walk'
+      const raw = native.walkSnapshotAsync
+        ? await native.walkSnapshotAsync(root, !hasPrev)
+        : native.walkSnapshot!(root, !hasPrev)
+      const snap: TreeSnapshot = {
+        root,
+        mode: 'walk',
+        files: new Map(),
+        truncated: raw.truncated,
+        unreadable: raw.unreadable,
+        unreadableDirs: raw.unreadableDirs,
+        scanned: 0
+      }
+      if (!hasPrev) {
+        for (const file of raw.files) {
+          const entry: TreeEntry = { size: file.size, mtimeMs: file.mtimeMs }
+          if (file.hash !== undefined) entry.hash = file.hash
+          if (file.content !== undefined) entry.content = file.content
+          snap.files.set(file.key, entry)
+          snap.scanned++
+        }
+        return snap
+      }
+      let budget = TREE_CONTENT_BUDGET
+      for (const file of raw.files) {
+        const entry: TreeEntry = { size: file.size, mtimeMs: file.mtimeMs }
+        const known = previous.files.get(file.key)
+        if (known?.hash && known.size === file.size && known.mtimeMs === file.mtimeMs && file.size <= budget) {
+          entry.hash = known.hash
+          if (known.content !== undefined) entry.content = known.content
+          budget -= file.size
+        } else if (file.size <= TREE_CONTENT_MAX_BYTES && file.size <= budget) {
+          try {
+            const buf = await readFile(join(root, ...file.key.split('/')))
+            entry.hash = createHash('sha256').update(buf).digest('hex').slice(0, 16)
+            const text = buf.toString('utf8')
+            if (!text.includes('\u0000')) entry.content = text
+            budget -= buf.byteLength
+          } catch {
+          }
+        }
+        snap.files.set(file.key, entry)
+        snap.scanned++
+      }
+      return snap
+    } catch {
+    }
+  }
   const snap: TreeSnapshot = { root, mode: 'walk', files: new Map(), truncated: false, unreadable: false, unreadableDirs: 0, scanned: 0 }
   const found: Array<{ key: string; abs: string; size: number; mtimeMs: number }> = []
   let stopped = false

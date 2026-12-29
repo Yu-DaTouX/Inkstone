@@ -52,6 +52,9 @@ interface SnapshotTree {
   tree: string
   oversized: string[]
   partial: boolean
+  fileCount: number
+  totalBytes: number
+  ignored?: { ok: boolean; stdout: string }
 }
 
 interface Index {
@@ -61,6 +64,10 @@ interface Index {
   lastTree?: string
   lastSha?: string
   lastGcAt?: number
+  lastIndexSize?: number
+  lastIndexMtimeMs?: number
+  lastFileCount?: number
+  lastTotalBytes?: number
 }
 
 function normalizeCwd(cwd: string): string {
@@ -132,7 +139,18 @@ async function readIndex(dir: string, cwd: string, onCorrupt: 'reset' | 'throw' 
   try {
     const parsed = JSON.parse(text) as Partial<Index>
     if (parsed?.version === 1 && Array.isArray(parsed.records)) {
-      return { version: 1, cwd: cwd || (typeof parsed.cwd === 'string' ? parsed.cwd : ''), records: parsed.records, lastTree: parsed.lastTree, lastSha: parsed.lastSha, lastGcAt: parsed.lastGcAt }
+      return {
+        version: 1,
+        cwd: cwd || (typeof parsed.cwd === 'string' ? parsed.cwd : ''),
+        records: parsed.records,
+        lastTree: parsed.lastTree,
+        lastSha: parsed.lastSha,
+        lastGcAt: parsed.lastGcAt,
+        lastIndexSize: typeof parsed.lastIndexSize === 'number' ? parsed.lastIndexSize : undefined,
+        lastIndexMtimeMs: typeof parsed.lastIndexMtimeMs === 'number' ? parsed.lastIndexMtimeMs : undefined,
+        lastFileCount: typeof parsed.lastFileCount === 'number' ? parsed.lastFileCount : undefined,
+        lastTotalBytes: typeof parsed.lastTotalBytes === 'number' ? parsed.lastTotalBytes : undefined
+      }
     }
   } catch {
   }
@@ -164,6 +182,7 @@ function shadowGit(cwd: string, dir: string, args: string[], opts: { timeout?: n
 }
 
 const killedGitAt = new Map<string, number>()
+const ensuredRepos = new Set<string>()
 
 export function noteCheckpointGitKilled(cwd: string, at = Date.now()): void {
   if (!cwd) return
@@ -194,9 +213,18 @@ async function removeStaleTemp(dir: string, now = Date.now(), deadline?: GitDead
 
 async function ensureRepo(cwd: string, dir: string, deadline?: GitDeadline): Promise<boolean> {
   if (deadline?.expired()) return false
+  const repo = join(dir, 'repo.git')
+  if (
+    ensuredRepos.has(dir) &&
+    !killedGitAt.has(dir) &&
+    existsSync(join(repo, 'HEAD')) &&
+    existsSync(join(repo, 'info', 'attributes')) &&
+    !existsSync(join(repo, 'index.lock'))
+  ) {
+    return !deadline?.expired()
+  }
   await removeStaleTemp(dir, Date.now(), deadline)
   if (deadline?.expired()) return false
-  const repo = join(dir, 'repo.git')
   if (!existsSync(join(repo, 'HEAD'))) {
     await mkdir(dir, { recursive: true })
     const res = await gitRun(cwd, ['init', '--bare', '--quiet', repo], { allowFailure: true, timeout: 20_000, deadline })
@@ -205,12 +233,18 @@ async function ensureRepo(cwd: string, dir: string, deadline?: GitDeadline): Pro
   if (deadline?.expired()) return false
   const exclude = join(repo, 'info', 'exclude')
   try {
-    await mkdir(join(repo, 'info'), { recursive: true })
-    await writeFile(exclude, `${EXTRA_EXCLUDES.join('\n')}\n`, 'utf8')
+    const desired = `${EXTRA_EXCLUDES.join('\n')}\n`
+    const current = await readFile(exclude, 'utf8').catch(() => '')
+    if (current !== desired) {
+      await mkdir(join(repo, 'info'), { recursive: true })
+      await writeFile(exclude, desired, 'utf8')
+    }
   } catch {
   }
   if (!(await keepAttributeOverrides(dir))) return false
-  return !deadline?.expired()
+  if (deadline?.expired()) return false
+  ensuredRepos.add(dir)
+  return true
 }
 
 async function keepAttributeOverrides(dir: string): Promise<boolean> {
@@ -301,25 +335,36 @@ async function snapshotTree(cwd: string, dir: string, deadline?: GitDeadline, st
       })
     : await shadowGit(cwd, dir, addFlags, { allowFailure: true, deadline })
   if (deadline?.expired() || (!add.ok && (strict || !/permission denied|unable to index|Invalid argument|short read|failed to insert/i.test(add.stderr)))) return null
-  // Both inspect the staged entries. write-tree can refresh Git's cache-tree,
-  // but never changes those entries. Keep the project lock until both finish.
-  const [count, written] = await Promise.allSettled([
+  // All three inspect the staged entries / working tree without mutating entries.
+  const [count, written, ignored] = await Promise.allSettled([
     shadowGit(cwd, dir, ['ls-files', '--cached', '-z'], { allowFailure: true, deadline }),
-    shadowGit(cwd, dir, ['write-tree'], { allowFailure: true, deadline })
+    shadowGit(cwd, dir, ['write-tree'], { allowFailure: true, deadline }),
+    shadowGit(cwd, dir, ['ls-files', '--others', '--ignored', '--directory', '--exclude-standard', '-z'], { allowFailure: true, deadline })
   ])
   if (count.status !== 'fulfilled' || !count.value.ok || count.value.stdout.split('\0').length > MAX_FILES) return null
   if (written.status !== 'fulfilled' || deadline?.expired()) return null
   const tree = written.value
   const sha = tree.stdout.trim()
-  return tree.ok && /^[0-9a-f]{40}$/.test(sha) ? { tree: sha, oversized, partial: !add.ok } : null
+  const stagedCount = count.value.stdout.split('\0').filter(Boolean).length
+  const ignoredRes = ignored.status === 'fulfilled' ? { ok: ignored.value.ok, stdout: ignored.value.stdout } : undefined
+  return tree.ok && /^[0-9a-f]{40}$/.test(sha)
+    ? { tree: sha, oversized, partial: !add.ok, fileCount: stagedCount, totalBytes: measured.total, ignored: ignoredRes }
+    : null
 }
 
 async function commitTree(cwd: string, dir: string, tree: string, message: string, deadline?: GitDeadline): Promise<string | null> {
   const res = await shadowGit(cwd, dir, ['commit-tree', tree, '-m', message.slice(0, 200)], { allowFailure: true, deadline })
   const sha = res.stdout.trim()
   if (!res.ok || !/^[0-9a-f]{40}$/.test(sha)) return null
-  const ref = await shadowGit(cwd, dir, ['update-ref', `refs/cp/${sha}`, sha], { allowFailure: true, deadline })
-  return ref.ok ? sha : null
+  try {
+    const refDir = join(dir, 'repo.git', 'refs', 'cp')
+    await mkdir(refDir, { recursive: true })
+    await atomicWriteFile(join(refDir, sha), `${sha}\n`)
+    return sha
+  } catch {
+    const ref = await shadowGit(cwd, dir, ['update-ref', `refs/cp/${sha}`, sha], { allowFailure: true, deadline })
+    return ref.ok ? sha : null
+  }
 }
 
 export async function captureCheckpoint(cwd: string, sessionKey: string, text: string, budgetMs = 10_000): Promise<CheckpointRecord | null> {
@@ -359,18 +404,83 @@ async function snapshotWithLockRecovery(cwd: string, dir: string, deadline?: Git
   return retried
 }
 
+async function tryFastSnapshot(cwd: string, dir: string, index: Index, deadline?: GitDeadline): Promise<SnapshotTree | null> {
+  const last = index.records.at(-1)
+  if (
+    !index.lastTree ||
+    !index.lastSha ||
+    index.lastIndexSize === undefined ||
+    index.lastIndexMtimeMs === undefined ||
+    index.lastFileCount === undefined ||
+    index.lastTotalBytes === undefined ||
+    last?.partial ||
+    last?.oversized?.length
+  ) {
+    return null
+  }
+  const idxStat = await stat(join(dir, 'repo.git', 'index')).catch(() => null)
+  if (!idxStat || !idxStat.isFile() || idxStat.size !== index.lastIndexSize || idxStat.mtimeMs !== index.lastIndexMtimeMs) {
+    return null
+  }
+  if (existsSync(join(dir, 'repo.git', 'index.lock'))) return null
+  const [diff, ignored] = await Promise.all([
+    shadowGit(cwd, dir, ['ls-files', '--modified', '--deleted', '--others', '--exclude-standard', '-z'], { allowFailure: true, deadline }),
+    shadowGit(cwd, dir, ['ls-files', '--others', '--ignored', '--directory', '--exclude-standard', '-z'], { allowFailure: true, deadline })
+  ])
+  if (!diff.ok || deadline?.expired()) return null
+  const changed = [...new Set(diff.stdout.split('\0').filter(Boolean))]
+  if (changed.length === 0) {
+    return {
+      tree: index.lastTree,
+      oversized: [],
+      partial: false,
+      fileCount: index.lastFileCount,
+      totalBytes: index.lastTotalBytes,
+      ignored: { ok: ignored.ok, stdout: ignored.stdout }
+    }
+  }
+  if (index.lastFileCount + changed.length > MAX_FILES) return null
+  const measured = await measureFiles(cwd, changed, deadline)
+  if (!measured || measured.oversized.length > 0 || index.lastTotalBytes + measured.total > MAX_TOTAL_BYTES) return null
+  const add = await shadowGit(cwd, dir, ['add', '-A', '--ignore-errors', '--pathspec-from-file=-', '--pathspec-file-nul'], {
+    allowFailure: true,
+    stdin: `${changed.join('\0')}\0`,
+    deadline
+  })
+  if (!add.ok || deadline?.expired()) return null
+  const needsIgnoredRefresh = changed.some((p) => p === '.gitignore' || p.endsWith('/.gitignore') || p === '.git/info/exclude')
+  const [written, refreshedIgnored] = needsIgnoredRefresh
+    ? await Promise.all([
+        shadowGit(cwd, dir, ['write-tree'], { allowFailure: true, deadline }),
+        shadowGit(cwd, dir, ['ls-files', '--others', '--ignored', '--directory', '--exclude-standard', '-z'], { allowFailure: true, deadline })
+      ])
+    : [await shadowGit(cwd, dir, ['write-tree'], { allowFailure: true, deadline }), ignored]
+  if (deadline?.expired() || !written.ok) return null
+  const tree = written.stdout.trim()
+  if (!/^[0-9a-f]{40}$/.test(tree)) return null
+  return {
+    tree,
+    oversized: [],
+    partial: false,
+    fileCount: index.lastFileCount + changed.length,
+    totalBytes: index.lastTotalBytes + measured.total,
+    ignored: { ok: refreshedIgnored.ok, stdout: refreshedIgnored.stdout }
+  }
+}
+
 async function takeSnapshot(cwd: string, sessionKey: string, text: string, kind: CheckpointRecord['kind'], deadline?: GitDeadline, strict = false): Promise<CheckpointRecord | null> {
   const dir = projectDir(cwd)
   if (deadline?.expired() || !(await ensureRepo(cwd, dir, deadline))) return null
-  const snapshot = await snapshotWithLockRecovery(cwd, dir, deadline, strict)
+  const index = await readIndex(dir, cwd)
+  if (deadline?.expired()) return null
+  const snapshot = (!strict ? await tryFastSnapshot(cwd, dir, index, deadline) : null) ?? (await snapshotWithLockRecovery(cwd, dir, deadline, strict))
   if (!snapshot || deadline?.expired()) return null
   const tree = snapshot.tree
   // 忽略规则变化会让既有文件看似新增；折叠目录，避免枚举整个依赖树。
   const gitDir = existsSync(join(cwd, '.git'))
-  const ignored = await shadowGit(cwd, dir, ['ls-files', '--others', '--ignored', '--directory', '--exclude-standard', '-z'], { allowFailure: true, deadline })
+  const ignored = snapshot.ignored ?? await shadowGit(cwd, dir, ['ls-files', '--others', '--ignored', '--directory', '--exclude-standard', '-z'], { allowFailure: true, deadline })
   const excluded = ignored.stdout.split('\0').filter(Boolean)
   const complete = ignored.ok && !ignored.stdout.includes('\uFFFD') && excluded.length <= MAX_FILES
-  const index = await readIndex(dir, cwd)
   if (deadline?.expired()) return null
   let sha = index.lastTree === tree ? index.lastSha : undefined
   if (!sha) {
@@ -394,6 +504,13 @@ async function takeSnapshot(cwd: string, sessionKey: string, text: string, kind:
   index.records.push(record)
   index.lastTree = tree
   index.lastSha = sha
+  const idxStat = await stat(join(dir, 'repo.git', 'index')).catch(() => null)
+  if (idxStat?.isFile()) {
+    index.lastIndexSize = idxStat.size
+    index.lastIndexMtimeMs = idxStat.mtimeMs
+    index.lastFileCount = snapshot.fileCount
+    index.lastTotalBytes = snapshot.totalBytes
+  }
   const discarded = index.records.length > MAX_RECORDS ? index.records.splice(0, index.records.length - MAX_RECORDS) : []
   await writeIndex(dir, index)
   if (discarded.length) {

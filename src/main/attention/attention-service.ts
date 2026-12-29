@@ -79,18 +79,25 @@ export function createAttentionService(deps: AttentionServiceDeps): AttentionSer
   let projection: TaskbarProjection | undefined
   let lastSummary: AttentionSummary = EMPTY_SUMMARY
   let applying = false
+  let lastTrayImage: unknown = undefined
+  let lastToolTip: string | undefined = undefined
+  let lastTrayTitle: string | undefined = undefined
+
+  const setTrayImage = (image: unknown): void => {
+    if (!tray || image === undefined || image === null || image === lastTrayImage) return
+    lastTrayImage = image
+    try {
+      tray.setImage(image)
+    } catch {
+    }
+  }
 
   const assetsPort = deps.trayAnimationAssets
   const player: TrayAnimationPlayer | null = assetsPort
     ? createTrayAnimationPlayer({
         assets: (state, theme) => assetsPort(state, theme),
         theme: () => deps.trayTheme?.() ?? 'on-light',
-        apply: (image) => {
-          try {
-            tray?.setImage(image)
-          } catch {
-          }
-        },
+        apply: (image) => setTrayImage(image),
         clock: deps.clock
       })
     : null
@@ -155,9 +162,17 @@ export function createAttentionService(deps: AttentionServiceDeps): AttentionSer
         player.setState(trayState(busy, waiting))
       }
       if (tray) {
-        tray.setToolTip(tooltip(summary))
+        const nextTip = tooltip(summary)
+        if (force || nextTip !== lastToolTip) {
+          lastToolTip = nextTip
+          tray.setToolTip(nextTip)
+        }
         if (deps.platform === 'darwin' && tray.setTitle) {
-          tray.setTitle(summary.attentionCount > 0 ? String(summary.attentionCount) : '')
+          const nextTitle = summary.attentionCount > 0 ? String(summary.attentionCount) : ''
+          if (force || nextTitle !== lastTrayTitle) {
+            lastTrayTitle = nextTitle
+            tray.setTitle(nextTitle)
+          }
         }
       }
     } finally {
@@ -187,12 +202,17 @@ export function createAttentionService(deps: AttentionServiceDeps): AttentionSer
 
   const ensureTray = (): void => {
     if (tray) return
-    tray = deps.createTray(deps.trayImage())
+    const initialImage = deps.trayImage()
+    tray = deps.createTray(initialImage)
+    lastTrayImage = initialImage
+    lastToolTip = undefined
+    lastTrayTitle = undefined
     tray.on('click', deps.showMainWindow)
     tray.on('double-click', deps.showMainWindow)
     if (!unsubscribeTheme) unsubscribeTheme = deps.onThemeChange(() => {
+      lastTrayImage = undefined
       if (player) player.refresh()
-      else tray?.setImage(deps.trayImage())
+      else setTrayImage(deps.trayImage())
       refreshTaskbar(true)
     })
     refreshTaskbar(true)
@@ -216,6 +236,9 @@ export function createAttentionService(deps: AttentionServiceDeps): AttentionSer
       tray?.destroy()
       tray = null
       projection = undefined
+      lastTrayImage = undefined
+      lastToolTip = undefined
+      lastTrayTitle = undefined
     }
   }
 }

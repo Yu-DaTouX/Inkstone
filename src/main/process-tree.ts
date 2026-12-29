@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
 import { join } from 'node:path'
+import { loadWinSysAddon } from './win-sys'
 
 export const PROCESS_SCAN_TIMEOUT_MS = 8000
 export const PROCESS_SCAN_CACHE_MS = 1500
@@ -147,6 +148,18 @@ export function listWindowsProcesses(options: ListProcessesOptions = {}): Promis
 }
 
 function runProcessScan(): Promise<TreeProcess[]> {
+  const native = loadWinSysAddon()
+  if (native) {
+    try {
+      const rows = native.listProcesses(true, COMMAND_LINE_KEEP)
+      const filtered: TreeProcess[] = []
+      for (const row of rows) {
+        if (row.created > 0) filtered.push(row)
+      }
+      return Promise.resolve(filtered)
+    } catch {
+    }
+  }
   const shell = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
   const encoded = Buffer.from(PROCESS_SCAN_SCRIPT, 'utf16le').toString('base64')
   return new Promise((resolve, reject) => {

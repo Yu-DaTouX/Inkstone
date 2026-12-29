@@ -40,7 +40,113 @@ export interface UsageScanState {
   model?: string
 }
 
+function skipWs(buf: Buffer, i: number, end: number): number {
+  while (i < end) {
+    const c = buf[i]
+    if (c !== 0x20 && c !== 0x09 && c !== 0x0a && c !== 0x0d) break
+    i += 1
+  }
+  return i
+}
+
+function readSimpleJsonString(buf: Buffer, i: number, end: number): { value: string; next: number } | null {
+  if (i >= end || buf[i] !== 0x22) return null
+  const start = i + 1
+  let cur = start
+  while (cur < end) {
+    const c = buf[cur]
+    if (c === 0x5c) return null // escaped string: let JSON.parse handle
+    if (c === 0x22) return { value: buf.toString('ascii', start, cur), next: cur + 1 }
+    if (c >= 0x80) return null
+    cur += 1
+  }
+  return null
+}
+
+function skipSimpleJsonPrimitive(buf: Buffer, i: number, end: number): number {
+  if (i >= end) return -1
+  const c = buf[i]
+  if (c === 0x22) {
+    let cur = i + 1
+    while (cur < end) {
+      const ch = buf[cur]
+      if (ch === 0x5c) {
+        cur += 2
+        continue
+      }
+      if (ch === 0x22) return cur + 1
+      cur += 1
+    }
+    return -1
+  }
+  if (c === 0x7b || c === 0x5b) return -1 // nested object/array: fall back to JSON.parse
+  let cur = i
+  while (cur < end) {
+    const ch = buf[cur]
+    if (ch === 0x2c || ch === 0x7d || ch === 0x20 || ch === 0x09 || ch === 0x0a || ch === 0x0d) break
+    cur += 1
+  }
+  return cur > i ? cur : -1
+}
+
+// Fast-path skip for message lines whose role is neither 'user' nor 'assistant' (primarily large toolResult lines).
+// Any non-standard structure falls back to JSON.parse for exact equivalence.
+function isSkippableMessageLine(line: Buffer): boolean {
+  if (line.length < 40) return false
+  const end = Math.min(line.length, 512)
+  let i = skipWs(line, 0, end)
+  if (i >= end || line[i] !== 0x7b) return false
+  i += 1
+  let isMessage = false
+  while (i < end) {
+    i = skipWs(line, i, end)
+    if (i >= end || line[i] === 0x7d) return false
+    const key = readSimpleJsonString(line, i, end)
+    if (!key) return false
+    i = skipWs(line, key.next, end)
+    if (i >= end || line[i] !== 0x3a) return false
+    i = skipWs(line, i + 1, end)
+    if (key.value === 'type') {
+      const val = readSimpleJsonString(line, i, end)
+      if (!val || val.value !== 'message') return false
+      isMessage = true
+      i = val.next
+    } else if (key.value === 'message') {
+      if (!isMessage || i >= end || line[i] !== 0x7b) return false
+      i += 1
+      while (i < end) {
+        i = skipWs(line, i, end)
+        if (i >= end || line[i] === 0x7d) return false
+        const mkey = readSimpleJsonString(line, i, end)
+        if (!mkey) return false
+        i = skipWs(line, mkey.next, end)
+        if (i >= end || line[i] !== 0x3a) return false
+        i = skipWs(line, i + 1, end)
+        if (mkey.value === 'role') {
+          const role = readSimpleJsonString(line, i, end)
+          if (!role) return false
+          return role.value !== 'user' && role.value !== 'assistant'
+        }
+        i = skipSimpleJsonPrimitive(line, i, end)
+        if (i < 0) return false
+        i = skipWs(line, i, end)
+        if (i >= end || line[i] !== 0x2c) return false
+        i += 1
+      }
+      return false
+    } else {
+      i = skipSimpleJsonPrimitive(line, i, end)
+      if (i < 0) return false
+    }
+    i = skipWs(line, i, end)
+    if (i >= end || line[i] !== 0x2c) return false
+    i += 1
+  }
+  return false
+}
+
 export function countLine(line: Buffer, usage: FileUsage, state: UsageScanState = {}): void {
+  if (isSkippableMessageLine(line)) return
   let entry
   try {
     entry = JSON.parse(line.toString('utf8'))

@@ -24,8 +24,11 @@ export async function runUsageStatsTests(ok) {
   m.countLine(reply(at(0, 10), 1200), a)
   m.countLine(reply(at(10, 22), 800), a)
   m.countLine(Buffer.from(JSON.stringify({ type: 'model_change', timestamp: at(0, 9), provider: 'p', modelId: 'q' })), a)
-  m.countLine(Buffer.from(JSON.stringify({ type: 'message', timestamp: at(0, 9), message: { role: 'toolResult', content: 'x' } })), a)
+  m.countLine(Buffer.from(JSON.stringify({ type: 'message', id: 'tr1', parentId: 'b', timestamp: at(0, 9), message: { role: 'toolResult', toolCallId: 'c1', content: [{ type: 'text', text: 'z'.repeat(20_000) }] } })), a)
   const today = s.localDay(now)
+  const mentionToolResult = {}
+  m.countLine(Buffer.from(JSON.stringify({ type: 'message', id: 'u2', parentId: null, timestamp: at(0, 10), message: { role: 'user', content: '示例 {"role":"toolResult","content":"x"}' } })), mentionToolResult)
+  ok(mentionToolResult[today]?.m === 1, '正文包含 role:toolResult 的用户消息不会被快路径误跳过')
   ok(a[today]?.m === 2 && a[today]?.t === 1200, '按行计数：用户与助手消息计数，token 取助手的 totalTokens')
   ok(a[today]?.models['commandcode/deepseek/deepseek-v4.1-flash'] === 1200, '模型取用量前的 provider/model，正文里的转义字段不算')
   ok(a[today]?.h['10'] === 2, '按本地小时计数')
