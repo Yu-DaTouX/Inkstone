@@ -122,6 +122,28 @@ try {
     agent.pendingUiRequests = () => []
   }
 
+  {
+    const state = agent.getState
+    const stop = taskId => host.executeRemoteCommand({ action: 'abort', runId: 'r1', taskId })
+    let active
+    let stops = 0
+    agent.getState = () => ({ ...state(), ...active })
+    agent.hasRunningBash = () => false
+    agent.getPendingUiCount = () => active.questions ?? 0
+    agent.abort = async () => { stops++; active = {}; return {} }
+    for (const phase of [{ isAgentRunning: true }, { isCompacting: true }, { retry: { attempt: 1 } }, { questions: 1 }]) {
+      active = { ...phase, taskId: 'current' }
+      assert.equal((await stop('previous')).status, 409)
+      assert.equal((await stop('current')).ok, true, JSON.stringify(phase))
+      assert.equal((await stop()).status, 409, '重复停止不再调用 abort')
+      assert.equal((await host.executeRemoteCommand({ action: 'send', sessionId: 'pending-2', text: '再发' })).ok, true)
+    }
+    assert.equal(stops, 4)
+    assert.deepEqual(sent.slice(-4), Array(4).fill('再发'))
+    agent.getState = state
+    assert.equal((await host.executeRemoteCommand({ action: 'thinking', sessionId: 'pending-2', level: 'high' })).status, 400, '不支持的思考档位不写入')
+  }
+
   const missing = await host.executeRemoteCommand({ action: 'send', sessionId: 'nowhere', text: 'hi' })
   assert.equal(missing.status, 404, '既不落盘也没有运行实例时仍然 404')
 
