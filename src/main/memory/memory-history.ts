@@ -55,7 +55,7 @@ interface Entry extends Record<string, unknown> {
   firstKeptEntryId?: string
 }
 
-const notice = /^\s*(?:\[(?:砚宿主通知|Inkstone host notice|系统通知|System notice|循环恢复|模型错误恢复|额度换号|Auto-continue)|【(?:宿主提示|主会话追加)】|额度已恢复，请从上一轮|<[^>]*(?:notification|external-content|side-question|fork-directive))/i
+const notice = /^\s*(?:\[(?:砚宿主通知|Inkstone host notice|系统通知|System notice|循环恢复|模型错误恢复|中断恢复|额度换号|Auto-continue)|【(?:宿主提示|主会话追加)】|额度已恢复，请从上一轮|<[^>]*(?:notification|external-content|side-question|fork-directive))/i
 const appendices = /<(?:read-files|modified-files|history-snapshot|current-files|user-messages|other-session-messages|user-language)>/i
 
 function projectEntry(raw: Record<string, unknown>): Entry {

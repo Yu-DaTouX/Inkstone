@@ -226,6 +226,7 @@ function HostTurnView({ turn }: { turn: HostTurn }): JSX.Element {
   }
   const label = notice.kind === 'session-moved' ? t('chat.hostMoved', { path: notice.cwd })
     : notice.kind === 'quota-resume' ? t('chat.hostQuota')
+    : notice.kind === 'interrupted-resume' ? t('chat.hostInterrupted')
     : notice.kind === 'account-switch' ? t('chat.hostAccountSwitch')
     : notice.kind === 'terminal' ? t(`chat.hostTerminal.${notice.state}`, { command: notice.command })
     : notice.kind === 'wrap-up' ? t('chat.hostWrapUp')

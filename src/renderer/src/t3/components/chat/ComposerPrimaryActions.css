@@ -20,7 +20,7 @@
     background: var(--accent);
     color: var(--on-accent);
     box-shadow: var(--shadow-lift);
-    transition: opacity var(--dur-1) var(--ease-linear), box-shadow var(--dur-1) var(--ease-linear), background-color var(--dur-1) var(--ease-linear);
+    transition: background-color var(--dur-2) var(--ease-linear), color var(--dur-2) var(--ease-linear), opacity var(--dur-2) var(--ease-linear), box-shadow var(--dur-1) var(--ease-linear);
   }
   .t3-send:hover {
     background: var(--message-action-hover);
@@ -45,7 +45,7 @@
     color: var(--on-fill);
     box-shadow: 0 1px var(--ctl-hi), 0 1px 2px color-mix(in oklab, var(--fail) 24%, transparent);
     cursor: pointer;
-    transition: background-color var(--dur-1) var(--ease-linear);
+    transition: background-color var(--dur-2) var(--ease-linear), color var(--dur-2) var(--ease-linear), opacity var(--dur-2) var(--ease-linear), box-shadow var(--dur-1) var(--ease-linear);
   }
   .t3-stop:hover {
     background: var(--fail);
@@ -55,6 +55,39 @@
   }
   .t3-send-slot {
     display: inline-flex;
+  }
+  .t3-glyph {
+    position: relative;
+    width: 1rem;
+    height: 1rem;
+  }
+  .t3-glyph__layer {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    transition: opacity var(--dur-2) var(--ease-linear), scale var(--dur-base) var(--ease-glide), rotate var(--dur-sheet) var(--ease-glide);
+  }
+  .t3-glyph__layer--hidden {
+    opacity: 0;
+    scale: 0.5;
+  }
+  .t3-glyph__arrow {
+    padding: 0.0625rem;
+  }
+  .t3-glyph__arrow[data-turn] {
+    rotate: 90deg;
+  }
+  .t3-glyph__stop {
+    padding: 0.125rem;
+  }
+  .t3-glyph__busy {
+    display: grid;
+    place-items: center;
+    @starting-style {
+      opacity: 0;
+      scale: 0.5;
+    }
   }
   .t3-primary-stack {
     --t3-split-dur: calc(var(--dur-slow) * 1.2);

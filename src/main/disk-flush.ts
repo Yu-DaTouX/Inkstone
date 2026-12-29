@@ -1,4 +1,5 @@
 import { open } from 'node:fs/promises'
+import { pick } from '../shared/ui-lang'
 import { logMainEvent } from './main-log'
 
 const FLUSH_DELAY_MS = 1_000
@@ -78,7 +79,8 @@ export const diskFlush = new DiskFlusher({
   onError: (error) => {
     if (reported) return
     reported = true
-    logMainEvent('disk-flush', `会话或文件刷盘失败，断电时可能丢失最近内容：${error instanceof Error ? error.message : String(error)}`, 'warn')
+    const detail = error instanceof Error ? error.message : String(error)
+    logMainEvent('disk-flush', pick(`会话或文件刷盘失败，断电时可能丢失最近内容：${detail}`, `Could not flush sessions or files to disk; recent content may be lost on power failure: ${detail}`), 'warn')
   }
 })
 
