@@ -44,11 +44,13 @@ export function isAlive(pid) {
 export async function connectCdp(port, { shotDir, timeoutMs = 60000 } = {}) {
   let target
   const end = Date.now() + timeoutMs
+  // 刚启动时只有还没加载的空白页，连上去后续调用会一直没有回应
+  const anyPageAfter = Date.now() + Math.min(10000, timeoutMs / 2)
   while (!target && Date.now() < end) {
     try {
       const list = await (await fetch(`http://127.0.0.1:${port}/json`)).json()
       const pages = list.filter((entry) => entry.type === 'page' && !entry.url.startsWith('devtools'))
-      target = pages.find((entry) => entry.url.startsWith('file:') || /^https?:\/\/(localhost|127\.0\.0\.1)[:/]/.test(entry.url)) ?? pages[0]
+      target = pages.find((entry) => entry.url.startsWith('file:') || /^https?:\/\/(localhost|127\.0\.0\.1)[:/]/.test(entry.url)) ?? (Date.now() > anyPageAfter ? pages[0] : undefined)
     } catch {}
     if (!target) await sleep(300)
   }

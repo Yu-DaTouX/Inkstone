@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
-import { evaluateMarkdownCadence } from './lib/cadence-metrics.mjs'
+import { cadenceSampleFromFrames, evaluateMarkdownCadence } from './lib/cadence-metrics.mjs'
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const dir = await mkdtemp(resolve('node_modules/.inkstone-smooth-reveal-'))
@@ -362,6 +362,35 @@ check('复杂 Markdown 出字指标（A6）：单列正文与 Mermaid 出图延�
   assert.equal(result.mermaid.pass, true, 'Mermaid 出图延迟单独考核（57ms < 300ms）')
   assert.equal(result.mermaid.maxRenderMs, 57)
   assert.equal(result.pass, true)
+})
+
+check('逐帧采样换算：跨图停顿归综合指标，出图延迟按围栏到齐算起', () => {
+  const head = '字'.repeat(200)
+  const fence = '```mermaid\nflowchart LR\n  A --> B\n```\n'
+  const source = `${head}\n\n${fence}\n${'文'.repeat(200)}`
+  const frames = []
+  for (let t = 0, n = 0; t <= 1500; t += 10) {
+    if (t > 0 && (t <= 500 || t > 740) && n < 400) n = Math.min(400, n + 4)
+    frames.push({ t, n, svg: t >= 560 ? 1 : 0 })
+  }
+  const arrivals = [{ t: 0, len: 210 }, { t: 500, len: source.length }, { t: 1240, len: source.length }]
+  const sample = cadenceSampleFromFrames({ frames, arrivals, source, visible: head + '文'.repeat(200) })
+  const result = evaluateMarkdownCadence(sample)
+  assert.equal(sample.missed, 0)
+  assert.equal(result.combined.maxGapMs, 250)
+  assert.equal(result.combined.pass, false)
+  assert.ok(result.prose.maxGapMs < 100, JSON.stringify(result.prose))
+  assert.deepEqual(result.mermaid.delaysMs, [60])
+})
+
+check('逐帧采样换算：没有积压时等上游不算停顿，正文没显示完就报错', () => {
+  const source = '字'.repeat(100)
+  const frames = Array.from({ length: 101 }, (_, i) => ({ t: i * 10, n: i < 50 ? Math.min(i, 20) : Math.min(100, 20 + (i - 49) * 4) }))
+  const arrivals = [{ t: 0, len: 20 }, { t: 500, len: 100 }, { t: 1000, len: 100 }]
+  const sample = cadenceSampleFromFrames({ frames, arrivals, source, visible: source })
+  assert.ok(sample.windows.every((w) => w.gapMs <= 20), JSON.stringify(sample.windows))
+  assert.throws(() => cadenceSampleFromFrames({ frames: frames.slice(0, 60), arrivals, source, visible: source }))
+  assert.throws(() => cadenceSampleFromFrames({ frames: frames.map((f) => ({ ...f, n: 0 })), arrivals, source, visible: '' }), '一个字都没采到不能算达标')
 })
 
 process.stdout.write(`smooth-reveal: ${pass} 项通过\n`)

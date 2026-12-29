@@ -63,3 +63,84 @@ export function evaluateMarkdownCadence(sample) {
       maxMermaidDelayMs < CADENCE_THRESHOLDS.maxMermaidRenderMs
   }
 }
+
+const WINDOW_MS = 100
+const BACKLOG_CHARS = 22
+
+function sourcePositions(source, visible) {
+  const positions = [0]
+  let at = 0
+  let missed = 0
+  for (const char of visible) {
+    const found = source.indexOf(char, at)
+    if (found < 0) missed += 1
+    else at = found + 1
+    positions.push(at)
+  }
+  return { positions, missed }
+}
+
+function mermaidRanges(source) {
+  return [...source.matchAll(/^```mermaid[^\n]*\n[\s\S]*?^```[^\n]*(?:\n|$)/gm)].map((m) => [m.index, m.index + m[0].length])
+}
+
+/**
+ * 逐帧采样换算成 evaluateMarkdownCadence 的输入。
+ * 可见字按顺序贪心映射到源码位置，是近似；停顿只算「已收到、还没显示」超过 22 字时的部分。
+ * 只算收字期间的整窗，末包之后的收尾不算。
+ *
+ * @param {{
+ *   frames: Array<{ t: number; n: number; svg?: number }>,
+ *   arrivals: Array<{ t: number; len: number }>,
+ *   source: string,
+ *   visible: string
+ * }} recording n 是当时可见的非空白字数，visible 是最终可见的非空白文本
+ */
+export function cadenceSampleFromFrames({ frames, arrivals, source, visible }) {
+  if (!visible) throw new Error('采样里没有可见正文')
+  const { positions, missed } = sourcePositions(source, visible)
+  const fences = mermaidRanges(source)
+  const total = positions.length - 1
+  const firstArrival = arrivals.find((a) => a.len > 0)?.t ?? 0
+  const begin = frames.findIndex((f) => f.t >= firstArrival)
+  const lastArrival = arrivals.at(-1)?.t ?? 0
+  const end = frames.findLastIndex((f) => f.t <= lastArrival)
+  if (begin < 0 || end <= begin || (frames.at(-1)?.n ?? 0) < total) throw new Error('采样没有覆盖到正文全部显示')
+
+  const windows = []
+  const openWindow = (t, from) => ({ start: t, from, to: from, chars: 0, gapMs: 0, inMermaidFence: false })
+  let arrivalIndex = 0
+  let arrived = 0
+  let shown = positions[Math.min(frames[begin].n, total)]
+  let current = openWindow(frames[begin].t, shown)
+  let waitingSince = null
+  for (let i = begin; i <= end; i++) {
+    const { t, n } = frames[i]
+    if (t - current.start >= WINDOW_MS) {
+      windows.push(current)
+      current = openWindow(current.start + WINDOW_MS * Math.floor((t - current.start) / WINDOW_MS), shown)
+    }
+    const position = Math.max(shown, positions[Math.min(n, total)])
+    if (position > shown) {
+      if (waitingSince !== null) current.gapMs = Math.max(current.gapMs, t - waitingSince)
+      if (fences.some(([from, to]) => position > from && shown < to)) current.inMermaidFence = true
+      shown = position
+      current.to = position
+      waitingSince = null
+    }
+    while (arrivalIndex < arrivals.length && arrivals[arrivalIndex].t <= t) arrived = arrivals[arrivalIndex++].len
+    if (waitingSince === null && arrived - shown > BACKLOG_CHARS) waitingSince = t
+  }
+
+  const mermaidRenders = fences.flatMap(([, to], index) => {
+    const closed = arrivals.find((a) => a.len >= to)
+    const ready = frames.find((f) => (f.svg ?? 0) > index)
+    return closed && ready ? [{ fenceClosedAtMs: closed.t, svgReadyAtMs: ready.t }] : []
+  })
+  return {
+    windows: windows.map((w) => ({ chars: w.to - w.from, gapMs: Math.round(w.gapMs * 10) / 10, inMermaidFence: w.inMermaidFence })),
+    mermaidRenders,
+    missed,
+    fences: fences.length
+  }
+}
