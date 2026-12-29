@@ -367,14 +367,14 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
         socket.onclose = socket.onerror = () => {}
         socket.close()
         await access.revoke(device.id)
+        const revoked = await use('inkstone_overview')
+        ok(revoked.error && revoked.data.code === 'unauthorized' && revoked.data.hint, '在砚里撤销后马上失效，并提示重新配对', JSON.stringify(revoked.data))
         const result = await delayedTools('inkstone_overview', {}, { agent: 'test' })
         const data = JSON.parse(result.content[0].text)
         ok(result.isError && data.code === 'unauthorized' && data.hint, '关闭通知落后于写失败，重连被拒也要提示重新配对', JSON.stringify(data))
       } finally {
         delayed.close()
       }
-      const revoked = await use('inkstone_overview')
-      ok(revoked.error && revoked.data.code === 'unauthorized' && revoked.data.hint, '在砚里撤销后马上失效，并提示重新配对', JSON.stringify(revoked.data))
 
       // 另一台电脑：文本贴进消息，二进制不发
       const remote = await S.prepareFiles('看', [note], false)
