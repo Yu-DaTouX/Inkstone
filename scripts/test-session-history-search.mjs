@@ -165,6 +165,13 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const whole = await runSessionMessageCommand(makeHost(), 'session.read', { id: 's-archived' })
     ok(whole.data.path === fArchived, '关闭查阅历史会话不影响现有 yan session read 整份快照导出')
 
+    // 被排除的项目：列表和整份读取同样拦住，与历史搜索开关无关；本项目内不受影响
+    const ids = async (host) => (await runSessionMessageCommand(host, 'session.list', { all: true })).data.sessions.map((s) => s.id)
+    const inSecret = makeHost('s-secret-2', 'C:/proj-secret')
+    ok(!(await ids(makeHost())).some((id) => ['s-private', 's-secret-2'].includes(id)) && (await ids(makeHost())).includes('s-external'), '其他项目列全部会话时看不到被排除项目')
+    await assert.rejects(runSessionMessageCommand(makeHost(), 'session.read', { id: 's-private' }), /不让其他项目查到/)
+    ok((await ids(inSecret)).includes('s-private') && (await runSessionMessageCommand(inSecret, 'session.read', { id: 's-private' })).data.path === fPrivate, '被排除项目自己的会话仍能列出和读取整份')
+
     // 8. inkstone-session: 出处链接解析与白名单校验
     const validLink = classifyLink('inkstone-session:s-archived#a1')
     const invalidLink = classifyLink('inkstone-session:../bad/path#a1')

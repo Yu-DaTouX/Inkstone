@@ -150,6 +150,15 @@ export function createSessionMessages(deps: SessionMessagesDeps): SessionMessage
     return resolved.summary
   }
 
+  /** 单向隔离：「不让其他项目查到」的项目只对它自己的会话可见 */
+  const visibilityFor = async (origin: SessionMessageOrigin, sessions: readonly SessionSummary[]): Promise<{ ownProject?: string; visible: (item: SessionSummary) => boolean }> => {
+    const ownProject = sessions.find((item) => item.id === origin.sessionId)?.projectId ?? statusOf(origin.sessionId)?.projectId
+    const excluded = new Set((await deps.historySearchExcludedProjects?.()) ?? [])
+    return { ownProject, visible: (item) => !item.projectId || !excluded.has(item.projectId) || item.projectId === ownProject }
+  }
+
+  const failExcluded = (): never => fail('session_search_project_excluded', pick('该会话所属项目已设为「不让其他项目查到」', 'That session belongs to a project excluded from cross-project search'))
+
   const titleOf = (summary: Pick<SessionSummary, 'title'>): string => sessionMessageTitle(summary.title) || pick('未命名会话', 'Untitled session')
 
   /** 本轮由别的会话的消息触发时，只允许接着和回执的来源说话 */
@@ -179,8 +188,7 @@ export function createSessionMessages(deps: SessionMessagesDeps): SessionMessage
 
     async list(origin, { all, query, limit }) {
       const sessions = (await deps.sessions()).filter((item) => !item.archivedAt)
-      const own = sessions.find((item) => item.id === origin.sessionId)
-      const ownProject = own?.projectId ?? statusOf(origin.sessionId)?.projectId
+      const { ownProject, visible } = await visibilityFor(origin, sessions)
       const words = query.toLowerCase().split(/\s+/).filter(Boolean)
       const names = new Map<string, string | undefined>()
       const nameOf = async (projectId: string): Promise<string | undefined> => {
@@ -189,6 +197,7 @@ export function createSessionMessages(deps: SessionMessagesDeps): SessionMessage
       }
       const matched: SessionSummary[] = []
       for (const item of sessions) {
+        if (!visible(item)) continue
         if (!all && (ownProject ? item.projectId !== ownProject : !sameCwd(item.cwd, origin.cwd))) continue
         const haystack = `${item.title}\n${item.projectId ? await nameOf(item.projectId) ?? '' : ''}\n${item.cwd}`.toLowerCase()
         if (words.every((word) => haystack.includes(word))) matched.push(item)
@@ -213,9 +222,7 @@ export function createSessionMessages(deps: SessionMessagesDeps): SessionMessage
         fail('session_search_unavailable', pick('历史会话索引暂不可用', 'Session history index is unavailable'))
       }
       const allSessions = await deps.sessions()
-      const own = allSessions.find((item) => item.id === origin.sessionId)
-      const ownProject = own?.projectId ?? statusOf(origin.sessionId)?.projectId
-      const excludedProjects = new Set((await deps.historySearchExcludedProjects?.()) ?? [])
+      const { ownProject, visible: visibleToOrigin } = await visibilityFor(origin, allSessions)
       const names = new Map<string, string | undefined>()
       const nameOf = async (projectId: string | undefined): Promise<string | undefined> => {
         if (!projectId) return undefined
@@ -226,12 +233,6 @@ export function createSessionMessages(deps: SessionMessagesDeps): SessionMessage
       const belongsToOriginProject = (item: SessionSummary): boolean =>
         ownProject ? item.projectId === ownProject : sameCwd(item.cwd, origin.cwd)
 
-      // 单向隔离：被排除的项目不让其他项目查到，在本项目内仍可查本项目
-      const visibleToOrigin = (item: SessionSummary): boolean => {
-        if (!item.projectId || !excludedProjects.has(item.projectId)) return true
-        return ownProject === item.projectId
-      }
-
       const projectFilterRaw = query.project?.trim()
       const projectFilter = projectFilterRaw && projectFilterRaw.toLowerCase() !== 'all' && projectFilterRaw !== '全部' ? projectFilterRaw : undefined
 
@@ -239,9 +240,7 @@ export function createSessionMessages(deps: SessionMessagesDeps): SessionMessage
       if (query.session) {
         const resolved = await deps.resolve(query.session)
         if (!resolved.ok) fail('session_not_found', resolved.error)
-        if (!visibleToOrigin(resolved.summary)) {
-          fail('session_search_project_excluded', pick('该会话所属项目已设为「不让其他项目查到」', 'That session belongs to a project excluded from cross-project search'))
-        }
+        if (!visibleToOrigin(resolved.summary)) failExcluded()
         explicitTargetId = resolved.summary.id
       }
 
@@ -348,12 +347,7 @@ export function createSessionMessages(deps: SessionMessagesDeps): SessionMessage
         fail('session_history_search_disabled', pick('已在设置里关闭「查阅历史会话」。如需读取历史片段，请在设置 → 记忆中开启。', 'History search is turned off in Settings → Memory.'))
       }
       const summary = await resolveTarget(id)
-      const excludedProjects = new Set((await deps.historySearchExcludedProjects?.()) ?? [])
-      const allSessions = await deps.sessions()
-      const ownProject = allSessions.find((item) => item.id === origin.sessionId)?.projectId ?? statusOf(origin.sessionId)?.projectId
-      if (summary.projectId && excludedProjects.has(summary.projectId) && summary.projectId !== ownProject) {
-        fail('session_search_project_excluded', pick('该会话所属项目已设为「不让其他项目查到」', 'That session belongs to a project excluded from cross-project search'))
-      }
+      if (!(await visibilityFor(origin, await deps.sessions())).visible(summary)) failExcluded()
       if (!summary.path) fail('session_read_failed', pick('这个会话还没有保存，或会话文件读不出来', 'This session is not saved yet, or its file could not be read'))
       const segments = (await deps.chainPaths?.(summary.path).catch(() => [summary.path!])) ?? [summary.path]
       const files = segments.length ? segments : [summary.path]
@@ -372,8 +366,9 @@ export function createSessionMessages(deps: SessionMessagesDeps): SessionMessage
       }
     },
 
-    async read(_origin, id) {
+    async read(origin, id) {
       const summary = await resolveTarget(id)
+      if (!(await visibilityFor(origin, await deps.sessions())).visible(summary)) failExcluded()
       const saved = summary.path ? await deps.snapshot(summary.path, titleOf(summary)) : null
       if (!saved?.ok) fail('session_read_failed', pick('这个会话还没有保存，或会话文件读不出来', 'This session is not saved yet, or its file could not be read'))
       const reply = summary.lastReply?.text.trim()
