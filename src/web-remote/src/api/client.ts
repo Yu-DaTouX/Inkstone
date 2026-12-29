@@ -713,6 +713,7 @@ export class RemoteEventStream {
     this.lastActivity = Date.now()
     const epoch = this.epoch
     this.buffer = ''
+    let openedAt: number | undefined
     let received = 0
     this.cancelRelay = RelayTunnel.for(this.connection.relay).stream(
       `/remote/v1/events?since=${this.lastSeq}`,
@@ -731,13 +732,15 @@ export class RemoteEventStream {
             return
           }
           if (status === 200) {
-            this.retryMs = 1000
+            openedAt = this.lastActivity
             this.handlers.onState('open')
           }
         },
         onChunk: (text) => {
           if (this.stopped || this.epoch !== epoch) return
           this.lastActivity = Date.now()
+          // 仅收到响应头和 ready 就断开的连接仍要退避（例如多标签互相挤掉订阅）。
+          if (openedAt !== undefined && this.lastActivity - openedAt >= EVENT_WATCH_MS) this.retryMs = 1000
           received += text.length
           this.consumeText(text)
           if (!this.stopped && received >= 1_000_000) {

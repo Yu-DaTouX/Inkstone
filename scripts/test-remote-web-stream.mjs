@@ -48,6 +48,22 @@ await runSuite(import.meta.url, async (ok, _, { compileInline }) => {
     ok(resets === 1 && active.size === 1 && current.path.endsWith('since=10'), '冻结两分钟后只重建一次，保留游标')
     stream.stop()
 
+    const flapping = make()
+    flapping.start()
+    for (const delay of [1, 2, 4, 8, 16, 30, 30]) {
+      current.onStart(200); ready('a', 0); current.end()
+      clock.tick(delay * 1000 - 1)
+      assert.equal(active.size, 0, `短连接应退避 ${delay}s`)
+      clock.tick(1)
+      assert.equal(active.size, 1)
+    }
+    current.end(); flapping.networkChanged(); flapping.wake()
+    ok(active.size === 1, '恢复网络打断长退避，仅订阅一次')
+    current.onStart(200); clock.tick(30000); current.onChunk(': heartbeat\n\n'); current.end()
+    clock.tick(1000)
+    ok(active.size === 1, '稳定后恢复短退避')
+    flapping.stop()
+
     for (const status of [401, 0]) {
       const unauthorized = make()
       unauthorized.start()
