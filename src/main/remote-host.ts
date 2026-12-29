@@ -46,7 +46,7 @@ import { buildAgentMessage, isMailedMessage, parseAgentMessage } from '../shared
 import { isSecretFile, redactPatch } from '../shared/redact-patch'
 import { planQueueEditOp } from './queue-edit'
 import type { GitChangeEntry } from '../shared/git'
-import type { AssistantArtifact, ModelInfo, QueueItem, QueueState, RunnerStatus, SessionStats, SessionState, SessionSummary, SessionTodo, SubagentRun, UIToolCall } from '../shared/ipc'
+import type { AssistantArtifact, ExtensionUiRequest, ModelInfo, QueueItem, QueueState, RunnerStatus, SessionStats, SessionState, SessionSummary, SessionTodo, SubagentRun, UIToolCall } from '../shared/ipc'
 import type { RunSnapshot } from '../shared/runs'
 import { SessionEntriesLite } from './session-entries-lite'
 import { readTaskPlanLog, taskPlanLogPath } from './task-plan-store'
@@ -1091,14 +1091,22 @@ export function remoteArtifactOf(artifact: AssistantArtifact): RemoteArtifact {
   }
 }
 
-function pendingRemoteQuestions(): RemotePendingQuestion[] {
+// 手机能处理的原生授权也可能只是普通 select，不能只看 remoteUiQuestion 的 sensitive。
+function humanOnly(request: ExtensionUiRequest): boolean {
+  return !!(request.purpose || request.nativeConfirmation || request.packageConsentIds || request.method === 'confirm' ||
+    request.sensitive || request.form?.some(field => field.kind === 'secret'))
+}
+
+function pendingRemoteQuestions(program = false): RemotePendingQuestion[] {
   const questions: RemotePendingQuestion[] = []
   for (const status of host.runners()?.statuses() ?? []) {
     const agent = host.runners()?.agentOf(status.runId)
     if (!agent) continue
     for (const request of agent.pendingUiRequests()) {
       if (!['select', 'input', 'confirm', 'editor'].includes(request.method)) continue
-      questions.push(remoteUiQuestion(request, status.sessionId ?? null, status.runId))
+      const question = remoteUiQuestion(request, status.sessionId ?? null, status.runId)
+      if (program && humanOnly(request)) question.sensitive = true
+      questions.push(question)
     }
   }
   questions.push(...(host.approvals?.list() ?? []).map(remoteApprovalQuestion))
@@ -1107,8 +1115,8 @@ function pendingRemoteQuestions(): RemotePendingQuestion[] {
     : question)
 }
 
-export async function remoteQuestions(): Promise<RemotePendingQuestion[]> {
-  const questions = pendingRemoteQuestions()
+export async function remoteQuestions(program = false): Promise<RemotePendingQuestion[]> {
+  const questions = pendingRemoteQuestions(program)
   return questions.length && desktopInUse() ? questions.map(q => ({ ...q, silent: true })) : questions
 }
 
@@ -1138,8 +1146,9 @@ export async function remoteHumanApproval(questionId: string, answer: RemoteHuma
   return result.ok ? accepted : { ok: false, status: 409, code: 'question_not_pending', error: pick('该审批已处理或已过期', 'This approval was already handled or has expired') }
 }
 
-export async function remoteAnswer(questionId: string, answer: RemoteAnswer): Promise<RemoteOperationResult> {
+export async function remoteAnswer(questionId: string, answer: RemoteAnswer, program = false): Promise<RemoteOperationResult> {
   if (questionId.startsWith('approval:')) {
+    if (program) return { ok: false, status: 403, code: 'human_only' }
     const approvalId = questionId.slice('approval:'.length)
     const request = host.approvals?.list().find(item => item.id === approvalId)
     if (!request) return { ok: false, status: 404, code: 'question_not_pending', error: pick('该审批已处理或已过期', 'This approval was already handled or has expired') }
@@ -1152,7 +1161,9 @@ export async function remoteAnswer(questionId: string, answer: RemoteAnswer): Pr
   }
   for (const status of host.runners()?.statuses() ?? []) {
     const agent = host.runners()?.agentOf(status.runId)
-    if (!agent?.pendingUiRequests().some((request) => request.id === questionId)) continue
+    const request = agent?.pendingUiRequests().find(item => item.id === questionId)
+    if (!agent || !request) continue
+    if (program && humanOnly(request)) return { ok: false, status: 403, code: 'human_only' }
     const result = await agent.answerUiRemotely(questionId, answer)
     if (result.ok) return { ok: true, data: { questionId, runId: status.runId } }
     if (result.code === 'sensitive_confirmation_requires_desktop') {

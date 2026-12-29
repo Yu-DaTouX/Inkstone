@@ -90,8 +90,8 @@ export interface RemoteServerHandlers {
   approvals?(sessionId: string): Promise<RemoteOperationResult>
   image?(sessionId: string, messageId: string, index: number): Promise<RemoteArtifactFile | RemoteOperationResult>
   command(command: RemoteCommand): Promise<RemoteOperationResult>
-  questions?(): Promise<RemotePendingQuestion[]>
-  answer?(questionId: string, answer: RemoteAnswer): Promise<RemoteOperationResult>
+  questions?(program?: boolean): Promise<RemotePendingQuestion[]>
+  answer?(questionId: string, answer: RemoteAnswer, program?: boolean): Promise<RemoteOperationResult>
   preferences?(change?: PreferenceChange): Promise<RemoteOperationResult>
   protectedAnswer?(answer: import('../shared/remote-protocol').RemoteProtectedAnswer): Promise<RemoteOperationResult>
   humanApproval?(questionId: string, answer: RemoteHumanApproval): Promise<RemoteOperationResult>

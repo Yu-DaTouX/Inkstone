@@ -8,6 +8,7 @@ import {
   type RemoteAnswer,
   type RemoteDeviceSummary,
   type RemoteImageInput,
+  type RemotePendingQuestion,
   type RemoteQueueOp
 } from '../shared/remote-protocol'
 import type { RemoteOperationResult, RemoteServerHandlers } from './remote-server'
@@ -22,6 +23,14 @@ const SESSION_ID_MAX = 200
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
+function programQuestion(question: RemotePendingQuestion): RemotePendingQuestion {
+  const { approvalDigest: _digest, ...card } = question
+  if (card.id.startsWith('approval:')) return { ...card, sensitive: true }
+  if (!card.sensitive && card.method !== 'confirm' && !card.protectedKind && !card.form?.some(f => f.kind === 'secret')) return card
+  const { id, sessionId, runId, method, deadline } = card
+  return { id, sessionId, runId, method, deadline, title: '', message: '', sensitive: true }
 }
 
 export function validSessionId(value: unknown): value is string {
@@ -150,7 +159,14 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
       return { ok: true, data: { sessions: isRecord(snapshot) && Array.isArray(snapshot.sessions) ? snapshot.sessions : [] } }
     }
   },
-  questions: { parse: none, run: async (ctx) => ({ ok: true, data: { questions: ctx.handlers.questions ? await ctx.handlers.questions() : [] } }) },
+  questions: {
+    parse: none,
+    run: async (ctx) => {
+      const program = ctx.device?.agent === true
+      const questions = await ctx.handlers.questions?.(program) ?? []
+      return { ok: true, data: { questions: program ? questions.map(programQuestion) : questions } }
+    }
+  },
   quota: { parse: none, run: (ctx) => ctx.handlers.quota?.() ?? unsupported() },
   usage: {
     parse: (body) => {
@@ -390,7 +406,14 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
       else return pick('回答需要 value、confirmed 或 cancelled 之一', 'The answer needs one of value, confirmed or cancelled')
       return { questionId: body.questionId, answer }
     },
-    run: (ctx, args) => ctx.handlers.answer?.(args.questionId, args.answer) ?? unsupported()
+    run: async (ctx, args) => {
+      const program = ctx.device?.agent === true
+      if (program) {
+        const question = (await ctx.handlers.questions?.(true))?.find(q => q.id === args.questionId)
+        if (!question || programQuestion(question).sensitive) return { ok: false, status: 403, code: 'human_only' }
+      }
+      return ctx.handlers.answer?.(args.questionId, args.answer, program) ?? unsupported()
+    }
   },
   'question.approval': {
     paired: true,

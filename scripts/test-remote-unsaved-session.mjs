@@ -101,6 +101,27 @@ try {
   assert.equal(selections[0].sessionFile, undefined, '没有落盘时不要传空的会话文件路径')
   assert.equal(sentResult.data.sessionId, 'pending-2', '回执带上会话 id')
 
+  {
+    const delivered = []
+    const protectedRequests = [
+      { id: 'native', method: 'select', purpose: 'approval', nativeConfirmation: 'trust', sensitive: true, options: ['允许', '取消'] },
+      { id: 'confirm', method: 'confirm' },
+      { id: 'secret', method: 'input', form: [{ kind: 'secret', name: 'example' }] },
+      { id: 'package', method: 'select', packageConsentIds: ['fixture'] }
+    ]
+    agent.pendingUiRequests = () => protectedRequests
+    agent.answerUiRemotely = async id => { delivered.push(id); return { ok: true } }
+    const cards = await host.remoteQuestions(true)
+    const attempts = await Promise.all(protectedRequests.map(q => host.remoteAnswer(q.id, { value: '允许' }, true)))
+    assert.deepEqual(attempts.map(r => r.status), [403, 403, 403, 403], '程序设备普通回答通道不能处理原生审批、确认、秘密或安装')
+    assert.ok(cards.every(q => q.sensitive))
+    assert.deepEqual(delivered, [])
+    assert.ok(!(await host.remoteQuestions())[0].sensitive, '手机仍能处理原生选择题')
+    assert.ok((await host.remoteAnswer('native', { value: '允许' })).ok)
+    assert.deepEqual(delivered, ['native'])
+    agent.pendingUiRequests = () => []
+  }
+
   const missing = await host.executeRemoteCommand({ action: 'send', sessionId: 'nowhere', text: 'hi' })
   assert.equal(missing.status, 404, '既不落盘也没有运行实例时仍然 404')
 

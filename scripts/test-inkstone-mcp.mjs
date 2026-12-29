@@ -216,7 +216,14 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
       // 绕开 MCP 直接拿令牌调接口也批不了
       const raw = S.createClient(connection)
       const refused = async (action, args) => raw.call(action, args).then(() => 'ok', (e) => `${e.status} ${e.code}`)
+      const secretQuestion = { id: 'q-secret', runId: 'r1', sessionId: 's-1', method: 'input', title: 'fixture-private', message: 'fixture-private', sensitive: true, placeholder: 'fixture-private', form: [{ kind: 'secret', name: 'fixture-private' }], deadline: 0, approvalDigest: digest }
+      questions = [approval, secretQuestion]
+      const cards = (await raw.call('questions', {})).questions
+      const hidden = JSON.stringify([cards, (await use('inkstone_overview')).data, (await use('inkstone_progress', { session_id: 's-1' })).data])
+      ok(cards.length === 2 && cards[1].sensitive && !hidden.includes('fixture-private') && cards.every(q => !q.approvalDigest), '程序设备连原始接口也只取敏感提问的待办标记，不取内容或批准摘要')
       const attempts = await Promise.all([
+        refused('question.answer', { questionId: approval.id, answer: { confirmed: true } }),
+        refused('question.answer', { questionId: secretQuestion.id, answer: { cancelled: true } }),
         refused('question.approval', { questionId: approval.id, sessionId: 's-1', runId: 'r1', digest: approval.approvalDigest, confirmed: true }),
         refused('question.protected', { questionId: 'q', sessionId: 's-1', runId: 'r1', digest, kind: 'input', value: 'x' }),
         refused('session.delete', { sessionId: 's-1', confirm: true }),
