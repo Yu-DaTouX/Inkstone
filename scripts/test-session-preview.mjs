@@ -45,6 +45,16 @@ await runSuite(import.meta.url, async (ok, compile) => {
     assert.equal(await split(path, { readOnlyPane: 'tail' }), original)
     const unique = { ...original, messages: [{ id: 'q', role: 'user', text: '独立'.repeat(3000) }] }
     assert.equal(await createSessionPreview(async () => unique, async () => 'v')(path, { shareTextBlocks: true }), unique)
+    // 各工具输出带不同长度前缀，重复日志不落在固定字符边界上。
+    const log = Array.from({ length: 300 }, (_, i) => `line ${i} ${'日志🙂'.repeat(22)}\n`).join('')
+    const traces = { ...original, messages: Array.from({ length: 60 }, (_, i) => ({
+      id: 'trace-' + i, role: 'assistant', text: '',
+      toolCalls: [{ id: String(i), output: 'x'.repeat(i) + '\n' + log + i }]
+    })) }
+    const readTraces = createSessionPreview(async () => traces, async () => 'traces')
+    const shared = await readTraces(path, { shareTextBlocks: true, readOnlyPane: 'full' })
+    ok(shared.sharedText?.blocks.join('').length < log.length * 20, '行首错位的重复工具日志也能压缩')
+    assert.deepEqual(restorePreviewText(structuredClone(shared)), traces)
     const previous = join(root, 'previous.jsonl')
     const timing = join(root, 'timing.jsonl')
     const artifacts = new ArtifactStore(join(root, 'artifacts'))

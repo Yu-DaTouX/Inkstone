@@ -20,8 +20,14 @@ function shareTextBlocks(result: PeekResult): PeekResult {
     if (typeof text !== 'string' || text.length < 4096 || scanned + text.length > 32 * 1024 * 1024) return
     scanned += text.length
     const refs: number[] = []
-    for (let offset = 0; offset < text.length; offset += 4096) {
-      const block = text.slice(offset, offset + 4096)
+    for (let offset = 0; offset < text.length;) {
+      let block = text.slice(offset, offset + 4096)
+      // 工具日志的行首常因前缀长度错位。只在块内找换行，超长单行仍按固定长度切。
+      if (typeof field === 'number' && block.length === 4096) {
+        const end = block.lastIndexOf('\n') + 1
+        if (end >= 2048) block = block.slice(0, end)
+      }
+      offset += block.length
       let id = ids.get(block)
       if (id === undefined) {
         id = blocks.length
