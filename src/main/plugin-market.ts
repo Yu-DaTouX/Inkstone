@@ -208,11 +208,15 @@ export async function searchPiPackagesByDownloads(query: string, offset = 0, req
     }
     const seen = new Map<string, MarketPackage>()
     let total = 0
-    for (let index = 0; index * RANK_BLOCK < from + 24; index++) {
+    // 目录会过滤无效包且跨页去重，不能拿原始偏移量当作已填满的条数。
+    for (let index = 0; index * RANK_BLOCK <= 10000 && seen.size < from + 24; index++) {
       const block = await rankedBlock(text, index, request)
       if (index === 0) total = block.total
       for (const entry of block.entries) if (!seen.has(entry.name)) seen.set(entry.name, entry)
-      if ((index + 1) * RANK_BLOCK >= total) break
+      if ((index + 1) * RANK_BLOCK >= total) {
+        total = seen.size
+        break
+      }
     }
     return { ok: true, entries: [...seen.values()].slice(from, from + 24), total }
   } catch (error) {
