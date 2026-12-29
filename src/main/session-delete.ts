@@ -46,13 +46,11 @@ export async function deleteSessionChain(
       return { ok: false, error: pick('不能删除当前正在使用的会话', 'Cannot delete the session in use') }
     }
     for (const target of affected) await host.runners()?.stopBySessionFile(target)
+    const forgetIds = options?.forgetMemoryIds ?? []
     let archivedMemoryIds: string[] = []
-    if (options?.forgetMemoryIds?.length && host.softForgetMemories) {
-      archivedMemoryIds = await host.softForgetMemories(options.forgetMemoryIds).catch(() => [])
-    }
     // 撤销令牌逐段消费；删除事务本身回滚时链尚未移除。
     let remaining = 0
-    const onRestore = chain || archivedMemoryIds.length ? async (): Promise<void> => {
+    const onRestore = chain || forgetIds.length ? async (): Promise<void> => {
       if (!remaining) return
       if (--remaining === 0) {
         if (chain) {
@@ -74,6 +72,10 @@ export async function deleteSessionChain(
     }
     for (const target of targets) closeTerminalsForOwner(target)
     await closeBrowserForSessions(sessionIds)
+    // 会话都删成了才忘掉习惯，删除失败时习惯原样保留
+    if (forgetIds.length && host.softForgetMemories) {
+      archivedMemoryIds = await host.softForgetMemories(forgetIds).catch(() => [])
+    }
     const forgotChain = await host.sessionChains.forget(path).catch(() => false)
     if (forgotChain || archivedMemoryIds.length) remaining = tokens.length
     host.pushRunners()

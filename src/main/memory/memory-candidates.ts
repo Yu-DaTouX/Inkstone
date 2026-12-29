@@ -206,12 +206,15 @@ export class CandidateStore {
     })
   }
 
-  async take(id: string): Promise<StoredCandidate | null> {
-    return this.transaction((state) => {
-      const idx = state.candidates.findIndex((c) => c.id === id)
-      if (idx < 0) return null
-      const [item] = state.candidates.splice(idx, 1)
-      return item
+  async get(id: string): Promise<StoredCandidate | undefined> {
+    await this.chain
+    const now = this.now()
+    return (await this.loadRaw()).candidates.find((c) => c.id === id && c.expiresAt > now)
+  }
+
+  async remove(id: string): Promise<void> {
+    await this.transaction((state) => {
+      state.candidates = state.candidates.filter((c) => c.id !== id)
     })
   }
 

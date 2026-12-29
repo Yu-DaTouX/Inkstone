@@ -201,6 +201,8 @@ function pushArchived(book: Book, item: StoredItem, reason: StoredArchived['reas
 
 export class ProjectMemory {
   private chain = Promise.resolve()
+  /** One accept at a time: the candidate leaves its own file only after the habit is saved. */
+  private accepting = Promise.resolve()
   private readonly now: () => number
   readonly candidates: CandidateStore
 
@@ -270,6 +272,54 @@ export class ProjectMemory {
     return this.visible(book).map((item) => item.text)
   }
 
+  private async accept(action: Extract<ProjectMemoryAction, { action: 'candidate.accept' }>): Promise<void> {
+    const taken = await this.candidates.get(action.id)
+    if (!taken) throw new Error('Candidate missing or changed; read again.')
+    const finalText = (action.text ?? taken.text).trim()
+    const finalScope: MemoryScope = action.scope ?? (action.category ? (action.category === 'project' ? 'project' : 'global') : taken.scope)
+    const finalCategory = memoryCategoryOf({ kind: 'preference', scope: finalScope, category: action.category ?? taken.category })
+    const kind = legacyKindForCategory(finalCategory)
+    const fields = noteFields({ title: deriveMemoryTitle(finalText), text: finalText, anchors: [] }, HABIT_MAX_CHARS)
+    await this.transaction(async (book) => {
+      const cwd = taken.sourceCwd ?? ''
+      const projectId = taken.sourceProjectId ?? (cwd ? await this.options.resolveProject(cwd) : undefined)
+      const key = finalScope === 'project' ? (taken.home ?? (cwd || projectId ? projectKey({ projectId, cwd }) : undefined)) : undefined
+      const firstRef = taken.evidence[0]
+      const source: MemorySource = {
+        file: firstRef?.file ?? '',
+        sessionId: firstRef?.sessionId ?? 'organized',
+        cwd,
+        projectId
+      }
+      const twin = book.items.find((i) => !derived(i) && (i.scope ?? 'project') === finalScope && (finalScope === 'global' || homeKey(i) === key) && similarText(i.text, fields.text))
+      if (twin) {
+        pushArchived(book, twin, 'replaced', this.now(), twin.id)
+        Object.assign(twin, fields, {
+          kind,
+          category: finalCategory,
+          scope: finalScope,
+          home: finalScope === 'project' ? key : undefined,
+          provenance: taken.reason === 'organized' ? 'organized' : 'explicit',
+          evidence: taken.evidence.slice(0, 5),
+          version: twin.version + 1,
+          updatedAt: this.now(),
+          lastMentionedAt: this.now()
+        })
+      } else {
+        if (book.items.filter((i) => !derived(i)).length >= MAX_SAVED) throw new Error('Memory limit reached')
+        addItem(book, source, firstRef?.entryId ?? null, kind, fields, this.now(), {
+          scope: finalScope,
+          category: finalCategory,
+          provenance: taken.reason === 'organized' ? 'organized' : 'explicit',
+          evidence: taken.evidence.slice(0, 5),
+          ...(finalScope === 'project' && key ? { home: key } : {})
+        })
+      }
+      book.snapshots = {}
+    })
+    await this.candidates.remove(taken.id)
+  }
+
   async manage(action?: ProjectMemoryAction): Promise<ProjectMemoryView> {
     if (action?.action === 'organize.now') {
       if (this.options.readonly) throw new Error('Read-only profile')
@@ -277,50 +327,9 @@ export class ProjectMemory {
     } else if (action?.action === 'candidate.dismiss') {
       await this.candidates.dismiss(action.id)
     } else if (action?.action === 'candidate.accept') {
-      const taken = await this.candidates.take(action.id)
-      if (!taken) throw new Error('Candidate missing or expired')
-      const finalText = (action.text ?? taken.text).trim()
-      const finalScope: MemoryScope = action.scope ?? (action.category ? (action.category === 'project' ? 'project' : 'global') : taken.scope)
-      const finalCategory = memoryCategoryOf({ kind: 'preference', scope: finalScope, category: action.category ?? taken.category })
-      const kind = legacyKindForCategory(finalCategory)
-      const fields = noteFields({ title: deriveMemoryTitle(finalText), text: finalText, anchors: [] }, HABIT_MAX_CHARS)
-      await this.transaction(async (book) => {
-        const cwd = taken.sourceCwd ?? ''
-        const projectId = taken.sourceProjectId ?? (cwd ? await this.options.resolveProject(cwd) : undefined)
-        const key = finalScope === 'project' ? (taken.home ?? (cwd || projectId ? projectKey({ projectId, cwd }) : undefined)) : undefined
-        const firstRef = taken.evidence[0]
-        const source: MemorySource = {
-          file: firstRef?.file ?? '',
-          sessionId: firstRef?.sessionId ?? 'organized',
-          cwd,
-          projectId
-        }
-        const twin = book.items.find((i) => !derived(i) && (i.scope ?? 'project') === finalScope && (finalScope === 'global' || homeKey(i) === key) && similarText(i.text, fields.text))
-        if (twin) {
-          pushArchived(book, twin, 'replaced', this.now(), twin.id)
-          Object.assign(twin, fields, {
-            kind,
-            category: finalCategory,
-            scope: finalScope,
-            home: finalScope === 'project' ? key : undefined,
-            provenance: taken.reason === 'organized' ? 'organized' : 'explicit',
-            evidence: taken.evidence.slice(0, 5),
-            version: twin.version + 1,
-            updatedAt: this.now(),
-            lastMentionedAt: this.now()
-          })
-        } else {
-          if (book.items.filter((i) => !derived(i)).length >= MAX_SAVED) throw new Error('Memory limit reached')
-          addItem(book, source, firstRef?.entryId ?? null, kind, fields, this.now(), {
-            scope: finalScope,
-            category: finalCategory,
-            provenance: taken.reason === 'organized' ? 'organized' : 'explicit',
-            evidence: taken.evidence.slice(0, 5),
-            ...(finalScope === 'project' && key ? { home: key } : {})
-          })
-        }
-        book.snapshots = {}
-      })
+      const accept = this.accepting.then(() => this.accept(action))
+      this.accepting = accept.then(() => undefined, () => undefined)
+      await accept
     } else if (action && action.action !== 'inspect') {
       await this.transaction(async (book) => {
         const now = this.now()

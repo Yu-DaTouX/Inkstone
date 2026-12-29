@@ -29,5 +29,20 @@ await runSuite(import.meta.url, async (ok, _compile, { tempDir, withEnv, compile
     const fresh = new SessionChainStore({ root })
     await fresh.load()
     assert.deepEqual(fresh.chainOf(files[1]), chain, '完整撤销后持久恢复原链及交接标识')
+
+    const forgotten = [], restored = []
+    const host = {
+      sessionChains: new SessionChainStore({ root }), ac: () => null, runners: () => null, pushRunners() {},
+      softForgetMemories: async (ids) => { forgotten.push(...ids); return ids.map(id => 'arch-' + id) },
+      restoreSoftForgottenMemories: async (ids) => { restored.push(...ids) }
+    }
+    const missing = await deleteSessionChain(host, join(sessions, 'missing.jsonl'), { forgetMemoryIds: ['m1'] })
+    ok(!missing.ok && !forgotten.length, '会话没删成时，勾选连带忘掉的习惯保持不变')
+    const single = join(sessions, 'single.jsonl')
+    await writeFile(single, JSON.stringify({ type: 'session', version: 3, id: 'single', cwd: root, timestamp: new Date().toISOString() }) + '\n')
+    const done = await deleteSessionChain(host, single, { forgetMemoryIds: ['m1'] })
+    ok(done.ok && forgotten.join() === 'm1', '会话删成后才忘掉勾选的习惯', done.error)
+    await restoreSession(done.undoToken)
+    ok(restored.join() === 'arch-m1', '撤销删除时习惯一起恢复')
   })
 })

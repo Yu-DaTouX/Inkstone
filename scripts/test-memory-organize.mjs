@@ -182,6 +182,15 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const scopedView = await memory.manage({ action: 'candidate.accept', id: scoped.id })
     ok(scopedView.items.find((i) => i.text.startsWith('接口字段'))?.scope === 'project', '采纳项目范围的候选不会变成全局')
 
+    // 采纳失败时候选留在原处；连点两次只生效一次
+    const { added: [kept] } = await memory.candidates.propose([{ text: '长表格默认冻结首行方便对照', category: 'workflow', scope: 'global', reason: 'tainted_explicit', evidence: [ref] }], [])
+    let refused = ''
+    await memory.manage({ action: 'candidate.accept', id: kept.id, text: 'password: dummy-test' }).catch((e) => { refused = String(e) })
+    ok(/sensitive/.test(refused) && (await memory.manage()).candidates.some((c) => c.id === kept.id), '采纳时内容不合规会报错，候选仍在待确认里', refused)
+    const twice = await Promise.allSettled([1, 2].map(() => memory.manage({ action: 'candidate.accept', id: kept.id })))
+    const afterTwice = await memory.manage()
+    ok(twice.map((r) => r.status).join() === 'fulfilled,rejected' && afterTwice.items.filter((i) => i.text.startsWith('长表格')).length === 1 && !afterTwice.candidates.some((c) => c.id === kept.id), '同时采纳两次只记一条，成功后候选才移除')
+
     // 9. 30 天过期自动消失
     now += 31 * 24 * 3600 * 1000
     const expired = await memory.manage()
