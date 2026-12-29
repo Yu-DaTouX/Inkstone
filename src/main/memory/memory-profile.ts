@@ -35,7 +35,7 @@ function appliesResident(item: ProfileItem, key?: string): boolean {
   if (!isSavedHabit(item) || !usableText(item.title) || !usableText(item.text)) return false
   const category = memoryCategoryOf(item)
   if (category === 'profile') return false
-  if (category === 'workflow') return (item.scope ?? 'global') === 'global'
+  if (category === 'workflow') return true
   return !!key && homeKey(item) === key
 }
 

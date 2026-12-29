@@ -142,13 +142,13 @@ export type ProjectMemoryAction =
       sourceCwd?: string
     }
 
-/** 将新旧字段统一归入三大分组，保证旧数据零丢失且回退旧版可读 */
+/**
+ * 将新旧字段统一归入三大分组，保证旧数据零丢失且回退旧版可读。
+ * 旧条目没写 scope 时一律算项目内的，否则会带进所有项目。
+ */
 export function memoryCategoryOf(item: { kind: MemoryKind; scope?: MemoryScope; category?: MemoryCategory }): MemoryCategory {
-  if (item.category === 'workflow' || item.category === 'profile' || item.category === 'project') {
-    if (item.scope === 'project') return 'project'
-    return item.category
-  }
-  if (item.scope === 'project') return 'project'
+  if ((item.scope ?? 'project') === 'project') return 'project'
+  if (item.category === 'workflow' || item.category === 'profile' || item.category === 'project') return item.category
   if (item.kind === 'note') return 'profile'
   return 'workflow'
 }
