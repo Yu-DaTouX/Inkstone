@@ -4,7 +4,7 @@ use std::ffi::c_void;
 use std::fs;
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::os::windows::fs::MetadataExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::ptr;
 use std::sync::OnceLock;
 
@@ -584,7 +584,7 @@ struct WalkState {
     unreadable: bool,
     unreadable_dirs: u32,
     stopped: bool,
-    found: Vec<(String, std::path::PathBuf, u64, f64)>,
+    found: Vec<(String, PathBuf)>,
 }
 
 fn cmp_utf16(a: &str, b: &str) -> std::cmp::Ordering {
@@ -643,29 +643,16 @@ fn walk_dir_rec(abs: &Path, rel: &str, depth: usize, state: &mut WalkState) {
         state.truncated = true;
     }
     for (name, entry) in files.into_iter().take(take_len) {
-        match entry.metadata() {
-            Ok(meta) => {
-                let ft = meta.last_write_time() as i64;
-                let mtime_ms = if ft > FILETIME_UNIX_EPOCH_100NS {
-                    ((ft - FILETIME_UNIX_EPOCH_100NS) as f64) / 10_000.0
-                } else {
-                    0.0
-                };
-                let key = if rel.is_empty() {
-                    name
-                } else {
-                    let mut k = String::with_capacity(rel.len() + 1 + name.len());
-                    k.push_str(rel);
-                    k.push('/');
-                    k.push_str(&name);
-                    k
-                };
-                state.found.push((key, entry.path(), meta.len(), mtime_ms));
-            }
-            Err(_) => {
-                state.unreadable_dirs += 1;
-            }
-        }
+        let key = if rel.is_empty() {
+            name
+        } else {
+            let mut k = String::with_capacity(rel.len() + 1 + name.len());
+            k.push_str(rel);
+            k.push('/');
+            k.push_str(&name);
+            k
+        };
+        state.found.push((key, entry.path()));
     }
     if state.found.len() >= TREE_MAX_FILES {
         state.stopped = true;
@@ -689,6 +676,55 @@ fn walk_dir_rec(abs: &Path, rel: &str, depth: usize, state: &mut WalkState) {
     }
 }
 
+// DirEntry::metadata() returns the size and time cached in the directory, which NTFS only
+// refreshes once the writer closes its handle; fs::metadata asks the file itself.
+fn stat_file(path: &Path) -> Option<(u64, f64)> {
+    let meta = fs::metadata(path).ok()?;
+    let ft = meta.last_write_time() as i64;
+    let mtime_ms = if ft > FILETIME_UNIX_EPOCH_100NS {
+        ((ft - FILETIME_UNIX_EPOCH_100NS) as f64) / 10_000.0
+    } else {
+        0.0
+    };
+    Some((meta.len(), mtime_ms))
+}
+
+const STAT_MAX_THREADS: usize = 8;
+const STAT_MIN_PER_THREAD: usize = 64;
+
+fn stat_files(found: &[(String, PathBuf)]) -> Vec<Option<(u64, f64)>> {
+    let mut out = vec![None; found.len()];
+    let fill = |files: &[(String, PathBuf)], slots: &mut [Option<(u64, f64)>]| {
+        for ((_, path), slot) in files.iter().zip(slots) {
+            *slot = stat_file(path);
+        }
+    };
+    let threads = std::thread::available_parallelism()
+        .map_or(1, |n| n.get())
+        .min(STAT_MAX_THREADS)
+        .min(found.len() / STAT_MIN_PER_THREAD);
+    if threads <= 1 {
+        fill(found, &mut out);
+        return out;
+    }
+    let size = found.len().div_ceil(threads);
+    let mut started = vec![false; threads];
+    std::thread::scope(|scope| {
+        for ((files, slots), ok) in found.chunks(size).zip(out.chunks_mut(size)).zip(&mut started) {
+            // thread::spawn panics when the OS refuses a thread, and panics abort the whole app.
+            *ok = std::thread::Builder::new()
+                .spawn_scoped(scope, move || fill(files, slots))
+                .is_ok();
+        }
+    });
+    for ((files, slots), ok) in found.chunks(size).zip(out.chunks_mut(size)).zip(&started) {
+        if !ok {
+            fill(files, slots);
+        }
+    }
+    out
+}
+
 fn walk_snapshot(root: &str, include_content: bool) -> WalkResult {
     let mut state = WalkState {
         truncated: false,
@@ -701,7 +737,12 @@ fn walk_snapshot(root: &str, include_content: bool) -> WalkResult {
 
     let mut budget = TREE_CONTENT_BUDGET;
     let mut out = Vec::with_capacity(state.found.len());
-    for (key, path, size, mtime_ms) in state.found {
+    let stats = stat_files(&state.found);
+    for ((key, path), stat) in state.found.into_iter().zip(stats) {
+        let Some((size, mtime_ms)) = stat else {
+            state.unreadable_dirs += 1;
+            continue;
+        };
         let mut hash = None;
         let mut content = None;
         if include_content && (size as usize) <= TREE_CONTENT_MAX_BYTES && (size as usize) <= budget

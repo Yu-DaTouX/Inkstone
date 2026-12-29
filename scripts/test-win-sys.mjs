@@ -1,7 +1,7 @@
 import './lib/test-isolate.mjs'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, mkdirSync, mkdtempSync, openSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -75,6 +75,15 @@ await runSuite(import.meta.url, async (ok, compile) => {
       ok(map.get('sub/long.txt')?.hash === sha16(Buffer.from(longBody)), 'walkSnapshot 多块 SHA-256 边界一致')
       ok(map.get('bin.dat')?.hash === sha16(binBody) && map.get('bin.dat')?.content === undefined, 'walkSnapshot 二进制文件留哈希不存正文')
       const metaOnly = addon.walkSnapshot(dir, false)
+      const held = openSync(join(dir, 'a.txt'), 'a')
+      try {
+        writeSync(held, 'x'.repeat(500))
+        const live = addon.walkSnapshot(dir, false).files.find((f) => f.key === 'a.txt')
+        const real = statSync(join(dir, 'a.txt'))
+        ok(live?.size === real.size && live?.mtimeMs === real.mtimeMs, 'walkSnapshot 能看到句柄未关闭的写入', JSON.stringify(live))
+      } finally {
+        closeSync(held)
+      }
       ok(metaOnly.files.length === 3 && metaOnly.files.every((f) => f.hash === undefined && f.content === undefined), 'walkSnapshot(false) 仅返回元数据')
     } finally {
       rmSync(dir, { recursive: true, force: true })
