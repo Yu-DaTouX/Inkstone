@@ -137,7 +137,10 @@ export class RelayLink {
       }, PING_MS)
       this.pinger.unref?.()
     })
-    ws.addEventListener('message', (ev) => this.onRelayMessage(typeof ev.data === 'string' ? ev.data : String(ev.data)))
+    ws.addEventListener('message', (ev) => {
+      // 中继重启后管道编号可能复用。
+      if (this.ws === ws) this.onRelayMessage(typeof ev.data === 'string' ? ev.data : String(ev.data))
+    })
     ws.addEventListener('close', (ev) => {
       if (this.ws !== ws) return
       const detail = ev.code === 4001 ? pick('另一个程序用同一个房间连上了中继，本机被顶替', 'Another program joined the relay with the same room and replaced this computer') : pick(`连接断开（${ev.code ?? '?'}）`, `Disconnected (${ev.code ?? '?'})`)
