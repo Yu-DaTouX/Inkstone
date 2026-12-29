@@ -1183,7 +1183,7 @@ export async function remoteAnswer(questionId: string, answer: RemoteAnswer, pro
   return { ok: false, status: 404, code: 'question_not_pending', error: pick('这个问题已经答复或已过期', 'This question was already answered or has expired') }
 }
 
-export async function remoteArtifact(sessionId: string, artifactId: string): Promise<RemoteArtifactFile | RemoteOperationResult> {
+export async function remoteArtifact(sessionId: string, artifactId: string, program = false): Promise<RemoteArtifactFile | RemoteOperationResult> {
   const summary = (await remoteSessionsWith(sessionId)).find((item) => item.id === sessionId)
   if (!summary) return { ok: false, status: 404, error: pick('找不到目标会话，可能已被删除', 'Session not found. It may have been deleted') }
   const result = await host.readHistoryWithArtifacts(summary.path)
@@ -1191,10 +1191,13 @@ export async function remoteArtifact(sessionId: string, artifactId: string): Pro
   if (!artifact) return { ok: false, status: 404, error: pick('这个会话里没有这份成果', 'This artifact is not in the session') }
   if (artifact.unavailable) return { ok: false, status: 410, error: pick('这份成果的文件已被移动或删除', 'The artifact\'s file was moved or deleted') }
   try {
-    const denied = { ok: false, status: 403, code: 'secret_file', error: pick('这个文件像是密钥或凭据，没有转发', 'This file looks like a key or credential and was not forwarded') }
-    if (privateTransferFile(artifact.filename) || privateTransferFile(artifact.path)) return denied
-    const path = await realpath(artifact.path)
-    if (privateTransferFile(path)) return denied
+    let path = artifact.path
+    if (program) {
+      const denied = { ok: false, status: 403, code: 'secret_file', error: pick('这个文件像是密钥或凭据，没有转发', 'This file looks like a key or credential and was not forwarded') }
+      if (privateTransferFile(artifact.filename) || privateTransferFile(path)) return denied
+      path = await realpath(path)
+      if (privateTransferFile(path)) return denied
+    }
     const info = await stat(path)
     if (!info.isFile()) return { ok: false, status: 410, error: pick('这份成果的文件已不可用', 'The artifact\'s file is unavailable') }
     if (info.size > REMOTE_ARTIFACT_MAX_BYTES) {

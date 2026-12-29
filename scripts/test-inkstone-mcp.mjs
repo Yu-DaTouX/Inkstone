@@ -67,6 +67,7 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
     const old = Array.from({ length: 900 }, (_, i) => ({ id: `old-${i}`, title: `旧会话 ${i}`, projectId: 'p-2', cwdName: 'old', updatedAt: 1_700_000_000_000 - i, messageCount: 4, ...(i % 2 ? { archivedAt: 1_700_000_000_000 } : {}) }))
     let reviewing = []
     let receipts = []
+    const roles = []
     const artifact = join(dir, 'artifact.png')
     await writeFile(artifact, PNG)
     const handlers = {
@@ -93,7 +94,7 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
       async humanApproval() { answered.push('APPROVED'); return { ok: true, data: {} } },
       async deleteSession() { calls.push({ action: 'delete' }); return { ok: true, data: {} } },
       async queue(sessionId, op) { calls.push({ action: 'queue', op }); return { ok: true, data: {} } },
-      async artifact(sessionId, id) { return id === 'art-1' ? { path: artifact, mediaType: 'image/png', bytes: PNG.length, filename: '..\\..\\图 <1>.png' } : { ok: false, status: 404, error: '找不到成果' } },
+      async artifact(sessionId, id, program) { roles.push(program); return id === 'art-1' ? { path: artifact, mediaType: 'image/png', bytes: PNG.length, filename: '..\\..\\图 <1>.png' } : { ok: false, status: 404, error: '找不到成果' } },
       async command(command) {
         calls.push(command)
         if (command.action === 'new') { sessions.push({ id: 's-new', title: '', projectId: command.projectId }); return { ok: true, data: { ok: true, sessionId: 's-new', runId: 'r2' } } }
@@ -322,12 +323,18 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
       const viaHttp = await fetch(`http://127.0.0.1:${port}/remote/v1/call/question.approval`, { method: 'POST', headers: { authorization: `Bearer ${phonePair.token}`, 'content-type': 'application/json', 'x-yan-remote-version': '3', 'idempotency-key': 'phone-approval-1' }, body: JSON.stringify({ questionId: approval.id, sessionId: 's-1', runId: 'r1', digest: approval.approvalDigest, confirmed: true }) })
       ok(viaHttp.status === 200 && answered.join() === 'APPROVED' && phonePair.device.agent === undefined, '普通配对的手机照常批准')
 
+      const endpoint = `http://127.0.0.1:${port}/remote/v1/sessions/s-1/artifacts/art-1`
+      const response = await fetch(endpoint, { headers: { authorization: 'Bearer ' + phonePair.token, 'x-yan-remote-version': '3' } })
+      assert.equal(response.status, 200)
+      await response.arrayBuffer()
+
       // 读改动、历史、取文件
       ok((await use('inkstone_changes', { session_id: 's-1' })).data.files[0].patch.includes('甲'), '看会话改了什么')
       const page = (await use('inkstone_history', { session_id: 's-1', limit: 2 })).data
       ok(page.next_before === 'u' && page.messages.length === 2 && !(await use('inkstone_history', { session_id: 's-1', before: 'u' })).data.next_before, '历史可以往前翻页')
       const saveDir = join(dir, '取回')
       const first = await use('inkstone_get_file', { session_id: 's-1', file_id: 'art-1', save_dir: saveDir })
+      assert.deepEqual(roles, [false, true], '成果路由以认证设备区分手机和程序')
       const second = await use('inkstone_get_file', { session_id: 's-1', file_id: 'art-1', save_dir: saveDir })
       ok(first.data.saved_to === join(saveDir, '图 _1_.png') && second.data.saved_to === join(saveDir, '图 _1_ (1).png') && first.content[1].type === 'image' && (await readFile(first.data.saved_to)).equals(PNG), '取回文件只落在指定目录、不覆盖，图片直接能看', JSON.stringify([first.data, second.data]))
       ok((await use('inkstone_get_file', { session_id: 's-1', file_id: 'nope', save_dir: saveDir })).data.error === '找不到成果', '取不到文件时带回砚的原话')

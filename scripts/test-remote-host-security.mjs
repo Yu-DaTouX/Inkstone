@@ -239,7 +239,7 @@ try {
   {
     const artifact = { id: 'test', filename: '报告 #1.txt', mediaType: 'text/plain', path: join(scratch, 'empty.txt') }
     fakeHost.readHistoryWithArtifacts = async () => ({ messages: [{ artifacts: [artifact] }] })
-    const fetchArtifact = () => mod.remoteArtifact('s-running', artifact.id)
+    const fetchArtifact = (program = true) => mod.remoteArtifact('s-running', artifact.id, program)
     await writeFile(artifact.path, '')
     assert.equal((await fetchArtifact()).bytes, 0)
     await writeFile(artifact.path, Buffer.alloc(10 * 1024 * 1024 + 1))
@@ -250,6 +250,8 @@ try {
     artifact.path = join(scratch, '.env')
     await writeFile(artifact.path, 'fixture')
     assert.equal((await fetchArtifact()).status, 403, '显示名普通，实际路径是凭据')
+    assert.equal((await fetchArtifact(false)).path, artifact.path, '用户本人可以通过手机下载自己的成果')
+    assert.equal((await mod.remoteArtifact('s-running', artifact.id)).path, artifact.path, '网页默认调用与原行为一致')
     const alias = join(scratch, 'alias.txt')
     if (await symlink(artifact.path, alias).then(() => true, () => false)) {
       artifact.path = alias
