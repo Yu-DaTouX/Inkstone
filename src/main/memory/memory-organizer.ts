@@ -294,6 +294,8 @@ export class MemoryOrganizer {
         maxOutputChars: 32_000
       }
 
+      // 调用前就记下今天已用掉一次：失败、超时或中途退出都不会再重试；记不下来就不调用
+      if (!options.manual) await this.deps.memory.candidates.recordRun({ attempted: true })
       const response = this.deps.invokeModel
         ? await this.deps.invokeModel(request)
         : await callModel(request, this.deps.modelRuntime!())

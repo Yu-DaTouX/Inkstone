@@ -117,6 +117,31 @@ await runSuite(import.meta.url, async (ok, compile) => {
       now: () => now
     })
 
+    // 模型调用失败也算当天一次，第二天仍能整理到这些消息
+    const flakyRoot = join(base, 'flaky')
+    await mkdir(flakyRoot)
+    let flakyNow = now, flakyCalls = 0, broken = true
+    const flakyMemory = new ProjectMemory({ root: flakyRoot, sessions, readonly: false, now: () => flakyNow, resolveProject: async () => 'P1' })
+    const flaky = new MemoryOrganizer({
+      memory: flakyMemory, sessionsRoot: sessions, isIdle: () => true, now: () => flakyNow,
+      getSettings: async () => ({ memoryAutoOrganize: true, memoryOrganizeModel: selectedModel }),
+      listSessions: async () => summaries, recentUserMessages: async () => utterances,
+      invokeModel: async () => {
+        flakyCalls++
+        if (broken) throw new Error('model timeout')
+        return { text: mockReply, model: selectedModel, durationMs: 10 }
+      }
+    })
+    const outcomes = []
+    for (let i = 0; i < 6; i++) { outcomes.push((await flaky.tickAuto()).skipped); flakyNow += 10 * 60_000 }
+    const failedStatus = (await flakyMemory.manage()).organize
+    ok(flakyCalls === 1 && outcomes[0] === 'error' && outcomes.slice(1).every((s) => s === 'daily_limit'), '自动整理失败后当天不再调用模型', outcomes.join())
+    ok(failedStatus.lastError === 'model timeout' && failedStatus.lastRunAt === undefined, '失败原因照常显示，且不当成已整理过')
+    flakyNow += 24 * 3600_000
+    broken = false
+    const recovered = await flaky.tickAuto()
+    ok(recovered.ran && recovered.added === 1 && !(await flakyMemory.manage()).organize.lastError, '第二天重试成功，失败那天的消息没有漏掉', JSON.stringify(recovered))
+
     // 3. 低额度跳过
     const lowRes = await organizer.tickAuto()
     ok(lowRes.ran === false && lowRes.skipped === 'quota_low' && modelCalls === 0, '自动整理在额度低于 20% 时跳过且不调模型')

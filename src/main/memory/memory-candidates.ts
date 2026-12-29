@@ -149,17 +149,16 @@ export class CandidateStore {
     }
   }
 
-  async recordRun(patch: { ran?: boolean; error?: string; skippedReason?: string }): Promise<void> {
+  async recordRun(patch: { ran?: boolean; attempted?: boolean; error?: string; skippedReason?: string }): Promise<void> {
     await this.transaction((state) => {
       const now = this.now()
-      if (patch.ran) {
-        state.lastRunAt = now
-        state.lastRunDay = localDayKey(now)
-      }
+      // lastRunDay 管每日次数，lastRunAt 管哪些消息算新增：只是试过不能推进后者，否则失败那天的消息会被漏掉
+      if (patch.ran) state.lastRunAt = now
+      if (patch.ran || patch.attempted) state.lastRunDay = localDayKey(now)
       if (patch.error !== undefined) state.lastError = patch.error || undefined
       else if (patch.ran) delete state.lastError
       if (patch.skippedReason !== undefined) state.lastSkippedReason = patch.skippedReason || undefined
-      else if (patch.ran) delete state.lastSkippedReason
+      else if (patch.ran || patch.attempted) delete state.lastSkippedReason
     })
   }
 
