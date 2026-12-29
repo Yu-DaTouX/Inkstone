@@ -34,7 +34,7 @@ import { formatDuration } from '../../../../shared/duration'
 import { matchCheckpoint } from '../../../../shared/checkpoints'
 import { ANTIGRAVITY_PROVIDER } from '../../../../shared/antigravity'
 import { StreamNotice } from '../../ui/StreamNotice'
-import { SessionMessageBlock } from './SessionMessageTurn'
+import { AgentOrigin, SessionMessageBlock } from './SessionMessageTurn'
 import { findTurnModel, turnModelLabel } from './turn-model-label'
 import { useSubagentModelName } from './subagent-model-name'
 import { ErrorCard } from './ErrorCard'
@@ -123,6 +123,7 @@ function UserTurnView({ turn, readOnly, rewindOwner, branchPager }: { turn: User
   return (
     <article className="v3-msg user" data-msg-id={msg.id} data-turn-id={turn.id} data-fresh={fresh ? '' : undefined}>
       <div className="v3-user-body">
+        {msg.agent ? <AgentOrigin agent={msg.agent} /> : null}
         {msg.question ? (
           <Badge data-testid="v3-question-tag">
             <Icon name="message" size={12} />

@@ -1,7 +1,8 @@
 import type { QueueEditOp, QueueItem, QueueState } from '../shared/ipc'
 import { isSubagentNotice } from '../shared/subagent-notice'
 import { isHostTextNotice } from '../shared/host-notice-text'
-import { isSessionMessage } from '../shared/session-message'
+import { randomUUID } from 'node:crypto'
+import { buildAgentMessage, isMailedMessage, parseAgentMessage } from '../shared/session-message'
 import { pick } from '../shared/ui-lang'
 
 export interface QueueRewriteResult {
@@ -77,7 +78,7 @@ export function planQueueRewrite(original: QueueState, next: QueueState): QueueS
   }
   for (const kind of ['steering', 'followUp'] as const) {
     for (const item of original[kind]) {
-      if (seen.has(item.id) || !(isSubagentNotice(item.text) || isHostTextNotice(item.text) || isSessionMessage(item.text))) continue
+      if (seen.has(item.id) || !(isSubagentNotice(item.text) || isHostTextNotice(item.text) || isMailedMessage(item.text))) continue
       seen.add(item.id)
       planned[kind].push(item)
     }
@@ -153,7 +154,10 @@ export function planQueueEditOp(state: QueueState, op: QueueEditOp): { next: Que
   const index = steering >= 0 ? steering : list.findIndex((item) => item.id === op.id)
   if (op.op === 'remove') return { next: { ...state, [kind]: list.filter((item) => item.id !== op.id) } }
   if (op.op === 'edit') {
-    const text = op.text.trim()
+    const agent = parseAgentMessage(list[index].text)
+    const typed = op.text.trim()
+    // 外部 Agent 排的消息改了内容，来源仍然跟着
+    const text = agent && typed ? buildAgentMessage(agent.agent, typed, randomUUID()) : typed
     // 旧客户端只提交文字；显式传空数组才是移除所有图片。
     const images = op.images ?? list[index].images
     if (!text && !images?.length) return { error: pick('消息内容为空', 'Message is empty') }

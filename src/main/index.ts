@@ -168,7 +168,7 @@ import { activeAccountKey, switchToSpareAccount, type SpareAccountOptions } from
 import { botIconDirs, botIconFile, notificationBotMood, type NotificationBotKind } from './bot-icon'
 import type { ModelRef } from '../shared/model-brand'
 import { APPROVAL_DETAIL_MAX, DANGER_CONFIRM_TIMEOUT_MS, withDenyFeedback, type ApprovalDecision, type ApprovalRequest } from '../shared/approval'
-import { configureRemoteHost, remoteSnapshot, remoteHistory, remoteModels, remoteSubagents, remoteInsight, remoteSessionDiff, remoteUnreadSessions, remoteStopSubagent, remoteReviewSubagent, remoteSendSubagent, remoteQueueEdit, remoteSessionKeys, remoteSetSessionFlag, remoteDeleteSession, remoteCompact, remoteBranches, remoteSwitchBranch, remoteSearch, executeRemoteCommand, remoteQuestions, remoteAnswer, remoteHumanApproval, remoteProtectedAnswer, remoteArtifact, remoteMessageImage, remoteSessions, resolveChainSession, withRemoteSession, filterChainRepresentatives, projectDisplayName } from './remote-host'
+import { configureRemoteHost, remoteSnapshot, remoteHistory, remoteModels, remoteSubagents, remoteInsight, remoteSessionDiff, remoteUnreadSessions, remoteStopSubagent, remoteReviewSubagent, remoteSendSubagent, remoteQueueEdit, remoteSessionKeys, remoteSetSessionFlag, remoteDeleteSession, remoteCompact, remoteBranches, remoteSwitchBranch, remoteSearch, executeRemoteCommand, remoteQuestions, remoteAnswer, remoteHumanApproval, remoteProtectedAnswer, remoteArtifact, remoteMessageImage, remoteSessions, remoteSessionList, remoteApprovals, resolveChainSession, withRemoteSession, filterChainRepresentatives, projectDisplayName } from './remote-host'
 import { registerVoiceIpc, voiceTranscriber } from './ipc/voice-ipc'
 import { registerAndroidIpc } from './ipc/android-ipc'
 import { registerAppUpdate, registerReadonlyAppUpdate } from './app-update'
@@ -1460,6 +1460,8 @@ async function startRemoteServer(): Promise<void> {
         branches: remoteBranches,
         switchBranch: remoteSwitchBranch,
         search: remoteSearch,
+        sessions: remoteSessionList,
+        approvals: remoteApprovals,
         stopSubagent: async (sessionId, runId) => {
           const subagents = await subagentService.get()
           return remoteStopSubagent(sessionId, runId, subagents.list(), (id) => subagents.stop(id))

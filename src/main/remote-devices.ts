@@ -153,7 +153,7 @@ export class RemoteDeviceStore {
     return { code: this.pairing.code, expiresAt: this.pairing.expiresAt }
   }
 
-  async pair(code: unknown, deviceName: unknown, tunnelClientId?: string): Promise<PairResult> {
+  async pair(code: unknown, deviceName: unknown, tunnelClientId?: string, agent = false): Promise<PairResult> {
     return this.enqueue(async () => {
       const pairing = this.pairing
       if (!pairing) return { ok: false, error: 'no_pairing' }
@@ -186,7 +186,8 @@ export class RemoteDeviceStore {
         lastSeenAt: null,
         revokedAt: null,
         tokenHash: hashToken(token),
-        ...(tunnelClientId ? { tunnelClientId } : {})
+        ...(tunnelClientId ? { tunnelClientId } : {}),
+        ...(agent ? { agent: true as const } : {})
       }
       const next = [...devices, device]
       await this.save(next)
@@ -301,6 +302,18 @@ export class RemoteDeviceStore {
     })
   }
 
+  async markAgent(id: string): Promise<RemoteDeviceSummary | null> {
+    return this.enqueue(async () => {
+      const devices = await this.load()
+      const device = devices.find((item) => item.id === id && item.revokedAt === null)
+      if (!device) return null
+      const next = devices.map((item) => (item.id === id ? { ...item, agent: true as const } : item))
+      await this.save(next)
+      this.devices = next
+      return summaryOf({ ...device, agent: true })
+    })
+  }
+
   /** 控制端交来的公钥；换了钥匙就把 SSH 开关关掉，旧钥匙那行要用户自己删 */
   async setSshKey(id: string, publicKey: unknown): Promise<{ ok: true; changed: boolean } | { ok: false; error: 'invalid_key' | 'not_found' }> {
     const key = parseSshEd25519PublicKey(publicKey)
@@ -363,5 +376,5 @@ function normalizeSsh(device: StoredDevice): StoredDevice {
 
 function summaryOf(device: StoredDevice): RemoteDeviceSummary {
   if (device.kind === 'viewer') return { id: device.id, name: device.name, kind: 'viewer', createdAt: device.createdAt, lastSeenAt: device.lastSeenAt, ...(device.watchSessionId ? { watchSessionId: device.watchSessionId } : {}) }
-  return { id: device.id, name: device.name, kind: 'phone', createdAt: device.createdAt, lastSeenAt: device.lastSeenAt, ...(device.tunnelClientId ? { tunnelClientId: device.tunnelClientId } : {}), ...(device.ssh ? { ssh: true } : {}), ...(device.ssh && device.desktop ? { desktop: true } : {}) }
+  return { id: device.id, name: device.name, kind: 'phone', createdAt: device.createdAt, lastSeenAt: device.lastSeenAt, ...(device.tunnelClientId ? { tunnelClientId: device.tunnelClientId } : {}), ...(device.agent ? { agent: true as const } : {}), ...(device.ssh ? { ssh: true } : {}), ...(device.ssh && device.desktop ? { desktop: true } : {}) }
 }

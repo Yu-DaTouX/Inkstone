@@ -89,6 +89,8 @@ export interface UIMessage {
   id: string
   entryId?: string
   role: 'user' | 'assistant' | 'bash' | 'note'
+  /** 外部 Agent 经 MCP 替用户发来的：它自报的名字；text 已去掉外面的标记 */
+  agent?: string
   note?: { kind: 'custom' | 'branchSummary'; customType?: string }
   question?: boolean
   qa?: { question: string; answer?: string }[]

@@ -1,4 +1,4 @@
-import type { ProjectRecord, SessionSummary } from '../../../../shared/ipc'
+import type { ProjectRecord, RunnerStatus, SessionSummary } from '../../../../shared/ipc'
 import type { RunSnapshot } from '../../../../shared/runs'
 import { normalizeLayoutPath as normalizeCwd } from '../../../../shared/session-path'
 
@@ -25,6 +25,15 @@ export function unreadRunIdsForSession(
     .filter((run) => (!!session.id && run.sessionId === session.id) || (!!session.path && run.sessionPath === session.path))
     .filter(({ phase }) => (phase.kind === 'done' || phase.kind === 'failed') && !phase.seen && (outcome === undefined || phase.kind === outcome))
     .map((run) => run.runId)
+}
+
+/** 在后台跑、但列表里还没有的会话：手机、MCP 或别处新开的，当前视图不会替它们触发刷新 */
+export function hasUnlistedRun(runners: readonly RunnerStatus[], sessions: readonly SessionSummary[]): boolean {
+  return runners.some((runner) => runner.running && !!runner.sessionId && !sessions.some((session) => session.id === runner.sessionId))
+}
+
+export function runningKey(runners: readonly RunnerStatus[]): string {
+  return runners.filter((runner) => runner.running).map((runner) => runner.runId).sort().join()
 }
 
 export function projectMonogram(label: string): string {

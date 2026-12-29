@@ -1221,7 +1221,8 @@ export type MainPushBody =
   | { ch: 'title'; payload: string }
   | { ch: 'win-state'; payload: { maximized: boolean; alwaysOnTop: boolean } }
   | { ch: 'close-ask'; payload: null }
-  | { ch: 'session-title'; payload: { sessionId: string; title: string } }
+  | { ch: 'session-title'; payload: { sessionId: string; title: string; manual?: true } }
+  | { ch: 'sessions-changed'; payload: null }
   | { ch: 'remote-preferences'; payload: import('./remote-preferences').RemotePreferences }
   | { ch: 'session-share'; payload: { sessionId: string; share: import('./session-watch').SessionShareView | null } }
   | { ch: 'watch'; payload: import('./session-watch').WatchPush }
