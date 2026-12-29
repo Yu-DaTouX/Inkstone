@@ -63,7 +63,7 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir }) => {
 
   // 信箱
   const world = (over = {}) => {
-    let time = 1_000_000
+    let time = 1_000_000, elapsed = 0
     const sessions = new Map()
     const make = (id, init = {}) => {
       const target = { log: [], sent: [], busy: false, waiting: false, held: false, result: { ok: true }, ...init }
@@ -73,6 +73,7 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir }) => {
     const mailbox = createSessionMailbox({
       manual: true,
       now: () => time,
+      monotonic: () => elapsed,
       find: (id) => {
         const target = sessions.get(id)
         return target ? {
@@ -97,6 +98,7 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir }) => {
     const pass = async (ms = 3_000, times = 1) => {
       for (let i = 0; i < times; i += 1) {
         time += ms
+        elapsed += ms
         mailbox.tick()
         await mailbox.settled()
       }
@@ -107,7 +109,7 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir }) => {
       target.log.push(assistant(text))
       target.busy = false
     }
-    return { mailbox, make, pass, post, finish, sessions, time: () => time, advance: (ms) => { time += ms } }
+    return { mailbox, make, pass, post, finish, sessions, time: () => time, advance: (ms) => { time += ms; elapsed += Math.max(0, ms) } }
   }
   {
     const w = world()
@@ -127,6 +129,24 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir }) => {
     ok(a.sent.length === 1 && reply.kind === 'reply' && reply.body === '改完了' && reply.re === sent.id && reply.status === 'done', '结论自动送回来源', a.sent[0])
     await w.pass(3_000, 3)
     ok(a.sent.length === 1 && b.sent.length === 1 && !w.mailbox.protects('b'), '回执只送一次，送完不再占用会话')
+  }
+  {
+    const w = world()
+    const a = w.make('a')
+    const b = w.make('b')
+    await w.post('a', 'b')
+    b.waiting = true
+    await w.pass()
+    w.advance(-60_000)
+    await w.pass(3_000, 4)
+    ok(a.sent.length === 1 && parseSessionMessage(a.sent[0])?.status === 'waiting', '时钟回拨不阻塞等待用户回执')
+    b.waiting = false
+    a.busy = false
+    w.finish('b', '已完成')
+    await w.pass()
+    w.advance(-60_000)
+    await w.pass(3_000, 4)
+    ok(a.sent.length === 2 && parseSessionMessage(a.sent[1])?.status === 'done', '时钟回拨不阻塞最终回执和同一会话的发送间隔')
   }
   {
     // A1: 对方停下来等用户确认/提问时，来源会话收到一次 waiting 提醒，且最终答完仍送回 done 回执

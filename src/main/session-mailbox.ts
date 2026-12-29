@@ -42,6 +42,7 @@ export interface MailboxDeps {
   gone?(sessionIds: string[]): Promise<ReadonlySet<string>>
   store?: MailboxStore
   now?(): number
+  monotonic?(): number
   /** 测试用：不启动自己的定时器 */
   manual?: boolean
 }
@@ -137,6 +138,8 @@ export function letterOutcome(messages: readonly UIMessage[], letterId: string):
 
 export function createSessionMailbox(deps: MailboxDeps): SessionMailbox {
   const now = (): number => deps.now?.() ?? Date.now()
+  // 落盘时间用系统时钟，进程内的等待和去重不随校时跳变。
+  const monotonic = (): number => deps.monotonic?.() ?? performance.now()
   const loaded = deps.store?.load() ?? { letters: [], stopped: [], words: [] }
   let letters: Letter[] = []
   let words: SenderWords[] = loaded.words
@@ -146,7 +149,7 @@ export function createSessionMailbox(deps: MailboxDeps): SessionMailbox {
   const waitingSince = new Map<string, number>()
   const sentAt = new Map<string, number>()
   const reopenedAt = new Map<string, number>()
-  let goneCheckedAt = 0
+  let goneCheckedAt = -Infinity
   let running: Promise<void> | null = null
   let again = false
   let disposed = false
@@ -197,7 +200,7 @@ export function createSessionMailbox(deps: MailboxDeps): SessionMailbox {
   const ready = (letter: Letter): MailTarget | null => {
     const { sessionId } = letter.to
     if (letter.state !== 'queued' || stopped.has(sessionId) || occupied(sessionId, letter)) return null
-    if (now() - (sentAt.get(sessionId) ?? -Infinity) < SEND_GAP_MS) return null
+    if (monotonic() - (sentAt.get(sessionId) ?? -Infinity) < SEND_GAP_MS) return null
     // 同一会话按先来后到
     if (letters.find((item) => item.to.sessionId === sessionId && item.state === 'queued') !== letter) return null
     const target = deps.find(sessionId)
@@ -212,7 +215,7 @@ export function createSessionMailbox(deps: MailboxDeps): SessionMailbox {
   const deliver = async (letter: Letter, target: MailTarget): Promise<MailSendResult> => {
     // 先落盘「正在发」：发出后进程退出，下次启动不会再投一遍
     letter.state = 'sending'
-    sentAt.set(letter.to.sessionId, now())
+    sentAt.set(letter.to.sessionId, monotonic())
     persist()
     let result: MailSendResult
     try {
@@ -225,7 +228,7 @@ export function createSessionMailbox(deps: MailboxDeps): SessionMailbox {
     } catch (error) {
       result = { ok: false, uncertain: true, error: error instanceof Error ? error.message : String(error) }
     }
-    sentAt.set(letter.to.sessionId, now())
+    sentAt.set(letter.to.sessionId, monotonic())
     if (!result.ok && result.uncertain && await arrived(target, letter.id)) result = { ok: true }
     if (result.ok || result.uncertain) {
       if (letter.kind === 'reply') drop(letter)
@@ -241,9 +244,9 @@ export function createSessionMailbox(deps: MailboxDeps): SessionMailbox {
       idleSince.delete(letter.id)
       if (target.waiting?.()) {
         if (!letter.waitingNotified) {
-          const since = waitingSince.get(letter.id) ?? now()
+          const since = waitingSince.get(letter.id) ?? monotonic()
           waitingSince.set(letter.id, since)
-          if (now() - since >= SETTLE_IDLE_MS) {
+          if (monotonic() - since >= SETTLE_IDLE_MS) {
             letter.waitingNotified = true
             enqueueReply(
               letter,
@@ -259,9 +262,9 @@ export function createSessionMailbox(deps: MailboxDeps): SessionMailbox {
       return
     }
     waitingSince.delete(letter.id)
-    const since = idleSince.get(letter.id) ?? now()
+    const since = idleSince.get(letter.id) ?? monotonic()
     idleSince.set(letter.id, since)
-    const waited = now() - since
+    const waited = monotonic() - since
     if (waited < SETTLE_IDLE_MS) return
     if (!target) {
       if (waited >= MISSING_MS) reply(letter, 'interrupted', recheck(letter.to.sessionId))
@@ -283,10 +286,10 @@ export function createSessionMailbox(deps: MailboxDeps): SessionMailbox {
   }
 
   const dropGone = async (): Promise<void> => {
-    if (!deps.gone || now() - goneCheckedAt < REOPEN_MS) return
+    if (!deps.gone || monotonic() - goneCheckedAt < REOPEN_MS) return
     const waiting = [...new Set(letters.filter((letter) => letter.state === 'queued').map((letter) => letter.to.sessionId))]
     if (!waiting.length) return
-    goneCheckedAt = now()
+    goneCheckedAt = monotonic()
     const gone = await deps.gone(waiting).catch(() => new Set<string>())
     for (const letter of [...letters]) {
       if (letter.state !== 'queued' || !gone.has(letter.to.sessionId)) continue
@@ -299,8 +302,8 @@ export function createSessionMailbox(deps: MailboxDeps): SessionMailbox {
   const reopen = async (letter: Letter): Promise<void> => {
     const { sessionId } = letter.to
     if (!deps.open || letter.state !== 'queued' || stopped.has(sessionId) || deps.find(sessionId)) return
-    if (now() - (reopenedAt.get(sessionId) ?? -Infinity) < REOPEN_MS) return
-    reopenedAt.set(sessionId, now())
+    if (monotonic() - (reopenedAt.get(sessionId) ?? -Infinity) < REOPEN_MS) return
+    reopenedAt.set(sessionId, monotonic())
     const opened = await deps.open(sessionId).catch(() => null)
     // 会话链续到新文件后 id 会变，等待中的信跟着改收件人
     if (opened && opened !== sessionId && letter.state === 'queued') {
@@ -361,7 +364,7 @@ export function createSessionMailbox(deps: MailboxDeps): SessionMailbox {
   }
 
   const check: SessionMailbox['check'] = ({ from, to, text }) => {
-    recent = recent.filter((item) => now() - item.at < SESSION_MESSAGE_DEDUPE_MS)
+    recent = recent.filter((item) => monotonic() - item.at < SESSION_MESSAGE_DEDUPE_MS)
     const known = recent.find((item) => item.from === from.sessionId && item.to === to.sessionId && item.text === text)
     if (known) return { status: statusOf(known.id, known.status), id: known.id, duplicate: true }
     const waiting = letters.filter((letter) => letter.to.sessionId === to.sessionId && letter.kind === 'message' && letter.state === 'queued')
@@ -376,7 +379,7 @@ export function createSessionMailbox(deps: MailboxDeps): SessionMailbox {
       const at = now()
       const id = `msg-${randomUUID()}`
       const letter: Letter = { id, kind: 'message', from: input.from, to: input.to, text: input.text, hop: input.hop, createdAt: at, state: 'queued' }
-      const entry: Recent = { from: input.from.sessionId, to: input.to.sessionId, text: input.text, id, at, status: 'queued' }
+      const entry: Recent = { from: input.from.sessionId, to: input.to.sessionId, text: input.text, id, at: monotonic(), status: 'queued' }
       letters.push(letter)
       recent.push(entry)
       if (input.senderWords.length) words.push({ id, to: input.to.sessionId, title: input.from.title, words: input.senderWords, at })
@@ -413,7 +416,7 @@ export function createSessionMailbox(deps: MailboxDeps): SessionMailbox {
     userSpoke(sessionId) {
       if (!sessionId) return () => undefined
       // 让用户自己的消息先开始，排队的来信等它结束
-      sentAt.set(sessionId, now())
+      sentAt.set(sessionId, monotonic())
       if (!stopped.delete(sessionId)) return () => undefined
       persist()
       return () => {
