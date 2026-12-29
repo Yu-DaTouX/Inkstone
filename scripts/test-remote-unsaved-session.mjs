@@ -66,6 +66,7 @@ try {
     blocksConcurrentRun: () => false,
     statuses: () => [unsaved],
     select: async (target) => {
+      if (target.preview) return { ok: true, deferred: true, deferredReason: 'preview' }
       selections.push(target)
       return { ok: true, id: 'r1', runId: 'r1', sessionId: 'pending-2', generation: 1, via: 'hit' }
     },
