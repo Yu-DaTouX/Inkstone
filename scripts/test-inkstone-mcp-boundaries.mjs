@@ -9,7 +9,7 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
   `)
   const session = { session_id: 's' }
   const useClient = (handlers, timing) => {
-    const tools = S.createTools({ call: async (name, ...args) => handlers[name]?.(...args) ?? {} }, timing)
+    const tools = S.createTools({ call: async (name, ...args) => handlers[name]?.(...args) ?? (name === 'session.approvals' ? { receipts: [], reviewing: [] } : {}) }, timing)
     return async (name, args = {}) => {
       const result = await tools('inkstone_' + name, { ...session, ...args }, { agent: 'fixture' })
       return JSON.parse(result.content[0].text)
@@ -41,4 +41,57 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
   const expired = await retry('send', { text, request_id })
   assert.equal(sends, 1, '过期或丢失回执后不能把重试当作新消息')
   ok(expired.sent === 'unknown' && !expired.accepted, '超时重试复用原键、拒绝参数变化，回执失效时不猜测结果')
+
+  const running = { runId: 'r1', sessionId: 's', running: true }
+  const quiet = { ...running, running: false }
+  const old = { id: 'a', role: 'assistant', text: '上一轮', timestamp: 100 }
+  const snapshot = runner => ({ generatedAt: 200, agent: { runners: runner ? [runner] : [] } })
+  const handlers = {
+    status: () => snapshot(quiet),
+    'session.send': () => ({ delivered: 'started' }),
+    'session.history': () => ({ messages: [old] })
+  }
+  const use = useClient(handlers, { pollMs: 2500 })
+  const sent = await use('send', { text, wait_seconds: 1 })
+  assert.equal(sent.progress.state, 'running', '接收后尚无新活动，不能把上轮回复当成本轮完成')
+  assert.equal((await use('progress')).state, 'running')
+  handlers.status = () => snapshot(running)
+  assert.equal((await use('progress')).state, 'running')
+  handlers.status = () => snapshot(quiet)
+  handlers['session.history'] = () => ({ messages: [{ ...old, timestamp: 300, text: '本轮' }] })
+  assert.equal((await use('progress')).state, 'done')
+  ok(true, '短等待和后续查询跨过接收空窗，真正完成才报 done')
+
+  for (const [state, runner, messages] of [
+    ['idle', null, []], ['done', null, [old]], ['stopped', quiet, [{ ...old, turnTiming: { terminalReason: 'stopped' } }]],
+    ['failed', quiet, [{ ...old, error: 'fixture' }]], ['failed', { ...quiet, failed: true }, [old]],
+    ['compacting', { ...quiet, compacting: true }, [old]], ['retrying', { ...quiet, retry: { attempt: 1, maxAttempts: 3 } }, [old]]
+  ]) {
+    const read = useClient({ status: () => snapshot(runner), 'session.history': () => ({ messages }) })
+    assert.equal((await read('progress')).state, state)
+  }
+  ok(true, '空会话、停止、失败、压缩、重试与正常完成可区分')
+
+  for (const outcome of ['asking', 'needs_user', 'failed', 'done', 'offline', 'deleted', 'archived']) {
+    let polls = 0
+    const read = useClient({
+      status: () => {
+        polls++
+        if (polls === 1) return snapshot(running)
+        if (outcome === 'offline') throw new S.InkstoneError('offline', 'offline')
+        return snapshot(outcome === 'failed' ? { ...quiet, failed: true } : quiet)
+      },
+      questions: () => ({ questions: polls > 1 && ['asking', 'needs_user'].includes(outcome)
+        ? [{ id: 'q', sessionId: 's', message: '', sensitive: outcome === 'needs_user' }] : [] }),
+      'session.history': () => {
+        if (outcome === 'deleted') throw new S.InkstoneError('gone', 'not_found', 404)
+        return { session: { archivedAt: outcome === 'archived' ? 123 : undefined }, messages: [old] }
+      }
+    }, { pollMs: 1 })
+    const result = await read('progress', { wait_seconds: 1 })
+    assert.equal(polls, 2)
+    if (outcome === 'archived') assert.equal(result.archived, true)
+    else assert.equal(result.code ?? result.state, outcome === 'deleted' ? 'not_found' : outcome)
+  }
+  ok(true, '等待遇到问题、完成、失败、断线、删除或归档时返回对应结果')
 })
