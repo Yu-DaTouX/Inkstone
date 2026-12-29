@@ -49,7 +49,15 @@ await runSuite(import.meta.url, async (ok, compile) => {
       monitor.resume()
       await new Promise((r) => setTimeout(r, 60))
       ok(seen.length === counted, '定时器先于唤醒事件触发也不误报', JSON.stringify(seen.slice(counted)))
-      spin(160)
+      const wallNow = Date.now
+      try {
+        Date.now = () => wallNow() - 60_000
+        spin(160)
+        monitor.sampleNow()
+        ok(seen.at(-1).uptimeMs > rec.uptimeMs, '系统时间回拨不应使运行时长倒退')
+      } finally {
+        Date.now = wallNow
+      }
       await new Promise((r) => setTimeout(r, 60))
       ok(seen.length > counted, '唤醒之后的真实停顿照常记录')
 

@@ -49,7 +49,7 @@ export function createMainStallMonitor(opts: MainStallMonitorOptions = {}): Main
   const severeMs = opts.severeMs ?? DEFAULT_SEVERE_MS
   const checkIntervalMs = opts.checkIntervalMs ?? DEFAULT_CHECK_MS
   const logDir = opts.logDir ?? YAN_DIR
-  const startedAt = Date.now()
+  const startedAt = performance.now()
   const ring: MainStallRecord[] = []
   let phase = 'startup'
   let stopped = false
@@ -100,7 +100,7 @@ export function createMainStallMonitor(opts: MainStallMonitorOptions = {}): Main
       p99Ms,
       severe: lagMs >= severeMs,
       phase,
-      uptimeMs: Math.max(0, Date.now() - startedAt),
+      uptimeMs: Math.round(nowMono - startedAt),
       rssMb: Math.round(mem.rss / 1_048_576),
       heapUsedMb: Math.round(mem.heapUsed / 1_048_576)
     }
