@@ -27,6 +27,7 @@ export interface SessionCompactionInfo {
 }
 
 export interface ReadResult {
+  damaged?: true
   messages: UIMessage[]
   total: number
   truncated: number
@@ -265,16 +266,7 @@ function linkOfHead(head: string): LinkedEntry {
   }
 }
 
-function linkOfRecordLine(rawLine: string, head: string): LinkedEntry {
-  if (head.startsWith('{"type":"custom","customType":')) {
-    const tail = /,"id":"([^"\\]+)","parentId":(null|"([^"\\]*)"),"timestamp":"[^"\\]+"\}\r?$/.exec(rawLine.slice(-LINE_HEAD_CHARS))
-    if (tail) return { id: tail[1], parentId: tail[2] === 'null' ? null : tail[3] }
-    try { return linkOf(JSON.parse(rawLine)) } catch { }
-  }
-  return linkOfHead(head)
-}
-
-function leafPath(entries: readonly LinkedEntry[], linked = true, leafId?: string): LinkedEntry[] {
+function leafPath(entries: readonly LinkedEntry[], linked = true, leafId?: string, damaged = false): LinkedEntry[] {
   const leaf = leafId === undefined
     ? entries.findLast((entry) => !entry.meta) ?? entries.at(-1)
     : entries.findLast((entry) => entry.id === leafId)
@@ -282,7 +274,11 @@ function leafPath(entries: readonly LinkedEntry[], linked = true, leafId?: strin
   const parents = new Map<string, string | null | undefined>()
   for (const entry of entries) if (entry.id) parents.set(entry.id, entry.parentId)
   const onPath = new Set<string>()
-  for (let id: string | null | undefined = leaf.id; id && !onPath.has(id); id = parents.get(id)) onPath.add(id)
+  for (let id: string | null | undefined = leaf.id; id && !onPath.has(id); id = parents.get(id)) {
+    // 只有默认预览在坏行导致断链时按文件顺序抢救，显式选支不跨支。
+    if (damaged && leafId === undefined && !parents.has(id)) return [...entries]
+    onPath.add(id)
+  }
   return entries.filter((entry) => entry.id !== undefined && onPath.has(entry.id))
 }
 
@@ -301,7 +297,29 @@ const DEFAULT_SNAPSHOT_TTL_MS = 30_000
 const LARGE_READ_HANDOFF_MS = 5_000
 const LARGE_READ_HANDOFF_BYTES = 8 * 1024 * 1024
 
+// 只复用完整扫描的文件版本，预览后激活不再扫描一遍大文件。
+const checkedFiles = new Map<string, { version: BigIntStats; damaged: boolean }>()
+
+export async function sessionResumeError(path: string): Promise<string | undefined> {
+  const failed = pick('无法核对会话记录，请重新打开', 'Could not verify session history. Reopen the session.')
+  try {
+    const info = await stat(path, { bigint: true })
+    const known = checkedFiles.get(path)
+    let damaged: boolean
+    if (known && sameVersion(info, known.version)) damaged = known.damaged
+    else {
+      const read = await readStable(path, undefined, true)
+      if (!read || !sameVersion(info, read.version)) return failed
+      damaged = !!read.result.damaged
+    }
+    return damaged ? pick('会话记录已损坏，只能查看。请新建会话继续。', 'Session history is damaged and read-only. Start a new session to continue.') : undefined
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? undefined : failed
+  }
+}
+
 export function clearSessionReaderCaches(): void {
+  checkedFiles.clear()
   clearLiteHandoff()
   for (const key of [...snapshots.keys()]) dropSnapshot(key)
   clearLargeReadHandoff()
@@ -399,6 +417,7 @@ export async function sessionSnapshotReusable(path: string): Promise<boolean> {
 }
 
 export function clearSessionReadCache(): void {
+  checkedFiles.clear()
   clearLiteHandoff()
   branchIndexes.clear()
   for (const key of snapshots.keys()) dropSnapshot(key)
@@ -462,7 +481,7 @@ export async function readSessionMessages(path: string, opts?: ReadOptions): Pro
   } catch { return null }
 }
 
-async function readStable(path: string, opts?: ReadOptions): Promise<{ result: ReadResult; version: BigIntStats } | null> {
+async function readStable(path: string, opts?: ReadOptions, checkOnly = false): Promise<{ result: ReadResult; version: BigIntStats } | null> {
   for (let attempt = 0; attempt < 2; attempt++) {
     let fh
     try {
@@ -473,8 +492,8 @@ async function readStable(path: string, opts?: ReadOptions): Promise<{ result: R
       const projector = new SessionItemProjector(opts?.localizeImage)
       const fullText = opts?.fullText || opts?.leafId !== undefined
       const deferImages = attempt === 0 && !fullText && !!opts?.localizeImage && size > MAX_SNAPSHOT_BYTES
-      const ttl = snapshotTtlMs()
-      let index = branchIndexes.get(path)
+      const ttl = checkOnly ? 0 : snapshotTtlMs()
+      let index = checkOnly ? undefined : branchIndexes.get(path)
       if (index && (!sameVersion(before, index.version) || Date.now() - index.at >= ttl)) {
         branchIndexes.delete(path)
         index = undefined
@@ -487,7 +506,7 @@ async function readStable(path: string, opts?: ReadOptions): Promise<{ result: R
       let sessionId: string | undefined, sourceCwd: string | undefined
       let parts: string[] = [], chars = 0, discarded = false, hasMessage = false, scanTail = '', lineHead = ''
       const entries: LinkedEntry[] = []
-      let linked = true
+      let linked = true, damaged = false, sawRecord = false
       const piece = (text: string): void => {
         if (!text) return
         if (lineHead.length < LINE_HEAD_CHARS) lineHead += text.slice(0, LINE_HEAD_CHARS - lineHead.length)
@@ -518,51 +537,49 @@ async function readStable(path: string, opts?: ReadOptions): Promise<{ result: R
         }
         entries.push(entry)
       }
-      const flush = (rawLine: string, head = rawLine.slice(0, LINE_HEAD_CHARS), messageMarker = hasMessageMarker(rawLine), oversized = false): void => {
-        const isHeader = head.startsWith('{"type":"session"')
+      const flush = (rawLine: string, head = rawLine.slice(0, LINE_HEAD_CHARS), messageMarker = false, oversized = false): void => {
         if (oversized) {
           lines = undefined
           if (messageMarker) truncated++
-          if (!isHeader) link(linkOfHead(head))
-        } else if (rawLine) {
-          if ((!sessionId || !sourceCwd) && rawLine.includes('"type":"session"')) {
-            try {
-              const header = JSON.parse(rawLine) as { id?: unknown; cwd?: unknown }
-              if (!sessionId && typeof header.id === 'string' && header.id) sessionId = header.id
-              if (!sourceCwd && typeof header.cwd === 'string' && header.cwd.trim()) sourceCwd = header.cwd
-            } catch { }
-          }
-          let compactionLinked: LinkedEntry | undefined
-          if (rawLine.startsWith('{"type":"compaction"')) {
-            try {
-              const rawCompaction = JSON.parse(rawLine) as { id?: unknown; parentId?: unknown; type?: unknown; summary?: unknown; firstKeptEntryId?: unknown; timestamp?: unknown }
-              const from = contextFromEntry(rawCompaction)
-              const entryId = typeof rawCompaction.id === 'string' ? rawCompaction.id : ''
-              const summary = typeof rawCompaction.summary === 'string' ? rawCompaction.summary : ''
-              if (from || (entryId && summary)) {
-                compactionLinked = { ...linkOf(rawCompaction), contextFrom: from ?? {} }
-                if (entryId && summary) compactionLinked.compaction = { entryId, summary, ...from }
-              }
-            } catch { }
-          }
-          if (messageMarker) {
-            let linkedEntry: LinkedEntry | undefined
-            try {
-              const entry = JSON.parse(rawLine) as { message?: unknown; id?: unknown; parentId?: unknown }
-              linkedEntry = linkOf(entry)
-              const message = entryMessage(entry)
-              if (message) {
-                const result = fullText ? { value: message, cut: 0 } : truncateDeep(message)
-                const length = lineEnd - lineStart
-                if (deferImages && length >= DEFERRED_IMAGE_LINE_BYTES && length <= BYTE_LINE_BUFFER_LIMIT && rawLine.includes('"type":"image"')) {
-                  linkedEntry.range = { start: lineStart, length }
-                } else linkedEntry.value = result.value
-                truncated += result.cut; total++
-              }
-            } catch { }
-            if (!isHeader) link(linkedEntry ?? linkOfHead(head))
-          } else if (!isHeader) link(compactionLinked ?? linkOfRecordLine(rawLine, head))
+          if (!head.startsWith('{"type":"session"')) link(linkOfHead(head))
+          return
         }
+        if (!rawLine || !rawLine.trim()) return
+        try {
+          const bom = lineStart === 0 && rawLine.charCodeAt(0) === 0xfeff
+          const entry = JSON.parse(bom ? rawLine.slice(1) : rawLine) as Record<string, unknown>
+          if (!entry || typeof entry.type !== 'string') { damaged = true; return }
+          if (!sawRecord && !spans && entry.type !== 'session') damaged = true
+          sawRecord = true
+          if (entry.type === 'session') {
+            if (typeof entry.id !== 'string' || !entry.id) damaged = true
+            else if (!sessionId && !bom) sessionId = entry.id
+            if (!sourceCwd && !bom && typeof entry.cwd === 'string' && entry.cwd.trim()) sourceCwd = entry.cwd
+            return
+          }
+          const message = entryMessage(entry)
+          if (entry.type === 'message' && (!message || typeof (message as { role?: unknown }).role !== 'string')) {
+            damaged = true
+            return
+          }
+          if (checkOnly) return
+          const linkedEntry = linkOf(entry)
+          if (entry.type === 'compaction') {
+            const from = contextFromEntry(entry)
+            const summary = typeof entry.summary === 'string' ? entry.summary : ''
+            if (from || (linkedEntry.id && summary)) linkedEntry.contextFrom = from ?? {}
+            if (linkedEntry.id && summary) linkedEntry.compaction = { entryId: linkedEntry.id, summary, ...from }
+          } else if (message && (entry.type === 'message' || entry.type === 'custom_message' || entry.type === 'branch_summary')) {
+            const result = fullText ? { value: message, cut: 0 } : truncateDeep(message)
+            const length = lineEnd - lineStart
+            if (deferImages && length >= DEFERRED_IMAGE_LINE_BYTES && length <= BYTE_LINE_BUFFER_LIMIT && rawLine.includes('"type":"image"')) {
+              linkedEntry.range = { start: lineStart, length }
+            } else linkedEntry.value = result.value
+            truncated += result.cut
+            total++
+          }
+          link(linkedEntry)
+        } catch { damaged = true }
       }
       const buffer = Buffer.allocUnsafe(size >= 1024 * 1024 ? 256 * 1024 : 64 * 1024)
       let lineBuffer = Buffer.alloc(0)
@@ -610,9 +627,14 @@ async function readStable(path: string, opts?: ReadOptions): Promise<{ result: R
           if (!bytesRead) throw new Error('Session changed')
           offset += bytesRead
           const bytes = buffer.subarray(0, bytesRead)
-          lite?.append(bytes)
+          // 原始 NUL 不是合法 JSON。按损坏区间断开，不拼接两侧残片；保留原始字节偏移。
+          let zero = bytes.indexOf(0)
+          if (zero >= 0) damaged = true
+          if (!damaged) lite?.append(bytes)
           let start = 0
-          for (let end = bytes.indexOf(10); end >= 0; end = bytes.indexOf(10, start)) {
+          let newline = bytes.indexOf(10)
+          while (newline >= 0 || zero >= 0) {
+            const end = zero >= 0 && (newline < 0 || zero < newline) ? zero : newline
             lineEnd = offset - bytesRead + end
             if (lineBytes || slowDecoder) {
               append(bytes.subarray(start, end))
@@ -621,7 +643,11 @@ async function readStable(path: string, opts?: ReadOptions): Promise<{ result: R
               flush(bytes.toString('utf8', start, end))
             }
             start = end + 1
-            lineStart = lineEnd + 1
+            if (end === zero) {
+              while (bytes[start] === 0) start++
+              zero = bytes.indexOf(0, start)
+            } else newline = bytes.indexOf(10, start)
+            lineStart = offset - bytesRead + start
           }
           append(bytes.subarray(start))
         }
@@ -634,6 +660,10 @@ async function readStable(path: string, opts?: ReadOptions): Promise<{ result: R
           (current.size === before.size && !sameVersion(before, current))) continue
       lineEnd = size
       if (after.size === before.size && current.size === before.size) finish()
+      if (!spans && !sawRecord) damaged = true
+      const stable = sameVersion(before, after) && sameVersion(before, current)
+      if (checkOnly && !stable) continue
+      if (damaged) lines = undefined
       const leafId = opts?.leafId
       if (spans && index) {
         if (!sameVersion(before, after) || !sameVersion(before, current)) continue
@@ -646,7 +676,7 @@ async function readStable(path: string, opts?: ReadOptions): Promise<{ result: R
         branchIndexes.set(path, { version: before, at: Date.now(), lines, total, sessionId, sourceCwd })
       }
       if (!spans && typeof leafId === 'string' && (!linked || !entries.some((entry) => entry.id === leafId))) return null
-      const activePath = spans ? entries.slice() : leafId === null ? [] : leafPath(entries, linked, leafId)
+      const activePath = spans ? entries.slice() : leafId === null ? [] : leafPath(entries, linked, leafId, damaged)
       entries.length = 0
       // A sibling branch can have the last compaction in file order.
       const compactionIdx = activePath.findLastIndex((entry) => !!entry.contextFrom)
@@ -675,7 +705,7 @@ async function readStable(path: string, opts?: ReadOptions): Promise<{ result: R
           reread = true
         }
         if (value === undefined) continue
-        projector.appendPersisted(value, entry.id)
+        try { projector.appendPersisted(value, entry.id) } catch { damaged = true }
         entry.value = undefined
         if (performance.now() - sliceStart > PROJECTION_SLICE_MS) {
           await new Promise<void>(resolve => setImmediate(resolve))
@@ -683,8 +713,14 @@ async function readStable(path: string, opts?: ReadOptions): Promise<{ result: R
         }
       }
       if (reread && (!sameVersion(after, await fh.stat({ bigint: true })) || !sameVersion(current, await stat(path, { bigint: true })))) continue
-      if (lite && sameVersion(before, after) && sameVersion(before, current)) lite.publish()
+      if (!spans && stable) {
+        if (!damaged) lite?.publish()
+        checkedFiles.delete(path)
+        if (checkedFiles.size >= 32) checkedFiles.delete(checkedFiles.keys().next().value!)
+        checkedFiles.set(path, { version: before, damaged })
+      }
       return { version: before, result: { messages: projector.uiMessages(), total, truncated, bytes: size,
+        ...(damaged ? { damaged: true } : {}),
         ...(sessionId ? { sessionId } : {}), ...(sourceCwd ? { sourceCwd } : {}), ...(contextFrom ? { contextFrom } : {}), ...(compaction ? { compaction } : {}) } }
     } catch { if (attempt === 0) continue; return null }
     finally { await fh?.close().catch(() => undefined) }

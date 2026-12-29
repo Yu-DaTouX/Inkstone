@@ -76,6 +76,7 @@ export async function readChainMessages(
   let compaction: SessionCompactionInfo | undefined
   let read = 0
   let missing = 0
+  let damaged = false
 
   for (const file of files) {
     const result = await readOne(file, file === activeFile ? leafId : undefined)
@@ -88,6 +89,7 @@ export async function readChainMessages(
       ...message,
       id: `history:${result.sessionId ?? file}:${message.id}`
     }))
+    if (result.damaged) damaged = true
     total += result.total
     truncated += result.truncated
     bytes += result.bytes
@@ -111,6 +113,7 @@ export async function readChainMessages(
     ...(sourceCwd ? { sourceCwd } : {}),
     ...(contextFrom ? { contextFrom } : {}),
     ...(compaction ? { compaction } : {}),
+    ...(damaged ? { damaged: true } : {}),
     segments: read,
     missing
   }
