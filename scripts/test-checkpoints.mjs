@@ -1,5 +1,6 @@
 import './lib/test-isolate.mjs'
 import { mkdtemp, mkdir, readFile, readdir, rm, stat, utimes, writeFile, access } from 'node:fs/promises'
+import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -16,6 +17,18 @@ const ok = (cond, name, extra = '') => {
 }
 const exists = (p) => access(p).then(() => true, () => false)
 const read = (p) => readFile(p, 'utf8')
+const indexDirOf = async (project) => {
+  const root = join(data, 'checkpoints')
+  for (const name of await readdir(root).catch(() => [])) {
+    const dir = join(root, name)
+    try {
+      const parsed = JSON.parse(await read(join(dir, 'index.json')))
+      if (parsed?.cwd && resolve(parsed.cwd).toLowerCase() === resolve(project).toLowerCase()) return { dir, index: parsed }
+    } catch {
+    }
+  }
+  return null
+}
 
 await build({ entryPoints: ['src/main/checkpoints.ts'], outfile: 'out/test/checkpoints.mjs', bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' })
 const cp = await import(pathToFileURL(resolve('out/test/checkpoints.mjs')).href)
@@ -172,18 +185,6 @@ try {
         await writeFile(join(gcProj, 'a.txt'), `${text}\n`)
         await cp.captureCheckpoint(gcProj, 'gc', text)
       }
-      const indexDirOf = async (project) => {
-        const root = join(data, 'checkpoints')
-        for (const name of await readdir(root).catch(() => [])) {
-          const dir = join(root, name)
-          try {
-            const parsed = JSON.parse(await read(join(dir, 'index.json')))
-            if (parsed?.cwd && resolve(parsed.cwd).toLowerCase() === resolve(project).toLowerCase()) return { dir, index: parsed }
-          } catch {
-          }
-        }
-        return null
-      }
       const writeIndex = async (dir, index) => writeFile(join(dir, 'index.json'), JSON.stringify(index))
       const day = 24 * 3600 * 1000
       const found = await indexDirOf(gcProj)
@@ -207,6 +208,29 @@ try {
       }
     } finally {
       await rm(gcProj, { recursive: true, force: true }).catch(() => undefined)
+    }
+  }
+
+  {
+    const refProj = await mkdtemp(join(tmpdir(), 'yan-cp-reftable-'))
+    const config = join(data, 'reftable.gitconfig')
+    const before = process.env.GIT_CONFIG_GLOBAL
+    try {
+      await writeFile(config, '[init]\n\tdefaultRefFormat = reftable\n')
+      process.env.GIT_CONFIG_GLOBAL = config
+      await writeFile(join(refProj, 'a.txt'), 'A1\n')
+      const saved = await cp.captureCheckpoint(refProj, 'ref-sess', '第一轮')
+      const found = await indexDirOf(refProj)
+      const repo = found && join(found.dir, 'repo.git')
+      if (!repo || !(await exists(join(repo, 'reftable')))) console.log('- 本机 Git 不支持 reftable，跳过')
+      else {
+        const refs = spawnSync('git', ['--git-dir', repo, 'for-each-ref', '--format=%(refname)', 'refs/cp/'], { encoding: 'utf8', windowsHide: true })
+        ok(!!saved && refs.stdout.trim().split('\n').filter(Boolean).length === 1, 'reftable 仓：Git 自己认得检查点引用，清理时不会丢', refs.stdout.trim() || refs.stderr.trim())
+      }
+    } finally {
+      if (before === undefined) delete process.env.GIT_CONFIG_GLOBAL
+      else process.env.GIT_CONFIG_GLOBAL = before
+      await rm(refProj, { recursive: true, force: true }).catch(() => undefined)
     }
   }
 } finally {

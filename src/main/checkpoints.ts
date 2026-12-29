@@ -357,15 +357,19 @@ async function commitTree(cwd: string, dir: string, tree: string, message: strin
   const res = await shadowGit(cwd, dir, ['commit-tree', tree, '-m', message.slice(0, 200)], { allowFailure: true, deadline })
   const sha = res.stdout.trim()
   if (!res.ok || !/^[0-9a-f]{40}$/.test(sha)) return null
-  try {
-    const refDir = join(dir, 'repo.git', 'refs', 'cp')
-    await mkdir(refDir, { recursive: true })
-    await atomicWriteFile(join(refDir, sha), `${sha}\n`)
-    return sha
-  } catch {
-    const ref = await shadowGit(cwd, dir, ['update-ref', `refs/cp/${sha}`, sha], { allowFailure: true, deadline })
-    return ref.ok ? sha : null
+  const repo = join(dir, 'repo.git')
+  // A reftable repo ignores loose ref files, so gc would drop the commit.
+  if (!existsSync(join(repo, 'reftable'))) {
+    try {
+      const refDir = join(repo, 'refs', 'cp')
+      await mkdir(refDir, { recursive: true })
+      await atomicWriteFile(join(refDir, sha), `${sha}\n`)
+      return sha
+    } catch {
+    }
   }
+  const ref = await shadowGit(cwd, dir, ['update-ref', `refs/cp/${sha}`, sha], { allowFailure: true, deadline })
+  return ref.ok ? sha : null
 }
 
 export async function captureCheckpoint(cwd: string, sessionKey: string, text: string, budgetMs = 10_000): Promise<CheckpointRecord | null> {
