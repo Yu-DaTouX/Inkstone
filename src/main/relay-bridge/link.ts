@@ -123,7 +123,6 @@ export class RelayLink {
       if (this.ws !== ws) return
       this.clearConnectTimer()
       this.connected = true
-      this.delayMs = 2_000
       this.lastPong = Date.now()
       this.opts.onState?.(true)
       this.pinger = setInterval(() => {
@@ -187,6 +186,7 @@ export class RelayLink {
 
   private onRelayMessage(text: string): void {
     if (text === 'pong') {
+      this.delayMs = 2_000
       this.lastPong = Date.now()
       return
     }
