@@ -88,6 +88,32 @@ await runSuite(import.meta.url, async (ok, compile) => {
     await mem.manage({ action: 'restore', archivedId: replaced.replacedArchivedId })
     ok((await mem.manage()).items.find(i => i.id === p.id)?.text.includes('一律使用中文'), '被替换的旧说法可一键恢复')
 
+    // 更新与编辑不改归属
+    const rule = (await mem.manage()).items.find(i => i.id === f.id)
+    const plain = await use(second, { action: 'write', id: f.id, version: rule.version, text: '提交时逐个文件暂存，并写中文说明', quote: '以后先给结论，再展开细节' })
+    ok(plain.scope === 'project' && plain.category === 'project', '只给 id、版本和新内容时，项目约定仍是项目约定', JSON.stringify(plain))
+    const mislabeled = await use(second, { action: 'write', id: f.id, version: plain.version, category: 'workflow', text: '提交时逐个文件暂存，并写清原因', quote: '以后先给结论，再展开细节' })
+    await seed('far2', 'other')
+    ok(mislabeled.scope === 'project' && !(await begin('far2', null, 'other')).profile.includes('写清原因'), '没有明确写 scope: global 就不会扩大到所有项目')
+    const bg = await use(second, { ...prof, text: '显示器是两块 4K 屏', quote: '以后先给结论，再展开细节' })
+    ok((await use(second, { action: 'write', id: bg.id, version: bg.version, text: '显示器换成一块超宽屏', quote: '以后先给结论，再展开细节' })).category === 'profile', '更新背景条目时仍归在背景与爱好')
+    const moved = await use(second, { action: 'write', id: f.id, version: mislabeled.version, scope: 'global', text: '提交时逐个文件暂存', quote: '以后先给结论，再展开细节' })
+    ok(moved.scope === 'global' && moved.category === 'workflow', '明确写 scope: global 时才改成全局')
+    const farItem = await begin('far', null, 'other')
+    const farEdit = await use(farItem, { action: 'write', id: f.id, version: moved.version, text: '提交时逐个文件暂存，不用通配', quote: '提交逐个文件暂存' })
+    await mem.manage({ action: 'restore', archivedId: moved.replacedArchivedId })
+    const back = (await mem.manage()).items.find(i => i.id === f.id)
+    ok(farEdit.scope === 'global' && back.scope === 'project' && back.sourceProjectId === 'A', '恢复旧版时回到原来的项目，不会落到最后改它的项目', JSON.stringify(back))
+    const edited = await mem.manage({ action: 'edit', id: f.id, version: back.version, text: '提交时逐个文件暂存，不要用 git add .', pinned: false, category: 'project', scope: 'project' })
+    ok(edited.items.find(i => i.id === f.id).sourceProjectId === 'A', '设置页编辑不带项目时保持原项目')
+
+    const { KEEP_PROJECT, projectChoices } = await compile('src/renderer/src/features/settings/projects/memory-project.ts')
+    const active = [{ id: 'X', cwd: 'x' }, { id: 'A', cwd: 'project' }]
+    const inA = projectChoices({ category: 'project', sourceProjectId: 'A', sourceCwd: 'project' }, active)
+    const archivedProject = projectChoices({ category: 'project', sourceProjectId: 'gone', sourceCwd: 'gone' }, active)
+    ok(inA.initial === KEEP_PROJECT && inA.others.map(p => p.id).join() === 'X' && archivedProject.initial === KEEP_PROJECT && archivedProject.others.length === 2, '编辑框默认留在原项目，原项目已归档时也不挪走')
+    ok(projectChoices({ category: 'workflow', sourceProjectId: 'A', sourceCwd: 'project' }, active).initial === 'A', '全局条目改成项目约定时，默认选它的来源项目')
+
     // 一键撤销
     const freshItem = await use(second, { action: 'write', category: 'workflow', scope: 'global', text: '回答尽量精简不要铺垫', quote: '以后先给结论，再展开细节' })
     await mem.manage({ action: 'undo', id: freshItem.id })

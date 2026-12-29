@@ -9,6 +9,7 @@ import { ArrowUpRight, BookOpen, ChevronRight, Lock, Plus, RefreshCw, RotateCcw,
 import { Checkbox } from '../../../ui/Checkbox'
 import { Textarea } from '../../../ui-coss/textarea'
 import { Badge, Button, Input, SettingsCard, SettingsLine, SettingsSelect, SettingsSwitch } from '../coss/kit'
+import { projectOf } from './memory-project'
 import { memoryText, type MemoryText } from './memory-text'
 import { MemoryDetails, MemoryEditor } from './MemoryDetails'
 
@@ -574,7 +575,7 @@ function HabitLibrary({ view, text, disabled, change }: {
   const projects = useStore((s) => s.settings?.projects)
   const aliases = useStore((s) => s.settings?.projectNames)
   const sourceName = (item: ProjectMemoryView['items'][number]): string => {
-    const project = projects?.find((p) => (item.sourceProjectId ? p.id === item.sourceProjectId : p.cwd === item.sourceCwd))
+    const project = projectOf(item, projects)
     const cwd = project?.cwd ?? item.sourceCwd
     return project?.name || aliases?.[cwd] || shortProject(cwd) || text.independent
   }
@@ -721,6 +722,7 @@ function HabitLibrary({ view, text, disabled, change }: {
                           {isEditing && (
                             <MemoryEditor
                               item={item}
+                              projectLabel={sourceName(item)}
                               text={text}
                               disabled={disabled}
                               onCancel={() => setEditId(undefined)}

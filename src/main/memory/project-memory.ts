@@ -131,6 +131,25 @@ function checkVersion(item: StoredItem | undefined, version: unknown): asserts i
   if (!item || item.version !== version) throw new Error('Memory missing or changed; read again.')
 }
 
+/** The entry an agent turn in `key` asked to change, or a refusal: locked and other projects' entries are the user's alone. */
+function changeable(book: Book, id: unknown, version: unknown, key: string): StoredItem {
+  const item = book.items.find((i) => i.id === id)
+  checkVersion(item, version)
+  if (item.pinned || derived(item)) throw new Error('Protected memory')
+  if (!reachable(item, key)) throw new Error('This entry belongs to another project; only the user can change it there')
+  return item
+}
+
+/** An update keeps what it does not mention, and only an explicit `scope: 'global'` widens a project rule to every project. */
+function placement(target: StoredItem | undefined, scopeInput?: MemoryScope, categoryInput?: MemoryCategory, kindInput?: MemoryKind): { scope: MemoryScope; category: MemoryCategory; kind: MemoryKind } {
+  const targetScope = target ? target.scope ?? 'project' : undefined
+  const scope = categoryInput === 'project' ? 'project' : scopeInput ?? targetScope ?? 'global'
+  const kept = target?.category === 'project' ? undefined : target?.category
+  const kindHint = kindInput ?? target?.kind ?? 'preference'
+  const category = memoryCategoryOf({ kind: kindHint, scope, category: categoryInput ?? kept })
+  return { scope, category, kind: legacyKindForCategory(category, kindHint) }
+}
+
 function checkTitle(book: Book, title: string, id: string | undefined, key?: string): void {
   const twin = book.items.find(i => (key ? reachable(i, key) : !derived(i)) && i.id !== id && i.title.toLowerCase() === title.toLowerCase())
   if (twin) throw new Error(`Topic exists as ${JSON.stringify({ id: twin.id, version: twin.version })}; update it by id and version instead.`)
@@ -261,8 +280,8 @@ export class ProjectMemory {
       const taken = await this.candidates.take(action.id)
       if (!taken) throw new Error('Candidate missing or expired')
       const finalText = (action.text ?? taken.text).trim()
-      const finalCategory: MemoryCategory = action.category ?? taken.category
-      const finalScope: MemoryScope = action.scope ?? (finalCategory === 'project' ? 'project' : 'global')
+      const finalScope: MemoryScope = action.scope ?? (action.category ? (action.category === 'project' ? 'project' : 'global') : taken.scope)
+      const finalCategory = memoryCategoryOf({ kind: 'preference', scope: finalScope, category: action.category ?? taken.category })
       const kind = legacyKindForCategory(finalCategory)
       const fields = noteFields({ title: deriveMemoryTitle(finalText), text: finalText, anchors: [] }, HABIT_MAX_CHARS)
       await this.transaction(async (book) => {
@@ -276,7 +295,7 @@ export class ProjectMemory {
           cwd,
           projectId
         }
-        const twin = book.items.find((i) => !derived(i) && (finalScope === 'global' ? (i.scope ?? 'project') === 'global' : homeKey(i) === key) && similarText(i.text, fields.text))
+        const twin = book.items.find((i) => !derived(i) && (i.scope ?? 'project') === finalScope && (finalScope === 'global' || homeKey(i) === key) && similarText(i.text, fields.text))
         if (twin) {
           pushArchived(book, twin, 'replaced', this.now(), twin.id)
           Object.assign(twin, fields, {
@@ -381,6 +400,8 @@ export class ProjectMemory {
               kind: archived.item.kind,
               category: archived.category,
               scope: archived.scope,
+              home: archived.scope === 'project' ? homeKey(archived.item) : undefined,
+              source: archived.item.source,
               version: existing.version + 1,
               updatedAt: now,
               lastMentionedAt: now
@@ -568,10 +589,7 @@ export class ProjectMemory {
     if (action === 'forget') {
       return this.transaction((book) => {
         this.check(ctx, book)
-        const item = id ? book.items.find((i) => i.id === id) : undefined
-        checkVersion(item, version)
-        if (item.pinned || derived(item)) throw new Error('Protected memory')
-        if (!reachable(item, key)) throw new Error('This entry belongs to another project; only the user can change it there')
+        const item = changeable(book, id, version, key)
         pushArchived(book, item, 'forgotten', now)
         book.items = book.items.filter((i) => i !== item)
         return { forgotten: id }
@@ -602,11 +620,13 @@ export class ProjectMemory {
     if (input.scope !== undefined && input.scope !== 'global' && input.scope !== 'project') {
       throw new Error('Invalid memory scope')
     }
-    const scope: MemoryScope = (input.scope as MemoryScope | undefined) ?? (rawCategory === 'project' ? 'project' : rawCategory ? 'global' : 'global')
     const kindInput = input.kind as MemoryKind | undefined
     if (kindInput !== undefined && !WRITABLE.includes(kindInput)) throw new Error('Invalid memory kind')
-    const category: MemoryCategory = rawCategory ?? memoryCategoryOf({ kind: kindInput ?? 'preference', scope })
-    const kind = legacyKindForCategory(category, kindInput ?? 'preference')
+    await this.chain
+    const saved = await this.load()
+    this.check(ctx, saved)
+    const target = id ? changeable(saved, id, version, key) : undefined
+    const { scope, category, kind } = placement(target, input.scope as MemoryScope | undefined, rawCategory, kindInput)
     const fields = noteFields({ title: rawTitle, text: rawText, anchors: input.anchors ?? [] }, HABIT_MAX_CHARS)
 
     const evidenceRef: MemoryEvidenceRef = {
@@ -644,12 +664,7 @@ export class ProjectMemory {
     return this.transaction(async (book) => {
       this.check(ctx, book)
       if (!ctx.current()) throw new Error('Session unavailable')
-      const item = id ? book.items.find((i) => i.id === id) : undefined
-      if (id) {
-        checkVersion(item, version)
-        if (item.pinned || derived(item)) throw new Error('Protected memory')
-        if (!reachable(item, key)) throw new Error('This entry belongs to another project; only the user can change it there')
-      }
+      const item = id ? changeable(book, id, version, key) : undefined
       if (!item) {
         const twin = book.items.find((i) => reachable(i, key) && similarText(i.text, fields.text))
         if (twin?.pinned) throw new Error(`Already remembered and locked by the user: ${JSON.stringify(twin.text)}. Nothing to save.`)
@@ -660,7 +675,7 @@ export class ProjectMemory {
           throw new Error(`Already remembered as ${JSON.stringify({ id: twin.id, version: twin.version, text: twin.text })}. Update it by id and version only if it changed.`)
         }
       }
-      const home = scope === 'project' ? item?.home ?? key : undefined
+      const home = scope === 'project' ? key : undefined
       if (item) {
         // 改主意替换：保留旧版 30 天可恢复
         const archived = pushArchived(book, item, 'replaced', now, item.id)

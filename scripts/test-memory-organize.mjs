@@ -175,6 +175,13 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const coreManifest = JSON.parse(await (await import('node:fs/promises')).readFile(join(coreBackup.path, 'manifest.json'), 'utf8'))
     ok(coreManifest.files.some((f) => f.path === 'yan/memory/candidates.json'), 'candidates.json 已纳入备份名单并进入核心备份')
 
+    // 只在某个项目里反复出现的做法，直接采纳后仍只属于那个项目
+    const { projectKey } = await compile('src/main/memory/memory-profile.ts')
+    const ref = { sessionId: 's1', file: 's1.jsonl', entryId: 'm1', at: now, digest: 'x' }
+    const { added: [scoped] } = await memory.candidates.propose([{ text: '接口字段命名沿用后端下划线写法', category: 'workflow', scope: 'project', home: projectKey({ projectId: 'P1', cwd: 'C:/repo' }), sourceCwd: 'C:/repo', sourceProjectId: 'P1', reason: 'tainted_explicit', evidence: [ref] }], [])
+    const scopedView = await memory.manage({ action: 'candidate.accept', id: scoped.id })
+    ok(scopedView.items.find((i) => i.text.startsWith('接口字段'))?.scope === 'project', '采纳项目范围的候选不会变成全局')
+
     // 9. 30 天过期自动消失
     now += 31 * 24 * 3600 * 1000
     const expired = await memory.manage()

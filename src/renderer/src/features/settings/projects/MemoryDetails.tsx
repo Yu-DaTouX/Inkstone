@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react'
-import type { MemoryCategory, MemoryEvidenceQuote, MemoryItem, MemoryOrigin, ProjectMemoryAction } from '../../../../../shared/project-memory'
+import type { MemoryCategory, MemoryEvidenceQuote, MemoryItem, MemoryOrigin, ProjectMemoryAction, ProjectMemoryView } from '../../../../../shared/project-memory'
 import { openSessionCitation } from '../../session/open-session'
 import { useStore } from '../../../state/store'
 import { ArrowUpRight } from '../../../ui/icons'
 import { Checkbox } from '../../../ui/Checkbox'
 import { Textarea } from '../../../ui-coss/textarea'
 import { Button, SettingsSelect } from '../coss/kit'
+import { KEEP_PROJECT, projectChoices } from './memory-project'
 import type { MemoryText } from './memory-text'
 
 interface ItemProps {
@@ -89,7 +90,9 @@ export function MemoryDetails({ item, text, sourceCwd, sessionTitle }: ItemProps
   )
 }
 
-export function MemoryEditor({ item, text, disabled, onCancel, onSave }: ItemProps & {
+export function MemoryEditor({ item, projectLabel, text, disabled, onCancel, onSave }: Omit<ItemProps, 'item'> & {
+  item: ProjectMemoryView['items'][number]
+  projectLabel: string
   onCancel: () => void
   onSave: (
     fields: Pick<Extract<ProjectMemoryAction, { action: 'edit' }>, 'text' | 'pinned' | 'category' | 'scope' | 'projectId' | 'projectCwd'>,
@@ -103,7 +106,8 @@ export function MemoryEditor({ item, text, disabled, onCancel, onSave }: ItemPro
 
   const [body, setBody] = useState(item.text)
   const [category, setCategory] = useState<MemoryCategory>(item.category)
-  const [projectId, setProjectId] = useState<string>(projects[0]?.id ?? '')
+  const { initial, others } = projectChoices(item, projects)
+  const [projectId, setProjectId] = useState(initial)
   const [locked, setLocked] = useState(item.pinned)
 
   const max = item.text.length > 200 ? Math.min(2000, item.text.length + 200) : 200
@@ -139,7 +143,10 @@ export function MemoryEditor({ item, text, disabled, onCancel, onSave }: ItemPro
               value={projectId}
               disabled={disabled}
               onChange={setProjectId}
-              options={projects.map((p) => ({ value: p.id, label: p.name || p.cwd }))}
+              options={[
+                ...(item.category === 'project' ? [{ value: KEEP_PROJECT, label: projectLabel }] : []),
+                ...others.map((p) => ({ value: p.id, label: p.name || p.cwd }))
+              ]}
             />
           </div>
         )}
