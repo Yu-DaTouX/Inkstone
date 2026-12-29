@@ -1,4 +1,4 @@
-import { readdir, readFile, stat, open, mkdir, rename, rm } from 'node:fs/promises'
+import { readdir, readFile, stat, open, mkdir, rename, rm, type FileHandle } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { setImmediate as nextTurn } from 'node:timers/promises'
@@ -221,19 +221,18 @@ export async function readTitleSamples(path: string): Promise<string[]> {
   }
 }
 
-async function readHead(path: string): Promise<{
-  cwd?: string
-  title?: string
-  id?: string
-  name?: string
-  parentSession?: string
-  createdAt: number
-}> {
+async function readSummaryParts({ path, size }: SessionFile, onlyAt = false) {
   const fh = await open(path, 'r')
   try {
-    const buf = Buffer.alloc(HEAD_BYTES)
-    const { bytesRead } = await fh.read(buf, 0, HEAD_BYTES, 0)
-    const head = buf.subarray(0, bytesRead).toString('utf8')
+    // 多读一个字节识别目录扫描后发生的追加，避免把旧长度当成完整文件。
+    let buf = Buffer.allocUnsafe(Math.min(HEAD_BYTES, size + 1))
+    let { bytesRead } = await fh.read(buf, 0, buf.length, 0)
+    if (bytesRead > size && buf.length < HEAD_BYTES) {
+      buf = Buffer.allocUnsafe(HEAD_BYTES)
+      bytesRead = (await fh.read(buf, 0, buf.length, 0)).bytesRead
+    }
+    const lines = buf.toString('utf8', 0, bytesRead).split('\n')
+    const complete = bytesRead === size && size < HEAD_BYTES
 
     let cwd: string | undefined
     let title: string | undefined
@@ -242,7 +241,7 @@ async function readHead(path: string): Promise<{
     let parentSession: string | undefined
     let createdAt = 0
 
-    for (const line of head.split('\n')) {
+    for (const line of lines) {
       if (!line.trim()) continue
       const obj = parseSessionLine(line)
       if (!obj) continue
@@ -260,7 +259,8 @@ async function readHead(path: string): Promise<{
       }
     }
 
-    return { cwd, title, id, name, parentSession, createdAt }
+    const activity = await readLastActivity(fh, size, onlyAt, complete ? buf.subarray(0, bytesRead) : undefined)
+    return { head: { cwd, title, id, name, parentSession, createdAt }, activity, completeLines: complete && !onlyAt ? lines : undefined }
   } finally {
     await fh.close()
   }
@@ -303,9 +303,8 @@ async function readBranchOrigin(path: string, forkTs: number): Promise<string | 
 
 const MODEL_SCAN_BYTES = 4 * 1024 * 1024
 
-async function readLastActivity(path: string, size: number, onlyAt = false): Promise<{ at?: number; reply?: SessionSummary['lastReply']; model?: string }> {
+async function readLastActivity(fh: FileHandle, size: number, onlyAt: boolean, complete?: Buffer): Promise<{ at?: number; reply?: SessionSummary['lastReply']; model?: string }> {
   const TAIL = 64 * 1024
-  const fh = await open(path, 'r')
   try {
     if (size <= 0) return {}
     let end = size
@@ -318,10 +317,9 @@ async function readLastActivity(path: string, size: number, onlyAt = false): Pro
     let reply: SessionSummary['lastReply']
     let model: string | undefined
     while (end > 0 && (at === undefined || (!onlyAt && (!reply || (!model && size - end < MODEL_SCAN_BYTES))))) {
-      const begin = Math.max(0, end - TAIL)
-      const buf = Buffer.alloc(end - begin)
-      const { bytesRead } = await fh.read(buf, 0, buf.length, begin)
-      let right = bytesRead
+      const begin = complete ? 0 : Math.max(0, end - TAIL)
+      const buf = complete ?? Buffer.alloc(end - begin)
+      let right = complete ? complete.length : (await fh.read(buf, 0, buf.length, begin)).bytesRead
       while (right >= 0) {
         const boundary = right ? buf.lastIndexOf(10, right - 1) : -1
         const part = buf.subarray(boundary + 1, right)
@@ -366,8 +364,6 @@ async function readLastActivity(path: string, size: number, onlyAt = false): Pro
     return { at, reply, model }
   } catch {
     return {}
-  } finally {
-    await fh.close()
   }
 }
 
@@ -375,10 +371,9 @@ const LIST_READ_CONCURRENCY = 8
 
 async function readSessionSummary(f: { path: string; mtimeMs: number; size: number }): Promise<SessionSummary | undefined> {
   try {
-    const head = await readHead(f.path)
+    const { head, activity, completeLines } = await readSummaryParts(f)
     const dirName = f.path.split(/[\\/]/).slice(-2, -1)[0] ?? ''
     const named = !!head.name
-    const activity = await readLastActivity(f.path, f.size)
     const summary: SessionSummary = {
       id: head.id ?? f.path,
       path: f.path,
@@ -391,7 +386,7 @@ async function readSessionSummary(f: { path: string; mtimeMs: number; size: numb
       lastReply: activity.reply,
       createdAt: head.createdAt || Math.round(f.mtimeMs),
       updatedAt: Math.round(f.mtimeMs),
-      messageCount: await countSessionMessages(f.path),
+      messageCount: await countSessionMessages(f.path, completeLines),
       model: activity.model
     }
     if (head.parentSession) {
@@ -502,8 +497,7 @@ async function archiveCandidateOf(f: SessionFile): Promise<SessionArchiveCandida
   const known = archiveReads.get(f.path)
   if (known && known.mtimeMs === f.mtimeMs && known.size === f.size) return known.candidate
   try {
-    const head = await readHead(f.path)
-    const activity = await readLastActivity(f.path, f.size, true)
+    const { head, activity } = await readSummaryParts(f, true)
     const createdAt = head.createdAt || Math.round(f.mtimeMs)
     const candidate: SessionArchiveCandidate = {
       id: head.id ?? f.path,
