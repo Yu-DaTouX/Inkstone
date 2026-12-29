@@ -459,7 +459,7 @@ const notifySubagentFinished = createSubagentNotifier({
 let sessionMessagesInstance: SessionMessages | null = null
 const sessionMessages = (): SessionMessages => sessionMessagesInstance ??= createSessionMessages({
   live: () => shuttingDown ? null : runners,
-  sessions: async () => filterChainRepresentatives(await remoteSessions(500)),
+  sessions: async () => filterChainRepresentatives(await remoteSessions(Number.MAX_SAFE_INTEGER)),
   resolve: (id) => resolveChainSession(id, { allowUnsaved: true }),
   open: async (id) => {
     if (shuttingDown) return { ok: false, error: pick('应用正在退出', 'The app is quitting') }
@@ -1084,7 +1084,7 @@ memoryOrganizerInstance = new MemoryOrganizer({
     return { memoryAutoOrganize: s.memoryAutoOrganize, memoryOrganizeModel: s.memoryOrganizeModel }
   },
   isIdle: () => !runners?.statuses().some((r) => r.running || r.waiting),
-  listSessions: async () => filterChainRepresentatives(await remoteSessions(500)),
+  listSessions: async () => filterChainRepresentatives(await remoteSessions(Number.MAX_SAFE_INTEGER)),
   recentUserMessages: (since) => recentUserMessages(since, 2500),
   checkQuota: (provider) => providerQuotaWithFallback(provider).catch(() => null),
   invokeModel: async (req) => callModel(req, await appModelRuntime())

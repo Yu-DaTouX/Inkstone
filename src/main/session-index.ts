@@ -53,7 +53,6 @@ export interface SessionMessageSearchOptions {
   after?: number
   before?: number
   paths?: readonly string[]
-  excludePaths?: readonly string[]
   boostPaths?: readonly string[]
 }
 
@@ -408,109 +407,94 @@ export function createSessionIndex(options: { sessionsDir: string; indexFile: st
   function findMessages(tokens: readonly string[], options: SessionMessageSearchOptions): SessionMessageSearchResult {
     const current = database()
     const allowSet = options.paths ? new Set(options.paths.map(pathKey)) : null
-    const excludeSet = options.excludePaths ? new Set(options.excludePaths.map(pathKey)) : null
     const boostSet = options.boostPaths ? new Set(options.boostPaths.map(pathKey)) : null
     const limit = Math.max(1, Math.min(80, Math.floor(options.limit ?? 20)))
     const hitsPerFile = Math.max(1, Math.min(10, Math.floor(options.hitsPerFile ?? 3)))
 
-    const collect = (mode: 'and' | 'or'): Map<number, { rowids: Map<number, number>; tokenCount: number; matches: number }> => {
-      const matching = current.prepare('select rowid from term where term match ? limit 4000')
-      const perToken = tokens.map((token) => {
-        const byFile = new Map<number, number[]>()
-        for (const row of matching.all(matchExpression(token)) as Array<{ rowid: number }>) {
-          const fileId = Math.floor(row.rowid / MESSAGES_PER_FILE)
-          const file = files.get(fileId)
-          if (!file) continue
-          const key = pathKey(file.path)
-          if (allowSet && !allowSet.has(key)) continue
-          if (excludeSet?.has(key)) continue
-          const list = byFile.get(fileId)
-          if (list) {
-            if (list.length < MATCH_CAP_PER_TOKEN * 2) list.push(row.rowid)
-          } else {
-            byFile.set(fileId, [row.rowid])
-          }
-        }
-        return byFile
-      })
+    // 角色和时间条件放进 SQL，任何截断都只发生在筛完之后，否则旧命中会把后面符合条件的挤掉
+    const conditions: string[] = []
+    const values: Array<string | number> = []
+    const where = (sql: string, value: string | number | undefined): void => {
+      if (value === undefined || Number.isNaN(value)) return
+      conditions.push(sql)
+      values.push(value)
+    }
+    where('m.role = ?', options.from)
+    where('m.at >= ?', options.after)
+    where('m.at <= ?', options.before)
+    const matched = `from term${conditions.length ? ' join message m on m.id = term.rowid' : ''} where ${['term match ?', ...conditions].join(' and ')}`
+    const countPerFile = current.prepare(`select term.rowid / ${MESSAGES_PER_FILE} as file, count(*) as count ${matched} group by 1`)
+    const rowsInFile = current.prepare(`select term.rowid as id ${matched} and term.rowid between ? and ?`)
+    const fetchRow = current.prepare('select entry_id, role, sender, at, text from message where id = ?')
 
-      const out = new Map<number, { rowids: Map<number, number>; tokenCount: number; matches: number }>()
-      if (mode === 'and') {
-        const [first, ...rest] = perToken
-        for (const [fileId] of first) {
-          if (rest.some((map) => !map.has(fileId))) continue
-          const rowids = new Map<number, number>()
-          let matches = 0
-          for (const map of perToken) {
-            const list = map.get(fileId)!
-            matches += Math.min(list.length, MATCH_CAP_PER_TOKEN)
-            for (const rowid of list) rowids.set(rowid, (rowids.get(rowid) ?? 0) + 1)
-          }
-          out.set(fileId, { rowids, tokenCount: tokens.length, matches })
-        }
-      } else {
-        for (const map of perToken) {
-          for (const [fileId, list] of map) {
-            let entry = out.get(fileId)
-            if (!entry) {
-              entry = { rowids: new Map(), tokenCount: 0, matches: 0 }
-              out.set(fileId, entry)
-            }
-            entry.tokenCount += 1
-            entry.matches += Math.min(list.length, MATCH_CAP_PER_TOKEN)
-            for (const rowid of list) entry.rowids.set(rowid, (entry.rowids.get(rowid) ?? 0) + 1)
-          }
-        }
+    const perToken = tokens.map((token) => {
+      const counts = new Map<number, number>()
+      for (const row of countPerFile.all(matchExpression(token), ...values) as Array<{ file: number; count: number }>) {
+        const file = files.get(row.file)
+        if (file && (!allowSet || allowSet.has(pathKey(file.path)))) counts.set(row.file, row.count)
       }
-      return out
+      return counts
+    })
+
+    const hitsOf = (fileId: number): SessionIndexedMessageHit[] => {
+      const tokensInRow = new Map<number, number>()
+      const start = fileId * MESSAGES_PER_FILE
+      tokens.forEach((token, i) => {
+        if (!perToken[i].has(fileId)) return
+        for (const { id } of rowsInFile.all(matchExpression(token), ...values, start, start + MESSAGES_PER_FILE - 1) as Array<{ id: number }>) {
+          tokensInRow.set(id, (tokensInRow.get(id) ?? 0) + 1)
+        }
+      })
+      const hits: SessionIndexedMessageHit[] = []
+      const seen = new Set<string>()
+      for (const [id] of [...tokensInRow].sort((x, y) => y[1] - x[1] || y[0] - x[0])) {
+        const row = fetchRow.get(id) as { entry_id: string; role: VisibleMessageRole; sender: string; at: number; text: string } | undefined
+        if (!row) continue
+        const dedupeKey = `${row.role}\u0000${row.at}\u0000${row.text}`
+        if (seen.has(dedupeKey)) continue
+        seen.add(dedupeKey)
+        hits.push({
+          entryId: row.entry_id,
+          role: row.role,
+          ...(row.sender ? { sender: row.sender } : {}),
+          at: row.at,
+          text: row.text,
+          excerpt: safeExcerpt(row.text, tokens)
+        })
+        if (hits.length >= hitsPerFile) break
+      }
+      return hits
     }
 
-    const fetchRow = current.prepare('select id, entry_id, role, sender, at, text from message where id = ?')
-    const evaluate = (candidates: Map<number, { rowids: Map<number, number>; tokenCount: number; matches: number }>): SessionIndexedFileHit[] => {
+    const rank = (mode: 'and' | 'or'): SessionIndexedFileHit[] => {
       const now = Date.now()
-      const scored: SessionIndexedFileHit[] = []
-      for (const [fileId, bucket] of candidates) {
-        const file = files.get(fileId)
-        if (!file) continue
-        const orderedRowIds = [...bucket.rowids.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0]).slice(0, hitsPerFile * 6)
-        const hits: SessionIndexedMessageHit[] = []
-        const seen = new Set<string>()
-        for (const [rowid] of orderedRowIds) {
-          const row = fetchRow.get(rowid) as { id: number; entry_id: string; role: VisibleMessageRole; sender: string; at: number; text: string } | undefined
-          if (!row) continue
-          if (options.from && row.role !== options.from) continue
-          if (typeof options.after === 'number' && Number.isFinite(options.after) && row.at < options.after) continue
-          if (typeof options.before === 'number' && Number.isFinite(options.before) && row.at > options.before) continue
-          const dedupeKey = `${row.role}\u0000${row.at}\u0000${row.text}`
-          if (seen.has(dedupeKey)) continue
-          seen.add(dedupeKey)
-          hits.push({
-            entryId: row.entry_id,
-            role: row.role,
-            ...(row.sender ? { sender: row.sender } : {}),
-            at: row.at,
-            text: row.text,
-            excerpt: safeExcerpt(row.text, tokens)
-          })
-          if (hits.length >= hitsPerFile) break
-        }
+      const ids = mode === 'and' ? [...perToken[0].keys()].filter((id) => perToken.every((counts) => counts.has(id))) : [...new Set(perToken.flatMap((counts) => [...counts.keys()]))]
+      const candidates = ids.map((id) => {
+        const file = files.get(id)!
+        const counts = perToken.flatMap((token) => token.get(id) ?? [])
+        const matches = counts.reduce((sum, count) => sum + Math.min(count, MATCH_CAP_PER_TOKEN), 0)
+        const recency = Math.max(0, 8 - (now - file.mtime) / (3 * 24 * 3600 * 1000))
+        return { file, best: counts.length * 20 + Math.min(matches, MATCH_CAP) + recency + (boostSet?.has(pathKey(file.path)) ? 12 : 0) }
+      }).sort((x, y) => y.best - x.best || y.file.mtime - x.file.mtime)
+
+      const byScore = (x: SessionIndexedFileHit, y: SessionIndexedFileHit): number => y.score - x.score || y.mtime - x.mtime
+      let top: SessionIndexedFileHit[] = []
+      for (const { file, best } of candidates) {
+        // best 是上限，读出消息后只会减分；连上限都进不了前 limit 名，后面的也不用读了
+        if (top.length >= limit && best < top[limit - 1].score) break
+        const hits = hitsOf(file.id)
         if (!hits.length) continue
         const allSecondary = hits.every((hit) => hit.role === 'agent' || hit.role === 'notice')
-        const boost = boostSet?.has(pathKey(file.path)) ? 12 : 0
-        const penalty = allSecondary ? -6 : 0
-        const recency = Math.max(0, 8 - (now - file.mtime) / (3 * 24 * 3600 * 1000))
-        const score = bucket.tokenCount * 20 + Math.min(bucket.matches, MATCH_CAP) + recency + boost + penalty
-        scored.push({ path: file.path, mtime: file.mtime, score, hits })
+        top = [...top, { path: file.path, mtime: file.mtime, score: best - (allSecondary ? 6 : 0), hits }].sort(byScore).slice(0, limit)
       }
-      scored.sort((a, b) => b.score - a.score || b.mtime - a.mtime)
-      return scored.slice(0, limit)
+      return top
     }
 
     let widened = false
-    let ranked = evaluate(collect('and'))
+    let ranked = rank('and')
     if (!ranked.length && tokens.length > 1) {
       widened = true
-      ranked = evaluate(collect('or'))
+      ranked = rank('or')
     }
     return { widened, tokens: [...tokens], files: ranked, indexed: files.size }
   }

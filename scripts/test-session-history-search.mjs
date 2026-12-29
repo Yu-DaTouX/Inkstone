@@ -1,6 +1,6 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runSuite } from './lib/test-suite.mjs'
@@ -189,6 +189,40 @@ await runSuite(import.meta.url, async (ok, compile) => {
     }
     const keyTurns = await runSessionMessageCommand(makeHost(), 'session.read', { id: 's-keys', around: 'k1', window: 5 })
     ok(keyTurns.data.messages.length === 3 && !leaks(keyTurns), '分段读取同样遮蔽私钥与令牌')
+
+    // 10. 筛选先于截断：长会话、高频词、大量无关会话都不能把符合条件的结果挤掉
+    const add = async (id, lines, extra = {}) => {
+      const path = join(sessionsDir, id + '.jsonl')
+      await writeSession(path, id, 'C:/proj-b', lines)
+      summaries.push({ id, title: id, path, cwd: 'C:/proj-b', projectId: 'proj-b', updatedAt: Date.now(), ...extra })
+    }
+    await add('s-long', [
+      msg('q', null, 'user', '灰度发布为什么失败', '2026-11-02T03:00:00.000Z'),
+      ...Array.from({ length: 60 }, (_, i) => msg('r' + i, 'q', 'assistant', '灰度发布进度说明 ' + i, '2026-12-01T03:00:00.000Z'))
+    ])
+    const said = await runSessionMessageCommand(makeHost(), 'session.search', { query: '灰度发布', from: 'user' })
+    ok(said.data.results[0]?.hits[0]?.message === 'q', '长会话里助手说得再多，--from user 仍能找到用户那句')
+    const earlier = await runSessionMessageCommand(makeHost(), 'session.search', { query: '灰度发布', before: '2026-11-30' })
+    ok(earlier.data.results[0]?.hits.map((h) => h.message).join() === 'q', '按日期筛选时，较新的命中不会挤掉较早的')
+
+    for (let f = 0; f < 5; f++) await add('s-noise-' + f, Array.from({ length: 1000 }, (_, i) => msg('n' + i, null, 'assistant', '修复 常规记录 ' + i)))
+    await index.refresh()
+    await add('s-newest', [msg('z', null, 'user', '修复 输入法候选框')])
+    const rare = await runSessionMessageCommand(makeHost(), 'session.search', { query: '修复 候选框' })
+    ok(!rare.data.widened && rare.data.results[0]?.id === 's-newest', '高频词命中超过 4000 条时，新会话仍能同时命中两个词')
+    const inNewest = await runSessionMessageCommand(makeHost(), 'session.search', { query: '修复', session: 's-newest' })
+    ok(inNewest.data.results[0]?.hits[0]?.message === 'z', '指定会话搜高频词能找到')
+
+    for (let f = 0; f < 90; f++) await writeSession(join(sessionsDir, 'unlisted-' + f + '.jsonl'), 'unlisted-' + f, 'C:/x', [msg('h', null, 'user', '独特旧词甲 独特旧词甲')])
+    await add('s-oldest', [msg('o', null, 'user', '独特旧词甲')])
+    await utimes(join(sessionsDir, 's-oldest.jsonl'), 1e9, 1e9)
+    const oldest = await runSessionMessageCommand(makeHost(), 'session.search', { query: '独特旧词甲' })
+    ok(oldest.data.results.map((r) => r.id).join() === 's-oldest', '列表外的会话文件不占名额，很老的会话也能搜到', JSON.stringify(oldest.data.results.map((r) => r.id)))
+
+    const wiring = await readFile(new URL('../src/main/index.ts', import.meta.url), 'utf8')
+    const messengerDeps = wiring.slice(wiring.indexOf('createSessionMessages({'), wiring.indexOf('snapshot: (path, title)'))
+    const organizerDeps = wiring.slice(wiring.indexOf('new MemoryOrganizer({'), wiring.indexOf('checkQuota: (provider)'))
+    ok([messengerDeps, organizerDeps].every((part) => part.includes('remoteSessions(Number.MAX_SAFE_INTEGER)')), '历史搜索与自动整理都看全部会话，不只最近 500 个')
 
     index.close()
   } finally {

@@ -246,8 +246,8 @@ export function createSessionMessages(deps: SessionMessagesDeps): SessionMessage
       }
 
       const pathToRep = new Map<string, SessionSummary>()
+      // 只搜列表里认得的会话：索引里还有不在列表中的文件，混进来会占掉名额
       const allowPaths: string[] = []
-      const excludePaths: string[] = []
       const boostPaths: string[] = []
 
       for (const item of allSessions) {
@@ -256,19 +256,12 @@ export function createSessionMessages(deps: SessionMessagesDeps): SessionMessage
         const uniqSegments = segments.length ? segments : [item.path]
         for (const seg of uniqSegments) pathToRep.set(pathKeyOf(seg), item)
 
-        const isSelf = item.id === origin.sessionId
-        if (!visibleToOrigin(item)) {
-          excludePaths.push(...uniqSegments)
-          continue
-        }
+        if (!visibleToOrigin(item)) continue
         if (explicitTargetId) {
           if (item.id === explicitTargetId) allowPaths.push(...uniqSegments)
           continue
         }
-        if (isSelf) {
-          excludePaths.push(...uniqSegments)
-          continue
-        }
+        if (item.id === origin.sessionId) continue
         if (projectFilter) {
           const isCurrentAlias = projectFilter.toLowerCase() === 'current' || projectFilter === '当前'
           const pName = await nameOf(item.projectId)
@@ -278,12 +271,13 @@ export function createSessionMessages(deps: SessionMessagesDeps): SessionMessage
               (pName !== undefined && pName.toLowerCase().includes(projectFilter.toLowerCase())) ||
               item.cwd.toLowerCase().includes(projectFilter.toLowerCase())
           if (matchesProject) allowPaths.push(...uniqSegments)
-        } else if (belongsToOriginProject(item)) {
-          boostPaths.push(...uniqSegments)
+          continue
         }
+        allowPaths.push(...uniqSegments)
+        if (belongsToOriginProject(item)) boostPaths.push(...uniqSegments)
       }
 
-      if ((explicitTargetId || projectFilter) && !allowPaths.length) {
+      if (!allowPaths.length) {
         return { total: 0, widened: false, terms: query.query.trim().split(/\s+/).filter(Boolean), results: [] }
       }
 
@@ -296,8 +290,7 @@ export function createSessionMessages(deps: SessionMessagesDeps): SessionMessage
         ...(query.from ? { from: query.from } : {}),
         ...(after !== undefined ? { after } : {}),
         ...(before !== undefined ? { before } : {}),
-        ...(explicitTargetId || projectFilter ? { paths: allowPaths } : {}),
-        ...(excludePaths.length ? { excludePaths } : {}),
+        paths: allowPaths,
         ...(boostPaths.length ? { boostPaths } : {})
       })
 
