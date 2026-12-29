@@ -11,6 +11,7 @@ import {
   type RemoteQueueOp
 } from '../shared/remote-protocol'
 import type { RemoteOperationResult, RemoteServerHandlers } from './remote-server'
+import { agentLabel } from '../shared/session-message'
 import { isPreferenceChange } from '../shared/remote-preferences'
 import { validatePushSubscription } from './remote-web-push'
 
@@ -89,7 +90,7 @@ export interface ActionContext {
   sequence?: () => number
   handlers: RemoteServerHandlers
   device: RemoteDeviceSummary | null
-  info(): RemoteOperationResult | Promise<RemoteOperationResult>
+  info(agent: boolean): RemoteOperationResult | Promise<RemoteOperationResult>
   renameDevice(name: string): Promise<RemoteOperationResult>
   revokeSelf(): Promise<RemoteOperationResult>
   setSshKey(publicKey: string): Promise<RemoteOperationResult>
@@ -118,7 +119,7 @@ function subagent(body: Record<string, unknown>): { sessionId: string; runId: st
   return validSessionId(body.sessionId) && validSubagentId(body.runId) ? { sessionId: body.sessionId, runId: body.runId } : BAD_SUBAGENT
 }
 
-type SessionRead = 'session.subagents' | 'session.jobs' | 'session.workflows' | 'session.branches' | 'session.insight' | 'session.diff'
+type SessionRead = 'session.approvals' | 'session.subagents' | 'session.jobs' | 'session.workflows' | 'session.branches' | 'session.insight' | 'session.diff'
 
 function sessionRead<A extends SessionRead>(handler: (h: RemoteServerHandlers) => ((sessionId: string) => Promise<RemoteOperationResult>) | undefined): ActionSpec<A> {
   return {
@@ -135,11 +136,16 @@ function withSession<T extends object>(body: Record<string, unknown>, rest: T | 
 }
 
 export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
-  info: { parse: none, run: (ctx) => ctx.info() },
+  info: { parse: (body) => body.agent === true ? { agent: true } : {}, run: (ctx, args) => ctx.info(args.agent === true) },
   status: { parse: none, run: async (ctx) => ({ ok: true, data: await ctx.handlers.snapshot() }) },
   sessions: {
-    parse: none,
-    run: async (ctx) => {
+    // 不带 limit 时和以前一样只给最近的；带上就从全部历史会话里取
+    parse: (body) => {
+      if (body.limit === undefined) return {}
+      return Number.isInteger(body.limit) && Number(body.limit) >= 1 && Number(body.limit) <= 10_000 ? { limit: Number(body.limit) } : pick('数量必须是 1 到 10000 的整数', 'limit must be an integer from 1 to 10000')
+    },
+    run: async (ctx, args) => {
+      if (args.limit && ctx.handlers.sessions) return ctx.handlers.sessions(args.limit)
       const snapshot = await ctx.handlers.snapshot()
       return { ok: true, data: { sessions: isRecord(snapshot) && Array.isArray(snapshot.sessions) ? snapshot.sessions : [] } }
     }
@@ -205,6 +211,7 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
   'session.branches': sessionRead((h) => h.branches),
   'session.insight': sessionRead((h) => h.insight),
   'session.diff': sessionRead((h) => h.diff),
+  'session.approvals': sessionRead((h) => h.approvals),
   'session.models': {
     parse: body => body.draft === true && body.sessionId === undefined ? { draft: true } : session(body),
     run: (ctx, args) => ctx.handlers.models?.('sessionId' in args ? args.sessionId : undefined) ?? unsupported()
@@ -238,9 +245,13 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
       if (typeof body.text !== 'string' || body.text.length > MAX_MESSAGE_CHARS || (!body.text.trim() && !images?.length)) return BAD_MESSAGE
       const mode = body.mode === 'steer' || body.mode === 'followUp' ? body.mode : undefined
       if (body.taskId !== undefined && !validText(body.taskId, 128)) return pick('任务标识无效', 'Invalid task id')
-      return withSession(body, { text: body.text, ...(body.taskId ? { taskId: body.taskId } : {}), ...(images ? { images } : {}), ...(mode ? { mode } : {}) })
+      return withSession(body, { text: body.text, ...(body.taskId ? { taskId: body.taskId } : {}), ...(images ? { images } : {}), ...(mode ? { mode } : {}), ...(typeof body.agent === 'string' && body.agent.trim() ? { agent: agentLabel(body.agent) } : {}) })
     },
-    run: (ctx, args) => ctx.handlers.command({ action: 'send', ...args })
+    // 程序设备发的一律标明来源，不自报名字就用设备名
+    run: (ctx, { agent, ...args }) => {
+      const from = agent ?? (ctx.device?.agent ? agentLabel(ctx.device.name.split(' · ')[0]) : undefined)
+      return ctx.handlers.command({ action: 'send', ...args, ...(from ? { agent: from } : {}) })
+    }
   },
   'session.model': {
     idempotency: { required: true, fingerprint: (args) => fingerprintOf('model', args.sessionId, args.provider, args.modelId) },
@@ -451,6 +462,14 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
     run: (ctx, args) => ctx.device && ctx.handlers.pushUnsubscribe ? ctx.handlers.pushUnsubscribe(ctx.device.id, args.endpoint) : unsupported()
   }
 }
+
+// 程序配对的设备只放行这些。批准危险操作、答受保护的问题、改权限、删会话、合并子 Agent、交 SSH 公钥都要人来；新动作默认不放行
+export const AGENT_ACTIONS: ReadonlySet<string> = new Set<RemoteAction>([
+  'info', 'status', 'sessions', 'questions', 'search',
+  'session.history', 'session.subagents', 'session.jobs', 'session.workflows', 'session.insight', 'session.diff', 'session.models', 'session.approvals',
+  'session.new', 'session.select', 'session.receipt', 'session.send', 'session.model', 'session.thinking', 'session.queue', 'session.rename', 'session.flags',
+  'question.answer', 'run.abort', 'device.revoke'
+])
 
 export function remoteAction(name: string): ActionSpec<RemoteAction> | null {
   return Object.hasOwn(REMOTE_ACTIONS, name) ? (REMOTE_ACTIONS[name as RemoteAction] as unknown as ActionSpec<RemoteAction>) : null

@@ -55,7 +55,7 @@ import { MemoryRun } from './memory/memory-run'
 import type { ProjectMemory } from './memory/project-memory'
 import { isQuotaWaitError, isRateLimitError } from '../shared/quota-resume'
 import { isSubagentNotice, parseSubagentNotice } from '../shared/subagent-notice'
-import { isSessionMessage } from '../shared/session-message'
+import { isMailedMessage, parseAgentMessage } from '../shared/session-message'
 import { isHostTextNotice } from '../shared/host-notice-text'
 import { mentionedSshAliases, mentionsComputerUse } from '../shared/computer-mention'
 import { agentOwnedPiArgs, nativePiToolsSupported } from '../shared/agent-context'
@@ -3466,13 +3466,13 @@ export class AgentController extends EventEmitter {
       }
       if (workspaceMutationInProgress(this.cwd)) return { ok: false, error: pick('项目正在回退代码，请稍后发送', 'The project is reverting code. Try sending again shortly') }
       payload.streamingBehavior = mode ?? 'followUp'
-      const automated = !!autoContinue || isSubagentNotice(text) || isHostTextNotice(text) || isSessionMessage(text)
+      const automated = !!autoContinue || isSubagentNotice(text) || isHostTextNotice(text) || isMailedMessage(text)
       if (automated) payload.automated = true
       const rpc = this.rpc
       const sessionId = this.state?.sessionId
       const generation = this.capabilityOpts?.runnerGeneration
       if (!rpc) return { ok: false, error: pick('pi 尚未就绪', 'pi is not ready') }
-      const titleOnSend = !autoContinue && !isSessionMessage(text) && !this.state?.sessionName && !this.messages.some((m) => m.role === 'user')
+      const titleOnSend = !autoContinue && !isMailedMessage(text) && !this.state?.sessionName && !this.messages.some((m) => m.role === 'user')
       if (autoContinue) {
         this.autoContinue.consume()
         if (autoContinue.reason === 'model-error') {
@@ -3491,7 +3491,7 @@ export class AgentController extends EventEmitter {
       const res = await this.queue.submit('prompt', text, effectiveImages, mode === 'steer' ? 'steering' : 'followUp', payload)
       if (!res.success) return { ok: false, error: res.error }
       if (this.rpc !== rpc || this.state?.sessionId !== sessionId || this.capabilityOpts?.runnerGeneration !== generation) return { ok: false, error: pick('会话已切换，发送结果未应用到当前会话', 'Session changed; the send result was not applied to the current session') }
-      if (titleOnSend) void this.maybeGenerateTitle({ prompt: { text, images: effectiveImages } })
+      if (titleOnSend) void this.maybeGenerateTitle({ prompt: { text: parseAgentMessage(text)?.body ?? text, images: effectiveImages } })
       await this.refreshState()
       return { ok: true }
     })

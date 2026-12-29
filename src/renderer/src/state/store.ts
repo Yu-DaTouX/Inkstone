@@ -385,6 +385,13 @@ export function streamingMessageId(state: Pick<Store, 'session' | 'messages' | '
   return tail && tail.sessionId === state.session?.sessionId && tail.id === id ? undefined : id
 }
 
+// 别处（手机、MCP）手动改的名要盖过这边记着的旧手动标题
+function titlePatch(state: Pick<Store, 'titles' | 'manualTitles'>, change: { sessionId: string; title: string; manual?: true }): Partial<Store> {
+  return change.manual
+    ? { manualTitles: { ...state.manualTitles, [change.sessionId]: change.title } }
+    : { titles: { ...state.titles, [change.sessionId]: change.title } }
+}
+
 function syncProtectedTail(state: Store, runtime: RuntimeEnvelope | undefined): string | undefined {
   if (!runtime) return undefined
   const viewing = viewingSessionId(state)
@@ -895,7 +902,7 @@ export const useStore = create<Store>((rawSet, get) => {
     }
     if (route.patch) set(route.patch)
     if (!route.project) {
-      if (m.ch === 'session-title') set({ titles: { ...get().titles, [m.payload.sessionId]: m.payload.title } })
+      if (m.ch === 'session-title') set(titlePatch(get(), m.payload))
       if (m.ch === 'ui-resolved' && m.payload.by === 'timeout' && m.runtime) {
         const expired = s.sessionRuntimes[sessionRuntimeKey(m.runtime)]?.uiRequests.find((r) => r.id === m.payload.id)
         if (expired) useLateQuestions.getState().note(expired, m.runtime.sessionId)
@@ -1034,7 +1041,7 @@ export const useStore = create<Store>((rawSet, get) => {
         break
       }
       case 'session-title':
-        set({ titles: { ...s.titles, [m.payload.sessionId]: m.payload.title } })
+        set(titlePatch(s, m.payload))
         break
       case 'artifact':
         set({ messages: patchArtifact(s.messages, m.payload.messageId, m.payload.artifact) })

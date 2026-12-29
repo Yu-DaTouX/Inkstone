@@ -4,6 +4,7 @@ import { modelErrorNotice, TRUNCATED_OUTPUT_NOTICE } from '../shared/model-error
 import { assistantModelIdentity } from '../shared/assistant-model'
 import { estimateCost } from '../shared/model-pricing'
 import { serverSearchCalls } from './server-search-calls'
+import { parseAgentMessage } from '../shared/session-message'
 import { isNarrationBlock } from '../shared/thinking-narration'
 
 export interface PiContentBlock {
@@ -133,11 +134,13 @@ export function normalizeMessage(
 
     const images = imagesOf(m.content, localizeImage)
     text = collapseSkillInvocation(images ? stripImageHints(text) : text)
+    const sent = parseAgentMessage(text)
     return {
       id,
       ...entry,
       role: 'user',
-      text,
+      ...(sent ? { agent: sent.agent } : {}),
+      text: sent?.body ?? text,
       images,
       timestamp: m.timestamp
     }

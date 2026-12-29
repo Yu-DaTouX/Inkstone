@@ -35,7 +35,7 @@ import { continuationPrompt } from '../shared/continuation-prompt'
 import { isAuthBlip, waitAuthBlip } from './auth-blip'
 import { isSubagentNotice } from '../shared/subagent-notice'
 import { isHostTextNotice } from '../shared/host-notice-text'
-import { isSessionMessage } from '../shared/session-message'
+import { agentText, isMailedMessage } from '../shared/session-message'
 import { snapshotQueue } from './queue-items'
 import { planQueueEditOp, type QueueRewriteResult } from './queue-edit'
 import { GENERATION_MISMATCH_ERROR, generationMatches, type SessionOperation, type SessionOperationGate } from './session-operation-gate'
@@ -1191,7 +1191,7 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
       ? media.map(({ data, mimeType }) => ({ mimeType, data: '', url: this.host.localizeHistoryImage(mimeType, data) }))
       : undefined
     const user: UIMessage | undefined = prompted
-      ? { id: `acp-${randomUUID()}`, role: 'user', text: options.userText ?? '', ...(userImages ? { images: userImages } : {}), timestamp: startedAt }
+      ? { id: `acp-${randomUUID()}`, role: 'user', ...agentText(options.userText), ...(userImages ? { images: userImages } : {}), timestamp: startedAt }
       : undefined
     const makeStep = (timestamp: number): UIMessage => ({ id: `acp-${randomUUID()}`, role: 'assistant', text: '', model: modelId, timestamp })
     let currentStep = makeStep(startedAt)
@@ -1334,7 +1334,7 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
       this.todos = []
       this.host.push({ ch: 'todos', payload: [] })
     }
-    this.host.runFromUser = prompted && !isSubagentNotice(options.userText ?? '') && !isHostTextNotice(options.userText ?? '') && !isSessionMessage(options.userText)
+    this.host.runFromUser = prompted && !isSubagentNotice(options.userText ?? '') && !isHostTextNotice(options.userText ?? '') && !isMailedMessage(options.userText)
     if (options.steer && this.host.agentRunning && this.host.state) {
       this.host.state = { ...this.host.state, runStartedAt: startedAt }
       this.host.push({ ch: 'state', payload: this.host.state })

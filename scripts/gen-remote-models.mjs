@@ -28,7 +28,7 @@ export const PROTOCOL_CLASS_MAP = [
   { tsName: 'RemoteQuotaWindow', ktName: 'QuotaWindow', ignore: [] },
   { tsName: 'RemoteQuotaCard', ktName: 'QuotaCard', ignore: ['provider', 'plan'] },
   { tsName: 'RemoteQuota', ktName: 'Quota', ignore: [] },
-  { tsName: 'RemotePendingQuestion', ktName: 'Question', ignore: ['optionDetails'] }
+  { tsName: 'RemotePendingQuestion', ktName: 'Question', ignore: ['optionDetails', 'onTimeout'] }
 ]
 
 export function parseRemoteProtocol(sourceText = readFileSync(PROTOCOL_PATH, 'utf8')) {

@@ -118,7 +118,7 @@ export function letterOutcome(messages: readonly UIMessage[], letterId: string):
   let complete = false
   for (const message of messages.slice(start + 1)) {
     if (message.role === 'user') {
-      if (isSessionMessage(message.text)) break
+      if (message.agent || isSessionMessage(message.text)) break
       // 用户中途插话前对方已经答完的，那句才是给来源会话的结论，之后是用户自己的对话
       if (complete && isUserSpeech(message)) break
       continue

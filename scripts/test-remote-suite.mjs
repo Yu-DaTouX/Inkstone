@@ -20,7 +20,7 @@ await runSuite(import.meta.url, async (ok, compile, { compileInline }) => {
   {
     const source = await readFile('src/main/remote-host.ts', 'utf8')
     const ast = ts.createSourceFile('remote-host.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
-    let fn = '', consts = ''
+    let fn = '', consts = 'const parseAgentMessage = () => null\n'
     ts.forEachChild(ast, (node) => {
       if (ts.isFunctionDeclaration(node) && ['withDesktopTitles', 'remoteQueueOf'].includes(node.name?.text)) fn += node.getText(ast).replace(/^export /, '') + '\n'
       if (ts.isVariableStatement(node) && /QUEUE_(ITEMS|TEXT)_MAX/.test(node.getText(ast))) consts += node.getText(ast) + '\n'

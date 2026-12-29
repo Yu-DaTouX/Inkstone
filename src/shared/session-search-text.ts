@@ -1,7 +1,7 @@
 import { escapeRegExp } from './escape'
 import { isForkDirective, isHostTextNotice } from './host-notice-text'
 import { isNoOutputReply } from './reply-guards'
-import { isSessionMessage } from './session-message'
+import { isMailedMessage, parseAgentMessage } from './session-message'
 import { isSubagentNotice, SUBAGENT_NOTICE_TAG } from './subagent-notice'
 import { visibleTextOfBlock } from './thinking-narration'
 
@@ -16,7 +16,7 @@ export interface VisibleMessage {
 }
 
 function isInjected(raw: string): boolean {
-  return raw.trimStart().startsWith(`<${SUBAGENT_NOTICE_TAG}`) || isSubagentNotice(raw) || isHostTextNotice(raw) || isForkDirective(raw) || isSessionMessage(raw)
+  return raw.trimStart().startsWith(`<${SUBAGENT_NOTICE_TAG}`) || isSubagentNotice(raw) || isHostTextNotice(raw) || isForkDirective(raw) || isMailedMessage(raw)
 }
 
 export function visibleMessage(line: string): VisibleMessage | null {
@@ -39,7 +39,7 @@ export function visibleMessage(line: string): VisibleMessage | null {
     }
   }
   const raw = parts.join('\n')
-  const text = raw.replace(/\s+/g, ' ').trim()
+  const text = (message.role === 'user' ? parseAgentMessage(raw)?.body ?? raw : raw).replace(/\s+/g, ' ').trim()
   if (!text) return null
   if (message.role === 'assistant' && isNoOutputReply(text)) return null
   const at = typeof entry.timestamp === 'string' ? Date.parse(entry.timestamp) : NaN

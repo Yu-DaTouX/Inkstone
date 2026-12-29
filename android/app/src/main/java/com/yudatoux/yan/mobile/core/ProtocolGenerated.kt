@@ -21,6 +21,7 @@ object RemoteProtocol {
         const val SESSION_WORKFLOWS = "session.workflows"
         const val SESSION_BRANCHES = "session.branches"
         const val SESSION_INSIGHT = "session.insight"
+        const val SESSION_APPROVALS = "session.approvals"
         const val SESSION_DIFF = "session.diff"
         const val SESSION_MODELS = "session.models"
         const val SESSION_NEW = "session.new"

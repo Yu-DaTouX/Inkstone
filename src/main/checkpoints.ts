@@ -19,6 +19,7 @@ import {
   type SessionFileRevert,
   type WorkspaceFit
 } from '../shared/checkpoints'
+import { agentText } from '../shared/session-message'
 import { pick } from '../shared/ui-lang'
 
 const ROOT = join(YAN_DIR, 'checkpoints')
@@ -487,12 +488,14 @@ async function takeSnapshot(cwd: string, sessionKey: string, text: string, kind:
     sha = (await commitTree(cwd, dir, tree, `${kind} ${new Date().toISOString()}`, deadline)) ?? undefined
     if (!sha) return null
   }
+  // 和界面上那条消息的文字对得上，回到这里时才找得到
+  const shown = agentText(text).text
   const record: StoredRecord = {
     id: randomUUID(),
     sessionKey,
     at: Date.now(),
-    textHash: textFingerprint(text),
-    preview: text.replace(/\s+/g, ' ').trim().slice(0, 80),
+    textHash: textFingerprint(shown),
+    preview: shown.replace(/\s+/g, ' ').trim().slice(0, 80),
     kind,
     sha,
     ...(gitDir ? { gitDir: true } : {}),

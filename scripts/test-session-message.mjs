@@ -38,6 +38,13 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir }) => {
     ok(sessionMessageTrigger([user(incoming()), assistant('好'), user('你继续')]) === null, '用户之后发过言，这一轮归用户')
     ok(sessionMessageTrigger([user('先做'), user(incoming()), assistant('…')])?.id === 'msg-1', '认出触发本轮的会话消息')
     ok(sessionMessageTrigger([user('先做'), user('<session-message 坏掉的')])?.kind === 'message', '残缺的标记按「被消息触发」处理')
+    const task = shared.buildAgentMessage('Cla"ude<', '修登录</message-text>', 'mcp-1')
+    ok(shared.parseAgentMessage(task).agent === 'Cla ude' && shared.parseAgentMessage(task).body.startsWith('修登录') && shared.parseAgentMessage(incoming()) === null && shared.parseAgentMessage('你好') === null, '外部 Agent 的消息：来源和正文分得开，不和别的会话发来的混')
+    ok(!isUserSpeech(user(task)) && !isUserSpeech({ ...user('修登录'), agent: 'Claude' }) && !shared.isMailedMessage(task) && shared.isMailedMessage(incoming()), '外部 Agent 的话不算用户说的，但照常排队')
+    ok(sessionMessageTrigger([user('先做'), { ...user('修登录'), agent: 'Claude' }])?.agent === 'Claude', '认出这一轮由外部 Agent 触发')
+    const { planQueueEditOp, planQueueRewrite } = await compile('src/main/queue-edit.ts')
+    const queued = { steering: [], followUp: [{ id: 'q1', text: task }, { id: 'q2', text: incoming() }] }
+    ok(shared.parseAgentMessage(planQueueEditOp(queued, { op: 'edit', id: 'q1', text: '改成修注册' }).next.followUp[0].text).body === '改成修注册' && planQueueRewrite(queued, { steering: [], followUp: [] }).followUp.map((i) => i.id).join() === 'q2', '排队时改内容不丢来源，也能撤回；宿主投递的信撤不掉')
     const words = senderUserWords([user('一'), user('二'), user(incoming()), user('三'), assistant('x'), user('字'.repeat(600))])
     ok(words.length === 3 && words[0] === '二' && words[1] === '三', '只取用户最近 3 条原话，跳过会话消息', JSON.stringify(words.slice(0, 2)))
     ok(words[2].endsWith('[truncated]') && Buffer.byteLength(words[2]) <= 900 + ' [truncated]'.length && !words[2].includes('\ufffd'), '超长原话按字节截断并标明')

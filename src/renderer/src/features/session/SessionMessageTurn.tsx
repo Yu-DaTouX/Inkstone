@@ -16,6 +16,19 @@ const REPLY_LABEL: Record<SessionReplyStatus, SessionTextKey> = {
   unconfirmed: 'messageReplyUnconfirmed'
 }
 
+/** 外部 Agent 经 MCP 发来的消息，气泡上方标明是谁；名字由对方自报 */
+export function AgentOrigin({ agent }: { agent: string }): JSX.Element {
+  const tt = useSessionText()
+  return (
+    <div className="v3-session-message-head">
+      <span className="v3-session-message-origin" title={agent} data-testid="v3-agent-origin">
+        <Icon name="message" size={12} />
+        <span className="v3-session-message-name">{tt('messageFromAgent', { title: agent })}</span>
+      </span>
+    </div>
+  )
+}
+
 export function SessionMessageBlock({ message, meta }: { message: SessionMessage; meta: ReactNode }): JSX.Element {
   const tt = useSessionText()
   const reachable = useStore((state) => !!sessionPathOf(state, message.sessionId))

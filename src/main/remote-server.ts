@@ -23,10 +23,11 @@ import {
   type RemotePendingQuestion,
   type RemoteQueueOp
 } from '../shared/remote-protocol'
+import type { PreferenceChange, RemotePreferences } from '../shared/remote-preferences'
 import type { RemoteDesktopCall, RemoteHumanApproval, RemoteImageInput, RemoteSshInfo, RemoteWebPushSubscription } from '../shared/remote-protocol'
 import { artifactResponseSecurityHeaders, isSafeArtifactId } from '../shared/artifact-security'
 import type { RemoteDeviceStore } from './remote-devices'
-import { isRecord, remoteAction, validSessionId, type ActionContext } from './remote-actions'
+import { AGENT_ACTIONS, isRecord, remoteAction, validSessionId, type ActionContext } from './remote-actions'
 import { WATCH_EVENT_BUFFER, WATCH_HISTORY_LIMIT, WATCH_MAX_VIEWERS, watchMessage, watchSessionState, type WatchEventChannel } from '../shared/session-watch'
 import type { UIMessage } from '../shared/ui-message'
 
@@ -35,7 +36,7 @@ export const REMOTE_API_VERSION = REMOTE_PROTOCOL_VERSION
 export type RemoteCommand =
   | { action: 'select'; sessionId: string }
   | { action: 'new'; projectId?: string; worktree?: boolean }
-  | { action: 'send'; sessionId: string; taskId?: string; text: string; images?: RemoteImageInput[]; mode?: 'steer' | 'followUp' }
+  | { action: 'send'; sessionId: string; taskId?: string; text: string; agent?: string; images?: RemoteImageInput[]; mode?: 'steer' | 'followUp' }
   | { action: 'model'; sessionId: string; provider: string; modelId: string }
   | ({ action: 'speed' } & import('../shared/remote-protocol').RemoteActionArgs['session.speed'])
   | { action: 'thinking'; sessionId: string; level: string }
@@ -85,11 +86,13 @@ export interface RemoteServerHandlers {
   branches?(sessionId: string): Promise<RemoteOperationResult>
   switchBranch?(sessionId: string, branch: string): Promise<RemoteOperationResult>
   search?(query: string, limit: number): Promise<RemoteOperationResult>
+  sessions?(limit: number): Promise<RemoteOperationResult>
+  approvals?(sessionId: string): Promise<RemoteOperationResult>
   image?(sessionId: string, messageId: string, index: number): Promise<RemoteArtifactFile | RemoteOperationResult>
   command(command: RemoteCommand): Promise<RemoteOperationResult>
   questions?(): Promise<RemotePendingQuestion[]>
   answer?(questionId: string, answer: RemoteAnswer): Promise<RemoteOperationResult>
-  preferences?(change?: import('../shared/remote-preferences').PreferenceChange): Promise<RemoteOperationResult>
+  preferences?(change?: PreferenceChange): Promise<RemoteOperationResult>
   protectedAnswer?(answer: import('../shared/remote-protocol').RemoteProtectedAnswer): Promise<RemoteOperationResult>
   humanApproval?(questionId: string, answer: RemoteHumanApproval): Promise<RemoteOperationResult>
   artifact?(sessionId: string, artifactId: string): Promise<RemoteArtifactFile | RemoteOperationResult>
@@ -927,7 +930,7 @@ export class RemoteServer {
       return
     }
     const tunnelClientId = source.startsWith('relay:') ? source.slice(6) : undefined
-    const result = await this.options.devices.pair(body.code, body.deviceName, tunnelClientId)
+    const result = await this.options.devices.pair(body.code, body.deviceName, tunnelClientId, body.agent === true)
     if (!result.ok) {
       const message = {
         no_pairing: pick('电脑上没有正在进行的配对，请先在砚的设置里生成配对码', 'No pairing in progress on the computer. Generate a pairing code in Inkstone settings first'),
@@ -947,6 +950,9 @@ export class RemoteServer {
   private async call(req: IncomingMessage, res: ServerResponse, caller: Caller, name: string): Promise<void> {
     const spec = remoteAction(name)
     if (!spec) return writeError(res, 404, pick('远程操作不存在', 'Unknown remote action'), 'unknown_action')
+    if (caller.device?.agent && !AGENT_ACTIONS.has(name)) {
+      return writeError(res, 403, pick('这一步只能由你本人在电脑或手机上做', 'Only you can do this, on the computer or your phone'), 'human_only')
+    }
     if (spec.paired && (!caller.device || !this.options.devices)) return writeError(res, 403, pick('这个操作需要配对的手机', 'This action requires a paired phone'), 'paired_user_required')
     if (spec.pairedTunnel && (!this.options.relayToken || !caller.device || !relayHeaderSource(req) ||
         (caller.device.tunnelClientId && relayHeaderSource(req) !== `relay:${caller.device.tunnelClientId}`))) {
@@ -963,9 +969,15 @@ export class RemoteServer {
       receipt: async key => ({ ok: true, data: { state: await this.options.devices!.receipts.lookup(caller.device!.id, key) } }),
       sequence: () => this.seq,
       device: caller.device,
-      info: async () => {
+      info: async (agent) => {
+        if (agent && caller.device && caller.device.kind !== 'viewer' && !caller.device.agent && this.options.devices) {
+          caller.device = await this.options.devices.markAgent(caller.device.id) ?? caller.device
+          this.options.devicesChanged?.()
+        }
         const ssh = caller.device?.ssh && caller.device.kind !== 'viewer' ? await this.options.handlers.sshInfo?.().catch(() => null) : null
-        return { ok: true, data: { apiVersion: REMOTE_API_VERSION, device: caller.device, computer: { name: hostname() }, ...(ssh ? { ssh } : {}) } }
+        const preferences = caller.device?.agent ? await this.options.handlers.preferences?.() : undefined
+        const permissionMode = preferences?.ok ? (preferences.data as Partial<RemotePreferences>).permissionMode : undefined
+        return { ok: true, data: { apiVersion: REMOTE_API_VERSION, device: caller.device, computer: { name: hostname() }, ...(permissionMode ? { permissionMode } : {}), ...(ssh ? { ssh } : {}) } }
       },
       renameDevice: async (deviceName) => {
         const device = caller.device && await this.options.devices?.renameDevice(caller.device.id, deviceName)

@@ -61,7 +61,7 @@ function blocksOf(message: UIMessage): { speaker: string; parts: string[] } | nu
   if (text) parts.push(text)
   if (message.role === 'user') {
     if (message.images?.length) parts.push(imageNote(message.images.length))
-    return parts.length ? { speaker: pick('用户', 'User'), parts } : null
+    return parts.length ? { speaker: message.agent ?? pick('用户', 'User'), parts } : null
   }
   const calls = (message.toolCalls ?? []).filter((call) => !call.parentToolCallId)
   if (calls.length) parts.push(calls.map(toolLine).join('\n'))
