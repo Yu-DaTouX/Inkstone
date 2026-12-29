@@ -24,7 +24,7 @@ import {
 import type { RemoteDesktopCall, RemoteHumanApproval, RemoteImageInput, RemoteSshInfo, RemoteWebPushSubscription } from '../shared/remote-protocol'
 import { artifactResponseSecurityHeaders, isSafeArtifactId } from '../shared/artifact-security'
 import type { RemoteDeviceStore } from './remote-devices'
-import { isRecord, remoteAction, validSessionId, type ActionContext } from './remote-actions'
+import { AGENT_ACTIONS, isRecord, remoteAction, validSessionId, type ActionContext } from './remote-actions'
 import { WATCH_EVENT_BUFFER, WATCH_HISTORY_LIMIT, WATCH_MAX_VIEWERS, watchMessage, watchSessionState, type WatchEventChannel } from '../shared/session-watch'
 import type { UIMessage } from '../shared/ui-message'
 
@@ -876,7 +876,7 @@ export class RemoteServer {
       return
     }
     const tunnelClientId = source.startsWith('relay:') ? source.slice(6) : undefined
-    const result = await this.options.devices.pair(body.code, body.deviceName, tunnelClientId)
+    const result = await this.options.devices.pair(body.code, body.deviceName, tunnelClientId, body.agent === true)
     if (!result.ok) {
       const message = {
         no_pairing: pick('电脑上没有正在进行的配对，请先在砚的设置里生成配对码', 'No pairing in progress on the computer. Generate a pairing code in Inkstone settings first'),
@@ -896,6 +896,9 @@ export class RemoteServer {
   private async call(req: IncomingMessage, res: ServerResponse, caller: Caller, name: string): Promise<void> {
     const spec = remoteAction(name)
     if (!spec) return writeError(res, 404, pick('远程操作不存在', 'Unknown remote action'), 'unknown_action')
+    if (caller.device?.agent && !AGENT_ACTIONS.has(name)) {
+      return writeError(res, 403, pick('这一步只能由你本人在电脑或手机上做', 'Only you can do this, on the computer or your phone'), 'human_only')
+    }
     if (spec.paired && (!caller.device || !this.options.devices)) return writeError(res, 403, pick('这个操作需要配对的手机', 'This action requires a paired phone'), 'paired_user_required')
     if (spec.pairedTunnel && (!this.options.relayToken || !caller.device || !relayHeaderSource(req) ||
         (caller.device.tunnelClientId && relayHeaderSource(req) !== `relay:${caller.device.tunnelClientId}`))) {

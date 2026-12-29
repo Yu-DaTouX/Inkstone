@@ -1,0 +1,87 @@
+import { createInterface } from 'node:readline/promises'
+import { rm } from 'node:fs/promises'
+import { Server } from '@modelcontextprotocol/server'
+import { serveStdio } from '@modelcontextprotocol/server/stdio'
+import type { RemoteInfo } from '../../shared/remote-protocol'
+import { pick, setUiLang } from '../../shared/ui-lang'
+import { connectionFile, createClient, loadConnection, pairWithLink, saveConnection } from './connection'
+import { createTools, SERVER_INSTRUCTIONS, TOOLS } from './tools'
+
+declare const __INKSTONE_MCP_VERSION__: string
+
+setUiLang(/^zh/i.test(Intl.DateTimeFormat().resolvedOptions().locale) ? 'zh-CN' : 'en-US')
+
+const file = connectionFile()
+const [command, ...rest] = process.argv.slice(2)
+
+function serve(): void {
+  // stdout 只走协议；依赖里的提示一律改到 stderr，否则客户端会断开
+  console.log = console.info = console.debug = console.error
+  const client = createClient(file)
+  const callTool = createTools(client)
+  const handle = serveStdio(() => {
+    const server = new Server({ name: 'inkstone', title: '砚 Inkstone', version: __INKSTONE_MCP_VERSION__ }, { capabilities: { tools: {} }, instructions: SERVER_INSTRUCTIONS })
+    server.setRequestHandler('tools/list', async () => ({ tools: TOOLS }))
+    server.setRequestHandler('tools/call', async ({ params }, ctx) => callTool(params.name, params.arguments ?? {}, ctx.mcpReq.signal))
+    return server
+  }, { onerror: (error) => console.error(`[inkstone-mcp] ${error.message}`) })
+  const stop = (): void => {
+    client.close()
+    void handle.close().finally(() => process.exit(0))
+  }
+  process.stdin.once('end', stop)
+  process.once('SIGINT', stop)
+  process.once('SIGTERM', stop)
+}
+
+async function pair(): Promise<void> {
+  let link = rest.find((arg) => !arg.startsWith('--')) ?? ''
+  if (!link) {
+    const input = createInterface({ input: process.stdin, output: process.stderr })
+    link = await input.question(pick('粘贴砚的配对链接：', 'Paste the Inkstone pairing link: '))
+    input.close()
+  }
+  const connection = await pairWithLink(link)
+  await saveConnection(file, connection)
+  console.log(pick(`已和「${connection.computerName}」配对。`, `Paired with "${connection.computerName}".`))
+  if (connection.fingerprint) console.log(pick(`主机指纹 ${connection.fingerprint}，应与砚设置页里显示的一致。`, `Host fingerprint ${connection.fingerprint}; it should match the one in Inkstone settings.`))
+  console.log(pick(`在砚的设备列表里叫「${connection.deviceName}」，撤销它就断开。`, `It is listed in Inkstone as "${connection.deviceName}"; revoke it there to disconnect.`))
+}
+
+async function check(): Promise<void> {
+  const client = createClient(file)
+  try {
+    const info = await client.call<RemoteInfo>('info', {})
+    console.log(pick(`已连上「${info.computer?.name ?? ''}」。`, `Connected to "${info.computer?.name ?? ''}".`))
+    if (!info.device?.agent) console.log(pick('这版砚还不认程序设备：批准危险操作只由 MCP 自己拦着。更新砚后重新配对，砚也会拦。', 'This Inkstone version does not know program devices yet, so only the MCP blocks approvals. Update Inkstone and pair again to have Inkstone block them too.'))
+  } finally {
+    client.close()
+  }
+}
+
+async function unpair(): Promise<void> {
+  await loadConnection(file)
+  const client = createClient(file)
+  try {
+    await client.call('device.revoke', {})
+    console.log(pick('已在砚里撤销这台设备。', 'Revoked in Inkstone.'))
+  } catch (error) {
+    console.log(pick(`没能通知砚（${error instanceof Error ? error.message : String(error)}），请在砚的设备列表里手动撤销。`, `Could not tell Inkstone (${error instanceof Error ? error.message : String(error)}). Revoke it in Inkstone's device list.`))
+  } finally {
+    client.close()
+  }
+  await rm(file, { force: true })
+}
+
+const commands: Record<string, () => Promise<void>> = { pair, check, unpair }
+
+if (!command) serve()
+else if (Object.hasOwn(commands, command)) {
+  commands[command]().then(() => process.exit(0), (error: unknown) => {
+    console.error(error instanceof Error ? error.message : String(error))
+    process.exit(1)
+  })
+} else {
+  console.error(pick('用法：inkstone-mcp.mjs [pair [配对链接] | check | unpair]，不带参数时作为 MCP 服务运行', 'Usage: inkstone-mcp.mjs [pair [link] | check | unpair]; with no arguments it runs as an MCP server'))
+  process.exit(1)
+}

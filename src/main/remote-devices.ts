@@ -153,7 +153,7 @@ export class RemoteDeviceStore {
     return { code: this.pairing.code, expiresAt: this.pairing.expiresAt }
   }
 
-  async pair(code: unknown, deviceName: unknown, tunnelClientId?: string): Promise<PairResult> {
+  async pair(code: unknown, deviceName: unknown, tunnelClientId?: string, agent = false): Promise<PairResult> {
     return this.enqueue(async () => {
       const pairing = this.pairing
       if (!pairing) return { ok: false, error: 'no_pairing' }
@@ -186,7 +186,8 @@ export class RemoteDeviceStore {
         lastSeenAt: null,
         revokedAt: null,
         tokenHash: hashToken(token),
-        ...(tunnelClientId ? { tunnelClientId } : {})
+        ...(tunnelClientId ? { tunnelClientId } : {}),
+        ...(agent ? { agent: true as const } : {})
       }
       const next = [...devices, device]
       await this.save(next)
@@ -363,5 +364,5 @@ function normalizeSsh(device: StoredDevice): StoredDevice {
 
 function summaryOf(device: StoredDevice): RemoteDeviceSummary {
   if (device.kind === 'viewer') return { id: device.id, name: device.name, kind: 'viewer', createdAt: device.createdAt, lastSeenAt: device.lastSeenAt, ...(device.watchSessionId ? { watchSessionId: device.watchSessionId } : {}) }
-  return { id: device.id, name: device.name, kind: 'phone', createdAt: device.createdAt, lastSeenAt: device.lastSeenAt, ...(device.tunnelClientId ? { tunnelClientId: device.tunnelClientId } : {}), ...(device.ssh ? { ssh: true } : {}), ...(device.ssh && device.desktop ? { desktop: true } : {}) }
+  return { id: device.id, name: device.name, kind: 'phone', createdAt: device.createdAt, lastSeenAt: device.lastSeenAt, ...(device.tunnelClientId ? { tunnelClientId: device.tunnelClientId } : {}), ...(device.agent ? { agent: true as const } : {}), ...(device.ssh ? { ssh: true } : {}), ...(device.ssh && device.desktop ? { desktop: true } : {}) }
 }

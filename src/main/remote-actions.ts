@@ -452,6 +452,14 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
   }
 }
 
+// 程序配对的设备只放行这些。批准危险操作、答受保护的问题、改权限、删会话、合并子 Agent、交 SSH 公钥都要人来；新动作默认不放行
+export const AGENT_ACTIONS: ReadonlySet<string> = new Set<RemoteAction>([
+  'info', 'status', 'sessions', 'questions', 'search',
+  'session.history', 'session.subagents', 'session.jobs', 'session.workflows', 'session.insight', 'session.diff', 'session.models',
+  'session.new', 'session.select', 'session.receipt', 'session.send', 'session.model', 'session.thinking', 'session.queue',
+  'question.answer', 'run.abort', 'device.revoke'
+])
+
 export function remoteAction(name: string): ActionSpec<RemoteAction> | null {
   return Object.hasOwn(REMOTE_ACTIONS, name) ? (REMOTE_ACTIONS[name as RemoteAction] as unknown as ActionSpec<RemoteAction>) : null
 }

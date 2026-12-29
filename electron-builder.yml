@@ -73,6 +73,9 @@ extraResources:
   - from: out/remote-web
     to: remote-web
     filter: ['**/*']
+  - from: out/mcp
+    to: mcp
+    filter: ['inkstone-mcp.mjs']
   - from: resources/yan-cli
     to: yan-cli
     filter: ['**/*']

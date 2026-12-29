@@ -64,6 +64,8 @@ export interface RemoteDeviceSummary {
   lastSeenAt: number | null
   tunnelClientId?: string
   watchSessionId?: string
+  /** 配对时声明自己是程序（如 Claude 的 MCP），不是人拿着的设备：只能做 AGENT_ACTIONS 里的事，不能替人批准 */
+  agent?: true
   /** 被控端为这台设备打开了 SSH 完全控制（附加开关，默认关） */
   ssh?: boolean
   desktop?: boolean

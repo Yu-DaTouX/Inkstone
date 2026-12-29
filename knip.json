@@ -11,6 +11,7 @@
     "src/main/web-content-worker.ts!",
     "src/main/workflows/worker.ts!",
     "src/main/zoom-math.ts!",
+    "src/main/inkstone-mcp/index.ts!",
     "src/preload/index.ts!",
     "src/renderer/src/main.tsx!",
     "src/renderer/auxwin/quick-ask.tsx!",
