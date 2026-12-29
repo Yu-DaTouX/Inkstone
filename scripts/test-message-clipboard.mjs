@@ -1,4 +1,5 @@
 import { DOMParser } from 'linkedom'
+import { loadRendererStore } from './lib/store-test-fixture.mjs'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -62,6 +63,15 @@ await runSuite(import.meta.url, async (ok, compile) => {
     globalThis.window = { yan: { attachments: { read: async (value) => value === url ? { ok: true, data: 'QUJD', mimeType: 'image/png' } : { ok: false } } } }
     const loaded = await loadMessageImages([{ data: '', mimeType: 'image/png', url: 'file:///gone' }, { data: '', mimeType: 'image/png', url }])
     ok(loaded[0] === null && loaded[1].data === 'QUJD', '历史图片读回内容，读不到的留空位')
+
+    const { useStore } = await loadRendererStore({ sources: { addImage: async () => ({ ok: true }) } })
+    useStore.setState({ session: { sessionId: 'draft' } })
+    globalThis.__store = { get attachments() { return useStore.getState().attachments }, addAttachments: useStore.getState().addAttachments }
+    const image = (data) => ({ data, mimeType: 'image/png' })
+    attachMessageImages([image('AAAA'), image('QUJD')], '')
+    useStore.getState().removeAttachment(useStore.getState().attachments[0].id)
+    ok(attachMessageImages([image('REVG')], '@图1') === '@图2' && useStore.getState().attachments[1]?.data === 'REVG', '删掉前图再粘贴同大小图片，不被剩余图片的旧序号去重')
+    ok(attachMessageImages([image('A'.repeat(28 * 1024 * 1024))], '@img1') === '@img?' && useStore.getState().attachments.length === 2, '超过草稿容量的图片不加入，也不指向已有附件')
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

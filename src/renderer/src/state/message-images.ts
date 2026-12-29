@@ -40,9 +40,15 @@ export function attachMessageImages(images: MessageImages, text: string): string
   const attached = (): string[] => useStore.getState().attachments.filter((item) => item.kind !== 'file').map((item) => item.data)
   const before = attached()
   const incoming = images.filter((image) => image !== null && !before.includes(image.data)) as ClipboardImage[]
-  // addAttachments 按名字加大小去重，名字带上序号才不会吞掉大小相同的另一张
+  // addAttachments 按名字加大小去重，删图后剩下的附件仍保留旧序号。
+  const names = new Set(useStore.getState().attachments.map((item) => item.name))
+  let serial = before.length
   const fresh = queueImagesToAttachments(incoming, { maxCount: MAX_ATTACHMENTS, maxImageBytes: MAX_IMAGE_BYTES }, 'message')
-    .map((item, i) => ({ ...item, name: `${uiText('state.message.imageName')} ${before.length + i + 1}` }))
+    .map((item) => {
+      let name: string
+      do { name = `${uiText('state.message.imageName')} ${++serial}` } while (names.has(name))
+      return { ...item, name }
+    })
   if (fresh.length) useStore.getState().addAttachments(fresh)
   const after = attached()
   return remapImageRefs(text, (n) => {
