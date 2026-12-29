@@ -356,20 +356,7 @@ async function snapshotTree(cwd: string, dir: string, deadline?: GitDeadline, st
 async function commitTree(cwd: string, dir: string, tree: string, message: string, deadline?: GitDeadline): Promise<string | null> {
   const res = await shadowGit(cwd, dir, ['commit-tree', tree, '-m', message.slice(0, 200)], { allowFailure: true, deadline })
   const sha = res.stdout.trim()
-  if (!res.ok || !/^[0-9a-f]{40}$/.test(sha)) return null
-  const repo = join(dir, 'repo.git')
-  // A reftable repo ignores loose ref files, so gc would drop the commit.
-  if (!existsSync(join(repo, 'reftable'))) {
-    try {
-      const refDir = join(repo, 'refs', 'cp')
-      await mkdir(refDir, { recursive: true })
-      await atomicWriteFile(join(refDir, sha), `${sha}\n`)
-      return sha
-    } catch {
-    }
-  }
-  const ref = await shadowGit(cwd, dir, ['update-ref', `refs/cp/${sha}`, sha], { allowFailure: true, deadline })
-  return ref.ok ? sha : null
+  return res.ok && /^[0-9a-f]{40}$/.test(sha) ? sha : null
 }
 
 export async function captureCheckpoint(cwd: string, sessionKey: string, text: string, budgetMs = 10_000): Promise<CheckpointRecord | null> {
@@ -487,11 +474,13 @@ async function takeSnapshot(cwd: string, sessionKey: string, text: string, kind:
   const excluded = ignored.stdout.split('\0').filter(Boolean)
   const complete = ignored.ok && !ignored.stdout.includes('\uFFFD') && excluded.length <= MAX_FILES
   if (deadline?.expired()) return null
-  let sha = index.lastTree === tree ? index.lastSha : undefined
-  if (!sha) {
-    sha = (await commitTree(cwd, dir, tree, `${kind} ${new Date().toISOString()}`, deadline)) ?? undefined
-    if (!sha) return null
-  }
+  const sha = index.lastTree === tree && index.lastSha && /^[0-9a-f]{40}$/.test(index.lastSha)
+    ? index.lastSha
+    : await commitTree(cwd, dir, tree, `${kind} ${new Date().toISOString()}`, deadline)
+  if (!sha || deadline?.expired()) return null
+  // 复用提交也要确认引用：外部 Git 可能已删除它，或正持有引用锁。
+  const ref = await shadowGit(cwd, dir, ['update-ref', '--no-deref', `refs/cp/${sha}`, sha], { allowFailure: true, deadline })
+  if (!ref.ok) return null
   // 和界面上那条消息的文字对得上，回到这里时才找得到
   const shown = agentText(text).text
   const record: StoredRecord = {

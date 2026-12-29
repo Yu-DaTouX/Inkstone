@@ -1,6 +1,7 @@
 import './lib/test-isolate.mjs'
 import { mkdtemp, mkdir, readFile, readdir, rm, stat, utimes, writeFile, access } from 'node:fs/promises'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { createInterface } from 'node:readline'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -99,6 +100,26 @@ try {
 
   const again = await cp.captureCheckpoint(proj, 'sess-1', '第三轮：没有改动')
   ok(!!again, '没有改动的回合也有检查点')
+  {
+    const { dir, index } = await indexDirOf(proj)
+    const repo = join(dir, 'repo.git')
+    const ref = 'refs/cp/' + index.lastSha
+    const git = (...args) => spawnSync('git', ['--git-dir', repo, ...args], { encoding: 'utf8', windowsHide: true })
+    const writer = spawn('git', ['--git-dir', repo, 'update-ref', '--stdin'], { windowsHide: true })
+    const lines = createInterface({ input: writer.stdout })[Symbol.asyncIterator]()
+    const exited = new Promise(resolve => writer.on('close', resolve))
+    try {
+      writer.stdin.write(`start\ndelete ${ref}\nprepare\n`)
+      if ((await lines.next()).value !== 'start: ok' || (await lines.next()).value !== 'prepare: ok') throw new Error('外部 Git 未锁住检查点引用')
+      const blocked = await cp.captureCheckpoint(proj, 'sess-1', '外部正删除引用')
+      ok(!blocked && (await cp.listCheckpoints(proj, 'sess-1')).length === index.records.length, '外部 Git 持有删除事务时不发布未受保护的检查点')
+    } finally {
+      writer.stdin.end('commit\n')
+      if (await exited !== 0) throw new Error('外部 Git 未完成删除')
+    }
+    const repaired = await cp.captureCheckpoint(proj, 'sess-1', '外部删除后重用')
+    ok(repaired && git('rev-parse', '--verify', ref).stdout.trim() === index.lastSha, '复用快照时恢复被外部 Git 删除的引用')
+  }
   const gone = await cp.restoreCheckpoint(proj, 'no-such-id', 'sess-1')
   ok(!gone.ok && /找不到/.test(gone.error ?? ''), '不存在的检查点：明确报错、不动文件')
 
