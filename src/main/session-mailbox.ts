@@ -26,6 +26,8 @@ export type MailSendResult = { ok: true } | { ok: false; uncertain?: boolean; er
 export interface MailTarget {
   /** 正在运行、压缩、等用户答复，或在等自己派出的子代理 */
   busy(): boolean
+  /** 正在等用户确认审批或回答提问 */
+  waiting?(): boolean
   /** 额度用完等宿主暂停投递的情况 */
   held(): boolean
   messages(): Promise<readonly UIMessage[]>
@@ -141,6 +143,7 @@ export function createSessionMailbox(deps: MailboxDeps): SessionMailbox {
   let recent: Recent[] = []
   const stopped = new Set(loaded.stopped)
   const idleSince = new Map<string, number>()
+  const waitingSince = new Map<string, number>()
   const sentAt = new Map<string, number>()
   const reopenedAt = new Map<string, number>()
   let goneCheckedAt = 0
@@ -158,14 +161,19 @@ export function createSessionMailbox(deps: MailboxDeps): SessionMailbox {
   const drop = (letter: Letter): void => {
     letters = letters.filter((item) => item !== letter)
     idleSince.delete(letter.id)
+    waitingSince.delete(letter.id)
   }
 
-  const reply = (letter: Letter, status: SessionReplyStatus, text: string): void => {
-    drop(letter)
+  const enqueueReply = (letter: Letter, status: SessionReplyStatus, text: string): void => {
     letters.push({
       id: `msg-${randomUUID()}`, kind: 'reply', from: letter.to, to: letter.from,
       text: replyText(text || pick('（没有文字回复）', '(No text reply)'), letter.to.sessionId), hop: letter.hop, re: letter.id, status, createdAt: now(), state: 'queued'
     })
+  }
+
+  const reply = (letter: Letter, status: SessionReplyStatus, text: string): void => {
+    drop(letter)
+    enqueueReply(letter, status, text)
     persist()
   }
 
@@ -231,8 +239,26 @@ export function createSessionMailbox(deps: MailboxDeps): SessionMailbox {
     const target = deps.find(letter.to.sessionId)
     if (target?.busy()) {
       idleSince.delete(letter.id)
+      if (target.waiting?.()) {
+        if (!letter.waitingNotified) {
+          const since = waitingSince.get(letter.id) ?? now()
+          waitingSince.set(letter.id, since)
+          if (now() - since >= SETTLE_IDLE_MS) {
+            letter.waitingNotified = true
+            enqueueReply(
+              letter,
+              'waiting',
+              pick('对方会话正在等待用户确认或回答问题；处理完后仍会自动送回最终回复。', 'The other session is waiting for user approval or input. Its final reply will still return automatically once done.')
+            )
+            persist()
+          }
+        }
+      } else {
+        waitingSince.delete(letter.id)
+      }
       return
     }
+    waitingSince.delete(letter.id)
     const since = idleSince.get(letter.id) ?? now()
     idleSince.set(letter.id, since)
     const waited = now() - since

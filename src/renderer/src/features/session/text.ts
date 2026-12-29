@@ -333,6 +333,7 @@ const [ZH, EN] = defineLabels({
   messageSessionDesc: ['给其他会话发消息不再问', 'Won’t ask again before messaging other sessions'],
   messageArrived: ['由「{title}」从另一个会话发送', 'Sent by “{title}” from another session'],
   messageReplied: ['「{title}」已回复', '“{title}” replied'],
+  messageReplyWaiting: ['「{title}」正在等用户确认', '“{title}” is waiting for user'],
   messageReplyStopped: ['「{title}」已停止', '“{title}” was stopped'],
   messageReplyFailed: ['「{title}」出错结束', '“{title}” ended with an error'],
   messageReplyInterrupted: ['「{title}」已中断', '“{title}” was interrupted'],

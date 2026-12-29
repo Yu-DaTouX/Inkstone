@@ -22,6 +22,8 @@ import { release as osRelease } from 'node:os'
 import { identifyAppRequests } from './net-identity'
 import { appendFileSync, existsSync, writeFileSync } from 'node:fs'
 import { logMainEvent, mainLogDir as crashLogDir } from './main-log'
+import { createMainStallMonitor } from './event-loop-stall'
+import { warmSystemOemCodePage } from './mcp/stderr-decode'
 import { appLog, appLogDir, appLogNote, captureConsoleToAppLog, consoleOnly, errorDetail, logAppStartup } from './app-log'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
@@ -2258,10 +2260,13 @@ async function doStartAgent(restore?: { sessionFile?: string }): Promise<{ ok: b
           const isPermission = request.kind === 'permission'
           const isDelete = request.kind === 'delete'
           const isShell = request.tool === 'bash' || request.tool === 'powershell'
-          const ask = (input: Parameters<typeof approvals.ask>[0]) => request.timeoutMs ? approvals.askTimed(input, request.timeoutMs, request.signal) : approvals.ask(input, request.signal)
+          let approvalId: string | undefined
+          const onOpened = (openedId: string): void => { approvalId = openedId }
+          const ask = (input: Parameters<typeof approvals.ask>[0]) => request.timeoutMs ? approvals.askTimed(input, request.timeoutMs, request.signal, onOpened) : approvals.ask(input, request.signal, onOpened)
           const choice = await ask({
             runId: id, sessionId: runners?.agentOf(id)?.getState()?.sessionId,
             ...(request.owner ? { owner: request.owner } : {}),
+            ...(request.taskId ? { taskId: request.taskId } : {}),
             ...(request.toolCallId ? { toolCallId: request.toolCallId } : {}),
             kind: isDelete ? 'delete' : isPermission ? 'permission' : outsideDirs.length ? 'outside' : 'danger',
             tool: request.tool,
@@ -2280,7 +2285,7 @@ async function doStartAgent(restore?: { sessionFile?: string }): Promise<{ ok: b
             ...(request.sessionGrant === false || (outsideDirs.length > 0 && !complete) ? { sessionGrant: false as const } : {}),
             ...(request.timeoutMs && request.onTimeout ? { onTimeout: request.onTimeout } : {})
           })
-          if (choice === 'timeout') return { decision: 'timeout' }
+          if (choice === 'timeout') return approvalId ? { decision: 'timeout', approvalId } : { decision: 'timeout' }
           if (choice?.choice === 'remember') {
             if (rememberDirs.length) {
               const current = await getSettings()
@@ -2289,7 +2294,11 @@ async function doStartAgent(restore?: { sessionFile?: string }): Promise<{ ok: b
           }
           if (!choice) return null
           const allowed = choice.choice === 'once' || choice.choice === 'remember'
-          return choice.feedback ? { decision: allowed ? 'allow' : 'deny', feedback: choice.feedback } : { decision: allowed ? 'allow' : 'deny' }
+          return {
+            decision: allowed ? 'allow' : 'deny',
+            ...(choice.feedback ? { feedback: choice.feedback } : {}),
+            ...(approvalId ? { approvalId } : {})
+          }
         },
         recordDangerReview: (sessionId, review) => recordDangerReview(sessionId, review),
         cancelApprovals: (owner) => {
@@ -2309,6 +2318,7 @@ async function doStartAgent(restore?: { sessionFile?: string }): Promise<{ ok: b
           const choice = await approvals.ask({
             runId: id, sessionId: runners?.agentOf(id)?.getState()?.sessionId,
             ...(request.owner ? { owner: request.owner } : {}),
+            ...(request.taskId ? { taskId: request.taskId } : {}),
             kind: 'consent',
             tool: parts.capability,
             title: `Agent 想使用「${parts.capability}」执行「${parts.action}」`,
@@ -3330,7 +3340,12 @@ function isKnownPackageProject(cwd: string): boolean {
   return (runners?.statuses() ?? []).some((status) => normalizeCwdForIdentity(status.cwd) === wanted)
 }
 
+const mainStallMonitor = createMainStallMonitor()
+app.once('will-quit', () => mainStallMonitor.stop())
+
 app.whenReady().then(async () => {
+  mainStallMonitor.setPhase('whenReady')
+  void warmSystemOemCodePage()
   identifyAppRequests(app, session.defaultSession)
   if (process.platform === 'win32') configurePiSystemProxy(yanThinResourcePath('system-proxy.js'), systemRoute)
   // 尽早并行启动固定网络代理防护，避免在窗口创建前额外串行等待
@@ -3660,6 +3675,7 @@ app.whenReady().then(async () => {
     app.once('will-quit', stop)
   }
 
+  mainStallMonitor.setPhase('ready')
   const initialControl = decodeControlCommand(process.argv)
   if (initialControl) void dispatchControlCommand(initialControl)
 

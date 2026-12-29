@@ -21,6 +21,8 @@ export interface Letter {
   attempts?: number
   /** 发送方已经被告知「没能确认」，之后仍找不到就不再重复告知 */
   told?: boolean
+  /** 发送方已经被告知「对方正在等待用户确认或提问」，避免重复通知 */
+  waitingNotified?: boolean
 }
 
 export interface SenderWords {

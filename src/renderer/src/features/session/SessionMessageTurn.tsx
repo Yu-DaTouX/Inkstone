@@ -9,6 +9,7 @@ import './session-message.css'
 
 const REPLY_LABEL: Record<SessionReplyStatus, SessionTextKey> = {
   done: 'messageReplied',
+  waiting: 'messageReplyWaiting',
   stopped: 'messageReplyStopped',
   error: 'messageReplyFailed',
   interrupted: 'messageReplyInterrupted',

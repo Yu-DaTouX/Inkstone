@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 
 const OEM_ENCODINGS: Record<number, string> = {
   866: 'ibm866',
@@ -20,10 +20,34 @@ const OEM_ENCODINGS: Record<number, string> = {
 }
 
 let cachedOemCodePage: number | null | undefined
+let warmingOem: Promise<number | null> | null = null
 
 export function parseOemCodePage(regOutput: string): number | null {
   const match = /OEMCP\s+REG_SZ\s+(\d+)/i.exec(regOutput)
   return match ? Number(match[1]) : null
+}
+
+/** 启动阶段异步预热系统 OEM 代码页，避免首次解码非 UTF-8 子进程输出时在主线程同步拉起 reg.exe。 */
+export function warmSystemOemCodePage(): Promise<number | null> {
+  if (cachedOemCodePage !== undefined) return Promise.resolve(cachedOemCodePage)
+  if (process.platform !== 'win32') {
+    cachedOemCodePage = null
+    return Promise.resolve(null)
+  }
+  if (!warmingOem) {
+    warmingOem = new Promise<number | null>((resolve) => {
+      execFile(
+        'reg.exe',
+        ['query', 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Nls\\CodePage', '/v', 'OEMCP'],
+        { encoding: 'utf8', timeout: 3000, windowsHide: true },
+        (error, stdout) => {
+          cachedOemCodePage = error ? null : parseOemCodePage(stdout)
+          resolve(cachedOemCodePage)
+        }
+      )
+    })
+  }
+  return warmingOem
 }
 
 export function systemOemCodePage(): number | null {

@@ -90,6 +90,7 @@ export function createSessionMessages(deps: SessionMessagesDeps): SessionMessage
         return !state || !!state.isAgentRunning || !!state.isStreaming || !!state.isCompacting || !!state.pendingMessageCount ||
           agent.hasLocalModelActivity() || agent.hasRunningBash() || deps.runningSubagents(sessionId)
       },
+      waiting: () => Boolean(statusOf(sessionId)?.waiting),
       held: () => agent.holdsNotices(),
       messages: () => agent.getMessages({ includeStreaming: true }),
       send: async (text): Promise<MailSendResult> => {

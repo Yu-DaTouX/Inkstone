@@ -31,6 +31,8 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir }) => {
     ok(!incoming().includes('sender-user-words') && !buildSessionMessage({ id: 'msg-3', kind: 'reply', sessionId: 'b', title: '乙', hop: 1, body: '好', userWords: ['x'] }).includes('sender-user-words'), '没有原话或是回执时不带这一段')
     const reply = parseSessionMessage(buildSessionMessage({ id: 'msg-2', kind: 'reply', sessionId: 'b', title: '乙', hop: 2, re: 'msg-1', status: 'stopped', body: '半截' }))
     ok(reply?.kind === 'reply' && reply.re === 'msg-1' && reply.status === 'stopped', '回执带原消息与状态')
+    const waitingReply = parseSessionMessage(buildSessionMessage({ id: 'msg-w', kind: 'reply', sessionId: 'b', title: '乙', hop: 1, re: 'msg-1', status: 'waiting', body: '正在等用户确认' }))
+    ok(waitingReply?.kind === 'reply' && waitingReply.re === 'msg-1' && waitingReply.status === 'waiting', '回执支持 waiting 状态往返')
   }
   {
     ok(sessionMessageTrigger([user(incoming()), assistant('好'), user('你继续')]) === null, '用户之后发过言，这一轮归用户')
@@ -57,7 +59,7 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir }) => {
     let time = 1_000_000
     const sessions = new Map()
     const make = (id, init = {}) => {
-      const target = { log: [], sent: [], busy: false, held: false, result: { ok: true }, ...init }
+      const target = { log: [], sent: [], busy: false, waiting: false, held: false, result: { ok: true }, ...init }
       sessions.set(id, target)
       return target
     }
@@ -68,6 +70,7 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir }) => {
         const target = sessions.get(id)
         return target ? {
           busy: () => target.busy,
+          waiting: () => target.waiting,
           held: () => target.held,
           messages: async () => target.log,
           send: async (text) => {
@@ -117,6 +120,27 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir }) => {
     ok(a.sent.length === 1 && reply.kind === 'reply' && reply.body === '改完了' && reply.re === sent.id && reply.status === 'done', '结论自动送回来源', a.sent[0])
     await w.pass(3_000, 3)
     ok(a.sent.length === 1 && b.sent.length === 1 && !w.mailbox.protects('b'), '回执只送一次，送完不再占用会话')
+  }
+  {
+    // A1: 对方停下来等用户确认/提问时，来源会话收到一次 waiting 提醒，且最终答完仍送回 done 回执
+    const w = world()
+    const a = w.make('a')
+    const b = w.make('b')
+    const sent = await w.post('a', 'b', '帮我改一下配置')
+    ok(sent.status === 'started' && b.busy, '目标会话开始处理来信')
+    b.waiting = true
+    await w.pass(3_000, 3)
+    const notice = parseSessionMessage(a.sent[0])
+    ok(a.sent.length === 1 && notice?.kind === 'reply' && notice.re === sent.id && notice.status === 'waiting', '对方停下来等用户时，来源会话收到 waiting 状态回执', a.sent[0])
+    await w.pass(3_000, 3)
+    ok(a.sent.length === 1, 'waiting 状态只通知一次，不刷屏')
+    ok(w.mailbox.handling('b')?.id === sent.id, '发完 waiting 提醒后原消息仍在跟进，不会提前结算')
+    b.waiting = false
+    a.busy = false
+    w.finish('b', '已确认并改好')
+    await w.pass(3_000, 3)
+    const done = parseSessionMessage(a.sent[1])
+    ok(a.sent.length === 2 && done?.kind === 'reply' && done.re === sent.id && done.status === 'done' && done.body === '已确认并改好', '用户答复并完成后仍自动送回最终结论', a.sent[1])
   }
   {
     const w = world()
