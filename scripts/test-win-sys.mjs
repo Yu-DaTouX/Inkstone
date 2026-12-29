@@ -1,5 +1,5 @@
 import './lib/test-isolate.mjs'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { closeSync, mkdirSync, mkdtempSync, openSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -74,7 +74,15 @@ await runSuite(import.meta.url, async (ok, compile) => {
       ok(map.get('a.txt')?.hash === sha16(Buffer.from(textBody)) && map.get('a.txt')?.content === textBody, 'walkSnapshot 文本哈希与内容与 Node SHA-256 一致')
       ok(map.get('sub/long.txt')?.hash === sha16(Buffer.from(longBody)), 'walkSnapshot 多块 SHA-256 边界一致')
       ok(map.get('bin.dat')?.hash === sha16(binBody) && map.get('bin.dat')?.content === undefined, 'walkSnapshot 二进制文件留哈希不存正文')
+      // 固定在 FILETIME 转成双精度数会丢掉最后一位的时刻。
+      const sample = join(dir, 'a.txt')
+      const setTime = (file) => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+        '[IO.File]::SetLastWriteTimeUtc($env:TEST_FILE, [DateTime]::FromFileTimeUtc(134430154296283319L))'
+      ], { env: { ...process.env, TEST_FILE: file }, windowsHide: true })
+      setTime(sample)
       const metaOnly = addon.walkSnapshot(dir, false)
+      const fixed = metaOnly.files.find((f) => f.key === 'a.txt')
+      ok(fixed?.mtimeMs === statSync(sample).mtimeMs, 'NTFS 时间保留 100 纳秒尾数，与 Node 回退一致', JSON.stringify([fixed?.mtimeMs, statSync(sample).mtimeMs]))
       const held = openSync(join(dir, 'a.txt'), 'a')
       try {
         writeSync(held, 'x'.repeat(500))
@@ -83,6 +91,24 @@ await runSuite(import.meta.url, async (ok, compile) => {
         ok(live?.size === real.size && live?.mtimeMs === real.mtimeMs, 'walkSnapshot 能看到句柄未关闭的写入', JSON.stringify(live))
       } finally {
         closeSync(held)
+      }
+      const { captureTree, diffTrees } = await compile('src/main/snapshots.ts')
+      const deep = join(dir, '多语言🚀'.repeat(19), '深层文件夹'.repeat(22))
+      mkdirSync(deep, { recursive: true })
+      const large = join(deep, '未哈希.txt')
+      writeFileSync(large, Buffer.alloc(270000))
+      setTime(large)
+      const before = await captureTree(dir)
+      const missing = join(dir, '已删除')
+      const absent = await captureTree(missing)
+      process.env.YAN_DISABLE_WIN_SYS = '1'
+      try {
+        const after = await captureTree(dir)
+        ok(before.mode === 'walk' && after.mode === 'walk' && large.length > 260 && [...after.files.keys()].some(key => key.endsWith('未哈希.txt')) && !diffTrees(before, after).length, '禁用原生模块后，中文超长路径的大文件不误报修改')
+        const fallback = await captureTree(missing)
+        ok(absent.unreadable && fallback.unreadable && absent.unreadableDirs === fallback.unreadableDirs, '扫描前目录消失，原生与回退都标为不可读')
+      } finally {
+        delete process.env.YAN_DISABLE_WIN_SYS
       }
       ok(metaOnly.files.length === 3 && metaOnly.files.every((f) => f.hash === undefined && f.content === undefined), 'walkSnapshot(false) 仅返回元数据')
     } finally {

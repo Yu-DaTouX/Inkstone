@@ -680,12 +680,11 @@ fn walk_dir_rec(abs: &Path, rel: &str, depth: usize, state: &mut WalkState) {
 // refreshes once the writer closes its handle; fs::metadata asks the file itself.
 fn stat_file(path: &Path) -> Option<(u64, f64)> {
     let meta = fs::metadata(path).ok()?;
-    let ft = meta.last_write_time() as i64;
-    let mtime_ms = if ft > FILETIME_UNIX_EPOCH_100NS {
-        ((ft - FILETIME_UNIX_EPOCH_100NS) as f64) / 10_000.0
-    } else {
-        0.0
-    };
+    // Match Node's seconds + fractional milliseconds before rounding to f64.
+    // A single FILETIME tick can be lost if the full epoch delta is cast first.
+    let ticks = i128::from(meta.last_write_time()) - i128::from(FILETIME_UNIX_EPOCH_100NS);
+    let mtime_ms = ticks.div_euclid(10_000_000) as f64 * 1000.0
+        + ticks.rem_euclid(10_000_000) as f64 / 10_000.0;
     Some((meta.len(), mtime_ms))
 }
 
