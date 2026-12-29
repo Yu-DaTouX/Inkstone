@@ -202,12 +202,18 @@ try {
         ok(first.records.length === 2, '过期检查点被清理', String(first.records.length))
         ok(typeof first.lastGcAt === 'number' && Math.abs(first.lastGcAt - now) < 1000, '距上次 gc 超过 7 天后执行 gc 并记录时间')
 
-        first.records[0].at = now - 31 * day
+        // 时钟回拨时最后写入的不一定是时间最新的一条。
+        first.records.at(-1).at = now - 31 * day
         await writeIndex(found.dir, first)
         await cp.pruneCheckpoints(now + 60_000)
         const second = JSON.parse(await read(join(found.dir, 'index.json')))
         ok(second.records.length === 1, '第二次过期检查点也被清理', String(second.records.length))
         ok(second.lastGcAt === first.lastGcAt, '同一天内不再重复 gc')
+        const again = await cp.captureCheckpoint(gcProj, 'gc', '清理后未改文件')
+        const next = await indexDirOf(gcProj)
+        const sha = next.index.records.at(-1).sha
+        const ref = spawnSync('git', ['--git-dir', join(found.dir, 'repo.git'), 'rev-parse', '--verify', 'refs/cp/' + sha], { encoding: 'utf8', windowsHide: true })
+        ok(again && ref.stdout.trim() === sha, '时钟回拨后即使最后一次快照先过期，新检查点也有有效引用')
       }
     } finally {
       await rm(gcProj, { recursive: true, force: true }).catch(() => undefined)

@@ -953,6 +953,10 @@ export async function pruneCheckpoints(now = Date.now()): Promise<void> {
           gcAt = now
         }
       }
+      if (index.lastSha && !alive.has(index.lastSha)) {
+        delete index.lastSha
+        delete index.lastTree
+      }
       await writeIndex(dir, { ...index, records: kept, ...(gcAt ? { lastGcAt: gcAt } : {}) })
     } catch {
     }
