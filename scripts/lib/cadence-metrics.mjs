@@ -118,9 +118,9 @@ export function cadenceSampleFromFrames({ frames, arrivals, source, visible }) {
   let waitingSince = null
   for (let i = begin; i <= end; i++) {
     const { t, n } = frames[i]
-    if (t - current.start >= WINDOW_MS) {
+    while (t - current.start >= WINDOW_MS) {
       windows.push(current)
-      current = openWindow(current.start + WINDOW_MS * Math.floor((t - current.start) / WINDOW_MS), shown)
+      current = openWindow(current.start + WINDOW_MS, shown)
     }
     const position = Math.max(shown, positions[Math.min(n, total)])
     if (position > shown) {

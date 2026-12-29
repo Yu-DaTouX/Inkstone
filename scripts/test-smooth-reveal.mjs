@@ -393,6 +393,15 @@ check('逐帧采样换算：含 emoji 的帧长度和源码位置都按 UTF-16 �
   assert.throws(() => cadenceSampleFromFrames({ frames: frames.slice(0, 60), arrivals, source, visible: source }))
 })
 
+check('逐帧采样换算：长帧跨过多个整窗时不能漏掉停顿窗口', () => {
+  const source = '字'.repeat(100)
+  const frames = [{ t: 0, n: 0 }, { t: 350, n: 20 }, { t: 400, n: 100 }]
+  const arrivals = [{ t: 0, len: 90 }, { t: 400, len: 100 }]
+  const sample = cadenceSampleFromFrames({ frames, arrivals, source, visible: source })
+  assert.deepEqual(sample.windows.map(w => w.chars), [0, 0, 0, 20])
+  assert.equal(evaluateMarkdownCadence(sample).prose.maxGapMs, 350)
+})
+
 check('逐帧采样换算：没有积压时等上游不算停顿，正文没显示完就报错', () => {
   const source = '字'.repeat(100)
   const frames = Array.from({ length: 101 }, (_, i) => ({ t: i * 10, n: i < 50 ? Math.min(i, 20) : Math.min(100, 20 + (i - 49) * 4) }))
