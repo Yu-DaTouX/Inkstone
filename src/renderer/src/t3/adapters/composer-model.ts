@@ -14,6 +14,7 @@ import type { ProviderInstanceEntry, ProviderInstanceId } from './contracts'
 import { providerInstanceEntries } from './providers'
 import type { ModelEsque } from '../components/chat/providerIconUtils'
 import { mergeVisibleProviderOrder, sortByProviderOrder } from '../components/chat/providerSidebarOrder'
+import { previewModelRef } from './composer-speed'
 
 export function providerModelKey(provider: string, model: string): string {
   return modelKey({ provider, id: model })
@@ -94,7 +95,7 @@ export function useComposerModelAdapter(): ComposerModelAdapter {
   const { discovery: external, discover: discoverAntigravity } = useAntigravityDiscovery(cwd)
   const models = useStore((s) => s.models) ?? EMPTY_MODELS
   const providers = useStore((s) => s.authProviders) ?? EMPTY_PROVIDERS
-  const remembered = useStore((s) => (s.session ? '' : s.pendingActivation?.selection?.model ?? s.sessions.find((item) => item.id === s.peekedSessionId)?.model ?? ''))
+  const remembered = useStore(previewModelRef)
   const split = remembered.indexOf('/')
   const provider = useStore((s) => s.session?.model?.provider ?? '') || (split > 0 ? remembered.slice(0, split) : '')
   const id = useStore((s) => s.session?.model?.id ?? '') || (split > 0 ? remembered.slice(split + 1) : '')
