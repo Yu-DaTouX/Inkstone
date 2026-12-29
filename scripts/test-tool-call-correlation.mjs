@@ -123,6 +123,13 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const receipts = log.list('sess-1')
     ok(records.length === 1 && Array.isArray(records[0].segments) && records[0].segments.length === 2, '多段合并保留每段的 taskId/runId/observations')
 
+    const stale = { ...receipts.find((r) => r.toolCallId === 'call-exec'), id: 'stale', taskId: undefined }
+    const missing = correlateToolCall(records, [stale], 'call-exec')
+    ok(!missing.approval.receipt, '已知审批 ID 的回执被清理后，不错配同名调用的其他回执')
+    const oldReview = { ...stale, toolCallId: 'call-review' }
+    const exact = correlateToolCall(records, [oldReview, ...receipts], 'call-review')
+    ok(exact.approval.receipt?.taskId === 'task-beta', '复审回执优先匹配当前任务，而不是无任务 ID 的历史记录')
+
     const execTrace = correlateToolCall(records, receipts, 'call-exec')
     ok(
       execTrace &&
