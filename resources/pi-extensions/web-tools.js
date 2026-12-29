@@ -87,7 +87,7 @@ export function createWebTools(call = callHostTool) {
     },
     {
       name: 'web_fetch', label: 'Web fetch',
-      description: 'Read public page/PDF text, find text, or list links. Paginate with pageRef+offset (30m TTL). Public only.',
+      description: 'Read public page/PDF text, find text, or list links. Paginate with pageRef+offset (30m TTL). No login state; private IPs/URL creds rejected.',
       parameters: {
         type: 'object',
         properties: {
@@ -96,7 +96,7 @@ export function createWebTools(call = callHostTool) {
           find: { type: 'string', maxLength: 200 },
           offset: { type: 'integer', minimum: 0 },
           maxChars: { type: 'integer', minimum: 500, maximum: 40000 },
-          via: { type: 'string', enum: ['local', 'deepseek', 'firecrawl'], description: 'local avoids paid fallback.' },
+          via: { type: 'string', enum: ['local', 'deepseek', 'firecrawl'], description: 'local never uses paid services; if omitted, may fall back to configured Firecrawl/DeepSeek.' },
           refresh: { type: 'boolean' }
         }
       },

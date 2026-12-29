@@ -22,10 +22,10 @@ export function capabilityGuide(tools = false, { codemode = true, phoneTools = f
     'Embed inline images with `![description](path-or-url)` (local paths or HTTP(S) URLs; optional width `![icon|80](path)` or `![preview|48%](path)`). Avoid duplicating attachments.',
     `For 5+ steps, delegation or requested plans, track steps with ${plan}.`,
     codemode && 'Use direct `write`/`edit` for large files to avoid codemode escaping.',
-    '- browser: built-in (`browser run --code -`). User Chrome/Edge/Firefox: `browser connect-user` after approval.',
+    '- browser: built-in (`browser run --code -`). User Chrome/Edge/Firefox: `browser connect-user` only after approval.',
     !modelSeesImages(model) && 'This model cannot view images. Use `observe` and `text`, not `screenshot`.',
     '- terminal: visible, interactive or long jobs',
-    '- remote: For `@inkstone-…` / `@ssh:…`, inspect paths (including drive letters) remotely, not locally. Bound remote project: use native read/write/edit/shell. Else match alias (no `@`) in `yan remote ssh` (`ssh -F` for paired hosts); use `yan remote transfer` for files and `yan remote desktop` for remote Windows UI. Report missing or unready targets; keep local destinations local.',
+    '- remote: For `@inkstone-…` / `@ssh:…`, inspect paths (including drive letters) remotely, not locally. Bound remote project: use native read/write/edit/shell. Else match alias (no `@`) in `yan remote ssh` (`ssh -F` for paired hosts); use `yan remote transfer` for files and `yan remote desktop` for remote Windows UI, never local computer tools. Report missing or unready targets; keep local destinations local.',
     tools && phoneTools ? '- phone: Android phone (`tool_search` "phone")' : '- phone: Android phone over adb',
     tools ? '- search: library docs (`yan search docs --library <name> --query-text "..."`)' : '- search: web search, page text, library docs',
     '- workflow: batch agents/model() (subagent skill). model: one tool-free call.',
@@ -38,7 +38,7 @@ export function capabilityGuide(tools = false, { codemode = true, phoneTools = f
 
 export const CAPABILITY_GUIDE = capabilityGuide(false)
 
-export const VISUAL_ANSWER_GUIDE = 'Only when a chart/diagram clearly beats text (and brevity/plain text wasn\'t asked), read visual-answer first and embed 1–2 fenced yan-* or mermaid blocks. Charts and stat blocks must cite sources. Keep audits, change lists and test results as text.'
+export const VISUAL_ANSWER_GUIDE = 'Only when a chart/diagram clearly beats text (and brevity/plain text wasn\'t asked), read visual-answer first and embed 1–2 fenced yan-* or mermaid blocks. Charts and stat blocks must cite sources for all numbers. Keep audits, change lists and test results as text.'
 export const VISUAL_ANSWER_DISABLED_GUIDE = 'Visual blocks (`yan-*`, `mermaid`) are turned off in settings; use only if explicitly asked.'
 const VISUAL_SECTION = 'inkstone_visual_answer'
 

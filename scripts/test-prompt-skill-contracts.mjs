@@ -2,7 +2,9 @@ import './lib/test-isolate.mjs'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { createQuestionTool } from '../resources/pi-extensions/question.js'
-import { createTodosTool } from '../resources/pi-extensions/capability-guide.js'
+import { capabilityGuide, createTodosTool, VISUAL_ANSWER_GUIDE } from '../resources/pi-extensions/capability-guide.js'
+import { createMemoryTool } from '../resources/pi-extensions/memory.js'
+import { createWebTools } from '../resources/pi-extensions/web-tools.js'
 import readOnlyTools from '../resources/pi-extensions/readonly-tools.js'
 import { runSuite } from './lib/test-suite.mjs'
 
@@ -10,6 +12,18 @@ export async function runPromptSkillContractTests(ok) {
   const match = (value, pattern, label) => ok(pattern.test(value), label)
   const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8')
   const question = createQuestionTool(async request => ({ ok: true, data: { question: request.params.question, answer: 'A' } }))
+  const memory = createMemoryTool()
+  const web = createWebTools().find((tool) => tool.name === 'web_fetch')
+  const rules = [
+    [question.description, /only secret fields/i, '私密值只能填密文框'],
+    [memory.promptGuidelines.join(' '), /explicitly (states|stated)/, '只记录用户明确表达的偏好'],
+    [web.description, /no login state.*private IPs.*URL creds/i, '无登录态且拒绝内网与网址凭据'],
+    [web.parameters.properties.via.description, /local.*never.*paid.*Firecrawl.*DeepSeek/i, '本地不付费，缺省可回退到配置的服务'],
+    [VISUAL_ANSWER_GUIDE, /cite sources for all numbers/, '每个数字都要有来源'],
+    ...[true, false].map((tools) => [capabilityGuide(tools), /remote Windows UI, never local computer tools/, '远端桌面禁用本机控制'])
+  ]
+  const missing = rules.filter(([value, pattern]) => !pattern.test(value)).map(([, , label]) => label)
+  ok(!missing.length, '随包扩展生成的工具与提示词保留约束：' + missing.join('、'))
   const fields = question.parameters.properties.fields.items.properties
   ok(!question.parameters.properties.fields.items.required.includes('options'), '文本字段不被 schema 强制要求 options')
   const answered = await question.execute('q1', { question: 'Pick one', fields: [{ name: 'note', label: 'Note', kind: 'text' }] })
