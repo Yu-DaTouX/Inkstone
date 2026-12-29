@@ -1,3 +1,4 @@
+import { pick } from '../../../../shared/ui-lang'
 import { useStore } from '../../state/store'
 import { locateMessageInView } from '../../state/message-locator'
 import { useUiV3 } from '../../state/ui-v3'
@@ -50,11 +51,9 @@ export function openSessionById(sessionId: string): void {
 
 export async function openSessionCitation(sessionId: string, entryId?: string): Promise<boolean> {
   const state = useStore.getState
-  const lang = state().settings?.lang ?? 'zh-CN'
-  const isEn = lang === 'en-US'
   const target = await resolveSessionCitation(sessionId)
   if (!target.exists) {
-    state().notify('info', isEn ? 'Source session was deleted.' : '来源会话已删除')
+    state().notify('info', pick('来源会话已删除', 'Source session was deleted.'))
     return false
   }
   state().closeSettings()
@@ -74,11 +73,11 @@ export async function openSessionCitation(sessionId: string, entryId?: string): 
       if (frame > 4) break
     }
     if (current() === target.sessionId) {
-      state().notify('info', isEn ? 'Opened session, but the cited message is not on the current branch.' : '已打开来源会话，但当前分支中未找到该原话。')
+      state().notify('info', pick('已打开来源会话，但当前分支中未找到该原话。', 'Opened session, but the cited message is not on the current branch.'))
     }
     return true
   } catch {
-    state().notify('error', isEn ? 'Could not open the source session.' : '无法打开来源会话')
+    state().notify('error', pick('无法打开来源会话', 'Could not open the source session.'))
     return false
   }
 }

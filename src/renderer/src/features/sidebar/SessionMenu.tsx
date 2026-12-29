@@ -7,6 +7,7 @@ import { Checkbox } from '../../ui/Checkbox'
 import { leaveSessionAfter } from './session-advance'
 import { deleteSessionWithUndo } from './session-undo-toast'
 import { v3Text } from '../../app/v3-text'
+import { pick } from '../../../../shared/ui-lang'
 import type { SessionSummary } from '../../../../shared/ipc'
 import { markSessionRunsSeen } from '../../state/use-current-runs-seen'
 import { SessionMenuContent } from './SessionMenuContent'
@@ -170,9 +171,7 @@ export function SessionMenu({ item, title, isCurrent, anchor, pointAnchor, open,
           <div className="mt-2 flex flex-col gap-1.5 rounded-md bg-muted/40 p-2.5 text-xs">
             <Checkbox isSelected={forgetExclusive} onChange={setForgetExclusive}>
               <span className="text-foreground">
-                {lang === 'en-US'
-                  ? `Also forget ${exclusiveMemories.length} habit(s) that only cite this session`
-                  : `同时忘掉仅靠这个会话作依据的 ${exclusiveMemories.length} 条习惯`}
+                {pick(`同时忘掉仅靠这个会话作依据的 ${exclusiveMemories.length} 条习惯`, `Also forget ${exclusiveMemories.length} habit(s) that only cite this session`)}
               </span>
             </Checkbox>
             <ul className="m-0 list-disc ps-5 text-muted-foreground">

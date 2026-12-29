@@ -59,7 +59,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(manifest.files.some((f) => f.path === 'pi-agent/mcp.json'), '包含 pi-agent/mcp.json')
     ok(manifest.files.some((f) => f.path === 'yan/skills/my-yan-skill/SKILL.md'), '包含 yan/skills')
     ok(manifest.files.some((f) => f.path === 'yan/plugins/demo/config.json'), '包含 yan/plugins')
-    ok(manifest.files.some(f => f.path === 'yan/' + memoryPath) && !backup.isCoreBackupPath('yan/' + memoryPath), '完整备份包含记忆分片，更新前核心备份不携带会话记忆')
+    ok(manifest.files.some(f => f.path === 'yan/' + memoryPath) && backup.isCoreBackupPath('yan/' + memoryPath), '完整备份与更新前核心备份都包含记忆')
     ok(manifest.files.some((f) => f.path === 'credentials.enc.json'), '包含口令加密的 credentials.enc.json')
     ok(!manifest.files.some((f) => f.path.endsWith('auth.json') || f.path.endsWith('api-keys.json')), '绝不明文打包 auth.json 或 api-keys.json')
     const encRaw = await readFile(join(created.path, 'credentials.enc.json'), 'utf8')

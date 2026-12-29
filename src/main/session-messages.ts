@@ -234,7 +234,7 @@ export function createSessionMessages(deps: SessionMessagesDeps): SessionMessage
         ownProject ? item.projectId === ownProject : sameCwd(item.cwd, origin.cwd)
 
       const projectFilterRaw = query.project?.trim()
-      const projectFilter = projectFilterRaw && projectFilterRaw.toLowerCase() !== 'all' && projectFilterRaw !== '全部' ? projectFilterRaw : undefined
+      const projectFilter = projectFilterRaw && projectFilterRaw.toLowerCase() !== 'all' ? projectFilterRaw : undefined
 
       let explicitTargetId: string | undefined
       if (query.session) {
@@ -262,7 +262,7 @@ export function createSessionMessages(deps: SessionMessagesDeps): SessionMessage
         }
         if (item.id === origin.sessionId) continue
         if (projectFilter) {
-          const isCurrentAlias = projectFilter.toLowerCase() === 'current' || projectFilter === '当前'
+          const isCurrentAlias = projectFilter.toLowerCase() === 'current'
           const pName = await nameOf(item.projectId)
           const matchesProject = isCurrentAlias
             ? belongsToOriginProject(item)

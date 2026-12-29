@@ -1,5 +1,6 @@
 import { useMemo, useState, type JSX } from 'react'
 import type { UIToolCall } from '../../../../shared/ui-message'
+import { pick } from '../../../../shared/ui-lang'
 import { useI18n } from '../../i18n'
 import { useStore } from '../../state/store'
 import { BookOpen } from '../../ui/icons'
@@ -91,8 +92,7 @@ function MemorySavedLine({ item, sessionId, cwd, readOnly }: {
   cwd?: string
   readOnly: boolean
 }): JSX.Element {
-  const { lang } = useI18n()
-  const isEn = lang === 'en-US'
+  useI18n()
   const storeKey = `${sessionId ?? 'pending'}:${item.toolCallId}`
   const [state, setState] = useState<NoticeState | null>(() => readState(storeKey))
   const [busy, setBusy] = useState(false)
@@ -105,7 +105,7 @@ function MemorySavedLine({ item, sessionId, cwd, readOnly }: {
       setState('undone')
       writeState(storeKey, 'undone')
     } catch {
-      useStore.getState().notify('error', isEn ? 'Could not undo this memory.' : '撤销失败，请到记忆页查看')
+      useStore.getState().notify('error', pick('撤销失败，请到记忆页查看', 'Could not undo this memory.'))
     } finally {
       setBusy(false)
     }
@@ -128,7 +128,7 @@ function MemorySavedLine({ item, sessionId, cwd, readOnly }: {
       setState('scoped_project')
       writeState(storeKey, 'scoped_project')
     } catch {
-      useStore.getState().notify('error', isEn ? 'Could not update scope.' : '修改范围失败，请到记忆页查看')
+      useStore.getState().notify('error', pick('修改范围失败，请到记忆页查看', 'Could not update scope.'))
     } finally {
       setBusy(false)
     }
@@ -142,7 +142,7 @@ function MemorySavedLine({ item, sessionId, cwd, readOnly }: {
       >
         <BookOpen size={13} className="shrink-0" aria-hidden />
         <span className="min-w-0 flex-1 truncate">
-          {isEn ? `Pending confirmation: ${item.text}` : `已放入待确认：${item.text}`}
+          {pick('已放入待确认：', 'Pending confirmation: ')}{item.text}
         </span>
         {!readOnly && (
           <button
@@ -150,7 +150,7 @@ function MemorySavedLine({ item, sessionId, cwd, readOnly }: {
             className="cursor-pointer font-medium text-foreground underline-offset-2 hover:underline"
             onClick={() => useStore.getState().openSettings('memory')}
           >
-            {isEn ? 'Review' : '去确认'}
+            {pick('去确认', 'Review')}
           </button>
         )}
       </div>
@@ -164,14 +164,14 @@ function MemorySavedLine({ item, sessionId, cwd, readOnly }: {
     >
       <BookOpen size={13} className="shrink-0" aria-hidden />
       <span className={`min-w-0 flex-1 truncate ${state === 'undone' ? 'line-through opacity-70' : 'text-foreground'}`}>
-        {isEn ? `Remembered: ${item.text}` : `已记住：${item.text}`}
+        {pick('已记住：', 'Remembered: ')}{item.text}
       </span>
       {state === 'undone' ? (
-        <span className="text-muted-foreground">{isEn ? 'Undone' : '已撤销'}</span>
+        <span className="text-muted-foreground">{pick('已撤销', 'Undone')}</span>
       ) : (
         <>
           {state === 'scoped_project' && (
-            <span className="text-muted-foreground">{isEn ? 'This project only' : '已设为仅用于这个项目'}</span>
+            <span className="text-muted-foreground">{pick('已设为仅用于这个项目', 'This project only')}</span>
           )}
           {!readOnly && (
             <div className="flex shrink-0 items-center gap-2">
@@ -182,7 +182,7 @@ function MemorySavedLine({ item, sessionId, cwd, readOnly }: {
                 className="cursor-pointer text-foreground underline-offset-2 hover:underline disabled:opacity-50"
                 onClick={() => void handleUndo()}
               >
-                {isEn ? 'Undo' : '撤销'}
+                {pick('撤销', 'Undo')}
               </button>
               {item.scope === 'global' && state !== 'scoped_project' && cwd && (
                 <button
@@ -192,7 +192,7 @@ function MemorySavedLine({ item, sessionId, cwd, readOnly }: {
                   className="cursor-pointer text-foreground underline-offset-2 hover:underline disabled:opacity-50"
                   onClick={() => void handleProjectOnly()}
                 >
-                  {isEn ? 'This project only' : '只用于这个项目'}
+                  {pick('只用于这个项目', 'This project only')}
                 </button>
               )}
             </div>

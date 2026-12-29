@@ -8,6 +8,7 @@ import { FileTypeIcon } from '../../ui/FileTypeIcon'
 import { useI18n, useT } from '../../i18n'
 import { useStore } from '../../state/store'
 import { textArrivedWithin } from '../../state/text-arrival'
+import { pick } from '../../../../shared/ui-lang'
 import { classifyLink, type LinkTarget } from '../../../../shared/links'
 import { fileUrl as toFileUrl } from '../../../../shared/file-url'
 import { isVisualBlockLang } from '../../../../shared/visual-blocks'
@@ -264,8 +265,7 @@ function SessionCitationAnchor({ sessionId, entryId, children, onContextMenu }: 
   children?: ReactNode
   onContextMenu?: (event: React.MouseEvent) => void
 }): JSX.Element {
-  const { lang } = useI18n()
-  const isEn = lang === 'en-US'
+  useI18n()
   const [info, setInfo] = useState<ResolvedSessionLink | null>(null)
   useEffect(() => {
     let alive = true
@@ -276,12 +276,12 @@ function SessionCitationAnchor({ sessionId, entryId, children, onContextMenu }: 
   const rawLinkLabel = !label || /^inkstone-session:/i.test(label)
   const deleted = info !== null && !info.exists
   const display = deleted
-    ? (isEn ? 'Source session deleted' : '来源会话已删除')
+    ? pick('来源会话已删除', 'Source session deleted')
     : info?.exists && rawLinkLabel
       ? info.title
       : children
   const title = deleted
-    ? (isEn ? 'Source session was deleted' : '来源会话已删除')
+    ? pick('来源会话已删除', 'Source session was deleted')
     : info?.exists
       ? `${info.title}${entryId ? ` (#${entryId})` : ''}`
       : `inkstone-session:${sessionId}${entryId ? `#${entryId}` : ''}`
