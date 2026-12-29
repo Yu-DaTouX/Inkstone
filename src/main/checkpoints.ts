@@ -104,7 +104,7 @@ function serialized<T>(key: string, task: () => Promise<T>): Promise<T> {
 }
 
 export function checkpointSkipState(cwd: string): { at: number; reason: 'maintenance' | 'busy'; count: number } | null {
-  return skippedCaptures.get(normalizeCwd(cwd)) ?? null
+  return skippedCaptures.get(projectDir(cwd)) ?? null
 }
 
 function noteCaptureSkipped(key: string, waitedMs: number): void {
@@ -291,7 +291,7 @@ async function measureFiles(cwd: string, paths: string[], deadline?: GitDeadline
 
 export function assessCheckpointFit(cwd: string): Promise<WorkspaceFit | null> {
   if (!isCheckpointableDir(cwd)) return Promise.resolve(null)
-  return serialized(normalizeCwd(cwd), async () => {
+  return serialized(projectDir(cwd), async () => {
     const dir = projectDir(cwd)
     if (!(await ensureRepo(cwd, dir))) return null
     const listing = await shadowGit(cwd, dir, ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], { allowFailure: true, timeout: ASSESS_TIMEOUT_MS })
@@ -374,7 +374,7 @@ async function commitTree(cwd: string, dir: string, tree: string, message: strin
 
 export async function captureCheckpoint(cwd: string, sessionKey: string, text: string, budgetMs = 10_000): Promise<CheckpointRecord | null> {
   if (!isCheckpointableDir(cwd) || !sessionKey) return null
-  const key = normalizeCwd(cwd)
+  const key = projectDir(cwd)
   const deadline = createGitDeadline(budgetMs, () => performance.now())
   const waitStart = performance.now()
   while (locks.has(key)) {
@@ -650,7 +650,7 @@ function previewLosses(cwd: string, record: StoredRecord): Pick<CheckpointPrevie
 }
 
 export function previewCheckpoint(cwd: string, recordId: string): Promise<CheckpointPreview> {
-  return serialized(normalizeCwd(cwd), async () => {
+  return serialized(projectDir(cwd), async () => {
     const dir = projectDir(cwd)
     const index = await readIndex(dir, cwd)
     const record = index.records.find((r) => r.id === recordId)
@@ -684,7 +684,7 @@ async function treeWithout(cwd: string, dir: string, sha: string, current: strin
 }
 
 export function restoreCheckpoint(cwd: string, recordId: string, sessionKey: string): Promise<CheckpointRestoreResult> {
-  return serialized(normalizeCwd(cwd), async () => {
+  return serialized(projectDir(cwd), async () => {
     const dir = projectDir(cwd)
     const index = await readIndex(dir, cwd)
     const target = index.records.find((r) => r.id === recordId)
@@ -841,7 +841,7 @@ async function sessionChangeList(cwd: string, dir: string, base: StoredRecord): 
 // message. Only the shadow index is refreshed; no checkpoint record is written.
 export function listSessionChanges(cwd: string, sessionKey: string): Promise<SessionChanges> {
   if (!isCheckpointableDir(cwd) || !sessionKey) return Promise.resolve({ ok: true, since: null, files: [], total: 0 })
-  return serialized(normalizeCwd(cwd), async () => {
+  return serialized(projectDir(cwd), async () => {
     const dir = projectDir(cwd)
     const index = await readIndex(dir, cwd, 'throw').catch(() => null)
     const base = index ? sessionBaseline(index, sessionKey) : null
@@ -857,7 +857,7 @@ export function sessionFileDiff(cwd: string, sessionKey: string, path: string, v
   const failed = (error: string): SessionFileDiff => ({ ok: false, error, patch: '', truncated: false, binary: false })
   const safe = isCheckpointableDir(cwd) ? safeSessionPath(cwd, path) : null
   if (!safe || !sessionKey) return Promise.resolve(failed(pick('路径不合法', 'Invalid path')))
-  return serialized(normalizeCwd(cwd), async () => {
+  return serialized(projectDir(cwd), async () => {
     const dir = projectDir(cwd)
     const index = await readIndex(dir, cwd, 'throw').catch(() => null)
     const base = index ? sessionBaseline(index, sessionKey) : null
@@ -876,7 +876,7 @@ export function sessionFileDiff(cwd: string, sessionKey: string, path: string, v
 export function revertSessionFile(cwd: string, sessionKey: string, path: string, version: string, stillActive: () => boolean = () => true): Promise<SessionFileRevert> {
   const safe = isCheckpointableDir(cwd) ? safeSessionPath(cwd, path) : null
   if (!safe || !sessionKey) return Promise.resolve({ ok: false, error: pick('路径不合法', 'Invalid path') })
-  return serialized(normalizeCwd(cwd), async () => {
+  return serialized(projectDir(cwd), async () => {
     const dir = projectDir(cwd)
     const index = await readIndex(dir, cwd, 'throw').catch(() => null)
     const base = index ? sessionBaseline(index, sessionKey) : null
@@ -922,15 +922,14 @@ export async function pruneCheckpoints(now = Date.now()): Promise<void> {
   }
   for (const name of dirs) {
     const dir = join(ROOT, name)
-    const initial = await readIndex(dir, '', 'throw').catch(() => null)
-    if (!initial) continue
-    const lockKey = initial.cwd ? normalizeCwd(initial.cwd) : `checkpoint-dir:${name}`
+    // 首次写入还没有 index.json，不能靠索引里的 cwd 找项目锁。
+    const lockKey = dir
     await serialized(lockKey, async () => {
     try {
       const st = await stat(dir)
       if (!st.isDirectory()) return
-      await removeStaleTemp(dir)
       const index = await readIndex(dir, '', 'throw')
+      await removeStaleTemp(dir)
       const kept = index.records.filter((r) => now - r.at < KEEP_MS)
       if (!kept.length) {
         await rm(dir, { recursive: true, force: true })

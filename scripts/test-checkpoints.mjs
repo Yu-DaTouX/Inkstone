@@ -168,6 +168,9 @@ try {
     const conc = await mkdtemp(join(tmpdir(), 'yan-cp-conc-'))
     try {
       await writeFile(join(conc, 'a.txt'), 'A\n')
+      await cp.assessCheckpointFit(conc)
+      const [initial] = await Promise.all([cp.captureCheckpoint(conc, 'sess-init', '首次写入'), cp.pruneCheckpoints()])
+      ok(!!initial && (await cp.listCheckpoints(conc, 'sess-init')).length === 1, '首次写入尚无索引时，清理也必须等项目锁')
       const [first, second] = await Promise.all([
         cp.captureCheckpoint(conc, 'sess-a', '并发一'),
         cp.captureCheckpoint(conc, 'sess-b', '并发二')
