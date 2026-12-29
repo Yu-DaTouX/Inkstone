@@ -54,10 +54,13 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
   const [confirmVersion, setConfirmVersion] = useState<string | undefined>(undefined)
   const [error, setError] = useState('')
   const [installRequested, setInstallRequested] = useState(false)
+  const [checkRequested, setCheckRequested] = useState(false)
   const [logsDir, setLogsDir] = useState('')
   const installStage = status?.installing ?? (installRequested ? 'backup' : undefined)
+  // check() 要等联网查完才返回，不能靠它或轮询来显示“检查中”
+  const checking = checkRequested || status?.phase === 'checking'
   const downloading = status?.phase === 'downloading'
-  const fastPoll = downloading || installStage !== undefined
+  const fastPoll = checking || downloading || installStage !== undefined
   const alive = useRef(true)
 
   useEffect(() => {
@@ -114,8 +117,10 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
     setError('')
     const version = status?.latest
     let pending: Promise<AppUpdateStatus>
-    if (action === 'check') pending = window.yan.appUpdate.check()
-    else if (!status || !version) return
+    if (action === 'check') {
+      setCheckRequested(true)
+      pending = window.yan.appUpdate.check()
+    } else if (!status || !version) return
     else if (action === 'later') pending = window.yan.appUpdate.installLater(version, status.automatic)
     else pending = window.yan.appUpdate.download(version)
     void pending
@@ -126,6 +131,9 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
       })
       .catch((cause) => {
         if (alive.current) setError(cause instanceof Error ? cause.message : String(cause))
+      })
+      .finally(() => {
+        if (action === 'check' && alive.current) setCheckRequested(false)
       })
   }
 
@@ -158,21 +166,23 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
     }
   }
 
-  const phase = !status
-    ? text.aboutPhaseIdle
-    : status.phase === 'error' && status.failedStage === 'download'
-      ? text.aboutPhaseDownloadError
-      : status.phase === 'error' && status.failedStage === 'install'
-        ? text.aboutPhaseInstallError
-        : status.phase === 'downloaded' && status.scheduled
-          ? status.scheduledOnQuit ? text.aboutPhaseScheduledQuit : text.aboutPhaseScheduled
-          : text[PHASE_TEXT[status.phase]]
-  const hasStatusError = !installStage && (status?.phase === 'error' || (status?.phase === 'downloaded' && !!status.error))
+  const phase = checking
+    ? text.aboutPhaseChecking
+    : !status
+      ? text.aboutPhaseIdle
+      : status.phase === 'error' && status.failedStage === 'download'
+        ? text.aboutPhaseDownloadError
+        : status.phase === 'error' && status.failedStage === 'install'
+          ? text.aboutPhaseInstallError
+          : status.phase === 'downloaded' && status.scheduled
+            ? status.scheduledOnQuit ? text.aboutPhaseScheduledQuit : text.aboutPhaseScheduled
+            : text[PHASE_TEXT[status.phase]]
+  const hasStatusError = !installStage && !checking && (status?.phase === 'error' || (status?.phase === 'downloaded' && !!status.error))
   // 签名问题重下一遍也一样，只给发布页
   const retryableDownload = status?.phase === 'error' && status.failedStage === 'download' && !!status.latest && !status.signature
   const showReleases = status?.phase === 'manual' || status?.phase === 'error'
   const rawError = hasStatusError && status?.errorDetail && status.errorDetail !== status.error ? status.errorDetail : ''
-  const detail = updateStatusDetail(status)
+  const detail = checking ? '' : updateStatusDetail(status)
   const percent = updatePercent(status)
   const installText = installStage === 'restart' ? t('settings.about.installRestart') : t('settings.about.installBackup')
   const installStep = installStage === 'restart' ? 2 : 1
@@ -253,7 +263,7 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
               <Button
                 variant="outline"
                 size="sm"
-                disabled={!status || installStage !== undefined || status.phase === 'checking' || status.phase === 'downloading'}
+                disabled={!status || installStage !== undefined || checking || status.phase === 'downloading'}
                 data-testid="v3-about-update-check"
                 onClick={() => act('check')}
               >
