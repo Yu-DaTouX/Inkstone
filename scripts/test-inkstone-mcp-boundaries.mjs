@@ -94,4 +94,9 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
     else assert.equal(result.code ?? result.state, outcome === 'deleted' ? 'not_found' : outcome)
   }
   ok(true, '等待遇到问题、完成、失败、断线、删除或归档时返回对应结果')
+
+  const others = Array.from({ length: 14 }, (_, i) => ({ id: 'q' + i, sessionId: 'other' + i, sensitive: i === 13 }))
+  const waiting = await useClient({ questions: () => ({ questions: others }), 'session.history': () => ({ messages: [] }) })('progress')
+  assert.deepEqual(waiting.also_waiting.map(q => q.question_id), others.map(q => q.id))
+  ok(waiting.also_waiting.at(-1).needs_user, '其他会话待办超过十条也不能漏掉最后的审批')
 })

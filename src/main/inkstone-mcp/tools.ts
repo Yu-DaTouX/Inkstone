@@ -301,7 +301,7 @@ export function createTools(client: InkstoneClient, timing: { pollMs?: number; g
       ...(questions.length ? { questions: questions.map(questionView) } : {}),
       ...(approvals?.reviewing.length ? { model_reviewing: approvals.reviewing } : {}),
       ...(decided.length ? { approvals_decided: decided.map(receiptView) } : {}),
-      ...(others.length ? { also_waiting: others.slice(0, 10).map((question) => ({ question_id: question.id, session_id: question.sessionId, title: question.title, ...(question.sensitive ? { needs_user: true } : {}) })) } : {}),
+      ...(others.length ? { also_waiting: others.map((question) => ({ question_id: question.id, session_id: question.sessionId, title: question.title, ...(question.sensitive ? { needs_user: true } : {}) })) } : {}),
       ...(queue.length ? { queue } : {}),
       messages: messages.map((message, index) => messageView(message, index === messages.length - 1 ? MESSAGE_CHARS : 1500)),
       ...(subagents?.runs?.length ? { subagents: subagents.runs.slice(-10).map((run) => ({ title: run.title, status: run.status, latest: run.latestActivity, summary: run.summary, error: run.error })) } : {}),
