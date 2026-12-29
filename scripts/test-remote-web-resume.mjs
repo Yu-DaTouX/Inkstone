@@ -126,6 +126,9 @@ await runSuite(import.meta.url, async (ok, _, { compileInline }) => {
     await act(async () => outline.resolve({ messages: [{ id: 'old', role: 'user', text: '更早消息' }], hasMore: true, nextBefore: 'old' }))
     ok(document.body.textContent.includes('新到消息'), '大纲定位读旧页不覆盖实时尾部')
     outline = null
+    await act(async () => document.querySelector('.rw-load-more').click())
+    await act(async () => clock.tick(500))
+    ok(pages === 2 && document.body.textContent.includes('最初一条'), '翻页断线按原游标补读一次')
   } finally { await act(async () => root.unmount()); clock.reset(); RelayTunnel.closeAll() }
   const counts = [probes, snapshotReads]
   network.dispatchEvent(new window.Event('change'))

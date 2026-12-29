@@ -1085,11 +1085,14 @@ export function App(): ReactElement {
     if (!client || !activeSessionId || !nextBefore || loadingMore) return
     setLoadingMore(true)
     try {
-      const page = await client.history(activeSessionId, 150, nextBefore)
+      const page = await readForSync(() => client.history(activeSessionId, 150, nextBefore),
+        () => activeClient.current === client && activeSessionRef.current === activeSessionId)
       if (activeClient.current !== client || activeSessionRef.current !== activeSessionId) return
       setHistory(previous => previous.nextBefore !== nextBefore ? previous : {
         ...previous, messages: [...page.messages, ...previous.messages], hasMore: page.hasMore, nextBefore: page.nextBefore
       })
+    } catch (err) {
+      if (activeSessionRef.current === activeSessionId) showError(err)
     } finally {
       setLoadingMore(false)
     }
