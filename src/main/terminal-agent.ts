@@ -863,6 +863,9 @@ export class TerminalAgentCommands {
 
   private async pickForRun(params: Record<string, unknown>): Promise<{ stream: TerminalStream; created: boolean }> {
     if (stringParam(params, 'id').trim()) {
+      if (flagParam(params, 'new')) {
+        throw new CapabilityCommandError('terminal_conflicting_args', pick('--id 与 --new 不能同时传；复用已有终端只传 --id，新开终端只传 --new', '--id and --new cannot be combined; pass --id to reuse a terminal or --new to open a new one'))
+      }
       const stream = this.target(params)
       if (!stream.info.alive) throw new CapabilityCommandError('terminal_exited', `终端已退出（退出码 ${stream.info.exitCode ?? '—'}），换一个或用 yan terminal start 新开`)
       if (!(await this.claimIdle(stream))) {

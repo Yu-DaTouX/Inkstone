@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { createPortal } from 'react-dom'
 import { useT } from '../../../i18n'
 import { FluidEffortSlider } from '../../../ui/FluidEffortSlider'
-import { EFFORT_TITLE, effortHint, type ComposerTraitsAdapter } from '../../adapters/composer-thinking'
+import { effortHint, type ComposerTraitsAdapter } from '../../adapters/composer-thinking'
 import { cx } from '../../../ui/cx'
 import { prefersReducedMotion } from '../../../lib/reduced-motion'
 import { MOTION_EASE } from '../../../ui/motion-hooks'
@@ -409,7 +409,7 @@ export function EffortSlider(props: {
             >
               <FluidEffortSlider
                 label={descriptor.label}
-                title={EFFORT_TITLE}
+                title={descriptor.label}
                 describe={(level) => effortHint(t, level)}
                 levels={levels}
                 value={currentLevel}

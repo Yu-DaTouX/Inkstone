@@ -222,7 +222,7 @@ async function errorReason(response: Response): Promise<string> {
     if (typeof message === 'string' && message.trim()) return message.trim().slice(0, 200)
   } catch {
   }
-  return `HTTP ${response.status}：服务未返回可读错误信息`
+  return pick(`HTTP ${response.status}：服务未返回可读错误信息`, `HTTP ${response.status}: service returned no readable error message`)
 }
 
 class ImageProviderError extends Error {
@@ -233,7 +233,7 @@ class ImageProviderError extends Error {
 
 async function responseJson<T>(response: Response, prefix: string): Promise<T> {
   try { return await response.json() as T }
-  catch { throw new ImageProviderError(`${prefix}_invalid_response`, `HTTP ${response.status}：响应不是有效 JSON`) }
+  catch { throw new ImageProviderError(`${prefix}_invalid_response`, pick(`HTTP ${response.status}：响应不是有效 JSON`, `HTTP ${response.status}: response is not valid JSON`)) }
 }
 
 async function httpError(prefix: string, response: Response): Promise<ImageProviderError> {
@@ -285,7 +285,7 @@ function inside(root: string, path: string): boolean {
 
 async function loadSources(paths: string[] | undefined, roots: { cwd?: string; artifactDir: string }): Promise<SourceImage[]> {
   if (!paths?.length) return []
-  if (paths.length > MAX_SOURCES) throw new ImageProviderError('image_source_too_many', `最多 ${MAX_SOURCES} 张参考图`)
+  if (paths.length > MAX_SOURCES) throw new ImageProviderError('image_source_too_many', pick(`最多 ${MAX_SOURCES} 张参考图`, `At most ${MAX_SOURCES} reference images`))
   const allowedRoots = await Promise.all([roots.cwd, roots.artifactDir]
     .filter((root): root is string => !!root)
     .map((root) => realpath(root).catch(() => null)))
@@ -463,7 +463,7 @@ async function codexImage(req: ImageGenerationRequest, sources: SourceImage[], c
   consume(buffer)
   if (!finalB64 && failure) throw new ImageProviderError('codex_response_failed', failure.slice(0, 200))
   if (!finalB64 && replyText.trim()) throw new ImageProviderError('codex_image_tool_not_called', replyText.trim().slice(0, 200))
-  if (!finalB64) throw new ImageProviderError('codex_image_result_missing', `事件：${[...seenTypes].slice(0, 12).join(', ') || '无'}；预览图 ${partials} 张`)
+  if (!finalB64) throw new ImageProviderError('codex_image_result_missing', pick(`事件：${[...seenTypes].slice(0, 12).join(', ') || '无'}；预览图 ${partials} 张`, `Events: ${[...seenTypes].slice(0, 12).join(', ') || 'none'}; ${partials} preview(s)`))
   return { bytes: Buffer.from(finalB64, 'base64'), model: serverModel ?? imageModel, revisedPrompt }
 }
 
@@ -674,9 +674,9 @@ async function unavailableHint(): Promise<string> {
   const stopped = (await detectLocalModelServers().catch(() => []))
     .filter((server) => server.purpose === 'image' && !server.running && server.installDir)
     .map((server) => `${server.name}（${server.installDir}）`)
-  const remote = '在设置-模型接入登录 ChatGPT，或配置 OpenAI / Google Gemini / 火山方舟 API key'
-  if (stopped.length) return `本机已安装 ${stopped.join('、')}，但没有运行，启动后重试；或${remote}`
-  return `${remote}；或启动本机 SD WebUI 图像服务。请把这些选项告诉用户并询问，不要自行下载或安装`
+  const remote = pick('在设置-模型接入登录 ChatGPT，或配置 OpenAI / Google Gemini / 火山方舟 API key', 'Sign in to ChatGPT or configure an OpenAI / Google Gemini / Volcano Ark API key in Settings → Models')
+  if (stopped.length) return pick(`本机已安装 ${stopped.join('、')}，但没有运行，启动后重试；或${remote}`, `${stopped.join(', ')} is installed locally but not running; start it and retry, or ${remote}`)
+  return pick(`${remote}；或启动本机 SD WebUI 图像服务。请把这些选项告诉用户并询问，不要自行下载或安装`, `${remote}, or start a local SD WebUI image service. Present these options and ask the user instead of downloading or installing anything automatically`)
 }
 
 export interface ImageGenerationContext {
@@ -717,7 +717,7 @@ async function generateImageImpl(request: ImageGenerationRequest, context: Image
   const sources = request.mode === 'edit' || request.sourcePaths?.length
     ? await loadSources(request.sourcePaths, { cwd: context.cwd, artifactDir: context.artifactDir })
     : []
-  if (request.mode === 'edit' && !sources.length) throw new ImageProviderError('image_source_missing', '编辑模式需要 sourcePaths')
+  if (request.mode === 'edit' && !sources.length) throw new ImageProviderError('image_source_missing', pick('编辑模式需要 sourcePaths', 'Edit mode requires sourcePaths'))
   const req = { ...request, prompt }
 
   let generated: Generated

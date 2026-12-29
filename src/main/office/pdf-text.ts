@@ -1,4 +1,5 @@
 import { openPdfDocument } from '../search/pdf-content'
+import { pick } from '../../shared/ui-lang'
 
 export type PdfParseStatus = 'ok' | 'unsupported' | 'failed'
 
@@ -14,16 +15,22 @@ export const MAX_PDF_PAGES = 500
 export const MAX_PDF_TEXT_CHARS = 4 * 1024 * 1024
 const MIN_TEXT_CHARS = 20
 
-const PDF_ERROR_NOTES: Record<string, string> = {
-  PasswordException: 'PDF 已加密，无法提取正文',
-  InvalidPDFException: 'PDF 无法解析（文件可能损坏），已作为附件保留',
-  MissingPDFException: 'PDF 内容不完整（缺少必要的对象），已作为附件保留',
-  UnexpectedResponseException: 'PDF 读取失败，已作为附件保留'
-}
-
-function pdfErrorNote(error: unknown): string {
+function pdfErrorNote(error: unknown, encryptedFallback = false): string {
   const name = (error as { name?: string } | null | undefined)?.name
-  return (name && PDF_ERROR_NOTES[name]) ?? `PDF 解析失败：${error instanceof Error ? error.message : String(error)}`
+  if (name === 'PasswordException' || encryptedFallback) {
+    return pick('PDF 已加密，无法提取正文', 'PDF is encrypted; text cannot be extracted')
+  }
+  if (name === 'InvalidPDFException') {
+    return pick('PDF 无法解析（文件可能损坏），已作为附件保留', 'PDF could not be parsed (the file may be corrupted); kept as an attachment')
+  }
+  if (name === 'MissingPDFException') {
+    return pick('PDF 内容不完整（缺少必要的对象），已作为附件保留', 'PDF is incomplete (missing required objects); kept as an attachment')
+  }
+  if (name === 'UnexpectedResponseException') {
+    return pick('PDF 读取失败，已作为附件保留', 'Failed to read PDF; kept as an attachment')
+  }
+  const detail = error instanceof Error ? error.message : String(error)
+  return pick(`PDF 解析失败：${detail}`, `PDF parsing failed: ${detail}`)
 }
 
 function declaresEncryption(buf: Buffer): boolean {
@@ -37,21 +44,29 @@ function declaresEncryption(buf: Buffer): boolean {
 
 export async function parsePdfBuffer(buf: Buffer): Promise<ParseOutcome> {
   if (buf.byteLength > MAX_PDF_BYTES) {
-    return { status: 'unsupported', note: `PDF 超过 ${Math.round(MAX_PDF_BYTES / 1024 / 1024)}MB，仅作为附件保留` }
+    const limitMb = Math.round(MAX_PDF_BYTES / 1024 / 1024)
+    return {
+      status: 'unsupported',
+      note: pick(`PDF 超过 ${limitMb}MB，仅作为附件保留`, `PDF exceeds ${limitMb}MB; kept as an attachment only`)
+    }
   }
-  if (!buf.subarray(0, 1024).toString('latin1').includes('%PDF-')) return { status: 'failed', note: '不是 PDF（缺少 %PDF- 文件头）' }
-  if (declaresEncryption(buf)) return { status: 'failed', note: 'PDF 已加密，无法提取正文' }
+  if (!buf.subarray(0, 1024).toString('latin1').includes('%PDF-')) {
+    return { status: 'failed', note: pick('不是 PDF（缺少 %PDF- 文件头）', 'Not a PDF (missing %PDF- header)') }
+  }
+  const hasEncryptDict = declaresEncryption(buf)
 
   let opened: Awaited<ReturnType<typeof openPdfDocument>>
   try {
     opened = await openPdfDocument(buf)
   } catch (error) {
-    return { status: 'failed', note: pdfErrorNote(error) }
+    return { status: 'failed', note: pdfErrorNote(error, hasEncryptDict) }
   }
 
   try {
     const pages = opened.doc.numPages
-    if (!pages) return { status: 'failed', pages, note: 'PDF 里没有页面（文件可能损坏）' }
+    if (!pages) {
+      return { status: 'failed', pages, note: pick('PDF 里没有页面（文件可能损坏）', 'PDF has no pages (the file may be corrupted)') }
+    }
     const blocks: string[] = []
     let chars = 0
     let processed = 0
@@ -90,13 +105,20 @@ export async function parsePdfBuffer(buf: Buffer): Promise<ParseOutcome> {
 
     const text = blocks.join('\n\n').trim()
     if (text.length < MIN_TEXT_CHARS) {
-      return { status: 'unsupported', pages, note: 'PDF 里没有可提取的文本层（扫描件或纯图片页），已作为附件保留' }
+      if (hasEncryptDict) return { status: 'failed', pages, note: pdfErrorNote(null, true) }
+      return {
+        status: 'unsupported',
+        pages,
+        note: pick('PDF 里没有可提取的文本层（扫描件或纯图片页），已作为附件保留', 'PDF has no extractable text layer (scanned or image-only); kept as an attachment')
+      }
     }
-    const suffix = truncated ? '（页数或正文超出上限，已截断）' : ''
-    const count = truncated ? `已处理 ${processed} 页，共 ${pages} 页` : `已提取正文：${pages} 页`
-    return { status: 'ok', text, pages, note: `${count}；纯文本，不含排版与图片${suffix}` }
+    const suffix = truncated ? pick('（页数或正文超出上限，已截断）', ' (truncated at page/text limit)') : ''
+    const count = truncated
+      ? pick(`已处理 ${processed} 页，共 ${pages} 页`, `Processed ${processed} of ${pages} pages`)
+      : pick(`已提取正文：${pages} 页`, `Extracted text: ${pages} page(s)`)
+    return { status: 'ok', text, pages, note: `${count}${pick('；纯文本，不含排版与图片', '; plain text without layout or images')}${suffix}` }
   } catch (error) {
-    return { status: 'failed', note: pdfErrorNote(error) }
+    return { status: 'failed', note: pdfErrorNote(error, hasEncryptDict) }
   } finally {
     await opened.close().catch(() => undefined)
   }

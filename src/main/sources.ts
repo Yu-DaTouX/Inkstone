@@ -301,7 +301,7 @@ function sourcesDropTarget(sessionId: string): string | null {
     const root = resolve(baseDir ?? YAN_DIR, 'sources')
     const target = resolve(sourcesDir(sessionId))
     const relative = target.slice(root.length).replace(/^[\\/]+/, '')
-    if (!relative || relative === '.' || relative === '..' || relative.startsWith(`..${process.platform === 'win32' ? '\\\\' : '/'}`) || resolve(root, relative) !== target) return null
+    if (!relative || relative === '.' || relative === '..' || relative.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`) || resolve(root, relative) !== target) return null
     return target
   } catch {
     return null

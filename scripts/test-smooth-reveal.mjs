@@ -5,6 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
+import { evaluateMarkdownCadence } from './lib/cadence-metrics.mjs'
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const dir = await mkdtemp(resolve('node_modules/.inkstone-smooth-reveal-'))
@@ -341,6 +342,26 @@ check('后台隐藏窗口跳过逐字重放，与减少动效一致直接对齐�
   assert.equal(initialShown(1200, true, 12, shouldSkipReveal(false, true), true), 1200)
   assert.equal(revealActive(true, 1000, 500, 12, 1200, shouldSkipReveal(false, true)), false)
   assert.equal(revealDraining(true, 12, 1200, shouldSkipReveal(false, true)), false)
+})
+
+check('复杂 Markdown 出字指标（A6）：单列正文与 Mermaid 出图延迟，同时保留原综合指标作对照', () => {
+  const result = evaluateMarkdownCadence({
+    windows: [
+      { chars: 42, gapMs: 28 },
+      { chars: 39, gapMs: 32 },
+      { chars: 0, gapMs: 242, inMermaidFence: true },
+      { chars: 44, gapMs: 35 },
+      { chars: 41, gapMs: 30 }
+    ],
+    mermaidRenders: [{ fenceClosedAtMs: 8550, svgReadyAtMs: 8607 }]
+  })
+  assert.equal(result.combined.pass, false, '原综合指标保留跨 Mermaid 停顿（242ms >= 100ms）作历史对照')
+  assert.equal(result.combined.maxGapMs, 242)
+  assert.equal(result.prose.pass, true, '单列正文指标不受 Mermaid 围栏跨段拖累')
+  assert.ok(result.prose.cv < 0.4 && result.prose.maxGapMs < 100, JSON.stringify(result.prose))
+  assert.equal(result.mermaid.pass, true, 'Mermaid 出图延迟单独考核（57ms < 300ms）')
+  assert.equal(result.mermaid.maxRenderMs, 57)
+  assert.equal(result.pass, true)
 })
 
 process.stdout.write(`smooth-reveal: ${pass} 项通过\n`)

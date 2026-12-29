@@ -9,6 +9,7 @@ import {
   type RemoteDeviceSummary
 } from '../shared/remote-protocol'
 import { parseSshEd25519PublicKey } from '../shared/remote-ssh'
+import { pick } from '../shared/ui-lang'
 
 interface StoredDevice extends RemoteDeviceRecord {
   tokenHash: string
@@ -40,7 +41,7 @@ function stripBrandPrefix(name: string): string {
 
 function cleanName(value: unknown): string {
   const text = typeof value === 'string' ? stripBrandPrefix(value.replace(/[\u0000-\u001f\u007f]/g, '').trim()) : ''
-  return (text || '未命名设备').slice(0, DEVICE_NAME_MAX)
+  return (text || pick('未命名设备', 'Unnamed device')).slice(0, DEVICE_NAME_MAX)
 }
 
 export type PairResult =

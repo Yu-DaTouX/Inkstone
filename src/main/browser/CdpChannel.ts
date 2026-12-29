@@ -9,7 +9,6 @@ export interface CdpChannel {
 export const CDP_DOMAINS = [
   'Page.enable',
   'DOM.enable',
-  'DOMSnapshot.enable',
   'Accessibility.enable',
   'Runtime.enable',
   'Network.enable'
