@@ -4,7 +4,7 @@ import { agentLabel } from '../../shared/session-message'
 
 const KNOWN: ReadonlyArray<readonly [RegExp, string]> = [
   [/\bclaude\b/, 'Claude'],
-  [/\b(?:codex|openai|chatgpt|gpt)\b/, 'GPT'],
+  [/\b(?:codex|openai|chatgpt|gpt)\b/, 'ChatGPT'],
   [/\bmuse\b/, 'Muse'],
   [/\bgemini\b/, 'Gemini'],
   [/\bcursor\b/, 'Cursor']

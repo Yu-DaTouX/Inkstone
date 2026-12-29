@@ -256,25 +256,30 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
       ok((await use('inkstone_manage_sessions', { session_ids: ['a', 'b'], title: '同名' })).error && (await use('inkstone_manage_sessions', { session_ids: ['a'] })).error, '一次只给一个会话改名；什么都不改时报错')
       ok(!S.TOOLS.some((t) => /delete/i.test(t.name)) && !JSON.stringify([S.TOOLS, client.getInstructions()]).includes('Claude'), '没有删除会话的工具；说明里不绑定某一家 Agent')
 
+      Object.assign(old[3], { messageCount: -1 })
+      const counted = (await use('inkstone_sessions', { query: '旧会话 3', limit: 50 })).data.sessions
+      ok(counted.some((s) => s.session_id === 'old-3' && !('messages' in s)) && counted.some((s) => s.messages === 4), '太大没数条数的会话不写条数，不会显示 -1', JSON.stringify(counted.slice(0, 2)))
+
       // 几个 Agent 同时用：来源、各自配对、同一份配对同时连
       const named = (given, client) => S.agentNameOf(given, client)
-      ok(named(undefined, { name: 'claude-code' }) === 'Claude' && named(undefined, { name: 'codex-mcp-client', title: 'Codex' }) === 'GPT' && named(undefined, { name: 'Muse Agent' }) === 'Muse' &&
-        named(undefined, { name: 'museum-app' }) === 'museum-app' && named('codex', { name: 'x' }) === 'GPT' && named('work-claude', { name: 'claude-code' }) === 'work-claude' && named(undefined, undefined) === 'MCP' &&
-        !/[<>"\n]/.test(named(undefined, { name: 'a"<b>\nc' })), '客户端自报的名字对应成 Claude、GPT、Muse，没见过的照它自己的叫法')
+      ok(named(undefined, { name: 'claude-code' }) === 'Claude' && named(undefined, { name: 'codex-mcp-client', title: 'Codex' }) === 'ChatGPT' && named(undefined, { name: 'openai-mcp' }) === 'ChatGPT' && named(undefined, { name: 'Muse Agent' }) === 'Muse' &&
+        named(undefined, { name: 'museum-app' }) === 'museum-app' && named('codex', { name: 'x' }) === 'ChatGPT' && named('work-claude', { name: 'claude-code' }) === 'work-claude' && named(undefined, undefined) === 'MCP' &&
+        !/[<>"\n]/.test(named(undefined, { name: 'a"<b>\nc' })), '客户端自报的名字对应成 Claude、ChatGPT、Muse，没见过的照它自己的叫法')
       ok(calls.length >= 0 && (await use('inkstone_send', { session_id: 's-1', text: '来源' })) && calls.find((c) => c.action === 'send' && c.text === '来源').agent === 'test', '发出去的消息带着来源')
       await access.relayPair()
       ok((await cli('pair', (await access.status()).relay.pairing.link, '--as', 'codex')).code === 0 && (await access.devices.list()).some((d) => d.name === `codex · ${hostname()}` && d.agent), '用 --as 单独配一份，设备列表里分得清')
       ok((await cli('check', '--as', '../x')).code === 1 && (await cli('check', '--as')).code === 1, '名字不能带路径')
-      const connect = async (name, args) => {
-        const other = new Client({ name, version: '1' })
+      const connect = async (name, args, protocol) => {
+        const other = new Client({ name, version: '1' }, protocol ? { versionNegotiation: { mode: { pin: protocol } } } : {})
         await other.connect(new StdioClientTransport({ command: process.execPath, args: [bundle, ...args], env, stderr: 'pipe' }))
         return other
       }
-      const others = await Promise.all([connect('claude-code', []), connect('whatever', ['--as', 'codex']), connect('Muse', [])])
+      const others = await Promise.all([connect('claude-code', []), connect('whatever', ['--as', 'codex']), connect('Muse', []), connect('claude-code', [], '2026-07-28'), connect('codex-mcp-client', [], '2026-07-28')])
       try {
         calls.length = 0
         const replies = await Promise.all([client, ...others].flatMap((c, i) => [0, 1].map((n) => c.callTool({ name: 'inkstone_send', arguments: { session_id: 's-1', text: `同时 ${i}${n}` } }))))
-        ok(replies.every((r) => !r.isError) && ['test', 'Claude', 'GPT', 'Muse'].every((agent, i) => calls.filter((c) => c.action === 'send' && c.agent === agent && c.text.startsWith(`同时 ${i}`)).length === 2), '四个客户端同时用（三个共用一份配对），互不掉线，来源各是各的', JSON.stringify(replies.map((r) => r.content[0].text)).slice(0, 400))
+        ok(replies.every((r) => !r.isError) && ['test', 'Claude', 'ChatGPT', 'Muse', 'Claude', 'ChatGPT'].every((agent, i) => calls.filter((c) => c.action === 'send' && c.agent === agent && c.text.startsWith(`同时 ${i}`)).length === 2), '六个客户端同时用（五个共用一份配对、两个走不握手的新版协议），互不掉线，来源各是各的', JSON.stringify(replies.map((r) => r.content[0].text)).slice(0, 400))
+        ok(others[3].getNegotiatedProtocolVersion() === '2026-07-28' && others[0].getNegotiatedProtocolVersion() !== '2026-07-28', '新旧两版协议都真的走到了')
         await access.devices.revoke((await access.devices.list()).find((d) => d.name.startsWith('codex')).id)
         ok(JSON.parse((await others[1].callTool({ name: 'inkstone_overview', arguments: {} })).content[0].text).code === 'unauthorized' && !(await use('inkstone_overview')).error, '单独撤销一个，不影响别的')
       } finally {
@@ -287,6 +292,11 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
       const viaPlain = (action, body) => fetch(`http://127.0.0.1:${port}/remote/v1/call/${action}`, { method: 'POST', headers: { authorization: `Bearer ${plainPair.token}`, 'content-type': 'application/json', 'x-yan-remote-version': '3', 'idempotency-key': `old-${action}-1` }, body: JSON.stringify(body) }).then((r) => r.status)
       const statuses = [await viaPlain('usage', {}), await viaPlain('info', { agent: true }), await viaPlain('usage', {})]
       ok(statuses[0] !== 403 && statuses[1] === 200 && statuses[2] === 403, '不用重新配对，砚也开始拒绝它替人批准', statuses.join())
+      const early = await access.devices.pair(access.devices.startPairing().code, '更早的 MCP')
+      const earlyFile = join(dir, 'early.json')
+      await writeFile(earlyFile, JSON.stringify({ ...JSON.parse(await readFile(connection, 'utf8')), token: early.token }))
+      const earlyCheck = await run(process.execPath, [bundle, 'check'], { env: { ...env, INKSTONE_MCP_CONNECTION: earlyFile }, windowsHide: true })
+      ok(/已连上|Connected to/.test(earlyCheck.stdout) && !/还不认|does not know/.test(earlyCheck.stdout), '早先配对的跑 check，不会误说砚不认程序设备', earlyCheck.stdout)
 
       // 手机仍按原样批准
       const phone = access.devices.startPairing()

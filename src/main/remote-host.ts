@@ -736,6 +736,19 @@ function streamingMessage(sessionId: string) {
   return agent?.getState()?.sessionId === sessionId ? agent.getStreamingMessage() : null
 }
 
+async function liveToolCalls(sessionId: string): Promise<Map<string, UIToolCall>> {
+  const agent = sessionAgent(sessionId)
+  if (!agent || agent.getState()?.sessionId !== sessionId) return new Map()
+  const messages = await agent.getMessages({ includeStreaming: true })
+  return new Map(messages.flatMap((message) => (message.toolCalls ?? []).map((call) => [call.id, call] as const)))
+}
+
+/** 存档里还没有结果的工具一律读成「已取消」；会话正开着时，以运行中的实际状态为准 */
+function settledCall(call: UIToolCall, live: UIToolCall | undefined): UIToolCall {
+  if (!call.cancelled || !live || live.cancelled) return call
+  return { ...call, cancelled: undefined, status: live.status, output: live.output, ...(live.denied ? { denied: true } : {}) }
+}
+
 export async function remoteHistory(sessionId: string, limit: number, before?: string, sequence?: () => number, liveOnly = false): Promise<RemoteOperationResult> {
   // SSE 只发变化信号。按会话读正在生成的文字，不为每个增量扫描磁盘、历史和计划；已结束则返回正常尾页。
   if (liveOnly && !before) {
@@ -764,12 +777,13 @@ export async function remoteHistory(sessionId: string, limit: number, before?: s
   if (!result) return { ok: false, status: 502, error: pick('无法读取该会话历史', 'Cannot read this session\'s history') }
   const page = remoteHistoryPage(result.messages, limit, before)
   if (!page) return { ok: false, status: 409, error: pick('会话历史已变化，请重新打开', 'Session history changed. Reopen it'), code: 'history_cursor_expired' }
+  const running = await liveToolCalls(sessionId)
   const tail = live && !page.messages.some((message) => message.id === live.id) ? [live] : []
   const messages = [...page.messages, ...tail].map((message) => ({
     ...message,
     ...(message.role === 'user' && queueItemHidden(message.text ?? '') ? { hostNotice: true } : {}),
     ...(message.images ? { images: message.images.map((image) => ({ mimeType: image.mimeType, data: '' })) } : {}),
-    ...(message.toolCalls ? { toolCalls: remoteToolCallsWithImages(message.toolCalls, message.images?.length ?? 0) } : {}),
+    ...(message.toolCalls ? { toolCalls: remoteToolCallsWithImages(message.toolCalls.map((call) => settledCall(call, running.get(call.id))), message.images?.length ?? 0) } : {}),
     ...(message.artifacts ? { artifacts: message.artifacts.map(remoteArtifactOf) } : {})
   }))
   const plan = before ? undefined : await remotePlan(summary.path, summary.id)

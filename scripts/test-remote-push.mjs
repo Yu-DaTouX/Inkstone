@@ -45,7 +45,7 @@ try {
       messages: [
         { id: 'm1', role: 'user', text: '第一句话' },
         { id: 'm2', role: 'user', text: '[砚宿主通知：后台终端命令]' },
-        { id: 'm3', role: 'assistant', text: '[砚宿主通知：后台终端命令]' }
+        { id: 'm3', role: 'assistant', text: '[砚宿主通知：后台终端命令]', toolCalls: ['still', 'stopped', 'unknown'].map((id) => ({ id, name: 'bash', status: 'ok', cancelled: true })) }
       ],
       total: 3,
       truncated: 4096,
@@ -65,9 +65,10 @@ try {
   assert.deepEqual(host.remotePushPayload('status', { key: suggestionKey }), { key: suggestionKey }, '清掉预测也要通知手机')
   assert.deepEqual(host.remotePushPayload('status', { key: 'other_extension', text: '扩展状态' }), {}, '其他扩展的状态文字不外发')
   const asked = []
-  agent = { getState: () => state, getStreamingMessage: () => null, statusText: (key) => (asked.push(key), '跑一下测试') }
+  agent = { getState: () => state, getStreamingMessage: () => null, getMessages: async () => [{ id: 'm3', role: 'assistant', text: '', toolCalls: [{ id: 'still', name: 'bash', status: 'running', output: '一半' }, { id: 'stopped', name: 'bash', status: 'ok', cancelled: true }] }], statusText: (key) => (asked.push(key), '跑一下测试') }
   const live = await host.remoteHistory('s-branch', 10)
   assert.deepEqual(live.data.messages.map(m => m.hostNotice), [undefined, true, undefined], '只标记用户侧宿主通知，保留历史顺序和回复正文')
+  assert.deepEqual(live.data.messages[2].toolCalls.map((call) => [call.id, call.status, call.cancelled, call.output]), [['still', 'running', undefined, '一半'], ['stopped', 'ok', true, undefined], ['unknown', 'ok', true, undefined]], '存档里还没结果的工具，运行中的按实际状态给，真停掉的仍是已取消')
   assert.deepEqual(host.remotePushPayload('fast-mode', { sessionId: 's-branch', fastMode: true }), { sessionId: 's-branch' })
   agent = null
   assert.deepEqual([live.data.suggestion, live.data.suggestionInk, asked], ['跑一下测试', 'green', [suggestionKey]], '打开会话时带上当前的预测和荧光笔颜色')
