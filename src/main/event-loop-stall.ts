@@ -30,6 +30,9 @@ export interface MainStallMonitorOptions {
 
 export interface MainStallMonitor {
   setPhase(phase: string): void
+  /** 电脑即将睡眠：睡眠期间计时照走，醒来不能算成卡顿 */
+  suspend(): void
+  resume(): void
   sampleNow(): MainStallRecord | null
   recent(): MainStallRecord[]
   stop(): void
@@ -50,6 +53,7 @@ export function createMainStallMonitor(opts: MainStallMonitorOptions = {}): Main
   const ring: MainStallRecord[] = []
   let phase = 'startup'
   let stopped = false
+  let suspended = false
   let histogram: IntervalHistogram | null = null
   let lastTickAt = performance.now()
   let writeTail: Promise<void> = Promise.resolve()
@@ -70,8 +74,17 @@ export function createMainStallMonitor(opts: MainStallMonitorOptions = {}): Main
       .catch(() => undefined)
   }
 
+  const restart = (): void => {
+    lastTickAt = performance.now()
+    histogram?.reset()
+  }
+
   const sampleNow = (): MainStallRecord | null => {
     if (stopped) return null
+    if (suspended) {
+      restart()
+      return null
+    }
     const nowMono = performance.now()
     const wallDrift = Math.max(0, Math.round(nowMono - lastTickAt - checkIntervalMs))
     lastTickAt = nowMono
@@ -106,6 +119,13 @@ export function createMainStallMonitor(opts: MainStallMonitorOptions = {}): Main
   return {
     setPhase(next: string) {
       phase = next
+    },
+    suspend() {
+      suspended = true
+    },
+    resume() {
+      suspended = false
+      restart()
     },
     sampleNow,
     recent: () => [...ring],

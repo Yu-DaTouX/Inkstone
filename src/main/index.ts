@@ -3347,6 +3347,8 @@ app.once('will-quit', () => mainStallMonitor.stop())
 
 app.whenReady().then(async () => {
   mainStallMonitor.setPhase('whenReady')
+  powerMonitor.on('suspend', () => mainStallMonitor.suspend())
+  powerMonitor.on('resume', () => mainStallMonitor.resume())
   void warmSystemOemCodePage()
   identifyAppRequests(app, session.defaultSession)
   if (process.platform === 'win32') configurePiSystemProxy(yanThinResourcePath('system-proxy.js'), systemRoute)

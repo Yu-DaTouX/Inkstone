@@ -36,6 +36,23 @@ await runSuite(import.meta.url, async (ok, compile) => {
       ok(rec.phase === 'ready' && rec.lagMs >= 80 && rec.severe === true, '记录包含阶段、停顿耗时与严重级别标记', JSON.stringify(rec))
       ok(monitor.recent().length >= 1, 'recent() 保留内存环形记录')
 
+      const spin = (ms) => { const until = performance.now() + ms; while (performance.now() < until) { /* busy spin */ } }
+      const counted = seen.length
+      monitor.suspend()
+      spin(160)
+      monitor.resume()
+      await new Promise((r) => setTimeout(r, 120))
+      ok(seen.length === counted, '睡眠到唤醒之间的时间不算停顿', JSON.stringify(seen.slice(counted)))
+      monitor.suspend()
+      spin(160)
+      await new Promise((r) => setTimeout(r, 60))
+      monitor.resume()
+      await new Promise((r) => setTimeout(r, 60))
+      ok(seen.length === counted, '定时器先于唤醒事件触发也不误报', JSON.stringify(seen.slice(counted)))
+      spin(160)
+      await new Promise((r) => setTimeout(r, 60))
+      ok(seen.length > counted, '唤醒之后的真实停顿照常记录')
+
       // 等异步落盘完成
       await new Promise((r) => setTimeout(r, 80))
       const raw = await readFile(join(dir, 'main-stalls.jsonl'), 'utf8')
