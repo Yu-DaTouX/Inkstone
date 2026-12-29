@@ -1,6 +1,7 @@
 import './lib/test-isolate.mjs'
 import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { stat, writeFile } from 'node:fs/promises'
 
 import { join } from 'node:path'
@@ -116,6 +117,25 @@ export async function runSessionReadEquivalenceTests(ok = (value, label) => asse
     ok(image?.url === 'file://image/png/70000' && image?.data === '', '图片经 localizeImage 落盘，消息里不留 base64')
     ok(images.messages[1].toolCalls?.[0]?.output?.includes('已截断'), '工具结果超长时截断并标记')
     ok(images.truncated >= 2, `图片夹具的截断计数计入参数与输出（实际 ${images.truncated}）`)
+
+    const retainedFile = join(root, 'long-tools.jsonl')
+    const output = 'trace line\n'.repeat(24000)
+    await writeFile(retainedFile, head() + Array.from({ length: 96 }, (_, i) =>
+      message(`tool-${i}`, 'toolResult', [{ type: 'text', text: i === 0 ? 'x'.repeat(65534) + '\ud800!' + output : output }], { toolCallId: `t-${i}`, toolName: 'read' })
+    ).join(''))
+    // 在新堆上只保留读取结果，避免当前测试里的大夹具和编译器噪声。
+    const retained = Number(execFileSync(process.execPath, ['--expose-gc', '--input-type=module', '-e', `
+      const { readSessionMessages } = await import(process.argv[1])
+      global.gc()
+      const before = process.memoryUsage().heapUsed
+      const result = await readSessionMessages(process.argv[2])
+      global.gc()
+      console.log(process.memoryUsage().heapUsed - before)
+      if (result.truncated !== 96 || result.messages.length !== 96) throw Error('missing tool results')
+      const text = result.messages[0].toolCalls[0].output
+      if (text.charCodeAt(65534) !== 0xd800 || text[65535] !== '!') throw Error('changed UTF-16 prefix')
+    `, pathToFileURL(moduleFile).href, retainedFile], { encoding: 'utf8' }))
+    ok(retained < 18 * 1024 * 1024, `截断后不再引用整段工具输出（保留 ${retained} 字节）`)
 
     const transitions = await read('bufferTransitions')
     ok(transitions.total === 3 && transitions.truncated === 0, '字节缓冲内外的完整行都不丢失')

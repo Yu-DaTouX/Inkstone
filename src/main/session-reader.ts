@@ -48,8 +48,11 @@ function truncateDeep(v: unknown, depth = 0): { value: unknown; cut: number } {
       const head = v.slice(0, splitPair ? MAX_TEXT - 1 : MAX_TEXT)
       const originalBytes = Buffer.byteLength(v)
       const shownBytes = Buffer.byteLength(head)
+      // V8 的切片会保留整段原文。只复制显示部分，非 ASCII 按 UTF-16 保留孤立代理项。
+      const encoding = shownBytes === head.length ? 'latin1' : 'utf16le'
+      const prefix = Buffer.from(head, encoding).toString(encoding)
       return {
-        value: pick(`${head}\n\n[…已截断：原始 ${originalBytes} 字节，只显示前 ${shownBytes} 字节]`, `${head}\n\n[…truncated: original ${originalBytes} bytes, showing the first ${shownBytes} bytes]`),
+        value: pick(`${prefix}\n\n[…已截断：原始 ${originalBytes} 字节，只显示前 ${shownBytes} 字节]`, `${prefix}\n\n[…truncated: original ${originalBytes} bytes, showing the first ${shownBytes} bytes]`),
         cut: 1
       }
     }
