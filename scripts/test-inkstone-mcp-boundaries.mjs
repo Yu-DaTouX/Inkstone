@@ -4,6 +4,7 @@ import { runSuite } from './lib/test-suite.mjs'
 
 await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
   const S = await compileInline(`
+    export { remoteHistoryPage } from './src/shared/remote-history-page'
     export { createTools, chooseModel } from './src/main/inkstone-mcp/tools'
     export { InkstoneError } from './src/main/inkstone-mcp/connection'
   `)
@@ -15,6 +16,39 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
       return JSON.parse(result.content[0].text)
     }
   }
+
+  const messages = Array.from({ length: 10_037 }, (_, i) => ({ id: 'm' + i, role: 'assistant', text: '消息' + i }))
+  const history = useClient({
+    'session.history': ({ limit, before }) => S.remoteHistoryPage(messages, limit, before)
+  })
+  const collect = async () => {
+    const result = []
+    let before
+    do {
+      const page = await history('history', { limit: 100, before })
+      const size = JSON.stringify(page).length
+      assert.ok(size <= 30_000, '序列化结果超限：' + size)
+      assert.ok(page.messages.length && result.length < messages.length)
+      result.unshift(...page.messages.map(m => m.text))
+      before = page.next_before
+    } while (before)
+    return result
+  }
+  assert.deepEqual(await collect(), messages.map(m => m.text))
+  ok(true, '10037 条消息经实际游标分页不重不漏')
+  messages.splice(0, messages.length - 100)
+  for (const m of messages) m.qa = [{ question: '问', answer: '"'.repeat(1024) }]
+  assert.deepEqual(await collect(), messages.map(m => m.text))
+  const huge = useClient({ 'session.history': () => ({
+    truncated: true, truncatedBytes: 123, messages: [{ role: 'assistant', id: 'a', text: '中'.repeat(2999) + '🌍尾', qa: [{ question: '问', answer: '答'.repeat(50000) }] }]
+  }) })
+  const clipped = await huge('history')
+  assert.ok(clipped.messages[0].text.isWellFormed() && clipped.messages[0].text.includes('…'))
+  ok(clipped.truncated && clipped.truncated_bytes === 123 && JSON.stringify(clipped).length <= 30_000, '超长单条消息有截断标记，保留电脑端截断字节数，字符不切半')
+
+  const edge = useClient({ 'session.history': () => ({ messages: [{ id: 'a', role: 'assistant', text: '中'.repeat(2999) + '🌍尾' }] }) })
+  const boundary = await edge('history')
+  ok(boundary.messages[0].text.isWellFormed() && boundary.truncated, '正文截断不能留下半个表情')
 
   const receipts = new Map()
   let sends = 0

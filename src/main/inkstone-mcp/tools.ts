@@ -25,7 +25,7 @@ interface Session { id: string; title?: string; pinned?: boolean; createdAt?: nu
 interface Project { id: string; name: string; cwd?: string }
 interface Snapshot { generatedAt?: number; projects?: Project[]; currentProjectId?: string | null; agent?: { runners?: Runner[] }; sessions?: Session[] }
 interface Message { id: string; role: string; agent?: string; text?: string; error?: string; timestamp?: number; hostNotice?: boolean; toolCalls?: Array<{ name: string; status?: string; output?: string; denied?: boolean; cancelled?: boolean }>; qa?: Array<{ question: string; answer?: string }>; turnTiming?: { terminalReason: string }; artifacts?: Array<{ id: string; filename: string; mediaType: string; bytes: number; unavailable?: boolean }> }
-interface History { session?: Session; messages: Message[]; state?: { model?: RemoteModel; thinkingLevel?: string; pendingModelChange?: boolean } | null; plan?: { todos: Array<{ text: string; done: boolean; status?: string }>; stale: boolean }; queue?: RemoteQueue; hasMore?: boolean; nextBefore?: string }
+interface History { session?: Session; messages: Message[]; state?: { model?: RemoteModel; thinkingLevel?: string; pendingModelChange?: boolean } | null; plan?: { todos: Array<{ text: string; done: boolean; status?: string }>; stale: boolean }; queue?: RemoteQueue; hasMore?: boolean; nextBefore?: string; truncated?: boolean; truncatedBytes?: number }
 interface Models { models: RemoteModel[]; current: RemoteModel | null; pending?: boolean; favorites?: Array<{ provider: string; id: string }>; providerOrder?: string[]; thinking?: { level: string; levels: string[] } | null }
 interface SubagentRun { id: string; title?: string; status: string; latestActivity?: string; summary?: string; error?: string }
 
@@ -128,7 +128,11 @@ function oneOf<T extends string>(args: Args, name: string, options: readonly T[]
   return value as T
 }
 
-const clip = (value: string, max: number): string => value.length > max ? `${value.slice(0, max)}… [${value.length - max} more characters]` : value
+function clip(value: string, max: number): string {
+  if (value.length <= max) return value
+  const head = value.slice(0, max).replace(/[\uD800-\uDBFF]$/, '')
+  return `${head}… [${value.length - head.length} more characters]`
+}
 const iso = (at: number | undefined): string | undefined => at ? new Date(at).toISOString() : undefined
 const modelName = (value: { provider: string; id: string }): string => `${value.provider}/${value.id}`
 
@@ -200,6 +204,40 @@ function messageView(message: Message, max = MESSAGE_CHARS): object {
     ...(problems.length ? { tool_problems: problems.slice(-5).map((call) => ({ tool: call.name, result: call.denied ? 'denied' : call.cancelled ? 'cancelled' : 'error', ...(call.output ? { output: clip(call.output, Math.min(max, 600)) } : {}) })) } : {}),
     ...(message.artifacts?.length ? { files: message.artifacts.filter((file) => !file.unavailable).map((file) => ({ file_id: file.id, name: file.filename, type: file.mediaType, bytes: file.bytes })) } : {})
   }
+}
+
+function historyView(page: History): object {
+  const messages = page.messages.filter(message => !message.hostNotice)
+  const each = Math.min(3000, Math.floor(RESULT_CHARS / Math.max(messages.length, 1)))
+  const header = {
+    title: page.session?.title && clip(page.session.title, 500),
+    ...(page.truncated ? { truncated: true, truncated_bytes: page.truncatedBytes } : {})
+  }
+  const views: object[] = []
+  let before = page.hasMore ? page.nextBefore : undefined
+  let truncated = page.truncated
+  let used = 0
+  // JSON 转义、问答、工具与文件也占预算。缩小页时从第一条实际返回的消息继续，不能跳过中间一段。
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i]
+    const cursor = i ? message.id : before
+    const overhead = JSON.stringify({ ...header, messages: [], next_before: cursor, truncated: true }).length
+    let view = messageView(message, each)
+    let size = JSON.stringify(view).length + 1
+    if (used + size + overhead > RESULT_CHARS) {
+      if (views.length) {
+        before = messages[i + 1].id
+        break
+      }
+      view = messageView({ id: message.id, role: message.role, text: message.text, error: message.error, timestamp: message.timestamp }, 1500)
+      size = JSON.stringify(view).length + 1
+      truncated = true
+    }
+    if ((message.text?.length ?? 0) > each) truncated = true
+    views.push(view)
+    used += size
+  }
+  return { ...header, messages: views.reverse(), ...(before ? { next_before: before } : {}), ...(truncated ? { truncated: true } : {}) }
 }
 
 function receiptView(receipt: RemoteApprovals['receipts'][number]): object {
@@ -305,7 +343,7 @@ export function createTools(client: InkstoneClient, timing: { pollMs?: number; g
       ...(queue.length ? { queue } : {}),
       messages: messages.map((message, index) => messageView(message, index === messages.length - 1 ? MESSAGE_CHARS : 1500)),
       ...(subagents?.runs?.length ? { subagents: subagents.runs.slice(-10).map((run) => ({ title: run.title, status: run.status, latest: run.latestActivity, summary: run.summary, error: run.error })) } : {}),
-      ...(jobs?.jobs?.some((job) => job.live) ? { background_jobs: jobs.jobs.filter((job) => job.live).map((job) => ({ command: job.command, state: job.state, output: job.output ? job.output.slice(-1000) : undefined })) } : {}),
+      ...(jobs?.jobs?.some((job) => job.live) ? { background_jobs: jobs.jobs.filter((job) => job.live).map((job) => ({ command: job.command, state: job.state, output: job.output ? job.output.slice(-1000).replace(/^[\uDC00-\uDFFF]/, '') : undefined })) } : {}),
       ...(changes?.total ? { changes: { branch: changes.branch, files: changes.total, added: changes.added, removed: changes.removed } } : {})
     }
   }
@@ -483,9 +521,7 @@ export function createTools(client: InkstoneClient, timing: { pollMs?: number; g
       case 'inkstone_history': {
         const before = text(args, 'before', 2000)
         const page = await client.call<History>('session.history', { sessionId: need(args, 'session_id'), limit: integer(args, 'limit', 1, 100, 30), ...(before ? { before } : {}) })
-        const messages = page.messages.filter((message) => !message.hostNotice)
-        const each = Math.min(3000, Math.floor(RESULT_CHARS / Math.max(messages.length, 1)))
-        return { title: page.session?.title, messages: messages.map((message) => messageView(message, each)), ...(page.hasMore ? { next_before: page.nextBefore } : {}) }
+        return historyView(page)
       }
       case 'inkstone_set_model': {
         const id = need(args, 'session_id')
