@@ -80,6 +80,7 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
       async jobs() { return { ok: true, data: { jobs: [{ id: 'j', command: 'npm run dev', state: 'running', live: true, startedAt: 1, output: 'ready' }] } } },
       async insight() { return { ok: true, data: { stats: null, changes: { branch: 'main', added: 3, removed: 1, total: 1, files: [], truncated: false } } } },
       async diff() { return { ok: true, data: { branch: 'main', added: 1, removed: 0, total: 1, truncated: false, files: [{ path: 'a.ts', status: 'M', patch: '@@\n+甲' }] } } },
+      async preferences() { return { ok: true, data: { permissionMode: 'open' } } },
       async questions() { return questions },
       async answer(questionId, answer) { answered.push({ questionId, answer }); questions = []; return { ok: true, data: { questionId } } },
       async humanApproval() { answered.push('APPROVED'); return { ok: true, data: {} } },
@@ -128,10 +129,24 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
       ok(device.agent === true && device.name.startsWith('Claude MCP') && !!device.tunnelClientId, '砚的设备列表里记成程序设备，走加密隧道')
 
       const overview = await use('inkstone_overview')
+      ok(overview.data.approvals === 'off', '砚设成全部放开时，Claude 看得到任务不会弹批准')
       ok(!overview.error && overview.data.same_computer === true && overview.data.projects[0].current && overview.data.recent_sessions[0].session_id === 's-1', '配对后不用重启 MCP 就能看总览', JSON.stringify(overview.data))
       ok((await use('inkstone_sessions', { query: '登录' })).data.total === 1 && (await use('inkstone_sessions', { query: '别的' })).data.sessions[0].snippet === '…别的…', '按标题和正文找会话')
       const listed = (await use('inkstone_models')).data
       ok(listed.current === 'anthropic/opus' && listed.thinking_levels.join() === 'low,high' && listed.models[2].favorite, '列出模型和思考档位')
+      const few = models.splice(0)
+      const many = Array.from({ length: 700 }, (_, i) => ({ id: `vendor-${i % 40}/some-long-model-name-${i}`, provider: `provider-${i % 8}`, name: `Some Long Model ${i}`, reasoning: true, input: ['text', 'image'], contextWindow: 200000 }))
+      models.push(...few, ...many)
+      const long = (await use('inkstone_models')).data
+      const longText = JSON.stringify(long)
+      ok(longText.length < 40_000 && long.total === 703 && many.every((m) => long.providers[m.provider].includes(m.id)) && long.favorites[0] === 'openai/gpt-x' && !long.not_shown, '七百个模型也一次放得下，一个不漏', String(longText.length))
+      const picked = (await use('inkstone_models', { query: 'provider-3 name-699' })).data
+      const hit = (await use('inkstone_models', { query: 'Model 698' })).data
+      ok(picked.total === 1 && picked.models[0].model === 'provider-3/vendor-19/some-long-model-name-699' && picked.models[0].thinking && hit.models.length === 1, '按关键词查到单个模型的详情')
+      models.push(...Array.from({ length: 3000 }, (_, i) => ({ id: `extra-model-${i}`, provider: 'huge' })))
+      const over = (await use('inkstone_models')).data
+      ok(JSON.stringify(over).length < 40_000 && Object.values(over.providers).flat().length + Object.values(over.not_shown).reduce((a, b) => a + b, 0) === 3703 && over.providers.openai.length === 1, '实在太多时写明每家还差几个')
+      models.splice(0, models.length, ...few)
 
       // 发任务：新会话 + 模型 + 思考档位 + 文件
       const note = join(dir, '说明.txt')

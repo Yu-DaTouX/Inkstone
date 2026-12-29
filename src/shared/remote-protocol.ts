@@ -1,3 +1,5 @@
+import type { PermissionMode } from './approval'
+
 export const REMOTE_PROTOCOL_VERSION = 3
 export const REMOTE_VERSION_HEADER = 'x-yan-remote-version'
 export const REMOTE_CALL_PREFIX = '/remote/v1/call/'
@@ -16,6 +18,8 @@ export interface RemoteInfo {
   apiVersion: number
   device: RemoteDeviceSummary | null
   computer?: { name: string }
+  /** 只告诉程序设备：砚现在的权限档，open 时它派的任务不会弹批准 */
+  permissionMode?: PermissionMode
   /** 只有被控端给这台设备打开了 SSH 完全控制才有；地址用控制端自己连隧道的那个 */
   ssh?: RemoteSshInfo
 }

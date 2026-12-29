@@ -34,7 +34,7 @@ import { quoteTargetUnder, SESSION_QUOTE_DROP_EVENT, sidebarEdge } from '../../f
 import { createSessionSplitDrag, setSplitBadge, type SessionSplitDrag } from '../../features/split/split-drag'
 import { Button, IconButton, isImeComposing } from '../../ui'
 import { Menu, MenuItem, MenuPopup } from '../../ui-coss/menu'
-import { compactAgo } from '../../features/sidebar/sidebar-model'
+import { compactAgo, hasUnlistedRun, runningKey } from '../../features/sidebar/sidebar-model'
 import { modelDisplayName } from '../../patterns/model-display-name'
 import { sidebarText } from '../../features/sidebar/sidebar-text'
 import { threadHoverDetail } from '../../features/sidebar/thread-hover'
@@ -238,17 +238,20 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
     (s) => !(s.session?.isAgentRunning || s.session?.isStreaming) || !s.session.sessionFile || listedPaths(s.sessions)(s.session.sessionFile)
   )
 
+  const runs = useStore((s) => runningKey(s.runners))
+  const runsListed = useStore((s) => !hasUnlistedRun(s.runners, s.sessions))
+
+  // 后台会话开跑或跑完也刷新：标题、时间和新会话都在这时变
   useEffect(() => {
-    if (running) return undefined
     const id = window.setTimeout(() => void refreshSessions(), 800)
     return () => window.clearTimeout(id)
-  }, [running, currentSessionFile, refreshSessions])
+  }, [running, runs, currentSessionFile, refreshSessions])
 
   useEffect(() => {
-    if (!running || currentListed) return undefined
+    if (currentListed && runsListed) return undefined
     const id = window.setInterval(() => void refreshSessions(), 2500)
     return () => window.clearInterval(id)
-  }, [running, currentListed, refreshSessions])
+  }, [currentListed, runsListed, refreshSessions])
 
   const allViews = useMemo(
     () => [...sections.completed, ...sections.pinned, ...sections.active, ...sections.working, ...sections.snoozed, ...sections.settled],

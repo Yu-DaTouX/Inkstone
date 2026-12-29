@@ -21,6 +21,7 @@ import {
   type RemotePendingQuestion,
   type RemoteQueueOp
 } from '../shared/remote-protocol'
+import type { PreferenceChange, RemotePreferences } from '../shared/remote-preferences'
 import type { RemoteDesktopCall, RemoteHumanApproval, RemoteImageInput, RemoteSshInfo, RemoteWebPushSubscription } from '../shared/remote-protocol'
 import { artifactResponseSecurityHeaders, isSafeArtifactId } from '../shared/artifact-security'
 import type { RemoteDeviceStore } from './remote-devices'
@@ -87,7 +88,7 @@ export interface RemoteServerHandlers {
   command(command: RemoteCommand): Promise<RemoteOperationResult>
   questions?(): Promise<RemotePendingQuestion[]>
   answer?(questionId: string, answer: RemoteAnswer): Promise<RemoteOperationResult>
-  preferences?(change?: import('../shared/remote-preferences').PreferenceChange): Promise<RemoteOperationResult>
+  preferences?(change?: PreferenceChange): Promise<RemoteOperationResult>
   protectedAnswer?(answer: import('../shared/remote-protocol').RemoteProtectedAnswer): Promise<RemoteOperationResult>
   humanApproval?(questionId: string, answer: RemoteHumanApproval): Promise<RemoteOperationResult>
   artifact?(sessionId: string, artifactId: string): Promise<RemoteArtifactFile | RemoteOperationResult>
@@ -917,7 +918,9 @@ export class RemoteServer {
       device: caller.device,
       info: async () => {
         const ssh = caller.device?.ssh && caller.device.kind !== 'viewer' ? await this.options.handlers.sshInfo?.().catch(() => null) : null
-        return { ok: true, data: { apiVersion: REMOTE_API_VERSION, device: caller.device, computer: { name: hostname() }, ...(ssh ? { ssh } : {}) } }
+        const preferences = caller.device?.agent ? await this.options.handlers.preferences?.() : undefined
+        const permissionMode = preferences?.ok ? (preferences.data as Partial<RemotePreferences>).permissionMode : undefined
+        return { ok: true, data: { apiVersion: REMOTE_API_VERSION, device: caller.device, computer: { name: hostname() }, ...(permissionMode ? { permissionMode } : {}), ...(ssh ? { ssh } : {}) } }
       },
       renameDevice: async (deviceName) => {
         const device = caller.device && await this.options.devices?.renameDevice(caller.device.id, deviceName)

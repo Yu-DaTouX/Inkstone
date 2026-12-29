@@ -23,6 +23,11 @@ async function run() {
     assert.deepEqual(model.unreadRunIdsForSession(seenRuns, { id: 's-open' }), ['r1', 'r2'], '同一会话所有未读结束运行都标已读，不只最新一次')
     assert.deepEqual(model.unreadRunIdsForSession(seenRuns, { id: 's-open', path: 'E:/a.jsonl' }), ['r1', 'r2', 'r6'], '按会话文件也能对上')
     assert.deepEqual(model.unreadRunIdsForSession(seenRuns, { id: null, path: null }), [], '没有当前会话时不标')
+
+    const runs = [{ runId: 'b', sessionId: 's-mcp', running: true }, { runId: 'a', sessionId: 's-open', running: true }, { runId: 'c', sessionId: 's-idle', running: false }]
+    assert.equal(model.hasUnlistedRun(runs, [{ id: 's-open' }]), true, '手机或 MCP 在后台新开的会话还没进列表，要去刷新')
+    assert.equal(model.hasUnlistedRun(runs, [{ id: 's-open' }, { id: 's-mcp' }]), false, '都在列表里就停，没在跑的空会话不算')
+    assert.equal(model.runningKey(runs), 'a,b', '后台会话开跑或跑完时变化，用来补一次刷新')
     assert.deepEqual(model.unreadRunIdsForSession(seenRuns, { id: 's-open' }, 'failed'), ['r2'], '自动已读只处理失败，成功完成等用户打开')
     assert.equal(layout.clampSidebarWidth(null), 288, '没有存储值用默认宽')
     assert.equal(layout.clampSidebarWidth(''), 288)
