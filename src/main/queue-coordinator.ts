@@ -4,7 +4,7 @@ import { resolveImageMime } from '../shared/image-mime'
 import { RuntimeRef } from '../shared/runs'
 import { isSubagentNotice } from '../shared/subagent-notice'
 import { isHostTextNotice } from '../shared/host-notice-text'
-import { isSessionMessage } from '../shared/session-message'
+import { isMailedMessage, isSessionMessage, parseAgentMessage } from '../shared/session-message'
 import type { PiRpc } from './protocol'
 import { consumeQueuedItem, reconcileQueueItems, sameQueueImages, snapshotQueue } from './queue-items'
 import { applyQueueRewrite, planQueueEditOp, type QueueRewritePort, type QueueRewriteResult } from './queue-edit'
@@ -50,7 +50,8 @@ function notReady(): string {
 }
 
 function visible(items: QueueItem[]): QueueItem[] {
-  return items.filter(item => !isSubagentNotice(item.text) && !isHostTextNotice(item.text) && !isSessionMessage(item.text))
+  return items.filter(item => !isSubagentNotice(item.text) && !isHostTextNotice(item.text) && !isMailedMessage(item.text))
+    .map(item => { const agent = parseAgentMessage(item.text); return agent ? { ...item, text: agent.body } : item })
 }
 
 export class QueueCoordinator {

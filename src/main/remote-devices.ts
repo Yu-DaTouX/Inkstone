@@ -302,6 +302,18 @@ export class RemoteDeviceStore {
     })
   }
 
+  async markAgent(id: string): Promise<RemoteDeviceSummary | null> {
+    return this.enqueue(async () => {
+      const devices = await this.load()
+      const device = devices.find((item) => item.id === id && item.revokedAt === null)
+      if (!device) return null
+      const next = devices.map((item) => (item.id === id ? { ...item, agent: true as const } : item))
+      await this.save(next)
+      this.devices = next
+      return summaryOf({ ...device, agent: true })
+    })
+  }
+
   /** 控制端交来的公钥；换了钥匙就把 SSH 开关关掉，旧钥匙那行要用户自己删 */
   async setSshKey(id: string, publicKey: unknown): Promise<{ ok: true; changed: boolean } | { ok: false; error: 'invalid_key' | 'not_found' }> {
     const key = parseSshEd25519PublicKey(publicKey)

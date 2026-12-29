@@ -4,23 +4,32 @@ import { Server } from '@modelcontextprotocol/server'
 import { serveStdio } from '@modelcontextprotocol/server/stdio'
 import type { RemoteInfo } from '../../shared/remote-protocol'
 import { pick, setUiLang } from '../../shared/ui-lang'
-import { connectionFile, createClient, loadConnection, pairWithLink, saveConnection } from './connection'
+import { connectionFile, createClient, loadConnection, pairWithLink, saveConnection, validName } from './connection'
+import { agentNameOf } from './agent-name'
 import { createTools, SERVER_INSTRUCTIONS, TOOLS } from './tools'
 
 declare const __INKSTONE_MCP_VERSION__: string
 
 setUiLang(/^zh/i.test(Intl.DateTimeFormat().resolvedOptions().locale) ? 'zh-CN' : 'en-US')
 
-const file = connectionFile()
-const [command, ...rest] = process.argv.slice(2)
+const args = process.argv.slice(2)
+const as = args.indexOf('--as')
+const name = as < 0 ? undefined : args.splice(as, 2)[1] ?? ''
+if (name !== undefined && !validName(name)) {
+  console.error(pick('--as 后面写这个 Agent 的名字，只用字母、数字、- 和 _，例如 --as codex', '--as takes a name for this agent, using letters, digits, - and _, for example --as codex'))
+  process.exit(1)
+}
+const file = connectionFile(name)
+const [command, ...rest] = args
 
 function serve(): void {
   // stdout 只走协议；依赖里的提示一律改到 stderr，否则客户端会断开
   console.log = console.info = console.debug = console.error
   const client = createClient(file)
-  const callTool = createTools(client)
+  let server: Server | null = null
+  const callTool = createTools(client, () => agentNameOf(name, server?.getClientVersion()))
   const handle = serveStdio(() => {
-    const server = new Server({ name: 'inkstone', title: '砚 Inkstone', version: __INKSTONE_MCP_VERSION__ }, { capabilities: { tools: {} }, instructions: SERVER_INSTRUCTIONS })
+    server = new Server({ name: 'inkstone', title: '砚 Inkstone', version: __INKSTONE_MCP_VERSION__ }, { capabilities: { tools: {} }, instructions: SERVER_INSTRUCTIONS })
     server.setRequestHandler('tools/list', async () => ({ tools: TOOLS }))
     server.setRequestHandler('tools/call', async ({ params }, ctx) => callTool(params.name, params.arguments ?? {}, ctx.mcpReq.signal))
     return server
@@ -41,7 +50,7 @@ async function pair(): Promise<void> {
     link = await input.question(pick('粘贴砚的配对链接：', 'Paste the Inkstone pairing link: '))
     input.close()
   }
-  const connection = await pairWithLink(link)
+  const connection = await pairWithLink(link, { name })
   await saveConnection(file, connection)
   console.log(pick(`已和「${connection.computerName}」配对。`, `Paired with "${connection.computerName}".`))
   if (connection.fingerprint) console.log(pick(`主机指纹 ${connection.fingerprint}，应与砚设置页里显示的一致。`, `Host fingerprint ${connection.fingerprint}; it should match the one in Inkstone settings.`))
@@ -82,6 +91,6 @@ else if (Object.hasOwn(commands, command)) {
     process.exit(1)
   })
 } else {
-  console.error(pick('用法：inkstone-mcp.mjs [pair [配对链接] | check | unpair]，不带参数时作为 MCP 服务运行', 'Usage: inkstone-mcp.mjs [pair [link] | check | unpair]; with no arguments it runs as an MCP server'))
+  console.error(pick('用法：inkstone-mcp.mjs [pair [配对链接] | check | unpair] [--as 名字]，不带命令时作为 MCP 服务运行', 'Usage: inkstone-mcp.mjs [pair [link] | check | unpair] [--as name]; with no command it runs as an MCP server'))
   process.exit(1)
 }

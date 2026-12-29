@@ -9,6 +9,7 @@ import { pick } from '../shared/ui-lang'
 import { remoteHistoryPage, remoteToolCall } from '../shared/remote-history-page'
 import { PROMPT_SUGGESTION_STATUS_KEY } from '../shared/prompt-suggestion'
 import { normalizeSuggestionInk } from '../shared/suggestion-ink'
+import { approvalLog } from './approval-log'
 import { approvalDigest, applyHumanApproval, remoteApprovalQuestion } from './remote-approval'
 import { deliverProtectedAnswer, remoteUiQuestion } from './remote-protected-question'
 import type { PiRemoteTarget } from './pi-remote'
@@ -39,7 +40,7 @@ import { deleteSessionChain } from './session-delete'
 import { createHash, randomUUID } from 'node:crypto'
 import { isSubagentNotice } from '../shared/subagent-notice'
 import { isHostTextNotice } from '../shared/host-notice-text'
-import { isSessionMessage } from '../shared/session-message'
+import { buildAgentMessage, isMailedMessage, parseAgentMessage } from '../shared/session-message'
 import { isSecretFile, redactPatch } from '../shared/redact-patch'
 import { planQueueEditOp } from './queue-edit'
 import type { GitChangeEntry } from '../shared/git'
@@ -58,7 +59,7 @@ export interface RemoteHost extends SessionHost {
   win(): BrowserWindow | null
   idleState(seconds: number): 'active' | 'idle' | 'locked' | 'unknown'
   remoteAccess(): RemoteAccess | null
-  approvals?: Pick<ApprovalBroker, 'list' | 'answer'>
+  approvals?: Pick<ApprovalBroker, 'list' | 'answer' | 'reviewing'>
   noteUserStop?(agent: AgentController | null): void
   authorizeReadCwd(cwd: string): Promise<{ ok: true; cwd: string } | { ok: false; error: string }>
 }
@@ -87,6 +88,26 @@ export async function remoteSessions(limit: number, fresh = false): Promise<Sess
   }
   const [manual, generated] = await Promise.all([manualTitles().catch(() => ({})), cachedTitles().catch(() => ({}))])
   return withDesktopTitles(list, manual, generated)
+}
+
+/** 平时只看最近 500 个；要找的会话更老时才读全部 */
+async function remoteSessionsWith(sessionId: string, fresh = false): Promise<SessionSummary[]> {
+  const recent = await remoteSessions(500, fresh)
+  if (recent.some((item) => item.id === sessionId) || unsavedSessionSummary(sessionId)) return recent
+  return remoteSessions(Number.MAX_SAFE_INTEGER, fresh)
+}
+
+export async function remoteSessionList(limit: number): Promise<RemoteOperationResult> {
+  const summaries = await filterChainRepresentatives(await remoteSessions(Number.MAX_SAFE_INTEGER))
+  return { ok: true, data: { sessions: summaries.slice(0, limit).map(remoteSessionSummary), total: summaries.length } }
+}
+
+export async function remoteApprovals(sessionId: string): Promise<RemoteOperationResult> {
+  const reviewing = (host.approvals?.reviewing() ?? []).filter((item) => item.sessionId === sessionId)
+  return { ok: true, data: {
+    reviewing: reviewing.map((item) => ({ tool: item.tool, title: item.title, detail: clip(item.detail, 2000) ?? '', reasons: item.reasons })),
+    receipts: approvalLog.list(sessionId).slice(-20)
+  } }
 }
 
 export function configureRemoteHost(next: RemoteHost): void {
@@ -156,7 +177,7 @@ export function remoteRunnerStatus(status: RunnerStatus): Record<string, unknown
     running: status.running,
     waiting: status.waiting,
     ...(state?.isCompacting ? { compacting: true } : {}),
-    ...(state?.retry ? { retry: { attempt: state.retry.attempt, maxAttempts: state.retry.maxAttempts } } : {}),
+    ...(state?.retry ? { retry: { attempt: state.retry.attempt, maxAttempts: state.retry.maxAttempts, ...(state.retry.error ? { error: clip(state.retry.error, 600) } : {}) } } : {}),
     ...(model ? { model: { id: model.id, provider: model.provider, name: model.name, input: model.input } } : {}),
     ...(state?.thinkingLevel && (state.availableThinkingLevels?.length ?? 0) > 1 ? { thinkingLevel: state.thinkingLevel } : {}),
     failed: status.failed,
@@ -508,7 +529,7 @@ function unsavedSessionSummary(sessionId: string): SessionSummary | null {
 export async function resolveChainSession(sessionId: string, options: { allowUnsaved?: boolean } = {}): Promise<
   { ok: true; summary: SessionSummary } | { ok: false; status: number; error: string }
 > {
-  const list = await remoteSessions(500, true)
+  const list = await remoteSessionsWith(sessionId, true)
   const requested = list.find((item) => item.id === sessionId)
   if (!requested) {
     const unsaved = options.allowUnsaved ? unsavedSessionSummary(sessionId) : null
@@ -607,7 +628,7 @@ export function remoteQueueOf(
     const steeringItems = visible(state.steering)
     const followUpItems = visible(state.followUp)
     const pickItems = (list: QueueItem[]) => list.slice(0, QUEUE_ITEMS_MAX)
-      .map((item) => ({ id: item.id, text: clipText(item.text), ...(digest ? { digest: digest(item.text) } : {}), ...(item.images?.length ? { images: item.images.length } : {}) }))
+      .map((item) => ({ id: item.id, text: clipText(parseAgentMessage(item.text)?.body ?? item.text), ...(digest ? { digest: digest(item.text) } : {}), ...(item.images?.length ? { images: item.images.length } : {}) }))
     const steering = pickItems(steeringItems)
     const followUp = pickItems(followUpItems)
     if (!steering.length && !followUp.length) return undefined
@@ -626,7 +647,7 @@ export function queueTextDigest(text: string): string {
 }
 
 export function queueItemHidden(text: string): boolean {
-  return isSubagentNotice(text) || isHostTextNotice(text) || isSessionMessage(text)
+  return isSubagentNotice(text) || isHostTextNotice(text) || isMailedMessage(text)
 }
 
 function sessionAgent(sessionId: string): AgentController | null {
@@ -725,7 +746,7 @@ export async function remoteHistory(sessionId: string, limit: number, before?: s
       return { ok: true, data: { liveOnly: true, messageSeq, messages: [{ id, role, text, thinking, timestamp, model }] } }
     }
   }
-  const summary = (await remoteSessions(500)).find((item) => item.id === sessionId)
+  const summary = (await remoteSessionsWith(sessionId)).find((item) => item.id === sessionId)
   // Capture the cursor with the live tail, not after asynchronous history and plan reads.
   const cursor = !before && sequence ? { messageSeq: sequence() } : {}
   const live = before ? null : streamingMessage(sessionId)
@@ -936,7 +957,8 @@ export async function executeRemoteCommand(command: RemoteCommand): Promise<Remo
       const model = agent.getState()?.model
       if (command.images?.length && model?.input && !model.input.includes('image')) return { ok: false, status: 409, error: pick('当前模型不支持图片，请选择支持图片的模型', 'This model does not support images. Choose one that does') }
       userMessageSent(agent.getState()?.sessionId)
-      const result = await sendProjectMessage(agent, command.text, () => agent.send(command.text, command.images, command.mode, undefined, generation, command.taskId))
+      const text = command.agent ? buildAgentMessage(command.agent, command.text, randomUUID()) : command.text
+      const result = await sendProjectMessage(agent, command.text, () => agent.send(text, command.images, command.mode, undefined, generation, command.taskId))
       return result.ok ? { ok: true, data: { ...result, runId, sessionId: summary.id } } : { ok: false, status: 409, error: result.error ?? pick('目标会话未能接收消息', 'The session could not accept the message') }
     })
   }
@@ -1012,7 +1034,7 @@ export async function executeRemoteCommand(command: RemoteCommand): Promise<Remo
     const renamed = await host.ac()!.renameSession(command.name, summary.id)
     if (!renamed.ok) return { ok: false, status: 409, error: renamed.error ?? pick('当前会话名称未能同步到 pi', 'The session name could not be synced to pi') }
   }
-  host.push({ ch: 'session-title', payload: { sessionId: summary.id, title: command.name } })
+  host.push({ ch: 'session-title', payload: { sessionId: summary.id, title: command.name, manual: true } })
   return { ok: true, data: { sessionId: summary.id, name: command.name } }
 }
 
@@ -1107,7 +1129,7 @@ export async function remoteAnswer(questionId: string, answer: RemoteAnswer): Pr
 }
 
 export async function remoteArtifact(sessionId: string, artifactId: string): Promise<RemoteArtifactFile | RemoteOperationResult> {
-  const summary = (await remoteSessions(500)).find((item) => item.id === sessionId)
+  const summary = (await remoteSessionsWith(sessionId)).find((item) => item.id === sessionId)
   if (!summary) return { ok: false, status: 404, error: pick('找不到目标会话，可能已被删除', 'Session not found. It may have been deleted') }
   const result = await host.readHistoryWithArtifacts(summary.path)
   const artifact = result?.messages.flatMap((message) => message.artifacts ?? []).find((item) => item.id === artifactId)
@@ -1136,7 +1158,7 @@ function remoteToolCallsWithImages(calls: UIToolCall[], start: number) {
 }
 
 export async function remoteMessageImage(sessionId: string, messageId: string, index: number): Promise<RemoteArtifactFile | RemoteOperationResult> {
-  const summary = (await remoteSessions(500)).find((item) => item.id === sessionId)
+  const summary = (await remoteSessionsWith(sessionId)).find((item) => item.id === sessionId)
   if (!summary) return { ok: false, status: 404, error: pick('找不到目标会话', 'Session not found') }
   const history = await host.readHistoryWithArtifacts(summary.path)
   const message = history?.messages.find((item) => item.id === messageId)
@@ -1168,6 +1190,7 @@ export async function remoteSetSessionFlag(sessionId: string, flags: { pinned?: 
   }
   sessionsCache = null
   host.pushRunners()
+  host.push({ ch: 'sessions-changed', payload: null })
   return { ok: true, data: { sessionId: summary.id, ...flags } }
 }
 
@@ -1196,7 +1219,9 @@ export async function remoteSearch(query: string, limit = 30): Promise<RemoteOpe
   const text = query.trim().slice(0, 200)
   if (!text) return { ok: true, data: { hits: [] } }
   const [found, summaries] = await Promise.all([searchSessionText(text, Math.min(Math.max(limit, 1), 50), 'remote'), remoteSessions(500)])
-  const byPath = new Map(summaries.map((item) => [normalizeChainKey(item.path), item]))
+  const pathMap = (list: SessionSummary[]) => new Map(list.map((item) => [normalizeChainKey(item.path), item]))
+  let byPath = pathMap(summaries)
+  if (found.hits.some((hit) => !byPath.has(normalizeChainKey(hit.path)))) byPath = pathMap(await remoteSessions(Number.MAX_SAFE_INTEGER))
   const hits = found.hits.flatMap((hit) => {
     const summary = byPath.get(normalizeChainKey(hit.path))
     return summary ? [{ sessionId: summary.id, snippet: clip(hit.snippet, 200) ?? '', matches: hit.matches }] : []

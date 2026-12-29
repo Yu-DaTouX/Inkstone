@@ -34,7 +34,7 @@ export const REMOTE_API_VERSION = REMOTE_PROTOCOL_VERSION
 export type RemoteCommand =
   | { action: 'select'; sessionId: string }
   | { action: 'new'; projectId?: string; worktree?: boolean }
-  | { action: 'send'; sessionId: string; taskId?: string; text: string; images?: RemoteImageInput[]; mode?: 'steer' | 'followUp' }
+  | { action: 'send'; sessionId: string; taskId?: string; text: string; agent?: string; images?: RemoteImageInput[]; mode?: 'steer' | 'followUp' }
   | { action: 'model'; sessionId: string; provider: string; modelId: string }
   | ({ action: 'speed' } & import('../shared/remote-protocol').RemoteActionArgs['session.speed'])
   | { action: 'thinking'; sessionId: string; level: string }
@@ -84,6 +84,8 @@ export interface RemoteServerHandlers {
   branches?(sessionId: string): Promise<RemoteOperationResult>
   switchBranch?(sessionId: string, branch: string): Promise<RemoteOperationResult>
   search?(query: string, limit: number): Promise<RemoteOperationResult>
+  sessions?(limit: number): Promise<RemoteOperationResult>
+  approvals?(sessionId: string): Promise<RemoteOperationResult>
   image?(sessionId: string, messageId: string, index: number): Promise<RemoteArtifactFile | RemoteOperationResult>
   command(command: RemoteCommand): Promise<RemoteOperationResult>
   questions?(): Promise<RemotePendingQuestion[]>
@@ -916,7 +918,11 @@ export class RemoteServer {
       receipt: async key => ({ ok: true, data: { state: await this.options.devices!.receipts.lookup(caller.device!.id, key) } }),
       sequence: () => this.seq,
       device: caller.device,
-      info: async () => {
+      info: async (agent) => {
+        if (agent && caller.device && caller.device.kind !== 'viewer' && !caller.device.agent && this.options.devices) {
+          caller.device = await this.options.devices.markAgent(caller.device.id) ?? caller.device
+          this.options.devicesChanged?.()
+        }
         const ssh = caller.device?.ssh && caller.device.kind !== 'viewer' ? await this.options.handlers.sshInfo?.().catch(() => null) : null
         const preferences = caller.device?.agent ? await this.options.handlers.preferences?.() : undefined
         const permissionMode = preferences?.ok ? (preferences.data as Partial<RemotePreferences>).permissionMode : undefined

@@ -1,4 +1,4 @@
-import type { PermissionMode } from './approval'
+import type { ApprovalReceipt, PermissionMode } from './approval'
 
 export const REMOTE_PROTOCOL_VERSION = 3
 export const REMOTE_VERSION_HEADER = 'x-yan-remote-version'
@@ -68,7 +68,7 @@ export interface RemoteDeviceSummary {
   lastSeenAt: number | null
   tunnelClientId?: string
   watchSessionId?: string
-  /** 配对时声明自己是程序（如 Claude 的 MCP），不是人拿着的设备：只能做 AGENT_ACTIONS 里的事，不能替人批准 */
+  /** 配对时声明自己是程序（如接在 MCP 上的 Agent），不是人拿着的设备：只能做 AGENT_ACTIONS 里的事，不能替人批准 */
   agent?: true
   /** 被控端为这台设备打开了 SSH 完全控制（附加开关，默认关） */
   ssh?: boolean
@@ -218,6 +218,14 @@ export interface RemotePendingQuestion {
   approvalDigest?: string
   protectedKind?: 'input' | 'package'
   deadline: number
+  /** 审批没人处理时怎么办：交给模型审阅，还是当作拒绝 */
+  onTimeout?: 'review' | 'deny'
+}
+
+export interface RemoteApprovals {
+  /** 用户没来得及处理、正由模型审阅的 */
+  reviewing: Array<{ tool: string; title: string; detail: string; reasons: string[] }>
+  receipts: ApprovalReceipt[]
 }
 
 export type RemoteAnswer =
@@ -426,9 +434,10 @@ export interface RemoteDesktopCall {
 }
 
 export interface RemoteActionArgs {
-  info: Record<string, never>
+  /** agent：说明自己是程序。以前按普通设备配对的也从此算程序设备，只会更严，不能改回去 */
+  info: { agent?: true }
   status: Record<string, never>
-  sessions: Record<string, never>
+  sessions: { limit?: number }
   questions: Record<string, never>
   quota: Record<string, never>
   usage: { range: '7d' | '30d' | 'all' }
@@ -439,13 +448,15 @@ export interface RemoteActionArgs {
   'session.workflows': SessionArgs
   'session.branches': SessionArgs
   'session.insight': SessionArgs
+  'session.approvals': SessionArgs
   'session.diff': SessionArgs
   'session.models': SessionArgs | { draft: true }
   'session.new': { projectId?: string; worktree?: boolean }
   'session.select': SessionArgs
   'session.receipt': { key: string }
   'session.seen': SessionArgs & { runIds: string[] }
-  'session.send': SessionArgs & { taskId?: string; text: string; images?: RemoteImageInput[]; mode?: 'steer' | 'followUp' }
+  /** agent：替用户发消息的 Agent 自报的名字，只用来标明来源 */
+  'session.send': SessionArgs & { taskId?: string; text: string; agent?: string; images?: RemoteImageInput[]; mode?: 'steer' | 'followUp' }
   'session.model': SessionArgs & { provider: string; modelId: string }
   'session.speed': SessionArgs & { provider: string; modelId: string; speed: RemoteSpeed['value'] }
   'session.thinking': SessionArgs & { level: string }

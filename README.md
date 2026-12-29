@@ -42,7 +42,10 @@
 - **多任务并行**：多会话左右分屏；Git 项目支持在独立工作树中并行任务；复杂任务可派子 Agent 或工作流后台分工，运行中随时插话。
 - **装插件、存技能**：缺技能、MCP 或插件（语音输入、ComfyUI 生图、Command Code 代理、桌宠、[Minecraft 模组开发](https://github.com/Yu-DaTouX/inkstone-minecraft-plugin)）可在对话里审查并安装；常用流程可存成自己的技能复用。
 - **手机与旁观**：iOS / Android 浏览器（PWA）经 X25519 + AES-256-GCM 端到端加密通道直连（Tailscale / Radmin）或经自配 WSS 中继连接后，可看进度、答问题、批操作并接收后台 Web Push 提醒；也可生成只读邀请让另一台砚旁观当前会话。
-- **让 Claude 来指挥**：安装目录 `resources/mcp/inkstone-mcp.mjs`（源码运行先 `npm run build:mcp`，产物在 `out/mcp/`）是 MCP 服务，Claude Code 与 Claude 桌面版接上后可以发任务、看进度、换模型与思考档位、排队或插话、转发文件。先在 **设置 → 手机与远程** 生成配对码并复制链接，运行 `node inkstone-mcp.mjs pair` 粘贴链接，再运行 `claude mcp add --scope user inkstone -- node <完整路径>/inkstone-mcp.mjs`。它批不了危险操作，断开就在设备列表里撤销。
+- **让别的 Agent 来指挥**：`resources/mcp/inkstone-mcp.mjs`（源码运行先 `npm run build:mcp`，产物在 `out/mcp/`）是标准的 stdio MCP 服务，Claude Code、Codex、Cursor 等客户端接上后可以发任务、看进度、换模型与思考档位、排队或插话、转发文件、整理历史会话。消息上会标明来自哪个 Agent；审批卡、提问和报错会带回给它转告你，危险操作仍由你在砚或手机上批准。
+  1. 在 **设置 → 手机与远程** 生成配对码并复制链接，运行 `node inkstone-mcp.mjs pair` 粘贴链接。
+  2. 接到客户端：Claude Code 运行 `claude mcp add --scope user inkstone -- node <完整路径>/inkstone-mcp.mjs`；其他客户端在 MCP 配置里加 `"inkstone": { "command": "node", "args": ["<完整路径>/inkstone-mcp.mjs"] }`。
+  3. 几个 Agent 可以共用一份配对，也可以各配各的：`pair` 和 MCP 配置里都加 `--as codex` 这样的名字，设备列表里就分得清，能单独撤销。
 
 ## 核心设计
 

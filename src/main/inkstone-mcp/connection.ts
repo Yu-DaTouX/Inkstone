@@ -1,5 +1,5 @@
 // 砚的 MCP 怎么连到砚：和手机一样用配对链接换一份设备令牌，走同一条端到端加密隧道。
-// 这里是独立进程（Claude Code / Claude Desktop 拉起），不能依赖 electron 或主进程状态。
+// 这里是独立进程（由 Claude Code、Codex、Cursor 等 MCP 客户端拉起），不能依赖 electron 或主进程状态。
 
 import { randomBytes, randomUUID } from 'node:crypto'
 import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
@@ -37,8 +37,18 @@ export class InkstoneError extends Error {
   }
 }
 
-export function connectionFile(env: NodeJS.ProcessEnv = process.env): string {
-  return env.INKSTONE_MCP_CONNECTION?.trim() || join(homedir(), '.inkstone-mcp', 'connection.json')
+/** 每个名字一份配对：几个 Agent 各配各的，在砚里分得清、能单独撤销。不带名字时用默认那份 */
+export function connectionFile(name?: string, env: NodeJS.ProcessEnv = process.env): string {
+  if (name !== undefined) return join(connectionDir(env), `${name}.json`)
+  return env.INKSTONE_MCP_CONNECTION?.trim() || join(connectionDir(env), 'connection.json')
+}
+
+function connectionDir(env: NodeJS.ProcessEnv): string {
+  return env.INKSTONE_MCP_HOME?.trim() || join(homedir(), '.inkstone-mcp')
+}
+
+export function validName(name: string): boolean {
+  return /^[a-z0-9][a-z0-9_-]{0,39}$/i.test(name) && name.toLowerCase() !== 'connection' && !/^(?:aux|con|prn|nul|com\d|lpt\d)$/i.test(name)
 }
 
 function validConnection(raw: unknown): raw is SavedConnection {
@@ -110,7 +120,7 @@ function parseResponse(res: TunnelResponse): Record<string, unknown> {
   throw new InkstoneError(typeof json.error === 'string' && json.error ? json.error : pick(`砚拒绝了请求（${res.status}）`, `Inkstone refused the request (${res.status})`), code, res.status)
 }
 
-export async function pairWithLink(link: string, options: { deviceName?: string; env?: RelayTunnelEnv } = {}): Promise<SavedConnection> {
+export async function pairWithLink(link: string, options: { name?: string; env?: RelayTunnelEnv } = {}): Promise<SavedConnection> {
   const env = options.env ?? nodeTunnelEnv()
   const pairing = parsePairingPayloadWith(env.primitives, link)
   if (!pairing) {
@@ -123,7 +133,7 @@ export async function pairWithLink(link: string, options: { deviceName?: string;
     hostKey: pairing.hostKey,
     clientKey: newClientKeyWith(env.randomBytes)
   }
-  const deviceName = (options.deviceName?.trim() || `Claude MCP · ${hostname()}`).slice(0, 60)
+  const deviceName = (`${options.name ?? 'MCP'} · ${hostname()}`).slice(0, 60)
   const tunnel = new RelayTunnel(relay, deviceName, env)
   try {
     await tunnel.connect(pairing.relayCode)

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { build } from 'esbuild'
 
-// 单文件、不带依赖：Claude 用自己的 Node 或砚的 yan-node 直接运行，不读 asar
+// 单文件、不带依赖：MCP 客户端用 Node 或砚的 yan-node 直接运行，不读 asar
 export function buildMcp(outfile = resolve('out/mcp/inkstone-mcp.mjs')) {
   return build({
     entryPoints: [resolve('src/main/inkstone-mcp/index.ts')],

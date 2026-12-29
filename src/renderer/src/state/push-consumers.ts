@@ -79,6 +79,9 @@ export function consumeShellPush(m: MainPush, s: Store, ctx: PushContext): boole
       })
       break
     }
+    case 'sessions-changed':
+      void s.refreshSessions()
+      break
     case 'win-state':
       set({ maximized: m.payload.maximized, alwaysOnTop: m.payload.alwaysOnTop })
       break

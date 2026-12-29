@@ -12,7 +12,8 @@ export function remoteApprovalQuestion(request: ApprovalRequest): RemotePendingQ
     title: request.title, message: JSON.stringify({ kind: request.kind, tool: request.tool, detail: request.detail,
       reasons: request.reasons, cwd: request.cwd, subagentId: request.subagentId,
       rememberDirs: request.rememberDirs, canRemember: request.canRemember, sessionGrant: request.sessionGrant }),
-    deadline: request.expiresAt ?? request.createdAt + APPROVAL_TIMEOUT_MS
+    deadline: request.expiresAt ?? request.createdAt + APPROVAL_TIMEOUT_MS,
+    onTimeout: request.onTimeout ?? 'deny'
   }
   return { ...question, approvalDigest: approvalDigest(question) }
 }

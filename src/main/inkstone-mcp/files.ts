@@ -1,4 +1,4 @@
-// 把 Claude 手边的文件转给砚：图片随消息直接发；和砚在同一台电脑上时给路径，让砚自己读；否则把小文本文件贴进消息。
+// 把 Agent 手边的文件转给砚：图片随消息直接发；和砚在同一台电脑上时给路径，让砚自己读；否则把小文本文件贴进消息。
 
 import { readFile, realpath, stat } from 'node:fs/promises'
 import { hostname } from 'node:os'
