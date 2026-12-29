@@ -844,7 +844,16 @@ export async function remoteSelectSession(sessionId: string): Promise<RemoteOper
   return result.ok ? { ok: true, data: result } : { ok: false, status: 409, error: result.error }
 }
 
-export async function remoteNewSession(requestedProjectId?: string, worktree = false): Promise<RemoteOperationResult> {
+let creatingSession = Promise.resolve()
+
+export function remoteNewSession(requestedProjectId?: string, worktree = false): Promise<RemoteOperationResult> {
+  // 预览不占名额；让下一个远程请求等到本次 select 结束再检查。
+  const result = creatingSession.then(() => createRemoteSession(requestedProjectId, worktree))
+  creatingSession = result.then(() => undefined, () => undefined)
+  return result
+}
+
+async function createRemoteSession(requestedProjectId: string | undefined, worktree: boolean): Promise<RemoteOperationResult> {
   const settings = await getSettings()
   const project = requestedProjectId ? settings.projects.find((item) => item.id === requestedProjectId && !item.archived) : undefined
   if (requestedProjectId && !project) return { ok: false, status: 404, error: pick('找不到这个项目', 'Project not found') }
@@ -857,13 +866,20 @@ export async function remoteNewSession(requestedProjectId?: string, worktree = f
   const projectId = project?.id ?? host.projectIdForCwd(settings, cwdResult.cwd)
   const scope = projectId ? 'project' as const : 'global' as const
   let cwd = cwdResult.cwd
+  const registry = host.runners()!
   if (worktree) {
+    const preview = await registry.select({ cwd, projectId, scope, activate: false, preview: true })
+    if (!preview.ok) return { ok: false, status: 409, error: preview.error }
+    if (preview.deferredReason === 'limit') return {
+      ok: false, status: 409, code: 'session_limit',
+      error: pick(`同时运行的会话已达上限（${registry.limit} 个）。请等一个会话完成或停止后再试。`, `Concurrent session limit reached (${registry.limit}). Wait for one to finish or stop it, then retry.`)
+    }
     const opened = await host.openSessionWorktree(cwd)
     if (!opened.ok) return { ok: false, status: 409, code: 'worktree_failed', error: opened.error }
     cwd = opened.cwd
   }
   const result = await host.runners()!.select({ cwd, projectId, scope, activate: false })
-  await host.rememberRunnerSession(result, { cwd, projectId, scope })
+  if (result.ok) await host.rememberRunnerSession(result, { cwd, projectId, scope })
   if (result.ok && result.id) void host.pushRunnerSnapshot(result.id)
   host.pushRunners()
   return result.ok ? { ok: true, data: result } : { ok: false, status: 409, error: result.error }

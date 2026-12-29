@@ -76,6 +76,38 @@ try {
   const mod = await import(pathToFileURL(bundlePath).href)
   mod.configureRemoteHost(fakeHost)
 
+  {
+    const opened = []
+    const remembered = []
+    const limit = 2
+    let used = 0
+    const registry = {
+      limit,
+      async select({ preview, cwd }) {
+        if (preview) return { ok: true, deferred: true, deferredReason: used >= limit ? 'limit' : 'preview' }
+        if (used >= limit) return { ok: false, error: 'Concurrent session limit reached (2)' }
+        used++
+        return { ok: true, id: cwd, sessionId: 'session-' + used }
+      }
+    }
+    mod.configureRemoteHost({
+      ...fakeHost, runners: () => registry, pushRunnerSnapshot: async () => {},
+      openSessionWorktree: async () => {
+        const cwd = join(scratch, 'tree-' + opened.length)
+        opened.push(cwd)
+        await Promise.resolve()
+        return { ok: true, cwd }
+      },
+      rememberRunnerSession: async (result) => remembered.push(result.id)
+    })
+    const results = await Promise.all(Array.from({ length: 4 }, () => mod.remoteNewSession('p', true)))
+    assert.equal(new Set(results.filter(r => r.ok).map(r => r.data.sessionId)).size, 2)
+    assert.equal(results.filter(r => r.status === 409 && /上限|limit/i.test(r.error) && r.error.includes('2')).length, 2)
+    assert.equal(opened.length, 2, '并发超限不能留下无人使用的工作树')
+    assert.deepEqual(remembered, opened)
+    mod.configureRemoteHost(fakeHost)
+  }
+
   const running = await mod.remoteDeleteSession('s-running')
   assert.equal(running.ok, false)
   assert.equal(running.status, 409, '运行中的会话不能被手机删除')
