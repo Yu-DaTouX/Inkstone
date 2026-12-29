@@ -136,6 +136,7 @@ import type { McpServerStatus } from '../shared/mcp'
 import type { ApprovalOwner } from '../shared/approval'
 import { taskPlanLogEntry, type TaskAction, type TaskPlanRequest } from '../shared/task-plan'
 import { titleSampleImages, titleSamples, titleSampleText, type TitleSampleMessage } from '../shared/title-samples'
+import { diskFlush, writesSession } from './disk-flush'
 import { beginTreeSnapshot, endTreeSnapshot, isShellTool, isWriteTool, snapshotAfter, snapshotBefore, writePathOf } from './snapshots'
 import type { QueueEditOp } from '../shared/ipc'
 import type { BrowserActionOptions, BrowserActionReceipt, BrowserObserveOptions } from './browser/receipt'
@@ -2171,6 +2172,7 @@ export class AgentController extends EventEmitter {
     }
     // Settle only after cancelApprovals has synchronously closed the outstanding requests.
     if (type !== 'agent_settled') this.emitRunSignals(evt, type)
+    if (writesSession(type)) diskFlush.touch(this.state?.sessionFile)
 
     switch (type) {
       case 'message_start': {
@@ -2334,6 +2336,10 @@ export class AgentController extends EventEmitter {
         }, Date.now())
         if (!call) break
         const diff = isWriteTool(call.name) ? snapshotAfter(`${this.turn.taskId}:${call.id}`) : null
+        if (isWriteTool(call.name)) {
+          const path = writePathOf(call.args)
+          if (path) diskFlush.touch(resolve(this.cwd, path))
+        }
         if (diff) mergeToolDetails(call, { fileDiff: diff })
         const outcome = call.cancelled ? 'cancelled' : call.denied ? 'denied' : call.status === 'error' ? 'error' : 'ok'
         this.turn.tools.end(call.id, outcome, diff?.status)
@@ -2685,6 +2691,7 @@ export class AgentController extends EventEmitter {
     void endTreeSnapshot(call.id)
       .then((changes) => {
         if (!changes || (!changes.files.length && !changes.unknown)) return
+        for (const file of changes.files) if (file.status !== 'deleted') diskFlush.touch(resolve(changes.root, file.path))
         if (!ownsCall()) return
         mergeToolDetails(call, { workspaceChanges: changes })
         const owner = this.stream.ownerOf(call) ?? msgId

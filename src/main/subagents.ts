@@ -34,6 +34,8 @@ import { reapplyPiExtensionSkip, resolvePiExtensions } from './pi-extension-skip
 import { isTransientModelError, modelErrorNotice, modelErrorText } from '../shared/model-errors'
 import { AUTH_BLIP_RETRY_MS, isAuthBlip, isAuthBlipRecoverable, providerOfModelLabel, providerUsesOAuth, waitAuthBlip } from './auth-blip'
 import { logModelEvent, modelErrorLogFields } from './main-log'
+import { diskFlush, writesSession } from './disk-flush'
+import { isWriteTool, writePathOf } from './snapshots'
 import { redactCredentialShapes, redactDiagnosticText } from '../shared/redact-diagnostic'
 import { subagentPiArgs } from '../shared/subagent-pi-launch'
 import { fastModeEnv, fastModeFromEnv, fastModeSupported, type FastMode } from '../shared/fast-mode'
@@ -206,6 +208,7 @@ interface Run extends SubagentRun {
   resumed?: boolean
   baseUsage?: SubagentUsageTotals
   runningTools: Set<string>
+  writeTargets?: Map<string, string>
   totalMs?: number
   idleMs: number
   graceMs: number
@@ -2506,6 +2509,18 @@ export class SubagentController {
     }
   }
 
+  private flushWrites(run: Run, type: string, evt: Record<string, unknown>): void {
+    const callId = typeof evt.toolCallId === 'string' ? evt.toolCallId : undefined
+    if (callId && type === 'tool_execution_start' && isWriteTool(String(evt.toolName ?? ''))) {
+      const path = writePathOf(evt.args)
+      if (path) (run.writeTargets ??= new Map()).set(callId, resolve(run.workspace.cwd, path))
+    } else if (callId && type === 'tool_execution_end') {
+      diskFlush.touch(run.writeTargets?.get(callId))
+      run.writeTargets?.delete(callId)
+    }
+    if (writesSession(type)) void latestSessionFile(this.sessionDir(run.id)).then((file) => diskFlush.touch(file))
+  }
+
   private handleEvent(run: Run, evt: Record<string, unknown>): void {
     const type = String(evt.type ?? '')
     if (!this.closedForEvents(run) && type !== 'agent_settled' && (type !== 'auto_retry_end' || evt.success === true)) this.reportEvent(run, evt)
@@ -2524,6 +2539,7 @@ export class SubagentController {
       } catch {
       }
     }
+    this.flushWrites(run, type, evt)
     if (type === 'context_usage') {
       const usage = normalizeSubagentContextUsage(evt.contextUsage)
       if (!usage || this.closedForEvents(run)) return
