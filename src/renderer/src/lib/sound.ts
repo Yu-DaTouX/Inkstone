@@ -33,9 +33,30 @@ const THROTTLE: Record<SoundEvent, number> = {
 const IDLE_CLOSE_MS = 15_000
 
 let ctx: AudioContext | null = null
-let installed = false
+let unlockListening = false
 let idleTimer = 0
 const lastAt: Partial<Record<SoundEvent, number>> = {}
+
+const UNLOCK_EVENTS = ['pointerdown', 'keydown', 'touchstart'] as const
+
+function detachUnlockListeners(): void {
+  if (!unlockListening) return
+  unlockListening = false
+  for (const ev of UNLOCK_EVENTS) window.removeEventListener(ev, onUnlockGesture, { capture: true })
+}
+
+function onUnlockGesture(): void {
+  if (!ctx) return
+  if (ctx.state === 'suspended') {
+    const active = ctx
+    void active.resume().then(() => {
+      if (active.state === 'running') detachUnlockListeners()
+    }).catch(() => undefined)
+    closeWhenIdle(active, IDLE_CLOSE_MS)
+    return
+  }
+  if (ctx.state === 'running') detachUnlockListeners()
+}
 
 function audioContext(): AudioContext | null {
   if (ctx) return ctx
@@ -66,23 +87,20 @@ function closeWhenIdle(c: AudioContext, afterMs = IDLE_CLOSE_MS): void {
 }
 
 export function installAudioUnlock(): void {
-  if (installed) return
-  installed = true
-  const events = ['pointerdown', 'keydown', 'touchstart'] as const
-  const unlock = (): void => {
-    for (const ev of events) window.removeEventListener(ev, unlock, { capture: true })
-    if (ctx && ctx.state === 'suspended') {
-      void ctx.resume()
-      closeWhenIdle(ctx, IDLE_CLOSE_MS)
-    }
-  }
-  for (const ev of events) window.addEventListener(ev, unlock, { capture: true })
+  if (unlockListening) return
+  unlockListening = true
+  for (const ev of UNLOCK_EVENTS) window.addEventListener(ev, onUnlockGesture, { capture: true })
 }
 
 export function playSound(event: SoundEvent, volume = 0.4): void {
   const c = audioContext()
   if (!c) return
-  if (c.state === 'suspended') void c.resume()
+  if (c.state === 'suspended') {
+    installAudioUnlock()
+    void c.resume().then(() => {
+      if (c.state === 'running') detachUnlockListeners()
+    }).catch(() => undefined)
+  }
 
   const nowMs = Date.now()
   const last = lastAt[event] ?? 0

@@ -58,20 +58,22 @@ export function createModelSlice({ set, get }: SliceContext): ModelSlice {
       ])
       const current = get()
       if (request !== capabilityRequestSeq) return
+      const currentRuntime = runtimeForState(current) ?? runtime
       if (
         isCapabilityResponseStale(
-          { runnerId, sessionId },
-          { runnerId: current.activeRunnerId, sessionId: current.session?.sessionId }
+          { runnerId, sessionId, generation: runtime?.generation },
+          { runnerId: current.activeRunnerId, sessionId: current.session?.sessionId, generation: currentRuntime?.generation }
         )
       ) {
         return
       }
-      const currentRuntime = runtimeForState(current) ?? runtime
-      const nextModels = keepRef(current.models, models)
+      const nextModels = Array.isArray(models) ? keepRef(current.models, models) : current.models
       const session = current.session
       const authoritative = session?.thinkingLevelsStatus === 'known' || session?.thinkingLevelsStatus === 'unsupported'
       const nextLevels = authoritative && session.availableThinkingLevels ? keepRef(current.thinkingLevels, session.availableThinkingLevels)
-        : modelKeyOf(initial.session?.model) === modelKeyOf(session?.model) ? keepRef(current.thinkingLevels, thinkingLevels) : current.thinkingLevels
+        : modelKeyOf(initial.session?.model) === modelKeyOf(session?.model)
+          ? (Array.isArray(thinkingLevels) ? keepRef(current.thinkingLevels, thinkingLevels) : current.thinkingLevels)
+          : current.thinkingLevels
       const runtimeEntry = currentRuntime ? current.sessionRuntimes[sessionRuntimeKey(currentRuntime)] : undefined
       const stableModels = runtimeEntry ? keepRef(runtimeEntry.models, nextModels) : nextModels
       const stableLevels = runtimeEntry ? keepRef(runtimeEntry.thinkingLevels, nextLevels) : nextLevels
@@ -105,16 +107,16 @@ export function createModelSlice({ set, get }: SliceContext): ModelSlice {
       const commands = await window.yan.listCommands()
       const current = get()
       if (request !== commandRequestSeq) return
+      const currentRuntime = runtimeForState(current) ?? runtime
       if (
         isCapabilityResponseStale(
-          { runnerId, sessionId },
-          { runnerId: current.activeRunnerId, sessionId: current.session?.sessionId }
+          { runnerId, sessionId, generation: runtime?.generation },
+          { runnerId: current.activeRunnerId, sessionId: current.session?.sessionId, generation: currentRuntime?.generation }
         )
       ) {
         return
       }
-      const currentRuntime = runtimeForState(current) ?? runtime
-      const nextCommands = keepRef(current.commands, commands)
+      const nextCommands = Array.isArray(commands) ? keepRef(current.commands, commands) : current.commands
       const runtimeEntry = currentRuntime ? current.sessionRuntimes[sessionRuntimeKey(currentRuntime)] : undefined
       const stableCommands = runtimeEntry ? keepRef(runtimeEntry.commands, nextCommands) : nextCommands
       set({
@@ -149,7 +151,7 @@ export function createModelSlice({ set, get }: SliceContext): ModelSlice {
     }
     if (!target.current()) return { ok: false, error: uiText('state.error.sessionSwitchedCommandSkipped') }
     if (provider === 'antigravity') return res
-    const selected = get().models.find(m => m.provider === provider && m.id === id)
+    const selected = (get().models ?? []).find(m => m.provider === provider && m.id === id)
     try { await get().patchSettings({ lastMainModel: { provider, id, name: selected?.name } }) }
     catch (error) { return { ok: false, error: uiText('state.error.modelPrefSaveFailed', { error: String(error) }) } }
     return res

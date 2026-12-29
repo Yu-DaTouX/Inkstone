@@ -49,4 +49,5 @@ export function runSlashQueryTests(ok, slashQuery) {
   const multi = '/first\n/second'
   ok(findSlashQuery(multi, multi.length)?.start === 8, '多行时只看光标所在行')
   ok(findSlashQuery(multi, 6)?.query === 'first', '光标在上一行时仍按该行解析')
+  ok(findSlashQuery('/help', 0) === null, '光标在 0 位置且文本以 / 开头时不返回倒置区间')
 }

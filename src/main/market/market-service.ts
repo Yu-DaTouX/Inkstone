@@ -680,7 +680,8 @@ export async function searchMarket(
                   queryText: searchQuery,
                   timeoutMs: 12_000,
                   fetchImpl: deps.fetch,
-                  skillRepos: []
+                  skillRepos: [],
+                  sources: ['mcp-registry']
                 })).candidates.filter((c) => c.candidate.kind === 'mcp-server').map((c) => c.candidate),
                 { browseMode: false }
               )

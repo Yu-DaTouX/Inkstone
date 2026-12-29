@@ -144,8 +144,6 @@ export interface TelemetryUsage {
 // 只统计代表用户主动操作的频道；状态轮询、列表读取等不进白名单。
 export const TELEMETRY_FEATURE_CHANNELS: Readonly<Record<string, string>> = {
   'yan:send': 'message.send',
-  'yan:steer': 'message.steer',
-  'yan:followUp': 'message.followup',
   'yan:fork': 'session.fork',
   'yan:compact': 'session.compact',
   'yan:checkpoints:restore': 'checkpoint.restore',
@@ -172,7 +170,7 @@ export const TELEMETRY_FEATURE_CHANNELS: Readonly<Record<string, string>> = {
   'yan:office:preview': 'office.preview',
   'yan:translateText': 'translate',
   'yan:image:save': 'image.save',
-  'yan:setApiKey': 'provider.api_key',
+  'yan:addApiKey': 'provider.api_key',
   'yan:saveCustomProvider': 'provider.custom',
   'yan:addLocalModel': 'local_model.add',
   'yan:backup': 'backup.run',

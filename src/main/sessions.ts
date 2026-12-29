@@ -56,11 +56,26 @@ const SUMMARY_CACHE_VERSION = 1
 const SUMMARY_CACHE_MAX = 2000
 const SUMMARY_CACHE_DELAY_MS = 1500
 let summaryCacheLoad: Promise<void> | null = null
+let summaryCacheLoadedLang: string | null = null
 let summaryCacheDirty = false
 let summaryCacheTimer: ReturnType<typeof setTimeout> | null = null
 
 function summaryCacheLang(): string {
   return pick('zh', 'en')
+}
+
+function resetSummaryCacheIfLangChanged(): void {
+  const lang = summaryCacheLang()
+  if (summaryCacheLoadedLang && summaryCacheLoadedLang !== lang) {
+    cache.clear()
+    summaryCacheLoad = null
+    summaryCacheDirty = false
+    if (summaryCacheTimer) {
+      clearTimeout(summaryCacheTimer)
+      summaryCacheTimer = null
+    }
+    summaryCacheLoadedLang = null
+  }
 }
 
 function cachedSummary(path: string, value: unknown): SessionSummary | null {
@@ -72,10 +87,13 @@ function cachedSummary(path: string, value: unknown): SessionSummary | null {
 }
 
 function loadSummaryCache(): Promise<void> {
+  resetSummaryCacheIfLangChanged()
   summaryCacheLoad ??= (async () => {
+    const lang = summaryCacheLang()
+    summaryCacheLoadedLang = lang
     try {
       const doc = JSON.parse(await readFile(SUMMARY_CACHE_FILE, 'utf8')) as { version?: unknown; lang?: unknown; entries?: unknown }
-      if (doc?.version !== SUMMARY_CACHE_VERSION || doc.lang !== summaryCacheLang() || !Array.isArray(doc.entries)) return
+      if (doc?.version !== SUMMARY_CACHE_VERSION || doc.lang !== lang || !Array.isArray(doc.entries)) return
       for (const item of doc.entries as Array<Record<string, unknown>>) {
         const path = item?.path
         if (typeof path !== 'string' || typeof item.mtimeMs !== 'number' || typeof item.size !== 'number' || cache.has(path)) continue
@@ -90,13 +108,18 @@ function loadSummaryCache(): Promise<void> {
 
 async function persistSummaryCache(): Promise<void> {
   if (!summaryCacheDirty) return
+  const lang = summaryCacheLang()
+  if (summaryCacheLoadedLang && summaryCacheLoadedLang !== lang) {
+    resetSummaryCacheIfLangChanged()
+    return
+  }
   summaryCacheDirty = false
   const entries = [...cache]
     .sort((a, b) => b[1].mtimeMs - a[1].mtimeMs)
     .slice(0, SUMMARY_CACHE_MAX)
     .map(([path, entry]) => ({ path, mtimeMs: entry.mtimeMs, size: entry.size, summary: entry.summary }))
   try {
-    await atomicWriteFile(SUMMARY_CACHE_FILE, JSON.stringify({ version: SUMMARY_CACHE_VERSION, lang: summaryCacheLang(), entries }))
+    await atomicWriteFile(SUMMARY_CACHE_FILE, JSON.stringify({ version: SUMMARY_CACHE_VERSION, lang, entries }))
   } catch {
     summaryCacheDirty = true
   }
@@ -114,7 +137,8 @@ function markSummaryCacheDirty(): void {
 
 function decodeDirName(name: string): string | null {
   if (!name.startsWith('-') || !name.endsWith('-')) return null
-  const inner = name.slice(1, -1)
+  const inner = name.replace(/^-+|-+$/g, '')
+  if (!inner) return null
   return inner.replace(/-/g, '\\')
 }
 
@@ -321,6 +345,7 @@ async function readLastActivity(path: string, size: number, onlyAt = false): Pro
       const begin = Math.max(0, end - TAIL)
       const buf = Buffer.alloc(end - begin)
       const { bytesRead } = await fh.read(buf, 0, buf.length, begin)
+      if (bytesRead === 0) break
       let right = bytesRead
       while (right >= 0) {
         const boundary = right ? buf.lastIndexOf(10, right - 1) : -1
@@ -332,8 +357,9 @@ async function readLastActivity(path: string, size: number, onlyAt = false): Pro
           else carry.length = 0
           break
         }
-        const bytes = carryBytes > lineLimit ? undefined : carryBytes
-          ? Buffer.concat([part, ...carry.reverse()], part.length + carryBytes)
+        const totalBytes = part.length + carryBytes
+        const bytes = totalBytes > lineLimit ? undefined : carryBytes
+          ? Buffer.concat([part, ...carry.reverse()], totalBytes)
           : part
         carry.length = 0
         carryBytes = 0
@@ -591,7 +617,15 @@ function enqueuePurge(item: PurgeItem): Promise<void> {
 
 async function liveSessionIds(): Promise<Set<string>> {
   const ids = new Set<string>()
-  for (const summary of await listSessions(Number.MAX_SAFE_INTEGER)) ids.add(summary.id)
+  if (existsSync(SESSIONS_DIR)) {
+    const files = await walkSessionFiles(SESSIONS_DIR, 0)
+    const found = await readEach(files, async (file) => {
+      const hit = cache.get(file.path)
+      if (hit && hit.mtimeMs === file.mtimeMs && hit.size === file.size) return hit.summary.id
+      return (await readSessionId(file.path)) ?? undefined
+    })
+    for (const id of found) ids.add(id)
+  }
   let trashed: string[] = []
   try {
     trashed = (await readdir(TRASH_DIR)).filter((name) => name.endsWith('.jsonl'))
@@ -694,7 +728,8 @@ export function historySnapshotPath(sessionFile: string): string {
 
 export async function sessionsToDelete(path: string): Promise<Array<{ path: string; sessionId?: string }>> {
   const target = resolve(path)
-  const id = (await listSessions(Number.MAX_SAFE_INTEGER)).find((session) => resolve(session.path) === target)?.id
+  const hit = cache.get(target)?.summary.id
+  const id = hit ?? (await readSessionId(target)) ?? undefined
   return [{ path: target, ...(id ? { sessionId: id } : {}) }]
 }
 
@@ -708,12 +743,12 @@ export async function deleteSession(path: string, protectedPath?: string, onRest
   if (!realFile.toLowerCase().endsWith('.jsonl')) {
     throw new Error(pick('不是会话文件', 'Not a session file'))
   }
-  const targets = await sessionsToDelete(resolved)
+  const targets = await sessionsToDelete(realFile)
   const paths = targets.map((target) => target.path)
-  const protectedFile = protectedPath && resolve(protectedPath)
-  if (protectedFile && paths.some((file) => process.platform === 'win32'
-    ? resolve(file).toLowerCase() === protectedFile.toLowerCase()
-    : resolve(file) === protectedFile)) {
+  const protectedFile = protectedPath
+    ? await realpath(resolve(protectedPath)).catch(() => resolve(protectedPath))
+    : undefined
+  if (protectedFile && paths.some((file) => comparablePath(resolve(file)) === comparablePath(protectedFile))) {
     throw new Error(pick('不能删除当前正在使用的会话', 'Cannot delete the session in use'))
   }
 
@@ -738,7 +773,7 @@ export async function deleteSession(path: string, protectedPath?: string, onRest
       const name = index < moving.length ? source.split(/[\\/]/).pop() : `skills-${source.split(/[\\/]/).pop()}`
       const destination = join(TRASH_DIR, `${token}-${index}-${name}`)
       await rename(source, destination)
-      if (cache.delete(source)) markSummaryCacheDirty()
+      if (cache.delete(source) || (source === realFile && resolved !== realFile && cache.delete(resolved))) markSummaryCacheDirty()
       entries.push({ from: source, to: destination })
     }
   } catch (error) {

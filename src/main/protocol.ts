@@ -199,13 +199,18 @@ function readPiVersion(probe: PiProbe, fresh = false): Promise<string | undefine
 
   const result = new Promise<string | undefined>((resolve) => {
     try {
+      const useShell = probe.source === 'shell' && process.platform === 'win32'
+      const env = { ...process.env }
+      if (useShell) delete env.ELECTRON_RUN_AS_NODE
+      else env.ELECTRON_RUN_AS_NODE = '1'
       const child = execFile(
         probe.cmd,
         [...probe.args, '--version'],
         {
           timeout: 8000,
           windowsHide: true,
-          env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+          ...(useShell ? { shell: true } : {}),
+          env,
           encoding: 'utf8',
           maxBuffer: 1024 * 1024
         },
@@ -314,7 +319,9 @@ export class PiRpc extends EventEmitter {
       this.exitDrainTimer = null
     }
 
+    const useShell = this.probe.source === 'shell' && process.platform === 'win32'
     const optimizeForSize =
+      !useShell &&
       !ignoresElectronRunAsNode(this.opts.runtime) &&
       this.probe.cmd === process.execPath &&
       this.probe.args.length > 0 &&
@@ -337,7 +344,7 @@ export class PiRpc extends EventEmitter {
       ...(this.opts.inheritEnv === false ? {} : process.env),
       ...(this.opts.env ?? {})
     }
-    if (ignoresElectronRunAsNode(this.opts.runtime)) delete env.ELECTRON_RUN_AS_NODE
+    if (useShell || ignoresElectronRunAsNode(this.opts.runtime)) delete env.ELECTRON_RUN_AS_NODE
     else env.ELECTRON_RUN_AS_NODE = '1'
     delete env.ELECTRON_NO_ATTACH_CONSOLE
     delete env.ELECTRON_FORCE_IS_PACKAGED
@@ -350,6 +357,7 @@ export class PiRpc extends EventEmitter {
     const child = spawn(this.probe.cmd, rpcArgs, {
       cwd: this.opts.cwd,
       env,
+      ...(useShell ? { shell: true } : {}),
       stdio: proxy ? ['pipe', 'pipe', 'pipe', 'ipc'] : 'pipe',
       windowsHide: true
     }) as ChildProcessWithoutNullStreams
@@ -504,11 +512,16 @@ export class PiRpc extends EventEmitter {
       }
       start = end + 1
       // 未读部分交还管道施加背压，不另建无界队列。退出宽限期内优先收完回执。
-      if (stdout && !this.sawExit && start < chunk.length && (++lines >= RPC_SLICE_LINES || performance.now() >= deadline)) {
-        stdout.pause()
-        stdout.unshift(chunk.slice(start), 'utf8')
-        setImmediate(() => stdout.resume())
-        return
+      if (stdout && !this.sawExit && !this.closed && !stdout.destroyed && !stdout.readableEnded && start < chunk.length && (++lines >= RPC_SLICE_LINES || performance.now() >= deadline)) {
+        try {
+          stdout.pause()
+          stdout.unshift(chunk.slice(start))
+          setImmediate(() => {
+            if (!this.closed && !stdout.destroyed && !stdout.readableEnded) stdout.resume()
+          })
+          return
+        } catch {
+        }
       }
     }
   }
@@ -584,6 +597,7 @@ export class PiRpc extends EventEmitter {
       const timer = setTimeout(() => {
         fail(new Error(pick(`命令 ${type} 超时（${limit}ms）`, `Command ${type} timed out (${limit}ms)`)))
       }, limit)
+      timer.unref?.()
       const pending: Pending = { resolve: resolve as Pending['resolve'], reject, timer }
       this.pending.set(id, pending)
       try {

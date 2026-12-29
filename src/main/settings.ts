@@ -1,7 +1,6 @@
 import { pick, setUiLang } from '../shared/ui-lang'
 import { cleanSessionSpeeds, savedSpeed } from '../shared/fast-mode'
-import { readFile, mkdir, copyFile, rename } from 'node:fs/promises'
-import { statSync } from 'node:fs'
+import { readFile, mkdir, copyFile, rename, stat } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { basename, isAbsolute, parse, resolve } from 'node:path'
 import { homedir } from 'node:os'
@@ -183,6 +182,8 @@ function noticeGuardSettings(message: string, key: string): void {
   else pendingGuardNotices.push(message)
 }
 
+let guardSealRehealing = false
+
 async function enforceGuardSeal(settings: AppSettings, quiet = false): Promise<AppSettings> {
   const store = await electronGuardSealStore()
   if (!store) return settings
@@ -192,7 +193,14 @@ async function enforceGuardSeal(settings: AppSettings, quiet = false): Promise<A
   if (!seal || !sameGuardFields(seal, trusted)) await store.write(trusted).catch(() => undefined)
   if (!sameGuardFields(file, trusted)) {
     if (!quiet) noticeGuardSettings(seal ? guardTamperedNotice() : guardUnsealedNotice(), JSON.stringify(file))
-    void patchSettings({}).catch(() => undefined)
+    if (!guardSealRehealing) {
+      guardSealRehealing = true
+      void patchSettings({})
+        .catch(() => undefined)
+        .finally(() => {
+          guardSealRehealing = false
+        })
+    }
   }
   return { ...settings, ...trusted }
 }
@@ -207,9 +215,9 @@ function invalidate(): void {
   cached = null
 }
 
-function isDirectory(path: string): boolean {
+async function isDirectoryAsync(path: string): Promise<boolean> {
   try {
-    return statSync(path).isDirectory()
+    return (await stat(path)).isDirectory()
   } catch {
     return false
   }
@@ -259,7 +267,7 @@ function sanitizeSettings(parsed: Partial<AppSettings>): AppSettings {
   settings.modelProviderOrder = cleanProviderOrder(settings.modelProviderOrder)
   settings.checkpointsEnabled = settings.checkpointsEnabled !== false
   settings.userAddressEnabled = settings.userAddressEnabled === false ? false : undefined
-  settings.guardAllowRoots = cleanAllowRoots(settings.guardAllowRoots)
+  settings.guardAllowRoots = normalizeAllowRoots(settings.guardAllowRoots)
   settings.browserAllowedSites = allowedSiteList(settings.browserAllowedSites)
   settings.browserSearchEngine = normalizeSearchEngine(settings.browserSearchEngine)
   settings.browserZoom = normalizeBrowserZoom(settings.browserZoom)
@@ -331,7 +339,7 @@ function sanitizeSettings(parsed: Partial<AppSettings>): AppSettings {
   delete (settings as { peerGithubLogins?: unknown }).peerGithubLogins
   settings.autoArchiveDays = typeof settings.autoArchiveDays === 'number' ? normalizeAutoArchiveDays(settings.autoArchiveDays) : undefined
   settings.voiceInput = sanitizeVoiceInput(settings.voiceInput)
-  settings.theme = settings.theme === 'light' ? 'light' : 'dark'
+  settings.shortcutOverrides = sanitizeShortcutOverrides(settings.shortcutOverrides)
   settings.darkStyle = sanitizeDarkStyle(settings.darkStyle)
   settings.themeFollowSystem = settings.themeFollowSystem === true ? true : undefined
   settings.timeFormat = settings.timeFormat === 'h12' || settings.timeFormat === 'h23' ? settings.timeFormat : undefined
@@ -394,8 +402,9 @@ async function loadSettings(): Promise<AppSettings> {
       healedBackup = backup
     }
   }
-  if (typeof parsed.cwd !== 'string' || !parsed.cwd.trim() || !isAbsolute(parsed.cwd) || !isDirectory(parsed.cwd)) parsed.cwd = await defaultWorkFolder()
+  if (typeof parsed.cwd !== 'string' || !parsed.cwd.trim() || !isAbsolute(parsed.cwd) || !(await isDirectoryAsync(parsed.cwd))) parsed.cwd = await defaultWorkFolder()
   const sanitized = sanitizeSettings(parsed)
+  sanitized.guardAllowRoots = await filterExistingAllowRoots(sanitized.guardAllowRoots ?? [])
   setUiLang(sanitized.lang)
   const loaded = await enforceGuardSeal(sanitized, healedBackup !== null)
   if (healedBackup) noticeGuardSettings(pick(`设置文件损坏，已备份为 ${basename(healedBackup)}，这次用默认设置启动（权限档按加密记录恢复）。`, `The settings file is corrupt. Backed up as ${basename(healedBackup)}. Started with defaults (permission level restored from the sealed record).`), `heal:${healedBackup}`)
@@ -460,7 +469,24 @@ function cleanCloneDir(value: unknown): string | undefined {
   return text && text.length <= 1024 && !text.includes('\0') && isAbsolute(text) ? text : undefined
 }
 
-function cleanAllowRoots(value: unknown): string[] {
+function sanitizeShortcutOverrides(value: unknown): AppSettings['shortcutOverrides'] {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const out: Record<string, string[]> = {}
+  let count = 0
+  for (const [key, rawKeys] of Object.entries(value as Record<string, unknown>)) {
+    if (count >= 64) break
+    if (!/^[a-zA-Z0-9._-]{1,64}$/.test(key) || ['__proto__', 'constructor', 'prototype'].includes(key)) continue
+    if (!Array.isArray(rawKeys) || rawKeys.length < 1 || rawKeys.length > 6) continue
+    const cleaned = rawKeys
+      .filter((k): k is string => typeof k === 'string' && k.length > 0 && k.length <= 24 && !/[\u0000-\u001f\u007f]/.test(k))
+    if (cleaned.length !== rawKeys.length) continue
+    out[key] = cleaned
+    count++
+  }
+  return count ? (out as AppSettings['shortcutOverrides']) : undefined
+}
+
+function normalizeAllowRoots(value: unknown): string[] {
   if (!Array.isArray(value)) return []
   const roots: string[] = []
   for (const raw of value) {
@@ -469,9 +495,15 @@ function cleanAllowRoots(value: unknown): string[] {
     const volumeRoot = parse(candidate).root
     const systemRoots = new Set([`${volumeRoot}Windows`.toLowerCase(), '/system', '/usr', '/etc'])
     if (candidate === volumeRoot || systemRoots.has(candidate.toLowerCase()) || isBroadAllowRoot(candidate)) continue
-    try { if (statSync(candidate).isDirectory()) roots.push(candidate) } catch { }
+    roots.push(candidate)
   }
   return [...new Set(roots)].slice(0, 30)
+}
+
+async function filterExistingAllowRoots(roots: string[]): Promise<string[]> {
+  if (!roots.length) return []
+  const checks = await Promise.all(roots.map((root) => isDirectoryAsync(root)))
+  return roots.filter((_root, index) => checks[index])
 }
 
 const RENDERER_SETTINGS_KEYS = new Set<string>(['apiKeyFailover','accountFailover','lastMainModel','modelFavorites','modelHidden','modelProviderOrder','cwd','theme','themeFollowSystem','darkStyle','timeFormat','renderMath','diffIgnoreWhitespace','titleInstructions','lang','recentCwds','projectNames','projects','providerBudgets','rightPanelOpen','alwaysOnTop','closeAction','uiScale','profile','codemode','asciiBackground','guardOutsideWrites','permissionMode','checkpointsEnabled','userAddressEnabled','sendKey','queuePlacement','responseDetail','density','sound','subagentNotify','streamLoopAutoContinue','quotaAutoResume','subscriptionSchedule','subagentHistoryPrune','promptSuggestions','promptSuggestionsLocal','suggestionInk','workspaceTiles','streamPlanCard','smoothText','frictionRecorder','telemetry','usageCurrency','remoteAccess','keepAwakeWhileWorking','keepAwakeOnBattery','visualAnswers','autoCompactTokens','fontUi','fontUiCustom','fontCode','fontCodeCustom','fontSizeUi','streamWidth','composerHeight','reduceMotion','glassOpacity','sessionBarOpacity','windowGlass','windowGlassOpacity','windowGradient','contrast','codeWrap','panelMotionMs','sidebarLayout','cloneDir','autoArchiveDays','voiceInput','shortcutOverrides','browserSearchEngine','browserZoom','linkOpenTarget','nativeWebSearch','defaultSessionSpeed','sessionSpeeds','compressArchivedSessions','thinkingDisplay','translateService','translateTarget','translateModel'])
@@ -482,7 +514,11 @@ export function validateRendererSettingsPatch(value: unknown): Partial<AppSettin
 }
 
 export async function updateSettings(fn: (current: AppSettings) => Partial<AppSettings>): Promise<AppSettings> {
-  const task = writeQueue.then(async () => applyPatch(fn(await getSettings())), async () => applyPatch(fn(await getSettings())))
+  const run = async (): Promise<AppSettings> => {
+    const cur = await getSettings()
+    return applyPatch(fn(cur), cur)
+  }
+  const task = writeQueue.then(run, run)
   writeQueue = task.catch(() => undefined)
   return task
 }
@@ -493,39 +529,16 @@ export async function patchSettings(patch: Partial<AppSettings>): Promise<AppSet
   return task
 }
 
-async function applyPatch(patch: Partial<AppSettings>): Promise<AppSettings> {
-  invalidate()
-  const cur = await getSettings()
+async function applyPatch(patch: Partial<AppSettings>, preloaded?: AppSettings): Promise<AppSettings> {
+  let cur: AppSettings
+  if (preloaded) {
+    cur = preloaded
+  } else {
+    if (!guardSealRehealing) invalidate()
+    cur = await getSettings()
+  }
   let next: AppSettings = { ...cur, ...patch }
   if (typeof next.cwd !== 'string' || !next.cwd.trim() || !isAbsolute(next.cwd)) next.cwd = cur.cwd
-  next.codemode = normalizeCodemode(next.codemode)
-  next.guardOutsideWrites = next.guardOutsideWrites === true
-  next.permissionMode = normalizePermissionMode(next.permissionMode)
-  next.lastMainModel = cleanModelChoice(next.lastMainModel)
-  next.modelFavorites = cleanModelFavorites(next.modelFavorites)
-  next.modelHidden = cleanModelHidden(next.modelHidden)
-  next.modelProviderOrder = cleanProviderOrder(next.modelProviderOrder)
-  next.checkpointsEnabled = next.checkpointsEnabled !== false
-  next.userAddressEnabled = next.userAddressEnabled === false ? false : undefined
-  next.guardAllowRoots = cleanAllowRoots(next.guardAllowRoots)
-  next.browserAllowedSites = allowedSiteList(next.browserAllowedSites)
-  next.browserSearchEngine = normalizeSearchEngine(next.browserSearchEngine)
-  next.browserZoom = normalizeBrowserZoom(next.browserZoom)
-  next.linkOpenTarget = next.linkOpenTarget === 'external' ? 'external' : undefined
-  next.nativeWebSearch = next.nativeWebSearch === true ? true : undefined
-  next.defaultSessionSpeed = savedSpeed(next.defaultSessionSpeed)
-  next.sessionSpeeds = cleanSessionSpeeds(next.sessionSpeeds)
-  next.quotaAutoResume = next.quotaAutoResume === true ? true : undefined
-  next.compressArchivedSessions = next.compressArchivedSessions === false ? false : undefined
-  next.magpieSync = next.magpieSync === true ? true : undefined
-  next.thinkingDisplay = next.thinkingDisplay === 'updates' ? 'updates' : undefined
-  next.translateService = next.translateService === 'google' || next.translateService === 'model' ? next.translateService : undefined
-  next.translateTarget = next.translateTarget !== 'auto' && isTranslateTarget(next.translateTarget) ? next.translateTarget : undefined
-  next.translateModel = typeof next.translateModel === 'string' && /^[^/\s]+\/\S+$/.test(next.translateModel) && next.translateModel.length <= 200 ? next.translateModel : undefined
-  next.usageCurrency = normalizeUsageCurrency(next.usageCurrency)
-  next.sidebarLayout = next.sidebarLayout === 'flat' ? 'flat' : undefined
-  next.cloneDir = cleanCloneDir(next.cloneDir)
-
   if (Array.isArray(patch.recentCwds)) {
     next.recentCwds = [...new Set(patch.recentCwds.filter((path): path is string => typeof path === 'string' && isAbsolute(path)))].slice(0, 8)
   }
@@ -534,9 +547,7 @@ async function applyPatch(patch: Partial<AppSettings>): Promise<AppSettings> {
       .filter(([path, name]) => path && typeof name === 'string' && name.trim())
       .map(([path, name]) => [path, name.trim().slice(0, 64)]))
   }
-  if ('projects' in patch) next.projects = sanitizeProjects(patch.projects, next.projectNames, next.recentCwds, next.cwd)
-  else next.projects = sanitizeProjects(next.projects, next.projectNames, next.recentCwds, next.cwd)
-  next.profile = sanitizeProfile({ ...next.profile, ...(patch.profile ?? {}) })
+  next.profile = sanitizeProfile({ ...cur.profile, ...(patch.profile ?? {}) })
   if ('sound' in patch) {
     const base = cur.sound
     const incoming = (patch.sound ?? {}) as Partial<SoundSettings>
@@ -550,28 +561,15 @@ async function applyPatch(patch: Partial<AppSettings>): Promise<AppSettings> {
   if (next.cwd && next.cwd !== cur.cwd) {
     next.recentCwds = [next.cwd, ...next.recentCwds.filter((p) => p !== next.cwd)].slice(0, 8)
   }
-  if ('remoteAccess' in patch) next.remoteAccess = sanitizeRemoteAccess(next.remoteAccess)
-  if ('keepAwakeWhileWorking' in patch) next.keepAwakeWhileWorking = next.keepAwakeWhileWorking === false ? false : undefined
-  if ('keepAwakeOnBattery' in patch) next.keepAwakeOnBattery = next.keepAwakeOnBattery === false ? false : undefined
-  if ('closeAction' in patch) next.closeAction = sanitizeCloseAction(next.closeAction)
-  if ('visualAnswers' in patch) next.visualAnswers = next.visualAnswers === false ? false : undefined
-  if ('promptSuggestions' in patch) next.promptSuggestions = next.promptSuggestions === false ? false : undefined
-  if ('suggestionInk' in patch) next.suggestionInk = normalizeSuggestionInk(next.suggestionInk)
-  if ('promptSuggestionsLocal' in patch) next.promptSuggestionsLocal = next.promptSuggestionsLocal === true ? true : undefined
-  if ('autoCompactTokens' in patch) next.autoCompactTokens = normalizeAutoCompactTokens(next.autoCompactTokens)
-  if ('fontUi' in patch) next.fontUi = sanitizeFontUiPreset(next.fontUi)
-  if ('fontUiCustom' in patch) next.fontUiCustom = sanitizeFontList(next.fontUiCustom)
-  if ('fontCode' in patch) next.fontCode = sanitizeFontCodePreset(next.fontCode)
-  if ('fontCodeCustom' in patch) next.fontCodeCustom = sanitizeFontName(next.fontCodeCustom)
-  if ('fontSizeUi' in patch) next.fontSizeUi = sanitizeFontSize(next.fontSizeUi, FONT_UI_MIN, FONT_UI_MAX, FONT_UI_DEFAULT)
-  if ('autoArchiveDays' in patch) next.autoArchiveDays = typeof next.autoArchiveDays === 'number' ? normalizeAutoArchiveDays(next.autoArchiveDays) : undefined
-  if ('voiceInput' in patch) next.voiceInput = sanitizeVoiceInput(next.voiceInput)
-  next.projects = sanitizeProjects(next.projects, next.projectNames, next.recentCwds, next.cwd).map((project) => ({
+
+  next = sanitizeSettings(next)
+  if ('guardAllowRoots' in patch) {
+    next.guardAllowRoots = await filterExistingAllowRoots(next.guardAllowRoots ?? [])
+  }
+  next.projects = next.projects.map((project) => ({
     ...project,
     name: next.projectNames[project.cwd] ?? project.name
   }))
-
-  next = sanitizeSettings(next)
   const sealStore = await electronGuardSealStore()
   const guardChanged = !sameGuardFields(guardFieldsOf(cur), guardFieldsOf(next))
   let sealWritten = false

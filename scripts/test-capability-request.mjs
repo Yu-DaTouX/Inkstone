@@ -58,4 +58,18 @@ export function runCapabilityRequestTests(ok, mod) {
     ),
     '只有 runId、两边都没有 sessionId → 不过期'
   )
+  ok(
+    isCapabilityResponseStale(
+      { runnerId: 'r1', sessionId: 'sess-a' },
+      { runnerId: 'r1', sessionId: 'sess-b' }
+    ),
+    '同一 runner 复用切换到另一个稳定 sessionId → 过期'
+  )
+  ok(
+    isCapabilityResponseStale(
+      { runnerId: 'r1', sessionId: 'pending:r1', generation: 1 },
+      { runnerId: 'r1', sessionId: 'pending:r1', generation: 2 }
+    ),
+    '同一 runner 代次 generation 变化 → 过期'
+  )
 }

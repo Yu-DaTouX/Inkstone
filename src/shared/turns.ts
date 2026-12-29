@@ -4,7 +4,6 @@ import { parseHostNotice, type HostNotice } from './host-notice'
 export interface TurnSegment {
   id: string
   sourceMessageId: string
-  runId: string | null
   thinking: string
   thinkingMs?: number
   thinkingLive: boolean
@@ -213,6 +212,7 @@ export function groupIntoTurns(messages: UIMessage[], streamingId?: string): Tur
     last: UIMessage | undefined
     error?: string
     errorMsgId?: string
+    errorPrunedMsgId?: string
     errorRecovered?: boolean
     model?: string
     timestamp?: number
@@ -259,7 +259,6 @@ export function groupIntoTurns(messages: UIMessage[], streamingId?: string): Tur
         return {
           id: raw.id,
           sourceMessageId: raw.sourceMessageId,
-          runId: null,
           thinking: raw.thinking.join('\n\n'),
           ...(raw.thinkingMs ? { thinkingMs: raw.thinkingMs } : {}),
           thinkingLive: raw.thinkingLive,
@@ -358,10 +357,11 @@ export function groupIntoTurns(messages: UIMessage[], streamingId?: string): Tur
     cur.sourceIds.push(m.id)
     if (m.id === streamingId) cur.streaming = true
 
-    if (cur.errorMsgId && cur.errorMsgId !== m.id) {
+    if (cur.errorMsgId && cur.errorMsgId !== m.id && cur.errorPrunedMsgId !== cur.errorMsgId) {
       const retried = `${cur.errorMsgId}#`
       cur.texts = cur.texts.filter((item) => !item.id.startsWith(retried))
       for (const part of cur.segments) part.texts = part.texts.filter((item) => !item.id.startsWith(retried))
+      cur.errorPrunedMsgId = cur.errorMsgId
     }
 
     const seg = (): SegmentAccumulator => {
@@ -443,6 +443,7 @@ export function groupIntoTurns(messages: UIMessage[], streamingId?: string): Tur
     if (m.error) {
       cur.error = m.error
       cur.errorMsgId = m.id
+      cur.errorPrunedMsgId = undefined
       cur.errorRecovered = false
     } else if (cur.errorMsgId && (m.text?.trim() || m.toolCalls?.length)) {
       cur.errorRecovered = true
@@ -518,13 +519,17 @@ export function hasUsageNumbers(u?: Usage): boolean {
 export function addUsage(a: Usage | undefined, b: Usage | undefined): Usage | undefined {
   if (!a) return b
   if (!b) return a
+  const hasReasoning = a.reasoning !== undefined || b.reasoning !== undefined
   return {
     input: a.input + b.input,
     output: a.output + b.output,
     cacheRead: a.cacheRead + b.cacheRead,
     cacheWrite: a.cacheWrite + b.cacheWrite,
     totalTokens: a.totalTokens + b.totalTokens,
-    cost: a.cost + b.cost
+    cost: a.cost + b.cost,
+    ...(a.costEstimated || b.costEstimated ? { costEstimated: true } : {}),
+    ...(a.costCatalog || b.costCatalog ? { costCatalog: true } : {}),
+    ...(hasReasoning ? { reasoning: (a.reasoning ?? 0) + (b.reasoning ?? 0) } : {})
   }
 }
 

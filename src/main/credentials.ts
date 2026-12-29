@@ -171,7 +171,7 @@ async function lockMtimeMs(): Promise<number | null> {
 
 async function acquireAuthLock(): Promise<() => Promise<void>> {
   const deadline = Date.now() + AUTH_LOCK_WAIT_MS
-  let pendingDeleteRetries = 2
+  let pendingDeleteRetries = 6
   for (;;) {
     try {
       await mkdir(AUTH_LOCK)
@@ -188,6 +188,7 @@ async function acquireAuthLock(): Promise<() => Promise<void>> {
     }
     const firstSeen = await lockMtimeMs()
     if (firstSeen !== null && Date.now() - firstSeen > AUTH_LOCK_STALE_MS) {
+      await new Promise((r) => setTimeout(r, 30))
       const confirmed = await lockMtimeMs()
       if (confirmed !== null && confirmed === firstSeen) {
         await rmdir(AUTH_LOCK).catch(() => undefined)
@@ -269,10 +270,14 @@ function checkViaPi(
   provider: string
 ): Promise<{ status: AuthStatus; detail?: string }> {
   return new Promise((resolve) => {
+    const useShell = piCmd === 'pi' && piArgs.length === 0 && process.platform === 'win32'
+    const env: NodeJS.ProcessEnv = { ...process.env, PI_CODING_AGENT_DIR: PI_DIR }
+    if (useShell) delete env.ELECTRON_RUN_AS_NODE
+    else env.ELECTRON_RUN_AS_NODE = '1'
     execFile(
       piCmd,
       [...piArgs, 'auth', 'check', '--provider', provider, '--json'],
-      { timeout: 20_000, windowsHide: true, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, maxBuffer: 1024 * 1024 },
+      { timeout: 20_000, windowsHide: true, ...(useShell ? { shell: true } : {}), env, maxBuffer: 1024 * 1024 },
       (err, stdout) => {
         if (err) {
           resolve({ status: 'unknown', detail: pick('无法查询（pi 未找到或未安装）', 'Cannot check (pi not found or not installed)') })
@@ -422,12 +427,13 @@ export async function completePath(
     return result(code === 'EACCES' || code === 'EPERM' ? 'permission' : 'missing')
   }
   const base = resolve(join(root, dirPart))
-  const rootKey = root.replace(/[\\/]+/g, '/').toLowerCase()
-  const baseKey = base.replace(/[\\/]+/g, '/').toLowerCase()
+  const normKey = (p: string): string => p.replace(/[\\/]+/g, '/').replace(/\/+$/, '').toLowerCase()
+  const rootKey = normKey(root)
+  const baseKey = normKey(base)
   if (baseKey !== rootKey && !baseKey.startsWith(rootKey + '/')) return result('invalid')
   try {
     const realBase = await realpath(base)
-    const realKey = realBase.replace(/[\\/]+/g, '/').toLowerCase()
+    const realKey = normKey(realBase)
     if (realKey !== rootKey && !realKey.startsWith(rootKey + '/')) return result('invalid')
     if (realKey !== baseKey) return result('invalid')
     const entries = await readdir(realBase, { withFileTypes: true })

@@ -1,6 +1,6 @@
-import { readFile, writeFile, mkdir, rename, rm } from 'node:fs/promises'
-import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { atomicWriteFile } from './atomic-write'
 import { PiRpc } from './protocol'
 import { PI_AGENT_DIR, YAN_DIR } from './paths'
 import { ANTIGRAVITY_PROVIDER } from '../shared/antigravity'
@@ -27,15 +27,7 @@ async function loadMap(file: string): Promise<TitleMap> {
 }
 
 async function writeMapAtomic(file: string, value: TitleMap): Promise<void> {
-  await mkdir(YAN_DIR, { recursive: true })
-  const temp = `${file}.${process.pid}.${randomUUID()}.tmp`
-  try {
-    await writeFile(temp, JSON.stringify(value, null, 2), 'utf8')
-    await rename(temp, file)
-  } catch (error) {
-    await rm(temp, { force: true }).catch(() => undefined)
-    throw error
-  }
+  await atomicWriteFile(file, JSON.stringify(value, null, 2))
 }
 
 const mapUpdates = new Map<string, Promise<unknown>>()
@@ -93,14 +85,16 @@ export async function setManualTitle(
 
 async function saveTitle(sessionId: string, title: string): Promise<void> {
   try {
+    let saved: TitleMap | null = null
     await updateMap(TITLES_FILE, (all) => {
       all[sessionId] = title
-      titlesSnapshot = { ...all }
       const keys = Object.keys(all)
       if (keys.length > 300) {
         for (const k of keys.slice(0, keys.length - 300)) delete all[k]
       }
+      saved = { ...all }
     })
+    if (saved) titlesSnapshot = saved
   } catch {
   }
 }
@@ -247,6 +241,8 @@ export async function generateTitle(opts: {
     if (opts.persist !== false && !await manualTitleOf(sessionId) && !signal.aborted) await saveTitle(sessionId, title)
     return { title }
   }
+  if (opts.signal?.aborted) return null
+
   const rpc = new PiRpc({
     cwd,
     piBin,
@@ -270,9 +266,14 @@ export async function generateTitle(opts: {
   let settled = false
 
   return new Promise<TitleResult | null>((resolve) => {
+    const onAbort = (): void => {
+      done(null)
+    }
     const done = (r: TitleResult | null): void => {
       if (settled) return
       settled = true
+      clearTimeout(timer)
+      opts.signal?.removeEventListener('abort', onAbort)
       void rpc.close()
       resolve(r)
     }
@@ -281,15 +282,15 @@ export async function generateTitle(opts: {
       console.error('[title] 超时')
       done(null)
     }, timeout)
+    timer.unref?.()
+    opts.signal?.addEventListener('abort', onAbort, { once: true })
 
     rpc.on('event', (evt) => {
       const type = String(evt.type ?? '')
       if (type === 'message_update') {
         const ev = evt.assistantMessageEvent as Record<string, unknown> | undefined
         if (ev?.type === 'text_delta') text += String(ev.delta ?? '')
-      } else if (type === 'agent_settled' || type === 'agent_end') {
-        if (type !== 'agent_settled') return
-        clearTimeout(timer)
+      } else if (type === 'agent_settled') {
         const title = cleanTitle(text)
         if (!title) {
           done(null)
@@ -299,13 +300,16 @@ export async function generateTitle(opts: {
           done({ title: '', noTopic: true })
           return
         }
-        if (opts.persist !== false) void saveTitle(sessionId, title)
-        done({ title })
+        void (async () => {
+          if (opts.persist !== false && !opts.signal?.aborted && !(await manualTitleOf(sessionId).catch(() => undefined))) {
+            await saveTitle(sessionId, title)
+          }
+          done({ title })
+        })()
       }
     })
 
     rpc.on('exit', () => {
-      clearTimeout(timer)
       if (!settled) done(null)
     })
 
@@ -317,27 +321,27 @@ export async function generateTitle(opts: {
 
     void (async () => {
       for (let i = 0; i < 40; i++) {
+        if (settled) return
         await new Promise((r) => setTimeout(r, 250))
+        if (settled) return
         try {
           const st = await rpc.command('get_state')
           if (st.success) break
         } catch {
         }
       }
+      if (settled) return
       try {
         await rpc.command('set_thinking_level', { level: 'off' })
+        if (settled) return
         const sent = await rpc.command('prompt', {
           message: buildPrompt(samples, instructions),
           ...(opts.images?.length
             ? { images: opts.images.map((i) => ({ type: 'image', data: i.data, mimeType: resolveImageMime(i.mimeType, i.data) })) }
             : {})
         })
-        if (!sent.success) {
-          clearTimeout(timer)
-          done(null)
-        }
+        if (!sent.success) done(null)
       } catch (e) {
-        clearTimeout(timer)
         console.error('[title] 发送失败:', e)
         done(null)
       }
