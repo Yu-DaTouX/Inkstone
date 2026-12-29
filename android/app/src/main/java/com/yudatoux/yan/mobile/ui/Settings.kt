@@ -65,7 +65,7 @@ private fun Section(title: String, note: String? = null, content: @Composable Co
 }
 
 @Composable
-fun SettingsScreen(model: AppModel, onBack: () -> Unit, onReminder: (Reminder, Boolean) -> Unit) {
+fun SettingsScreen(model: AppModel, onBack: () -> Unit, onHostSettings: () -> Unit, onReminder: (Reminder, Boolean) -> Unit) {
     val context = LocalContext.current
     var ask by remember { mutableStateOf<Confirm?>(null) }
     val client = model.client
@@ -73,8 +73,8 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit, onReminder: (Reminder, B
         TopBar("设置", left = { BackBtn(onBack) })
         val scroll = rememberScrollState()
         Column(Modifier.weight(1f).topFade(c.bg, { scroll.value.toFloat() }).verticalScroll(scroll).padding(horizontal = 14.dp).padding(bottom = 24.dp).windowInsetsPadding(bottomBar()), Arrangement.spacedBy(8.dp)) {
-            Section("外观") { Segmented(listOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色"), model.theme, inset) { model.changeTheme(it) } }
-            Section("后台提醒", "在电脑前台使用砚时，手机静默。切到其他软件或 1 分钟没有操作后恢复提醒。开启任一项后，手机会用常驻通知保持连接并显示进度。") {
+            Section("外观") { Segmented(listOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色", "oled" to "纯黑"), model.theme, inset) { model.changeTheme(it) } }
+            Section("后台提醒", "电脑前台使用时静默；开启后以常驻通知保活并显示进度。") {
                 ToggleRow("审批与提问", "需要你确认操作或回答问题时提醒", model.reminders?.ask == true) { onReminder(Reminder.Ask, it) }
                 ToggleRow("任务完成", "任务结束或出错时提醒", model.reminders?.done == true) { onReminder(Reminder.Done, it) }
                 if (model.keepAlive == true && !Notifier.allowed(context)) Row2("系统没有允许通知", "点按去系统设置里打开", Icons.Alert, danger = true) { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }
@@ -96,10 +96,9 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit, onReminder: (Reminder, B
                     context.getSystemService(StatusBarManager::class.java).requestAddTileService(ComponentName(context, NewTaskTile::class.java), "新任务", Icon.createWithResource(context, com.yudatoux.yan.mobile.R.drawable.ic_notify), context.mainExecutor) {}
                 }
             }
-            if (client != null) HostPreferences(model, client)
-            // 解除配对放在 model.scope 里：返回后这一页就没了，用页面的协程会在电脑答复前被取消，留下一条失效的配对
             if (client != null) Section("这台电脑") {
                 Row2(client.connection.computerName, client.connection.fingerprint?.let { "指纹 $it" }, Icons.Monitor) {}
+                Row2("电脑端全局设置", "执行权限、回复详略、自动继续与防休眠", Icons.Settings, trailing = { Ic(Icons.Right, 16.dp, c.fg3) }) { onHostSettings() }
                 Row2("解除配对", "这台手机将不能再连接这台电脑", Icons.Trash, danger = true) { ask = Confirm("解除配对", "解除后，要重新扫码才能连接「${client.connection.computerName}」。", "解除配对") { model.scope.launch { model.unpair() }; onBack() } }
             }
             Spacer(Modifier.height(4.dp))
@@ -107,6 +106,19 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit, onReminder: (Reminder, B
         }
     }
     ask?.let { ConfirmDialog(it) { ask = null } }
+}
+
+@Composable
+fun HostSettingsScreen(model: AppModel, onBack: () -> Unit) {
+    val client = model.client
+    Column(Modifier.fillMaxSize()) {
+        TopBar("电脑端全局设置", left = { BackBtn(onBack) })
+        val scroll = rememberScrollState()
+        Column(Modifier.weight(1f).topFade(c.bg, { scroll.value.toFloat() }).verticalScroll(scroll).padding(horizontal = 14.dp).padding(bottom = 24.dp).windowInsetsPadding(bottomBar()), Arrangement.spacedBy(8.dp)) {
+            if (client != null) HostPreferences(model, client)
+            else Note("当前未连接电脑", Modifier.padding(16.dp))
+        }
+    }
 }
 
 private val groups = listOf(

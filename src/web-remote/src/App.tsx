@@ -52,9 +52,10 @@ import { clampThinkingLevel } from '@shared/model-capabilities'
 import type { SessionTodo } from '@shared/ipc'
 import { Composer, type ComposerAnswerTarget } from './components/Composer'
 import { BranchIcon, HalfFoldIcon, MonitorIcon, PanelLeftIcon, PanelRightIcon, RefreshIcon, ShieldIcon, WifiIcon } from './components/Icons'
-import { Archive, ArrowLeft, Check, ChevronDown, EllipsisVertical, Folder, Minimize2, PencilLine, Pin, PinOff, Trash2, Undo2, X } from '@icons'
+import { Archive, ArrowLeft, Check, ChevronDown, EllipsisVertical, Folder, ListTree, Minimize2, PencilLine, Pin, PinOff, Trash2, Undo2, X } from '@icons'
 import { Home } from './components/Home'
 import { MessageList } from './components/MessageList'
+import { OutlineSheet } from './components/OutlineSheet'
 import { PairView } from './components/PairView'
 import { ChangesSheet, DiffCounts } from './components/PatchSheet'
 import { PushPrompt } from './components/PushPrompt'
@@ -270,6 +271,8 @@ export function App(): ReactElement {
   const [{ messages, hasMore = false, nextBefore, cached, loaded, unreadRunIds, owner }, setHistory] = useState<LoadedHistory & { cached?: boolean; loaded?: boolean; unreadRunIds?: string[]; owner?: string }>({ messages: [] })
   // 新任务页：发出第一句才在电脑上建会话。before 是点新任务之前开着的会话，取消时回到它
   const [composing, setComposing] = useState<{ projectId?: string; before: string | null } | null>(null)
+  const [showOutline, setShowOutline] = useState(false)
+  const [jumpTarget, setJumpTarget] = useState<{ id: string; seq: number } | null>(null)
   const composingRef = useRef(composing)
   composingRef.current = composing
   const [pickingProject, setPickingProject] = useState(false)
@@ -1068,6 +1071,39 @@ export function App(): ReactElement {
     }
   }
 
+  const locateOutlineEntry = async (targetId: string): Promise<boolean> => {
+    if (!client || !activeSessionId) return false
+    if (messages.some((m) => m.id === targetId)) {
+      setJumpTarget({ id: targetId, seq: Date.now() })
+      return true
+    }
+    if (loadingMore) return false
+    setLoadingMore(true)
+    try {
+      let merged = messages
+      let more = hasMore
+      let cursor = nextBefore
+      const seen = new Set<string>()
+      while (more && !merged.some((m) => m.id === targetId)) {
+        if (!cursor || seen.has(cursor)) return false
+        seen.add(cursor)
+        const page = await client.history(activeSessionId, 150, cursor)
+        if (activeClient.current !== client || activeSessionRef.current !== activeSessionId) return false
+        merged = [...page.messages, ...merged]
+        more = Boolean(page.hasMore)
+        cursor = page.nextBefore
+      }
+      if (!merged.some((m) => m.id === targetId)) return false
+      setHistory((previous) => ({ ...previous, messages: merged, hasMore: more, nextBefore: cursor }))
+      setJumpTarget({ id: targetId, seq: Date.now() })
+      return true
+    } catch {
+      return false
+    } finally {
+      setLoadingMore(false)
+    }
+  }
+
   const openSession = (id: string): void => {
     setComposing(null)
     setActiveSessionId(id)
@@ -1285,9 +1321,16 @@ export function App(): ReactElement {
         </>
       )}
       {composing ? null : (
-        <button type="button" className={narrow && !railMode ? 'rw-round' : 'v3w-icon-btn'} title="更多" aria-label="更多" aria-haspopup="dialog" onClick={() => setMenu({ id: activeSessionId ?? '', full: true })} data-testid="remote-more">
-          <EllipsisVertical size={18} />
-        </button>
+        <>
+          {activeSessionId && (hasMore || messages.length > 0) ? (
+            <button type="button" className={narrow && !railMode ? 'rw-round' : 'v3w-icon-btn'} title="会话大纲" aria-label="会话大纲" aria-haspopup="dialog" onClick={() => setShowOutline(true)} data-testid="remote-outline">
+              <ListTree size={16} />
+            </button>
+          ) : null}
+          <button type="button" className={narrow && !railMode ? 'rw-round' : 'v3w-icon-btn'} title="更多" aria-label="更多" aria-haspopup="dialog" onClick={() => setMenu({ id: activeSessionId ?? '', full: true })} data-testid="remote-more">
+            <EllipsisVertical size={18} />
+          </button>
+        </>
       )}
     </>
   )
@@ -1467,6 +1510,8 @@ export function App(): ReactElement {
             loadingMore={loadingMore}
             loading={!loaded}
             running={isRunning}
+            jumpTarget={jumpTarget}
+            onJumpHandled={() => setJumpTarget(null)}
             ink={pair ? { quote: pair.quote, color: suggestionInk } : undefined}
             onLoadMore={() => void onLoadMore()}
             onOpenArtifact={(art) => { setPreviewArtifact(art); openPanel('artifact') }}
@@ -1524,6 +1569,18 @@ export function App(): ReactElement {
             }
           }}
         />
+        {showOutline && client && activeSessionId ? (
+          <OutlineSheet
+            client={client}
+            sessionId={activeSessionId}
+            messages={owner === JSON.stringify([client.connection.id, activeSessionId]) ? messages : []}
+            hasMore={hasMore}
+            nextBefore={nextBefore}
+            onClose={() => setShowOutline(false)}
+            onLocate={locateOutlineEntry}
+          />
+        ) : null}
+
         {railMode ? (
           <nav className="v3w-rail" aria-label="会话操作" data-testid="remote-rail">
             {headActions}

@@ -18,10 +18,28 @@ function providerName(id: string): string {
   switch (id) {
     case 'openai-codex': return 'Codex'
     case 'openai': return 'OpenAI'
+    case 'azure-openai-responses': return 'Azure OpenAI'
     case 'anthropic': return 'Anthropic'
     case 'google': return 'Google'
+    case 'google-gemini-cli': return 'Gemini CLI'
+    case 'google-antigravity': return 'Antigravity'
+    case 'google-vertex': return 'Vertex AI'
     case 'openrouter': return 'OpenRouter'
     case 'deepseek': return 'DeepSeek'
+    case 'opencode-go': return 'OpenCode Go'
+    case 'opencode-zen': return 'OpenCode Zen'
+    case 'commandcode': return 'Command Code'
+    case 'github-copilot': return 'GitHub Copilot'
+    case 'xai': return 'xAI'
+    case 'mistral': return 'Mistral'
+    case 'groq': return 'Groq'
+    case 'ollama': return 'Ollama'
+    case 'lmstudio': return 'LM Studio'
+    case 'minimax': return 'MiniMax'
+    case 'moonshot': return 'Moonshot'
+    case 'zhipu': return '智谱'
+    case 'qwen': return 'Qwen'
+    case 'volcengine': return '火山引擎'
     default: return id
   }
 }

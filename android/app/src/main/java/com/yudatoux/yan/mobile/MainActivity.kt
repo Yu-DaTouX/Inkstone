@@ -18,13 +18,14 @@ class MainActivity : ComponentActivity() {
         installSplashScreen().setKeepOnScreenCondition { model.booting }
         super.onCreate(savedInstanceState)
         setContent {
-            val dark = when (model.theme) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
+            val oled = model.theme == "oled"
+            val dark = when (model.theme) { "dark", "oled" -> true; "light" -> false; else -> isSystemInDarkTheme() }
             SideEffect {
                 val clear = android.graphics.Color.TRANSPARENT
                 val style = if (dark) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, clear)
                 enableEdgeToEdge(style, style)
             }
-            InkstoneTheme(dark) { if (!model.booting) Root(model) }
+            InkstoneTheme(dark, oled) { if (!model.booting) Root(model) }
         }
     }
 }

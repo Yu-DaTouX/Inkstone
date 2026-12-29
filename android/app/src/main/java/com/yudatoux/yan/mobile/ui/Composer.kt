@@ -208,8 +208,14 @@ fun Composer(model: AppModel, fresh: Boolean = false, asked: Boolean = false, to
                             .onInterceptKeyBeforeSoftKeyboard(hard::note).onPreviewKeyEvent { e -> (hard.isEnter(e) && hard.fresh).also { if (it && e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) send() } }, T.body, singleLine = false, hintLines = if (open) 3 else 1
                     )
                 }
-                if (!open && answer == null) model.models.speed?.let { speed ->
-                    Chip(speedLabel(speed.value), !model.changing && !draft.sending) { picker = true }
+                if (!open && answer == null) {
+                    val lvl = levelOf(model)
+                    val fast = model.models.speed?.takeIf { it.value == "fast" || it.value == "ultrafast" }
+                    val canTap = !model.changing && !draft.sending
+                    when {
+                        lvl != null -> Chip(levelName(lvl.level), canTap, icon = if (fast != null) Icons.Zap else null) { levels = true }
+                        fast != null -> Chip(speedLabel(fast.value), canTap, icon = Icons.Zap) { picker = true }
+                    }
                 }
                 if (!open && (running || hint != null)) go()
             }
@@ -286,13 +292,41 @@ private fun <V> Options(options: List<Pair<V, String>>, value: V?, enabled: Bool
     }
 }
 
+internal fun providerDisplayName(id: String): String = when (id) {
+    "openai-codex" -> "Codex"
+    "openai" -> "OpenAI"
+    "azure-openai-responses" -> "Azure OpenAI"
+    "anthropic" -> "Anthropic"
+    "google" -> "Google"
+    "google-gemini-cli" -> "Gemini CLI"
+    "google-antigravity" -> "Antigravity"
+    "google-vertex" -> "Vertex AI"
+    "openrouter" -> "OpenRouter"
+    "deepseek" -> "DeepSeek"
+    "opencode-go" -> "OpenCode Go"
+    "opencode-zen" -> "OpenCode Zen"
+    "commandcode" -> "Command Code"
+    "github-copilot" -> "GitHub Copilot"
+    "xai" -> "xAI"
+    "mistral" -> "Mistral"
+    "groq" -> "Groq"
+    "ollama" -> "Ollama"
+    "lmstudio" -> "LM Studio"
+    "minimax" -> "MiniMax"
+    "moonshot" -> "Moonshot"
+    "zhipu" -> "智谱"
+    "qwen" -> "Qwen"
+    "volcengine" -> "火山引擎"
+    else -> id
+}
+
 @Composable
 fun ModelSheet(model: AppModel, onClose: () -> Unit) {
     var query by remember { mutableStateOf("") }
     val info = model.models
     val current = info.current ?: model.sessionState?.model
     val stars = remember(info.favorites) { info.favorites.map { "${it.provider}/${it.id}" }.toSet() }
-    val shown = info.models.filter { query.isBlank() || it.label.contains(query.trim(), true) || it.key.contains(query.trim(), true) }
+    val shown = info.models.filter { query.isBlank() || it.label.contains(query.trim(), true) || it.key.contains(query.trim(), true) || providerDisplayName(it.provider).contains(query.trim(), true) }
     val order = info.providerOrder.withIndex().associate { it.value to it.index }
     val groups = listOf("收藏" to shown.filter { it.key in stars }) + shown.filter { it.key !in stars }.groupBy { it.provider }.toList().sortedBy { order[it.first] ?: Int.MAX_VALUE }
     Sheet(null, onClose, scroll = false) {
@@ -310,9 +344,10 @@ fun ModelSheet(model: AppModel, onClose: () -> Unit) {
                 }
             }
             groups.forEach { (name, list) ->
-                if (list.isNotEmpty()) item(key = "g:$name") { Note(name, Modifier.padding(start = 14.dp, top = 14.dp, bottom = 2.dp)) }
+                val title = if (name == "收藏") name else providerDisplayName(name)
+                if (list.isNotEmpty()) item(key = "g:$name") { Note(title, Modifier.padding(start = 14.dp, top = 14.dp, bottom = 2.dp)) }
                 items(list, key = { it.key }) { m ->
-                    Row2(m.label, listOfNotNull(m.provider.takeIf { name == "收藏" }, m.contextWindow?.let { "${count(it)} 上下文" }).joinToString(" · "), enabled = !model.changing, trailing = { if (m.key == current?.key) Ic(Icons.Check, 18.dp, c.accentText) }) {
+                    Row2(m.label, listOfNotNull(providerDisplayName(m.provider).takeIf { name == "收藏" }, m.contextWindow?.let { "${count(it)} 上下文" }).joinToString(" · "), enabled = !model.changing, trailing = { if (m.key == current?.key) Ic(Icons.Check, 18.dp, c.accentText) }) {
                         onClose(); if (m.key != current?.key) model.chooseModel(m)
                     }
                 }

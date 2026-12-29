@@ -99,6 +99,7 @@ export interface HistoryToolCall {
 export interface HistoryMessage {
   id: string
   role: 'user' | 'assistant' | 'system' | 'toolResult' | 'note' | 'bash'
+  hostNotice?: boolean
   error?: string
   elapsedMs?: number
   qa?: { question: string; answer?: string }[]
@@ -363,8 +364,8 @@ export class RemoteClient {
     } : snap)
   }
 
-  history(sessionId: string, limit = 150, before?: string): Promise<HistoryPage> {
-    return this.call('session.history', { sessionId, limit, ...(before ? { before } : {}) })
+  history(sessionId: string, limit = 150, before?: string, outlineOnly = false): Promise<HistoryPage> {
+    return this.call('session.history', { sessionId, limit, ...(before ? { before } : {}), ...(outlineOnly ? { outlineOnly: true } : {}) })
   }
 
   markSeen(sessionId: string, runIds: string[]): Promise<unknown> {

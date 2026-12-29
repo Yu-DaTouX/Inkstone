@@ -270,7 +270,7 @@ fun MessageList(model: AppModel, scroll: ChatScroll, modifier: Modifier, space: 
             }
         }
         if (!scroll.follow && list.canScrollForward) Surface(
-            { scroll.follow = true; scope.launch { list.scrollToItem(Int.MAX_VALUE / 2) } }, Modifier.align(Alignment.BottomCenter).padding(space).padding(bottom = 10.dp).size(40.dp), shape = R.pill, color = c.surface, shadowElevation = 4.dp
+            { scroll.follow = true; scope.launch { list.scrollToItem(Int.MAX_VALUE / 2) } }, Modifier.align(Alignment.BottomEnd).padding(space).padding(end = 16.dp, bottom = 10.dp).size(40.dp), shape = R.pill, color = c.surface, shadowElevation = 4.dp
         ) { Box(contentAlignment = Alignment.Center) { Ic(Icons.ToEnd, 18.dp, c.fg2, "回到最新") } }
     }
     viewing?.let { ImageViewer(it) { viewing = null } }
@@ -369,8 +369,15 @@ private fun ToolRow(t: ToolCall) {
             val input = t.arg("command", "path", "file_path", "pattern", "query", "url")
             // 输出可能有几万行，只排版末尾一段
             val output = t.output.orEmpty().trimEnd().let { if (it.length > 6000) "…（前面的内容在电脑上看）\n" + it.takeLast(6000) else it }
+            val hScroll = rememberScrollState()
             SelectionContainer {
-                Text(listOf(input, output).filter { it.isNotEmpty() }.joinToString("\n\n").ifEmpty { "没有输出" }, Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(R.box).background(c.muted).heightIn(max = 320.dp).verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(12.dp), c.fg2, style = T.code, softWrap = false)
+                Text(
+                    listOf(input, output).filter { it.isNotEmpty() }.joinToString("\n\n").ifEmpty { "没有输出" },
+                    Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(R.box).background(c.muted).heightIn(max = 320.dp)
+                        .endFade(c.muted) { (hScroll.maxValue - hScroll.value).toFloat() }
+                        .verticalScroll(rememberScrollState()).horizontalScroll(hScroll).padding(12.dp),
+                    c.fg2, style = T.code, softWrap = false
+                )
             }
         }
     }

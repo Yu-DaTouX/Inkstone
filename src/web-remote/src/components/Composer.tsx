@@ -524,6 +524,25 @@ export function Composer({
                               </TextSelect>
                             ) : null}
                           </div>
+                          {!answer && (thinkingLevels.length > 1 || (speed && speed.value !== 'standard')) ? (
+                            <button
+                              type="button"
+                              className="ui-bare-btn t3-ctl t3-ctl--sm rw-collapsed-chip"
+                              aria-label={thinkingLevels.length > 1 ? '展开调整思考档位' : '展开调整速度'}
+                              disabled={disabled || changing || sending}
+                              onClick={() => {
+                                const input = textareaRef.current
+                                if (input) {
+                                  input.dataset.expanded = 'true'
+                                  input.focus({ preventScroll: true })
+                                  fitInput()
+                                }
+                              }}
+                            >
+                              {speed && speed.value !== 'standard' ? <ZapIcon size={13} /> : null}
+                              <span>{thinkingLevels.length > 1 ? levelLabel(thinkingLevel || thinkingLevels[0]) : (speed?.value === 'ultrafast' ? '极速' : '快速')}</span>
+                            </button>
+                          ) : null}
                           {showStop ? (
                             <button type="button" className="t3-stop" aria-label="停止" title="停止当前运行" onClick={() => void onAbort()}>
                               <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">

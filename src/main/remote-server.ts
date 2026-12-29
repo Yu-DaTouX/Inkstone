@@ -1,6 +1,8 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { createReadStream, existsSync } from 'node:fs'
-import { stat } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
+import { brotliCompress, constants as zlibConstants, gzip } from 'node:zlib'
+import { promisify } from 'node:util'
 import { extname, resolve, sep } from 'node:path'
 import type { Duplex, Readable } from 'node:stream'
 import { randomUUID, timingSafeEqual } from 'node:crypto'
@@ -147,6 +149,37 @@ const MAX_INVITE_ISSUES = 5
 const PAIR_RATE_LIMIT = 10
 const INVITE_RATE_LIMIT = 20
 const RELAY_HANDOFF_HEADER = 'x-yan-relay-client'
+export const brotliAsync = promisify(brotliCompress)
+const gzipAsync = promisify(gzip)
+const COMPRESSIBLE_EXT = new Set(['.js', '.mjs', '.css', '.html', '.svg', '.json', '.webmanifest', '.txt'])
+const STATIC_COMPRESS_MIN_BYTES = 512
+const STATIC_COMPRESS_CACHE_MAX = 64
+const staticCompressedCache = new Map<string, Buffer>()
+
+function pickStaticEncoding(header: string | string[] | undefined): 'br' | 'gzip' | null {
+  const raw = Array.isArray(header) ? header.join(',') : header
+  if (!raw) return null
+  if (/\bbr\b/i.test(raw)) return 'br'
+  if (/\bgzip\b/i.test(raw)) return 'gzip'
+  return null
+}
+
+async function readCompressedStatic(filePath: string, mtimeMs: number, encoding: 'br' | 'gzip'): Promise<Buffer> {
+  const key = `${filePath}|${mtimeMs}|${encoding}`
+  const hit = staticCompressedCache.get(key)
+  if (hit) return hit
+  const raw = await readFile(filePath)
+  const compressed = encoding === 'br'
+    ? await brotliAsync(raw, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 5 } })
+    : await gzipAsync(raw, { level: 6 })
+  if (staticCompressedCache.size >= STATIC_COMPRESS_CACHE_MAX) {
+    const oldest = staticCompressedCache.keys().next().value
+    if (oldest !== undefined) staticCompressedCache.delete(oldest)
+  }
+  staticCompressedCache.set(key, compressed)
+  return compressed
+}
+
 export const STATIC_MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -692,6 +725,24 @@ export class RemoteServer {
     const mime = STATIC_MIME[ext] ?? 'application/octet-stream'
     const immutable = /[\\/]+assets[\\/]+/.test(candidate) && /\.[a-f0-9_-]{6,}\.[a-z0-9]+$/i.test(candidate)
     const cache = immutable ? 'public, max-age=31536000, immutable' : 'no-cache'
+    const encoding = COMPRESSIBLE_EXT.has(ext) && info.size >= STATIC_COMPRESS_MIN_BYTES ? pickStaticEncoding(req.headers['accept-encoding']) : null
+    if (encoding) {
+      try {
+        const payload = await readCompressedStatic(candidate, info.mtimeMs, encoding)
+        res.writeHead(200, {
+          'content-type': mime,
+          'content-encoding': encoding,
+          'content-length': payload.byteLength,
+          vary: 'accept-encoding',
+          'cache-control': cache,
+          'x-content-type-options': 'nosniff',
+          'referrer-policy': 'no-referrer'
+        })
+        res.end(req.method === 'HEAD' ? undefined : payload)
+        return true
+      } catch {
+      }
+    }
     res.writeHead(200, {
       'content-type': mime,
       'content-length': info.size,

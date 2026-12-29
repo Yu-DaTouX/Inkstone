@@ -106,7 +106,7 @@ interface ActionSpec<A extends RemoteAction> {
 
 const unsupported = (): RemoteOperationResult => ({ ok: false, status: 404, error: pick('请更新电脑端', 'Update the desktop app') })
 const BAD_SESSION = pick('会话 id 无效', 'Invalid session id')
-const BAD_SUBAGENT = pick('子 Agent标识无效', 'Invalid subagent id')
+const BAD_SUBAGENT = pick('子 Agent 标识无效', 'Invalid subagent id')
 const BAD_MESSAGE = pick('消息不能为空且不得超过 20,000 个字符', 'Message must not be empty or exceed 20,000 characters')
 const none = (): Record<string, never> => ({})
 
@@ -167,7 +167,7 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
         limit: Number.isFinite(limit) ? Math.min(500, Math.max(1, Math.floor(limit))) : 200,
         ...(typeof body.before === 'string' ? { before: body.before } : {}),
         ...(body.liveOnly === true && !body.before ? { liveOnly: true } : {}),
-        ...(body.outlineOnly === true && body.before ? { outlineOnly: true } : {})
+        ...(body.outlineOnly === true ? { outlineOnly: true } : {})
       }
     },
     run: async (ctx, args) => {
@@ -191,7 +191,7 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
   'session.seen': {
     paired: true,
     parse: body => withSession(body, Array.isArray(body.runIds) && body.runIds.length <= 64 && body.runIds.every(id => validText(id, 200))
-      ? { runIds: body.runIds as string[] } : 'Invalid run ids'),
+      ? { runIds: body.runIds as string[] } : pick('运行标识无效', 'Invalid run ids')),
     run: ({ handlers }, { sessionId, runIds }) => {
       if (!handlers.unreadRuns || !handlers.markRunSeen) return unsupported()
       const current = new Set(handlers.unreadRuns(sessionId))
@@ -220,7 +220,7 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
   'session.select': { parse: session, run: (ctx, args) => ctx.handlers.command({ action: 'select', sessionId: args.sessionId }) },
   'session.receipt': {
     paired: true,
-    parse: body => typeof body.key === 'string' && REMOTE_IDEMPOTENCY_KEY_RE.test(body.key) ? { key: body.key } : 'Invalid send key',
+    parse: body => typeof body.key === 'string' && REMOTE_IDEMPOTENCY_KEY_RE.test(body.key) ? { key: body.key } : pick('发送凭据无效', 'Invalid send key'),
     run: (ctx, args) => ctx.receipt(args.key)
   },
   'session.send': {
@@ -243,20 +243,20 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
     run: (ctx, args) => ctx.handlers.command({ action: 'send', ...args })
   },
   'session.model': {
-    idempotency: { required: true, fingerprint: (args) => fingerprintOf('model', args.provider, args.modelId) },
+    idempotency: { required: true, fingerprint: (args) => fingerprintOf('model', args.sessionId, args.provider, args.modelId) },
     parse: (body) => withSession(body, validText(body.provider, 200) && validText(body.modelId, 300) ? { provider: body.provider, modelId: body.modelId } : pick('模型标识无效', 'Invalid model id')),
     run: (ctx, args) => ctx.handlers.models ? ctx.handlers.command({ action: 'model', ...args }) : unsupported()
   },
   'session.speed': {
     paired: true,
-    idempotency: { required: true, fingerprint: (args) => fingerprintOf('speed', args.provider, args.modelId, args.speed) },
+    idempotency: { required: true, fingerprint: (args) => fingerprintOf('speed', args.sessionId, args.provider, args.modelId, args.speed) },
     parse: (body) => withSession(body, validText(body.provider, 200) && validText(body.modelId, 300) &&
       (body.speed === 'standard' || body.speed === 'fast' || body.speed === 'ultrafast')
       ? { provider: body.provider, modelId: body.modelId, speed: body.speed } : pick('速度设置无效', 'Invalid speed')),
     run: (ctx, args) => ctx.handlers.models ? ctx.handlers.command({ action: 'speed', ...args }) : unsupported()
   },
   'session.thinking': {
-    idempotency: { required: false, fingerprint: (args) => fingerprintOf('thinking', args.level) },
+    idempotency: { required: false, fingerprint: (args) => fingerprintOf('thinking', args.sessionId, args.level) },
     parse: (body) => withSession(body, validText(body.level, 40) ? { level: body.level } : pick('思考档位无效', 'Invalid thinking level')),
     run: (ctx, args) => ctx.handlers.models ? ctx.handlers.command({ action: 'thinking', ...args }) : unsupported()
   },
@@ -277,7 +277,7 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
     run: (ctx, args) => ctx.handlers.deleteSession?.(args.sessionId) ?? unsupported()
   },
   'session.queue': {
-    idempotency: { required: true, fingerprint: (args) => fingerprintOf('queue', args.op) },
+    idempotency: { required: true, fingerprint: (args) => fingerprintOf('queue', args.sessionId, args.op) },
     parse: (body) => {
       const op = parseRemoteQueueOp(body.op)
       return withSession(body, op ? { op } : pick('排队操作无效', 'Invalid queue operation'))
@@ -416,9 +416,9 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
     idempotency: { required: true, fingerprint: args => fingerprintOf(args) },
     parse: body => typeof body.channel === 'string' && /^[a-f0-9]{32}$/.test(body.channel) &&
       typeof body.tool === 'string' && /^[A-Za-z]{1,32}$/.test(body.tool) && isRecord(body.args)
-      ? { channel: body.channel, tool: body.tool, args: body.args } : 'Invalid desktop request',
+      ? { channel: body.channel, tool: body.tool, args: body.args } : pick('桌面操作请求无效', 'Invalid desktop request'),
     run: (ctx, args) => ctx.device?.desktop && ctx.device.ssh && ctx.device.kind !== 'viewer' && ctx.handlers.desktop
-      ? ctx.handlers.desktop(ctx.device.id, args) : { ok: false, status: 403, error: 'Desktop assistance not granted' }
+      ? ctx.handlers.desktop(ctx.device.id, args) : { ok: false, status: 403, error: pick('未开启桌面协助权限', 'Desktop assistance not granted') }
   },
   'device.rename': {
     paired: true,

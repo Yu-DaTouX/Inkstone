@@ -65,6 +65,7 @@ private sealed interface Page {
     data object New : Page
     data object Chat : Page
     data object Settings : Page
+    data object HostSettings : Page
     data object Changes : Page
     data class Bench(val tab: String) : Page
     data class Diff(val run: Subagent) : Page
@@ -102,7 +103,7 @@ fun Root(model: AppModel) {
         LaunchedEffect(model.sessionId) {
             if (model.sessionId != null) { if (nav.pages.last() == Page.New) nav.open(Page.Chat) }
             // 双栏里栈上没有 Chat，只查它的话，会话没了以后改动页、成果页会剩一片空白
-            else if (nav.pages.last().let { it != Page.Home && it != Page.New && it != Page.Settings }) nav.open()
+            else if (nav.pages.last().let { it != Page.Home && it != Page.New && it != Page.Settings && it != Page.HostSettings }) nav.open()
         }
 
         val screen = LocalConfiguration.current.screenWidthDp
@@ -215,7 +216,8 @@ private fun Stage(model: AppModel, nav: Nav, wide: Boolean, crease: IntRect?, on
                 Page.Home -> home()
                 Page.New -> NewTask(model, Page.New in nav.pages, if (pages.size > 1) pop else leaveNew, onComputers, sideButton)
                 Page.Chat -> Chat(model, scroll, nav, wide, crease, if (pages.size > 1) pop else null, onMenu, { setReminder(Reminder.Done, it) }, sideButton)
-                Page.Settings -> SettingsScreen(model, pop, setReminder)
+                Page.Settings -> SettingsScreen(model, pop, { nav.push(Page.HostSettings) }, setReminder)
+                Page.HostSettings -> HostSettingsScreen(model, pop)
                 Page.Changes -> ChangesScreen(model, pop)
                 is Page.Bench -> Workbench(model, page.tab, pop, { nav.push(Page.Changes) }) { nav.push(Page.Diff(it)) }
                 is Page.Diff -> PatchScreen(model, page.run, pop)

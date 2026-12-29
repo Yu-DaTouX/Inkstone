@@ -1,16 +1,51 @@
-import { memo, useState, type ReactElement, type ReactNode } from 'react'
+import { memo, useEffect, useState, type ComponentProps, type ReactElement, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import remarkMath from 'remark-math'
 import remarkCjkFriendly from 'remark-cjk-friendly'
-import rehypeKatex from 'rehype-katex'
-import rehypeHighlight from 'rehype-highlight'
 import { remarkCjkAutolinkBoundary } from '@shared/markdown-autolink'
 import { rehypeListMarkers } from '@shared/markdown-list-markers'
 import { isLeadParagraph } from '@shared/markdown-paragraph'
 import { rehypeTypingCaret } from '@shared/typing-caret'
 import { WrapText } from '@icons'
 import { Btn, CopyButton } from './DesktopUi'
+
+type MathBundle = { remarkMath: unknown; rehypeKatex: unknown }
+type HighlightPlugin = unknown
+
+let mathBundle: MathBundle | null = null
+let mathPromise: Promise<MathBundle> | null = null
+let highlightPlugin: HighlightPlugin | null = null
+let highlightPromise: Promise<HighlightPlugin> | null = null
+
+function loadMath(): Promise<MathBundle> {
+  if (mathBundle) return Promise.resolve(mathBundle)
+  mathPromise ??= Promise.all([
+    import('remark-math'),
+    import('rehype-katex'),
+    import('katex/dist/katex.min.css')
+  ]).then(([rm, rk]) => {
+    mathBundle = { remarkMath: rm.default, rehypeKatex: rk.default }
+    return mathBundle
+  })
+  return mathPromise
+}
+
+function loadHighlight(): Promise<HighlightPlugin> {
+  if (highlightPlugin) return Promise.resolve(highlightPlugin)
+  highlightPromise ??= import('rehype-highlight').then((mod) => {
+    highlightPlugin = mod.default
+    return highlightPlugin
+  })
+  return highlightPromise
+}
+
+function hasMathSyntax(text: string): boolean {
+  return text.includes('$')
+}
+
+function hasCodeFence(text: string): boolean {
+  return text.includes('```') || text.includes('~~~')
+}
 
 function extractText(node: ReactNode): string {
   if (typeof node === 'string' || typeof node === 'number') return String(node)
@@ -80,11 +115,43 @@ function MarkdownImage({ src, alt }: { src?: string; alt?: string }): ReactEleme
 }
 
 export const MarkdownView = memo(function MarkdownView({ text, live = false }: { text: string; live?: boolean }): ReactElement {
+  const needsMath = hasMathSyntax(text)
+  const needsCode = hasCodeFence(text)
+  const [math, setMath] = useState<MathBundle | null>(() => (needsMath ? mathBundle : null))
+  const [hl, setHl] = useState<HighlightPlugin | null>(() => (needsCode ? highlightPlugin : null))
+
+  useEffect(() => {
+    if (!needsMath || math) return
+    let active = true
+    void loadMath().then((loaded) => { if (active) setMath(loaded) })
+    return () => { active = false }
+  }, [needsMath, math])
+
+  useEffect(() => {
+    if (!needsCode || hl) return
+    let active = true
+    void loadHighlight().then((loaded) => { if (active) setHl(() => loaded) })
+    return () => { active = false }
+  }, [needsCode, hl])
+
+  const remarkPlugins: NonNullable<ComponentProps<typeof ReactMarkdown>['remarkPlugins']> = [
+    remarkGfm,
+    remarkCjkAutolinkBoundary,
+    ...(needsMath && math ? [math.remarkMath as never] : []),
+    remarkCjkFriendly
+  ]
+  const rehypePlugins: NonNullable<ComponentProps<typeof ReactMarkdown>['rehypePlugins']> = [
+    rehypeListMarkers,
+    ...(needsMath && math ? [math.rehypeKatex as never] : []),
+    ...(needsCode && hl ? [[hl as never, { ignoreMissing: true }] as never] : []),
+    ...(live ? [rehypeTypingCaret] : [])
+  ]
+
   return (
     <div className="v3-prose">
       <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkCjkAutolinkBoundary, remarkMath, remarkCjkFriendly]}
-        rehypePlugins={[rehypeListMarkers, rehypeKatex, [rehypeHighlight, { ignoreMissing: true }], ...(live ? [rehypeTypingCaret] : [])]}
+        remarkPlugins={remarkPlugins}
+        rehypePlugins={rehypePlugins}
         components={{
           p({ node, children }) {
             return <p data-lead={isLeadParagraph(node) ? '' : undefined}>{children}</p>

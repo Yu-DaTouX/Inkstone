@@ -589,6 +589,8 @@ interface MessageListProps {
   /** 第一页还没读到 */
   loading: boolean
   running: boolean
+  jumpTarget?: { id: string; seq: number } | null
+  onJumpHandled?: () => void
   onLoadMore: () => void
   onOpenArtifact: (artifact: RemoteArtifact) => void
   onOpenImage: (url: string) => void
@@ -617,6 +619,8 @@ export function MessageList({
   loadingMore,
   loading,
   running,
+  jumpTarget,
+  onJumpHandled,
   onLoadMore,
   onOpenArtifact,
   onOpenImage
@@ -638,14 +642,53 @@ export function MessageList({
   const receipts = useMemo(() => assistantRows(visible), [visible])
   const anchorRef = useRef<{ id: string; offset: number } | null>(null)
   const earlierRef = useRef<{ firstId: string; anchor: { id: string; offset: number } | null } | null>(null)
+  const autoTriedRef = useRef<string | null>(null)
+  const pendingJumpRef = useRef<string | null>(null)
 
   useLayoutEffect(() => {
     pinnedRef.current = true
     topRef.current = 0
     earlierRef.current = null
     anchorRef.current = null
+    autoTriedRef.current = null
+    pendingJumpRef.current = null
     setShowJump(false)
   }, [sessionId])
+
+  useEffect(() => {
+    if (!jumpTarget) return
+    const idx = ids.indexOf(jumpTarget.id)
+    if (idx < 0) return
+    pinnedRef.current = false
+    pendingJumpRef.current = jumpTarget.id
+    if (idx < start || idx >= end) {
+      setWindowState({ sessionId, window: windowOf(ids, { start: Math.max(0, idx - 15), end: Math.min(ids.length, idx + 85) }) })
+    } else {
+      const el = scrollRef.current
+      const node = el?.querySelector<HTMLElement>(`article[data-msg-id="${CSS.escape(jumpTarget.id)}"], article[data-turn-id="${CSS.escape(jumpTarget.id)}"]`)
+      if (el && node) {
+        el.scrollTop += node.getBoundingClientRect().top - el.getBoundingClientRect().top - 12
+        topRef.current = el.scrollTop
+        setShowJump(el.scrollHeight - el.scrollTop - el.clientHeight > 160)
+        pendingJumpRef.current = null
+        onJumpHandled?.()
+      }
+    }
+  }, [jumpTarget, ids, start, end, sessionId, onJumpHandled])
+
+  useLayoutEffect(() => {
+    const targetId = pendingJumpRef.current
+    if (!targetId) return
+    const el = scrollRef.current
+    const node = el?.querySelector<HTMLElement>(`article[data-msg-id="${CSS.escape(targetId)}"], article[data-turn-id="${CSS.escape(targetId)}"]`)
+    if (el && node) {
+      el.scrollTop += node.getBoundingClientRect().top - el.getBoundingClientRect().top - 12
+      topRef.current = el.scrollTop
+      setShowJump(el.scrollHeight - el.scrollTop - el.clientHeight > 160)
+      pendingJumpRef.current = null
+      onJumpHandled?.()
+    }
+  }, [start, end, ids, onJumpHandled])
 
   useLayoutEffect(() => {
     if (!sessionId || !messages.length || restoredRef.current) return
@@ -768,6 +811,15 @@ export function MessageList({
     }, 200)
     setShowJump(trimmedEnd || (!nearBottom && dist > 160))
     if (trimmedEnd && dist < 240 && !anchorRef.current) moveWindow(windowOf(ids, laterRange({ start, end }, ids.length)))
+    if (!pinnedRef.current && restoredRef.current && el.scrollTop < 120 && !loadingMore && !earlierRef.current && !anchorRef.current) {
+      if (start > 0) {
+        moveWindow(windowOf(ids, earlierRange({ start, end })))
+      } else if (hasMore && ids[0] && autoTriedRef.current !== ids[0]) {
+        autoTriedRef.current = ids[0]
+        earlierRef.current = { firstId: ids[0], anchor: captureAnchor(el) }
+        onLoadMore()
+      }
+    }
   }
 
   const onEarlier = (): void => {
@@ -775,6 +827,7 @@ export function MessageList({
       moveWindow(windowOf(ids, earlierRange({ start, end })))
       return
     }
+    autoTriedRef.current = null
     earlierRef.current = { firstId: ids[0] ?? '', anchor: captureAnchor(scrollRef.current) }
     onLoadMore()
   }

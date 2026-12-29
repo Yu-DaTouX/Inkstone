@@ -65,6 +65,11 @@ private val Dark = Palette(
     Color(0xFFE6E6E6), Color(0xFF141414), Color(0xFF5E9FE8), Color(0xFF85B9F2), Color(0xFFFAB219), Color(0xFFDB9300), Color(0x1FFAB219),
     Color(0xFF0CA30C), Color(0xFFEC7E7E), Color(0x1FEC7E7E), Color(0xFF32D74B), Color(0xFFFF5C7C), Color(0xFF141414), Color(0xFFC94A4A), true
 )
+private val Oled = Palette(
+    Color.Black, Color(0xFF070707), Color(0xFF0E0E0E), Color(0xFF1A1A1A), Color(0xFFF5F5F5), Color(0xFFBABABA), Color(0xFFABABAB), Color(0x18FFFFFF), Color(0x2EFFFFFF),
+    Color(0xFFE6E6E6), Color.Black, Color(0xFF5E9FE8), Color(0xFF85B9F2), Color(0xFFFAB219), Color(0xFFDB9300), Color(0x1FFAB219),
+    Color(0xFF0CA30C), Color(0xFFEC7E7E), Color(0x1FEC7E7E), Color(0xFF32D74B), Color(0xFFFF5C7C), Color.Black, Color(0xFFC94A4A), true
+)
 
 val LocalPalette = staticCompositionLocalOf { Light }
 val c: Palette @Composable @ReadOnlyComposable get() = LocalPalette.current
@@ -151,9 +156,9 @@ object T {
 }
 
 @Composable
-fun InkstoneTheme(dark: Boolean, content: @Composable () -> Unit) {
-    val p = if (dark) Dark else Light
-    val base = if (dark) darkColorScheme() else lightColorScheme()
+fun InkstoneTheme(dark: Boolean, oled: Boolean = false, content: @Composable () -> Unit) {
+    val p = if (oled) Oled else if (dark) Dark else Light
+    val base = if (dark || oled) darkColorScheme() else lightColorScheme()
     val scheme = base.copy(
         primary = p.primary, onPrimary = p.onPrimary, background = p.bg, onBackground = p.fg, surface = p.surface, onSurface = p.fg, onSurfaceVariant = p.fg2,
         surfaceVariant = p.muted, surfaceContainer = p.surface, surfaceContainerLow = p.surface, surfaceContainerHigh = p.surface, surfaceContainerHighest = p.muted,
