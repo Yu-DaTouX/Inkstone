@@ -15,6 +15,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     '../artifacts/HtmlArtifactThumb': 'export const HtmlArtifactThumb = () => null; export const rememberedThumbHeight = key => globalThis.__thumbHeights?.get(key)',
     '../artifacts/widget-lifecycle': 'export const deriveArtifactIdentityKey = (...args) => args.join("|"); export const useNearViewport = () => [true, () => {}]; export const usePreviewSnapshot = () => globalThis.__snapshot ?? ({ status: "idle" })',
     './Icon': 'export const Icon = () => null',
+    './subagent-actions': 'export const useTicker = () => 0',
     '../composer/image-viewer': 'export const ImageViewer = () => null'
   }
   const { TurnArtifacts } = await compile('src/renderer/src/features/session/MessageParts.tsx', {
