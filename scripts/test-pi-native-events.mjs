@@ -232,6 +232,11 @@ try {
     answer({ success: true, data: { sessionId: 'old', tokens: { total: 9 }, cost: 1 } })
     await new Promise((resolve) => setTimeout(resolve, 20))
     ok(pushes.filter((m) => m.ch === 'stats').length === statsBefore, '用量读回来时已换会话，旧会话的统计不推给新会话')
+    ctl.rpc = { command: async () => ({ success: true, data: { sessionId: 'old', tokens: { total: 9 }, cost: 1 } }) }
+    const mismatched = await ctl.refreshStats()
+    ok(mismatched === null && pushes.filter((m) => m.ch === 'stats').length === statsBefore, '宿主会话没变，但 RPC 返回另一会话的用量也不能推送')
+    ctl.rpc = { command: async () => ({ success: true, data: { sessionId: 'new', tokens: { total: 10 }, cost: 2 } }) }
+    ok((await ctl.refreshStats())?.tokens.total === 10, '归属正确的会话统计仍能更新')
     ctl.state = state
     ctl.rpc = rpc
   }

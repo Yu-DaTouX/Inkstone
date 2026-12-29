@@ -1546,17 +1546,8 @@ export class AgentController extends EventEmitter {
     this.pushSessionSync(scopeBefore, syncedBefore)
     this.pushQuestionLog()
     this.pushApprovalLog()
-    if (this.acp.connection && stillOwned()) {
-      this.push({ ch: 'stats', payload: this.acp.stats() })
-    } else if (!this.acp.connection) {
-      // 统计卡片不阻塞会话就绪/激活返回，后台拉取后异步推送
-      void rpc.command('get_session_stats').catch(() => null).then(async (stats) => {
-        if (!stats?.success || !stillOwned()) return
-        const counted = await this.withCompactedEstimate(this.statsForCurrentModel(stats.data as SessionStats))
-        const withOverhead = await this.withOverheadUsage(counted)
-        if (stillOwned()) this.push({ ch: 'stats', payload: withOverhead })
-      }).catch(() => undefined)
-    }
+    // 统计卡片不阻塞会话激活，和用量事件共用读回后的归属校验。
+    if (stillOwned()) void this.refreshStats()
 
     if (!stillOwned()) return superseded()
     void this.refreshTodos()
@@ -4740,9 +4731,10 @@ export class AgentController extends EventEmitter {
         this.push({ ch: 'stats', payload: stats })
         return stats
       }
-      const res = await this.rpc?.command<SessionStats>('get_session_stats')
+      const res = await this.rpc?.command<SessionStats & { sessionId?: string }>('get_session_stats')
       if (res?.success && res.data) {
         if (!current() || this.acp.connection) return null
+        if (res.data.sessionId && res.data.sessionId !== this.state?.sessionId) return null
         const stats = await this.withOverheadUsage(await this.withCompactedEstimate(this.statsForCurrentModel(res.data)))
         if (!current() || this.acp.connection) return null
         this.push({ ch: 'stats', payload: stats })
