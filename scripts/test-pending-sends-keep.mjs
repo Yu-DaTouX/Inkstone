@@ -85,6 +85,21 @@ await test('fork keeps pending sends of the source session', async () => {
   await assertReleaseAndDiscardInA()
 })
 
+await test('fork carries the images of that message, not the unsent ones of the source session', async () => {
+  const other = { data: 'QUJD', mimeType: 'image/png' }
+  window.yan = {
+    fork: async () => ({ ok: true, text: '看 @图1' }),
+    getState: async () => session('B'),
+    getMessages: async () => [],
+    sources: { addImage: async () => ({ ok: true }) },
+    attachments: { read: async () => ({ ok: true, data: other.data, mimeType: other.mimeType }) }
+  }
+  useStore.setState({ attachments: [{ id: 'x', name: 'unsent', kind: 'image', size: 3, preview: '', ...image }] })
+  assert.equal(await get().fork('entry-1', [{ data: '', mimeType: 'image/png', url: 'file:///a.png' }]), true)
+  assert.deepEqual(get().attachments.map((item) => item.data), [other.data])
+  assert.equal(get().editorInject.text, '看 @图1')
+})
+
 await test('clone keeps pending sends while the view really moves to B', async () => {
   window.yan = {
     clone: async () => {

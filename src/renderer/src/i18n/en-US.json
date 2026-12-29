@@ -1646,6 +1646,7 @@
   "state.queue.editFailedRestored": "Queue edit failed; the content was restored to the input box",
   "state.queue.restored": "Restored {count} queued item(s) to the input box",
   "state.queue.imageName": "Queued image",
+  "state.message.imageName": "Image",
   "state.compact.failed": "Compaction failed: {error}",
   "state.quota.otherWaiting": "Another session is already waiting for quota; cancel it first",
   "state.quota.noWindows": "This model service has no queryable quota windows; auto-resume is unavailable",

@@ -30,6 +30,7 @@ import { PROMPT_SUGGESTION_STATUS_KEY, replyPair, suggestionKeyAction, takesOuts
 import { ComposerVoiceButton } from '../../t3/components/chat/ComposerVoiceButton'
 import { setComposerEditorHandle } from '../../t3/components/chat/composerEventScope'
 import { useAttachmentAdapter } from '../../t3/adapters/composer-attachments'
+import { attachMessageImages, parseMessageClipboard } from '../../state/message-images'
 import { FileDropOverlay, useFileDropZone } from './FileDropZone'
 import { attachDroppedFiles, captureDroppedFiles } from './drop-attach'
 import { composerSubmitIdentity } from '../../state/composer-recovery'
@@ -675,7 +676,13 @@ export function ComposerV3(): JSX.Element {
     setValue((draft) => (/[A-Za-z0-9]$/.test(draft) && /^[A-Za-z0-9]/.test(spoken) ? `${draft} ${spoken}` : `${draft}${spoken}`))
   }, [])
 
-  const onPaste = (event: ComposerPasteEvent): void => {
+  const onPaste = (event: ComposerPasteEvent): string | void => {
+    const copied = parseMessageClipboard(event.clipboardData.getData('text/html'))
+    if (copied) {
+      const text = attachMessageImages(copied, event.clipboardData.getData('text/plain'))
+      if (!text || attachPastedText(text)) event.preventDefault()
+      return text
+    }
     const files = [...event.clipboardData.items]
       .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
       .map((item) => item.getAsFile())

@@ -32,6 +32,11 @@ export function renumberImageRefsAfterRemoval(text: string, removed: number): st
   })
 }
 
+/** numberOf 返回 null 表示那张图没带过来 */
+export function remapImageRefs(text: string, numberOf: (n: number) => number | null): string {
+  return text.replace(REF, (_whole, prefix: string, digits: string) => `@${prefix}${numberOf(Number(digits)) ?? '?'}`)
+}
+
 export function usedImageRefPrefix(text: string): ImageRefPrefix | null {
   const first = text.matchAll(REF).next().value
   if (!first) return null

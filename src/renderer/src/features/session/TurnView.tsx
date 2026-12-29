@@ -23,6 +23,7 @@ import { PROMPT_SUGGESTION_STATUS_KEY, replyPair } from '../composer/prompt-sugg
 import { useTranscriptView } from '../../state/transcript-view'
 import { approvalCallIds } from './tool-run-model'
 import { MessageImage } from './Image'
+import { activateForRewind } from './rewind-actions'
 import { UserText } from './UserText'
 import { MessageFiles } from './MessageFiles'
 import { splitFileReferences } from '../composer/file-refs'
@@ -31,7 +32,7 @@ import { Badge, IconButton, Notice } from '../../ui'
 import { motionAllowed, useArrival } from '../../ui/motion-hooks'
 import { imageRefLabel, imageRefPrefix, referencedImageNumbers, stripImageLegend, usedImageRefPrefix } from '../composer/image-refs'
 import { formatDuration } from '../../../../shared/duration'
-import { matchCheckpoint } from '../../../../shared/checkpoints'
+import { matchCheckpoint, type CheckpointRecord } from '../../../../shared/checkpoints'
 import { ANTIGRAVITY_PROVIDER } from '../../../../shared/antigravity'
 import { StreamNotice } from '../../ui/StreamNotice'
 import { AgentOrigin, SessionMessageBlock } from './SessionMessageTurn'
@@ -95,22 +96,23 @@ function claimFreshUser(timestamp: number | undefined): boolean {
   return true
 }
 
+function ownedCheckpointId(records: readonly CheckpointRecord[], msg: UIMessage, owner: string | null): string | null {
+  if (!msg.text || !owner) return null
+  return matchCheckpoint(records.filter((record) => record.sessionKey === owner), msg.text, msg.timestamp)?.id ?? null
+}
+
 function UserTurnView({ turn, readOnly, rewindOwner, branchPager }: { turn: UserTurn; readOnly: boolean; rewindOwner: string | null; branchPager?: BranchPagerBinding }): JSX.Element | null {
   const t = useT()
   const { lang } = useI18n()
   const msg = turn.msg
   const [fresh] = useState(() => claimFreshUser(msg.timestamp))
   const checkpoints = useStore((s) => s.checkpoints)
-  const checkpointId = useMemo(() => {
-    if (readOnly || !msg.text || !rewindOwner || checkpoints.length === 0) return null
-    const owned = checkpoints.filter((record) => record.sessionKey === rewindOwner)
-    return owned.length ? (matchCheckpoint(owned, msg.text, msg.timestamp)?.id ?? null) : null
-  }, [checkpoints, msg.text, msg.timestamp, readOnly, rewindOwner])
+  const checkpointId = useMemo(() => (readOnly ? null : ownedCheckpointId(checkpoints, msg, rewindOwner)), [checkpoints, msg, readOnly, rewindOwner])
+  const [opening, setOpening] = useState(false)
   const openRewind = useStore((s) => s.openRewind)
   const tt = useSessionText()
   const [copyState, setCopyState] = useCopyState()
   const pagerModel = msg.entryId ? branchPager?.models.get(msg.entryId) ?? null : null
-  const checkpoint = checkpointId ? { id: checkpointId } : null
   const fileContent = splitFileReferences(stripImageLegend(stripImageNotice(msg.text ?? '')))
   const displayText = fileContent.text
   const refPrefix = usedImageRefPrefix(displayText) ?? imageRefPrefix(lang)
@@ -120,6 +122,21 @@ function UserTurnView({ turn, readOnly, rewindOwner, branchPager }: { turn: User
     return src ? { src, alt: imageRefLabel(refPrefix, i + 1) } : null
   }) ?? []
   const imageGallery = imageItems.filter((image) => image !== null)
+  const openHere = async (): Promise<void> => {
+    let recordId = checkpointId
+    if (!rewindOwner) {
+      setOpening(true)
+      const owner = await activateForRewind().finally(() => setOpening(false))
+      if (!owner) return
+      recordId = ownedCheckpointId(useStore.getState().checkpoints, msg, owner)
+    }
+    openRewind({ recordId, entryId: msg.entryId ?? null, preview: msg.text ?? '', composerText: displayText, composerImages: msg.images })
+  }
+  const copyMessage = async (): Promise<void> => {
+    if (!imageGallery.length) return navigator.clipboard.writeText(displayText)
+    const result = await window.yan.attachments.copyMessage(displayText, msg.images ?? [])
+    if (!result.ok) throw new Error(result.error)
+  }
   return (
     <article className="v3-msg user" data-msg-id={msg.id} data-turn-id={turn.id} data-fresh={fresh ? '' : undefined}>
       <div className="v3-user-body">
@@ -170,21 +187,22 @@ function UserTurnView({ turn, readOnly, rewindOwner, branchPager }: { turn: User
               onNavigate={branchPager.onNavigate}
             />
           ) : null}
-          {displayText ? (
+          {displayText || imageGallery.length ? (
             <MessageIconButton
               label={copyState === 'copied' ? tt('msgCopied') : copyState === 'failed' ? tt('msgCopyFailed') : tt('msgCopy')}
               data-testid="v3-msg-copy"
-              onPress={() => void navigator.clipboard.writeText(displayText).then(() => setCopyState('copied'), () => setCopyState('failed'))}
+              onPress={() => void copyMessage().then(() => setCopyState('copied'), () => setCopyState('failed'))}
             >
               <Icon name={copyState === 'copied' ? 'check' : 'copy'} size={14} />
             </MessageIconButton>
           ) : null}
           {/* 编辑、回退代码、分支合成一个「回到这里」，在弹窗里选对话和文件怎么回 */}
-          {!readOnly && (checkpoint || msg.entryId) ? (
+          {!readOnly && (checkpointId || msg.entryId) ? (
             <MessageIconButton
               label={t('chat.rewind')}
               data-testid="v3-msg-rewind"
-              onPress={() => openRewind({ recordId: checkpoint?.id ?? null, entryId: msg.entryId ?? null, preview: msg.text ?? '', composerText: displayText })}
+              isDisabled={opening}
+              onPress={() => void openHere()}
             >
               <Icon name="back" size={14} />
             </MessageIconButton>

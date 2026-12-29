@@ -83,7 +83,7 @@ export interface RpcResponse {
 }
 
 export type { CapabilityStatus, SessionContextUsage, Usage, ResponseDetail, QuestionLogEntry, UIMessageImage, UIToolCall, TurnTerminalReason, TurnTimingMeta, GenerationTiming, UIMessage, ImageGenerationStage, ImageGenerationProgress, AssistantArtifact } from './ui-message'
-import type { CapabilityStatus, SessionContextUsage, QuestionLogEntry, UIToolCall, UIMessage, AssistantArtifact } from './ui-message'
+import type { CapabilityStatus, SessionContextUsage, QuestionLogEntry, UIToolCall, UIMessage, UIMessageImage, AssistantArtifact } from './ui-message'
 
 export type QueueMode = 'all' | 'one-at-a-time'
 
@@ -1896,6 +1896,8 @@ export interface YanBridge {
   attachments: {
     usage(): Promise<AttachmentUsage>
     read(url: string): Promise<{ ok: boolean; data?: string; mimeType?: string }>
+    /** 文字连同图片写进系统剪贴板；历史图片只需给附件地址 */
+    copyMessage(text: string, images: UIMessageImage[]): Promise<{ ok: boolean; error?: string }>
     prune(): Promise<AttachmentPruneResult>
   }
 
