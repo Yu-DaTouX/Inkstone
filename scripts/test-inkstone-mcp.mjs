@@ -30,9 +30,9 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
     export { RemoteAccess } from './src/main/remote-access'
     export { AGENT_ACTIONS, REMOTE_ACTIONS } from './src/main/remote-actions'
     export { remoteApprovalQuestion } from './src/main/remote-approval'
-    export { chooseModel, TOOLS } from './src/main/inkstone-mcp/tools'
+    export { chooseModel, createTools, TOOLS } from './src/main/inkstone-mcp/tools'
     export { prepareFiles, sameComputer } from './src/main/inkstone-mcp/files'
-    export { createClient } from './src/main/inkstone-mcp/connection'
+    export { createClient, nodeTunnelEnv } from './src/main/inkstone-mcp/connection'
     export { agentNameOf } from './src/main/inkstone-mcp/agent-name'
   `, { electron: true })
 
@@ -339,7 +339,22 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
       ok((await use('inkstone_overview')).data.code === 'offline', '砚关了手机接入时报连不上')
       await access.apply({ enabled: true, bind: 'loopback', port, directUrl: `http://127.0.0.1:${port}` })
       ok(await waitFor(async () => !(await use('inkstone_overview')).error, 8000, 200), '恢复后自动重连')
-      await access.revoke(device.id)
+      // 底层 socket 已关，但 close 事件尚未抵达 RelayTunnel；下一次写会先抛 socket closed。
+      const tunnelEnv = S.nodeTunnelEnv()
+      let socket
+      const delayed = S.createClient(connection, { ...tunnelEnv, openSocket: url => (socket = tunnelEnv.openSocket(url)) })
+      const delayedTools = S.createTools(delayed)
+      try {
+        await delayed.call('info', { agent: true })
+        socket.onclose = socket.onerror = () => {}
+        socket.close()
+        await access.revoke(device.id)
+        const result = await delayedTools('inkstone_overview', {}, { agent: 'test' })
+        const data = JSON.parse(result.content[0].text)
+        ok(result.isError && data.code === 'unauthorized' && data.hint, '关闭通知落后于写失败，重连被拒也要提示重新配对', JSON.stringify(data))
+      } finally {
+        delayed.close()
+      }
       const revoked = await use('inkstone_overview')
       ok(revoked.error && revoked.data.code === 'unauthorized' && revoked.data.hint, '在砚里撤销后马上失效，并提示重新配对', JSON.stringify(revoked.data))
 
