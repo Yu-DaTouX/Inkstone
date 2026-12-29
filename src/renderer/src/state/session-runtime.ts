@@ -158,8 +158,7 @@ export function migrateSessionRuntime(
       continue
     }
     out = { ...out, [targetKey]: mergeMigratedRuntime(out[targetKey], source, runtime) }
-    // 源键会留着，每次推送都再迁一遍；草稿不清掉就会在发送后又被拷回来。
-    if (source.draft || source.draftAttachments?.length) out[sourceKey] = { ...source, draft: '', draftAttachments: [] }
+    delete out[sourceKey]
   }
   return out
 }
@@ -225,6 +224,7 @@ export function reduceSessionRuntime(
   }
 
   let next = previous ? { ...previous, runtime } : emptyRuntime(runtime)
+  let changed = !previous || runtime.generation !== previous.runtime.generation || runtime.sessionId !== previous.runtime.sessionId
   switch (message.ch) {
     case 'sync': {
       const protectedTailId = previous?.session?.isStreaming ? previous.messages.at(-1)?.id : undefined
@@ -232,47 +232,67 @@ export function reduceSessionRuntime(
         ? adoptResyncSnapshot(message.payload, next.messages)
         : mergeSyncHistory(message.payload, next.messages, protectedTailId)
       next = { ...next, messagesLoaded: true, messages }
+      changed = true
       break
     }
     case 'sync-delta': {
       const protectedTailId = previous?.session?.isStreaming ? previous.messages.at(-1)?.id : undefined
       const merged = applySyncDelta(next.messages, message.payload, protectedTailId)
       next = merged ? { ...next, messagesLoaded: true, messages: merged } : { ...next, messagesLoaded: false }
+      changed = true
       break
     }
     case 'msg-add':
       next = { ...next, messagesLoaded: true, messages: [...next.messages, message.payload] }
+      changed = true
       break
-    case 'msg-update':
-      next = { ...next, messages: patchMessage(next.messages, message.payload.id, message.payload.patch) }
-      break
-    case 'artifact':
-      next = { ...next, messages: patchArtifact(next.messages, message.payload.messageId, message.payload.artifact) }
-      break
-    case 'tool':
-      next = {
-        ...next,
-        messages: patchTool(next.messages, message.payload.msgId, message.payload.call, message.payload.outputDelta, message.payload.sameArgs)
+    case 'msg-update': {
+      const patched = patchMessage(next.messages, message.payload.id, message.payload.patch)
+      if (patched !== next.messages) {
+        next = { ...next, messages: patched }
+        changed = true
       }
       break
+    }
+    case 'artifact': {
+      const patched = patchArtifact(next.messages, message.payload.messageId, message.payload.artifact)
+      if (patched !== next.messages) {
+        next = { ...next, messages: patched }
+        changed = true
+      }
+      break
+    }
+    case 'tool': {
+      const patched = patchTool(next.messages, message.payload.msgId, message.payload.call, message.payload.outputDelta, message.payload.sameArgs)
+      if (patched !== next.messages) {
+        next = { ...next, messages: patched }
+        changed = true
+      }
+      break
+    }
     case 'state':
       next = {
         ...next,
         session: message.payload,
         thinkingLevels: message.payload.availableThinkingLevels
       }
+      changed = true
       break
     case 'stats':
       next = { ...next, stats: message.payload }
+      changed = true
       break
     case 'queue':
       next = { ...next, queue: message.payload }
+      changed = true
       break
     case 'todos':
       next = { ...next, todos: message.payload }
+      changed = true
       break
     case 'todo-history':
       next = { ...next, todoHistory: message.payload }
+      changed = true
       break
     case 'ui-request': {
       const existing = next.uiRequests.findIndex((item) => item.id === message.payload.id)
@@ -283,6 +303,7 @@ export function reduceSessionRuntime(
             ? [...next.uiRequests, message.payload]
             : next.uiRequests.map((item, index) => (index === existing ? message.payload : item))
       }
+      changed = true
       break
     }
     case 'ui-deadline':
@@ -292,9 +313,14 @@ export function reduceSessionRuntime(
           ? { ...item, timeout: message.payload.timeout, deadline: message.payload.deadline }
           : item)
       }
+      changed = true
       break
     case 'ui-resolved': {
-      next = { ...next, uiRequests: next.uiRequests.filter((item) => item.id !== message.payload.id) }
+      const filtered = next.uiRequests.filter((item) => item.id !== message.payload.id)
+      if (filtered.length !== next.uiRequests.length) {
+        next = { ...next, uiRequests: filtered }
+        changed = true
+      }
       break
     }
     case 'status': {
@@ -302,6 +328,7 @@ export function reduceSessionRuntime(
       if (message.payload.text === undefined) delete statuses[message.payload.key]
       else statuses[message.payload.key] = message.payload.text
       next = { ...next, statuses }
+      changed = true
       break
     }
     case 'widget': {
@@ -315,12 +342,14 @@ export function reduceSessionRuntime(
         widgetPlacements[message.payload.key] = message.payload.placement === 'belowEditor' ? 'belowEditor' : 'aboveEditor'
       }
       next = { ...next, widgets, widgetPlacements }
+      changed = true
       break
     }
     default:
       break
   }
 
+  if (!changed) return map
   return { ...map, [key]: { ...next, touchedAt: touch() } }
 }
 
@@ -390,8 +419,8 @@ export function migratePathDraft(
   return out
 }
 
-export function hasDraftContent(entry: Pick<SessionRuntimeSnapshot, 'draft' | 'draftAttachments'>): boolean {
-  return !!entry.draft?.trim() || !!entry.draftAttachments?.length
+export function hasDraftContent(entry: Pick<SessionRuntimeSnapshot, 'draft' | 'draftAttachments'> | undefined): boolean {
+  return !!entry?.draft?.trim() || !!entry?.draftAttachments?.length
 }
 
 export function pruneSessionRuntimes(map: SessionRuntimeMap, protectedKeys: ReadonlySet<string>): SessionRuntimeMap {

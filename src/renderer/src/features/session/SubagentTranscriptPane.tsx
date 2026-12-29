@@ -5,7 +5,7 @@ import { useI18n, useT } from '../../i18n'
 import { useStore } from '../../state/store'
 import { useRunsV3 } from '../../state/runs-v3'
 import { Button, EmptyState, IconButton, Notice, Spinner } from '../../ui'
-import { groupIntoTurns, type Turn } from '../../../../shared/turns'
+import { createTurnProjector, type Turn } from '../../../../shared/turns'
 import { mergeApprovalLog } from '../../../../shared/approval-log'
 import type { ApprovalReceipt } from '../../../../shared/approval'
 import { briefDisplay, briefPrompt } from '../../../../shared/subagent-brief'
@@ -56,15 +56,13 @@ function paneItem(item: TranscriptItem, cwd: string): TranscriptItem {
   return next
 }
 
-function subagentTranscriptTurns(run: Pick<SubagentRun, 'id' | 'task' | 'brief' | 'transcript' | 'cwd'>, approvals: readonly ApprovalReceipt[]): Turn[] {
+function subagentTranscriptMessages(run: Pick<SubagentRun, 'id' | 'task' | 'brief' | 'transcript' | 'cwd'>, approvals: readonly ApprovalReceipt[]) {
   const brief = subagentBriefText(run).trim()
   const prompt = run.brief ? briefPrompt(run.brief, run.task).trim() : brief
   const task = run.task.trim()
-  return groupIntoTurns(
-    mergeApprovalLog(run.transcript, approvals, run.id)
-      .filter((item) => item.role !== 'user' || (item.text.trim() !== brief && item.text.trim() !== prompt && item.text.trim() !== task && !isForkDirective(item.text)))
-      .map((item) => paneItem(item, run.cwd))
-  )
+  return mergeApprovalLog(run.transcript, approvals, run.id)
+    .filter((item) => item.role !== 'user' || (item.text.trim() !== brief && item.text.trim() !== prompt && item.text.trim() !== task && !isForkDirective(item.text)))
+    .map((item) => paneItem(item, run.cwd))
 }
 
 function useFullTranscript(run: SubagentRun): SubagentRun {
@@ -182,7 +180,8 @@ function PaneBody({ run }: { run: SubagentRun }): JSX.Element {
   const [briefOpen, setBriefOpen] = useState(false)
   const briefFolded = !!briefFold && !briefOpen
   const shown = useFullTranscript(run)
-  const turns = useMemo(() => subagentTranscriptTurns(shown, approvalLog), [shown, approvalLog])
+  const projector = useMemo(() => createTurnProjector(), [run.id])
+  const turns = useMemo<Turn[]>(() => projector(subagentTranscriptMessages(shown, approvalLog)), [projector, shown, approvalLog])
   const errorInTranscript = turns.some((turn) => turn.kind === 'assistant' && !!turn.error && !turn.errorRecovered)
   const scope = useMemo<TurnSubagentScope>(() => ({ sessionIds: [], parentRunIds: [run.id] }), [run.id])
   const turnScope = useMemo(() => subagentTurnScope(run.id, run.cwd), [run.id, run.cwd])
