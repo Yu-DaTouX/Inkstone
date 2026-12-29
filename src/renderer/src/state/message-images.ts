@@ -31,7 +31,8 @@ export function parseMessageClipboard(html: string): MessageImages | null {
     if (!head || !CLIPBOARD_IMAGE_MIME.test(head[1]) || !Number.isInteger(n) || n < 1 || n > count) continue
     images[n - 1] = { mimeType: head[1], data: src.slice(comma + 1) }
   }
-  return images.some(Boolean) ? images : null
+  // 附件全丢时仍有编号和文字，不能把引用指向目标草稿原有的图片。
+  return images.some(Boolean) || !root.querySelector('img') ? images : null
 }
 
 /** 把图片放进当前输入框，返回编号换算好的文字 */

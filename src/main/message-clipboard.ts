@@ -27,7 +27,7 @@ export async function copyMessage(text: unknown, images: unknown): Promise<{ ok:
   if (!text && !first) return { ok: false, error: 'image:missing' }
   const items: Record<string, string | Blob> = {}
   if (text) items['text/plain'] = text
-  if (first) items['text/html'] = messageClipboardHtml(text, loaded)
+  if (loaded.length) items['text/html'] = messageClipboardHtml(text, loaded)
   // 有文字时不放位图：不少聊天软件见到位图就只贴图，文字反而没了
   if (first && !text) {
     const png = nativeImage.createFromBuffer(Buffer.from(first.data, 'base64')).toPNG()
