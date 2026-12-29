@@ -2753,7 +2753,6 @@ export class AgentController extends EventEmitter {
       }
 
       case 'entry_appended': {
-        if (typeof evt.sessionId === 'string' && evt.sessionId && this.state?.sessionId && evt.sessionId !== this.state.sessionId) break
         const entry = evt.entry as { type?: unknown; id?: unknown; customType?: unknown } | undefined
         if (entry?.type === 'usage') void this.refreshStats()
         if (entry?.type === 'custom' && entry.customType === 'inkstone.branch-selection' && typeof entry.id === 'string') {

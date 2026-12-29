@@ -221,6 +221,19 @@ try {
       threw = true
     }
     ok(!threw, 'entry_appended 不抛错')
+
+    const { state, rpc } = ctl
+    let answer
+    ctl.state = { sessionId: 'old', sessionFile: 'old.jsonl', cwd: process.cwd() }
+    ctl.rpc = { command: () => new Promise((resolve) => { answer = resolve }) }
+    const statsBefore = pushes.filter((m) => m.ch === 'stats').length
+    ctl.handleEvent({ type: 'entry_appended', entry: { type: 'usage', kind: 'cache_warm' } })
+    ctl.state = { sessionId: 'new', sessionFile: 'new.jsonl', cwd: process.cwd() }
+    answer({ success: true, data: { sessionId: 'old', tokens: { total: 9 }, cost: 1 } })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    ok(pushes.filter((m) => m.ch === 'stats').length === statsBefore, '用量读回来时已换会话，旧会话的统计不推给新会话')
+    ctl.state = state
+    ctl.rpc = rpc
   }
   console.log('自动重试进度')
   {
