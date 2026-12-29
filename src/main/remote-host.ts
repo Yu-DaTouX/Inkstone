@@ -20,12 +20,14 @@ import { setSessionSpeed } from './session-speed'
 import { activeSpeed, fastModeSupported, sessionSpeed } from '../shared/fast-mode'
 import { autoCompactAt, DEFAULT_AUTO_COMPACT_TOKENS } from '../shared/context-limits'
 import { modelKey } from '../shared/model-selection'
+import { clampThinkingLevel } from '../shared/model-capabilities'
+import { readInitialThinkingLevel } from './pi-runtime-prefs'
 import { listSessions } from './sessions'
 import { scrubRemoteError, type RemoteArtifactFile, type RemoteCommand, type RemoteOperationResult } from './remote-server'
 import { subagentReviewGate } from '../shared/subagent-review-gate'
 import { remoteNoticeOf } from './remote-activity'
 import { REMOTE_ARTIFACT_MAX_BYTES, REMOTE_INSIGHT_MAX_FILES } from '../shared/remote-protocol'
-import type { RemoteChangedFile, RemoteDiffFile, RemoteInsight, RemoteSessionChanges, RemoteSessionDiff, RemoteSessionStats, RemoteAnswer, RemoteArtifact, RemotePendingQuestion, RemoteHumanApproval, RemoteProtectedAnswer, RemoteQueue, RemoteQueueOp } from '../shared/remote-protocol'
+import type { RemoteThinking, RemoteChangedFile, RemoteDiffFile, RemoteInsight, RemoteSessionChanges, RemoteSessionDiff, RemoteSessionStats, RemoteAnswer, RemoteArtifact, RemotePendingQuestion, RemoteHumanApproval, RemoteProtectedAnswer, RemoteQueue, RemoteQueueOp } from '../shared/remote-protocol'
 import { normalizeChainKey, isRepresentative, chainForFile } from '../shared/session-chain'
 import { YAN_DIR } from './paths'
 import { managedAttachment } from './attachment-file'
@@ -43,7 +45,7 @@ import { isSessionMessage } from '../shared/session-message'
 import { isSecretFile, redactPatch } from '../shared/redact-patch'
 import { planQueueEditOp } from './queue-edit'
 import type { GitChangeEntry } from '../shared/git'
-import type { AssistantArtifact, QueueItem, QueueState, RunnerStatus, SessionStats, SessionState, SessionSummary, SessionTodo, SubagentRun, UIToolCall } from '../shared/ipc'
+import type { AssistantArtifact, ModelInfo, QueueItem, QueueState, RunnerStatus, SessionStats, SessionState, SessionSummary, SessionTodo, SubagentRun, UIToolCall } from '../shared/ipc'
 import type { RunSnapshot } from '../shared/runs'
 import { SessionEntriesLite } from './session-entries-lite'
 import { readTaskPlanLog, taskPlanLogPath } from './task-plan-store'
@@ -890,10 +892,15 @@ export async function remoteModels(sessionId?: string): Promise<RemoteOperationR
   if (!agent) return { ok: false, status: 503, error: pick('请先在电脑启动模型连接', 'Start the model connection on the computer first') }
   const [all, settings] = await Promise.all([agent.listModels(), getSettings()])
   const levels = status ? await agent.listThinkingLevels().catch(() => []) : []
-  const thinking = status && levels.length > 1 ? { level: agent.getState()?.thinkingLevel ?? 'off', levels } : null
+  const initialLevel = summary ? undefined : await readInitialThinkingLevel()
+  const draftThinking = (model: ModelInfo): RemoteThinking | null => {
+    const supported = model.thinkingLevels ?? []
+    return initialLevel && supported.length > 1 ? { level: clampThinkingLevel(initialLevel(model.provider, model.id), supported), levels: supported } : null
+  }
   const remembered = settings.lastMainModel
   const current = !summary ? all.find(model => remembered && modelKey(model) === modelKey(remembered))
     : status ? agent.getState()?.model : all.find((model) => summary.model === model.id || summary.model === `${model.provider}/${model.id}` || summary.model === `${model.provider}:${model.id}`)
+  const thinking = status && levels.length > 1 ? { level: agent.getState()?.thinkingLevel ?? 'off', levels } : current ? draftThinking(current as ModelInfo) : null
   const pending = status ? !!agent.getState()?.pendingModelChange : false
   // Same list the desktop picker shows: hidden models drop out unless in use; favorites only for models still offered.
   const hidden = new Set((settings.modelHidden ?? []).map(modelKey))
@@ -908,8 +915,9 @@ export async function remoteModels(sessionId?: string): Promise<RemoteOperationR
     ok: true,
     data: {
       pending, speed, favorites, providerOrder, thinking,
-      models: models.map(({ id, provider, name, input, contextWindow, contextWindowAssumed, reasoning, ultrafastSupported }) => ({
+      models: models.map((model) => ({ model, draft: draftThinking(model) })).map(({ model: { id, provider, name, input, contextWindow, contextWindowAssumed, reasoning, ultrafastSupported }, draft }) => ({
         id, provider, name, input,
+        ...(draft ? { draftThinking: draft } : {}),
         ...(!summary && fastModeSupported({ provider, id }) ? {
           draftSpeed: { value: activeSpeed(settings.defaultSessionSpeed, !!ultrafastSupported), ultrafastSupported: !!ultrafastSupported }
         } : {}),

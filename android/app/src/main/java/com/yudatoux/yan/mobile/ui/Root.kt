@@ -355,14 +355,17 @@ private fun SessionMenu(model: AppModel, s: SessionItem, nav: Nav, wide: Boolean
     var renaming by remember { mutableStateOf(false) }
     var ask by remember { mutableStateOf<Confirm?>(null) }
     var picking by remember { mutableStateOf(false) }
+    var leveling by remember { mutableStateOf(false) }
     val running = model.runners.any { it.sessionId == s.id && it.running }
     ask?.let { ConfirmDialog(it, onClose); return }
     if (renaming) { Rename(model, s, onClose); return }
     if (picking) { ModelSheet(model, onClose); return }
+    if (leveling) { LevelSheet(model, onClose); return }
     Sheet(s.label, onClose) {
         if (s.archivedAt == null) {
             if (s.id == model.sessionId && shown(nav.pages, wide, true).last() == Page.Chat) {
-                if (model.models.models.isNotEmpty()) Row2("模型与思考", modelLine(model), Icons.Brain) { picking = true }
+                if (model.models.models.isNotEmpty()) Row2("模型", modelLine(model), Icons.Zap) { picking = true }
+                levelOf(model)?.let { Row2("思考强度", levelName(it.level), Icons.Brain) { leveling = true } }
                 Row2("工作台", icon = Icons.Panel) { onClose(); nav.push(Page.Bench("overview")) }
             }
             Row2("重命名", icon = Icons.Edit) { renaming = true }

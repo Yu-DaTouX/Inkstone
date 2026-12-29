@@ -21,6 +21,8 @@ const PROJECT_TRUST: readonly PiProjectTrustDefault[] = ['ask', 'always', 'never
 const SHARE_DESTINATIONS: readonly PiShareDestination[] = ['auto', 'gist', 'radius']
 const DEFAULT_HTTP_IDLE_TIMEOUT_MS = 300_000
 const MAX_TIMEOUT_MS = 3_600_000
+// 与 pi 的 core/defaults.ts 一致
+const PI_DEFAULT_THINKING_LEVEL = 'medium'
 
 const settingsFile = (): string => join(PI_AGENT_DIR, 'settings.json')
 const isObj = (v: unknown): v is Json => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -71,6 +73,14 @@ function thinkingLevelsOf(value: unknown): Record<string, string> {
     if (key.includes('/') && typeof level === 'string' && THINKING_LEVELS.includes(level)) out[key] = level
   }
   return out
+}
+
+/** 新会话还没有 pi 进程可问，按 pi 自己的顺序推出模型的起始档位：单个模型的设置优先，再到全局默认 */
+export async function readInitialThinkingLevel(file = settingsFile()): Promise<(provider: string, id: string) => string> {
+  const settings = (await readJson(file)) ?? {}
+  const perModel = thinkingLevelsOf(settings.modelThinkingLevels)
+  const fallback = oneOf(THINKING_LEVELS, settings.defaultThinkingLevel, PI_DEFAULT_THINKING_LEVEL)
+  return (provider, id) => perModel[`${provider}/${id}`] ?? fallback
 }
 
 export function piNativeSettingsOf(raw: unknown): PiNativeSettings {

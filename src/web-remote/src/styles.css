@@ -976,7 +976,7 @@ button.rw-set-row:focus-visible { outline: 2px solid var(--accent); outline-offs
 .rw-picker p { padding: 6px 10px; }
 .rw-pending-model { width: fit-content; margin-bottom: 8px; padding: 6px 13px; border: 1px solid var(--line); border-radius: 24px; background: var(--surface); }
 /* 收起时复用同一组附件、发送和停止按钮，保留草稿、光标和菜单焦点。手机上不打字就收成一行，点开才露出模型那排；宽屏一直露着。 */
-.rw-composer .t3-frame__surface:not(:has(.composer-text[data-expanded], :is([data-layout='wide'] .t3-model-trigger), .t3-frame__controls:focus-within, .rw-picker, .rw-composer-thumbs, .rw-draft-error)) {
+.rw-composer:not([data-fresh]) .t3-frame__surface:not(:has(.composer-text[data-expanded], :is([data-layout='wide'] .t3-model-trigger), .t3-frame__controls:focus-within, .rw-picker, .rw-composer-thumbs, .rw-draft-error)) {
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr) 44px;
   align-items: center;

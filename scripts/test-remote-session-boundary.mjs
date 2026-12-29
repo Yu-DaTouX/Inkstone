@@ -14,7 +14,7 @@ const stubs = {
   './title': 'export const setManualTitle = async () => ({ok:true}); export const manualTitles = async () => ({}); export const cachedTitles = async () => ({})',
   './settings': 'export const getSettings = async () => globalThis.__boundary.settings; export const updateSettings = async () => { throw new Error("unexpected settings write") }',
   './sessions': 'export const listSessions = async () => globalThis.__boundary.sessions.map(x => ({...x})); export const deleteSession = async () => ""; export const restoreSession = async () => undefined; export const sessionsToDelete = async () => []; export const SESSIONS_DIR = ""',
-  './paths': 'export const YAN_DIR = "/fixture"'
+  './paths': 'export const YAN_DIR = "/fixture"; export const PI_AGENT_DIR = "/fixture/pi"'
 }
 const plugin = {
   name: 'remote-boundary-fixtures',

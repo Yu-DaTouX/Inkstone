@@ -28,10 +28,21 @@ data class Pairing(val config: RelayConfig, val relayCode: String, val code: Str
 
 @Serializable data class Model(
     val id: String, val provider: String, val name: String = "", val input: List<String>? = null,
-    val contextWindow: Double? = null, val reasoning: Boolean = false, val ultrafastSupported: Boolean = false, val draftSpeed: Speed? = null
+    val contextWindow: Double? = null, val reasoning: Boolean = false, val ultrafastSupported: Boolean = false, val draftSpeed: Speed? = null, val draftThinking: Thinking? = null
 ) { val key get() = "$provider/$id"; val label get() = name.ifBlank { id } }
 @Serializable data class ModelRef(val provider: String, val id: String)
 @Serializable data class Thinking(val level: String = "", val levels: List<String> = emptyList())
+
+private val LEVELS = listOf("off", "minimal", "low", "medium", "high", "xhigh", "max")
+
+/** 和电脑端 clampThinkingLevel 同一规则：模型没有这一档时先往高处找，再往低处找 */
+fun clampLevel(level: String, levels: List<String>): String {
+    if (levels.isEmpty() || level in levels) return level
+    val at = LEVELS.indexOf(level)
+    if (at < 0) return levels.first()
+    return LEVELS.drop(at).firstOrNull { it in levels } ?: LEVELS.take(at).lastOrNull { it in levels } ?: levels.first()
+}
+
 @Serializable data class Speed(val value: String = "standard", val ultrafastSupported: Boolean = false)
 @Serializable data class ModelsInfo(
     val models: List<Model> = emptyList(), val current: Model? = null, val thinking: Thinking? = null, val pending: Boolean = false,

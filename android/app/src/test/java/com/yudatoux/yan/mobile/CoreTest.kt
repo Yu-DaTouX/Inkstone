@@ -127,6 +127,16 @@ class CoreTest {
         assertEquals("极速", com.yudatoux.yan.mobile.ui.speedLabel("ultrafast"))
     }
 
+    @Test fun `新任务的思考档位随模型走`() {
+        val info = AppJson.decodeFromString<ModelsInfo>("""{"models":[{"provider":"p","id":"a","draftThinking":{"level":"high","levels":["off","low","high","max"]}},{"provider":"p","id":"b"}]}""")
+        assertEquals(Thinking("high", listOf("off", "low", "high", "max")), info.models.first().draftThinking)
+        assertNull(info.models.last().draftThinking)
+        assertEquals("high", clampLevel("high", listOf("low", "high")))
+        assertEquals("high", clampLevel("medium", listOf("low", "high")))
+        assertEquals("high", clampLevel("max", listOf("low", "high")))
+        assertEquals("low", clampLevel("?", listOf("low", "high")))
+    }
+
     @Test fun `日期版本号按年月日时分显示`() {
         assertEquals("V2026.01.01 1010", displayVersion("2026.101.1010"))
         assertEquals("V2026.12.31 0005", displayVersion("2026.1231.5"))

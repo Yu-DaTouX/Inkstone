@@ -391,7 +391,7 @@ export function Composer({
   }, [])
 
   return (
-    <div className="v3-composer rw-composer" ref={rootRef}>
+    <div className="v3-composer rw-composer" data-fresh={sessionId === null || undefined} ref={rootRef}>
       {notice}
       {strip}
       {pair && idle ? <SuggestedReplies pair={pair} ink={pair.ink} disabled={changing} onSend={value => void replyWith(value)} onEdit={fill} /> : null}

@@ -48,6 +48,7 @@ import { parsePairingPayload, RelayTunnel, type RelayPairing } from './api/tunne
 import { ActionSheet, RenameSheet, type SheetAction } from './components/ActionSheet'
 import { ApprovalAndQuestion, composerQuestion, isApprovalQuestion } from './components/ApprovalAndQuestion'
 import { sortByProviderThenNewest } from '@shared/model-selection'
+import { clampThinkingLevel } from '@shared/model-capabilities'
 import type { SessionTodo } from '@shared/ipc'
 import { Composer, type ComposerAnswerTarget } from './components/Composer'
 import { BranchIcon, HalfFoldIcon, MonitorIcon, PanelLeftIcon, PanelRightIcon, RefreshIcon, ShieldIcon, WifiIcon } from './components/Icons'
@@ -403,7 +404,9 @@ export function App(): ReactElement {
   }, [])
 
   const lastModel = useRef<RemoteModel | null>(null)
-  const loadModels = useCallback(async (c: RemoteClient, sid: string): Promise<void> => {
+  // 新任务还没有会话，选的模型、档位和速度先记在这里，发送时再设到新会话上；没动过就是空的，沿用电脑的默认
+  const draftChoice = useRef<{ model: RemoteModel; thinking?: string; speed?: RemoteSpeed['value'] } | null>(null)
+  const loadModels = useCallback(async (c: RemoteClient, sid: string | null): Promise<void> => {
     const read = ++modelsRead.current
     try {
       const res = await c.models(sid)
@@ -417,7 +420,8 @@ export function App(): ReactElement {
       setThinkingLevel(res.thinking?.level ?? '')
       setThinkingLevels(res.thinking?.levels ?? [])
     } catch (err) {
-      if (read === modelsRead.current && activeClient.current === c && activeSessionRef.current === sid) setErrorBanner(err instanceof Error ? err.message : String(err))
+      // 旧版电脑端不认新任务的查询，这时照旧不显示这几项
+      if (sid !== null && read === modelsRead.current && activeClient.current === c && activeSessionRef.current === sid) setErrorBanner(err instanceof Error ? err.message : String(err))
     }
   }, [])
 
@@ -691,6 +695,33 @@ export function App(): ReactElement {
       pendingRead.current = undefined
     }
   }, [client, activeSessionId, loadHistory])
+
+  const drafting = composing !== null && activeSessionId === null
+  useEffect(() => {
+    draftChoice.current = null
+    if (client && snapshotRead && drafting) void loadModels(client, null)
+  }, [client, snapshotRead, drafting, loadModels])
+
+  const chooseDraftModel = (model: RemoteModel): void => {
+    modelsRead.current++
+    const levels = model.draftThinking?.levels ?? []
+    const kept = draftChoice.current?.thinking
+    const thinking = kept && levels.length ? clampThinkingLevel(kept, levels) : undefined
+    draftChoice.current = { model, thinking, speed: model.draftSpeed?.value }
+    setCurrentModel(model)
+    setSpeed(model.draftSpeed ?? null)
+    setThinkingLevel(thinking ?? model.draftThinking?.level ?? '')
+    setThinkingLevels(levels)
+  }
+  const changeDraft = (change: { thinking?: string; speed?: RemoteSpeed['value'] }): void => {
+    const base = draftChoice.current ?? (currentModel ? { model: currentModel, speed: speed?.value } : null)
+    if (!base) return
+    modelsRead.current++
+    draftChoice.current = { ...base, ...change }
+    if (change.thinking) setThinkingLevel(change.thinking)
+    const value = change.speed
+    if (value) setSpeed(old => old && { ...old, value })
+  }
 
   const applyEvent = useCallback((event: RemoteEventEnvelope): void => {
     const sid = eventSessionId(event) ?? activeSessionRef.current
@@ -1059,10 +1090,18 @@ export function App(): ReactElement {
     try {
       let targetId = activeSessionId
       if (!targetId) {
+        const choice = draftChoice.current
         const created = await client.newSession(composing?.projectId)
         if (activeClient.current !== client || activeSessionRef.current !== activeSessionId) return false
         targetId = created.sessionId ?? null
         if (!targetId) throw new Error('没有可用的会话')
+        if (choice) {
+          // 换模型会重设档位，所以档位排在模型后面
+          await client.setModel(targetId, choice.model)
+          if (choice.thinking) await client.setThinking(targetId, choice.thinking)
+          if (choice.speed) await client.setSpeed(targetId, choice.model, choice.speed)
+          if (activeClient.current !== client || activeSessionRef.current !== activeSessionId) return false
+        }
         onCreated(targetId)
         setComposing(null)
         setActiveSessionId(targetId)
@@ -1472,9 +1511,9 @@ export function App(): ReactElement {
           onAbort={onAbort}
           speed={speed}
           changing={changing}
-          onSelectModel={m => changeControl((c, sid) => c.setModel(sid, m))}
-          onSelectThinking={level => changeControl((c, sid) => c.setThinking(sid, level))}
-          onSelectSpeed={value => changeControl((c, sid) => currentModel ? c.setSpeed(sid, currentModel, value) : Promise.resolve())}
+          onSelectModel={async m => drafting ? chooseDraftModel(m) : changeControl((c, sid) => c.setModel(sid, m))}
+          onSelectThinking={async level => drafting ? changeDraft({ thinking: level }) : changeControl((c, sid) => c.setThinking(sid, level))}
+          onSelectSpeed={async value => drafting ? changeDraft({ speed: value }) : changeControl((c, sid) => currentModel ? c.setSpeed(sid, currentModel, value) : Promise.resolve())}
           onQueueOp={async (op: RemoteQueueOp) => {
             if (!client || !activeSessionId) return
             setErrorBanner('')

@@ -119,6 +119,7 @@ fun Composer(model: AppModel, fresh: Boolean = false, asked: Boolean = false, to
     val running = model.running && !fresh
     var mode by remember { mutableStateOf("steer") }
     var picker by remember(key) { mutableStateOf(false) }
+    var levels by remember(key) { mutableStateOf(false) }
     var converting by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
@@ -214,27 +215,47 @@ fun Composer(model: AppModel, fresh: Boolean = false, asked: Boolean = false, to
             }
             if (open) Row(Modifier.padding(start = 4.dp, end = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 add()
-                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                    if (!fresh && running && draft.text.isNotEmpty() && answer == null) Segmented(listOf("steer" to "插话", "followUp" to "排队"), mode, Modifier.width(140.dp), low = true) { mode = it }
-                    else if (fresh || (answer == null && model.sessionId != null)) {
+                val steering = !fresh && running && draft.text.isNotEmpty() && answer == null
+                val choosing = !steering && (fresh || (answer == null && model.sessionId != null))
+                // 只有一个模型按钮时不滚动，名字太长就地省略；后面还有电脑按钮才需要横滑
+                Row(Modifier.weight(1f).then(if (fresh && model.connections.size > 1) Modifier.horizontalScroll(rememberScrollState()) else Modifier), verticalAlignment = Alignment.CenterVertically) {
+                    if (steering) Segmented(listOf("steer" to "插话", "followUp" to "排队"), mode, Modifier.width(140.dp), low = true) { mode = it }
+                    else if (choosing) {
                         Chip(modelLine(model), model.models.models.isNotEmpty() && !model.changing && !draft.sending) { picker = true }
                     }
                     if (fresh) tools()
                 }
+                // 档位固定在发送旁边，不跟着模型名一起被挤出去
+                if (choosing) levelOf(model)?.let { Chip(levelName(it.level), !model.changing && !draft.sending) { levels = true } }
                 go()
             }
         }
     }
     if (picker) ModelSheet(model) { picker = false }
+    if (levels) LevelSheet(model) { levels = false }
 }
 
-private fun levelName(level: String) = when (level) { "" -> "思考"; "off" -> "不思考"; "xhigh" -> "XHigh"; else -> level.replaceFirstChar(Char::uppercase) }
+internal fun levelName(level: String) = when (level) { "" -> "思考"; "off" -> "不思考"; "xhigh" -> "XHigh"; else -> level.replaceFirstChar(Char::uppercase) }
 
 internal fun speedLabel(value: String) = when (value) { "ultrafast" -> "极速"; "fast" -> "快速"; else -> "标准" }
 fun modelLine(model: AppModel): String {
     val info = model.models
     val current = info.current ?: model.sessionState?.model
-    return listOfNotNull(current?.label ?: "模型", info.speed?.let { speedLabel(it.value) }, info.thinking?.takeIf { it.levels.size > 1 && it.level.isNotEmpty() }?.let { levelName(it.level) }).joinToString(" · ")
+    return listOfNotNull(current?.label ?: "模型", info.speed?.let { speedLabel(it.value) }).joinToString(" · ")
+}
+/** 只有一档时没什么可选，不显示 */
+internal fun levelOf(model: AppModel) = model.models.thinking?.takeIf { it.levels.size > 1 && it.level.isNotEmpty() }
+
+@Composable
+fun LevelSheet(model: AppModel, onClose: () -> Unit) {
+    val now = levelOf(model) ?: return
+    Sheet("思考强度", onClose) {
+        now.levels.forEach { level ->
+            Row2(levelName(level), enabled = !model.changing, trailing = { if (level == now.level) Ic(Icons.Check, 18.dp, c.accentText) }) {
+                onClose(); if (level != now.level) model.chooseLevel(level)
+            }
+        }
+    }
 }
 
 @Composable
@@ -275,15 +296,10 @@ fun ModelSheet(model: AppModel, onClose: () -> Unit) {
     val order = info.providerOrder.withIndex().associate { it.value to it.index }
     val groups = listOf("收藏" to shown.filter { it.key in stars }) + shown.filter { it.key !in stars }.groupBy { it.provider }.toList().sortedBy { order[it.first] ?: Int.MAX_VALUE }
     Sheet(null, onClose, scroll = false) {
-        val thinking = info.thinking?.takeIf { it.levels.size > 1 }
         val speed = info.speed?.takeIf { current != null }
         LazyColumn(Modifier.fillMaxWidth().weight(1f, false)) {
-            if (thinking != null) item(key = "thinking") {
-                Note("思考强度", Modifier.padding(start = 14.dp, bottom = 8.dp))
-                Options(thinking.levels.map { it to levelName(it) }, thinking.level, !model.changing) { level -> model.change { cl, sid -> cl.setThinking(sid, level) } }
-            }
             if (speed != null) item(key = "speed") {
-                Note("速度", Modifier.padding(start = 14.dp, top = 16.dp, bottom = 8.dp))
+                Note("速度", Modifier.padding(start = 14.dp, bottom = 8.dp))
                 Options(listOfNotNull("standard" to "标准", "fast" to "快速", ("ultrafast" to "极速").takeIf { speed.ultrafastSupported }), speed.value, !model.changing) { value -> model.chooseSpeed(current!!, value) }
             }
             item(key = "search") {

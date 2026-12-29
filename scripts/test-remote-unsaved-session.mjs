@@ -17,6 +17,7 @@ process.env.YAN_USER_DATA = join(root, 'electron')
 await mkdir(join(root, 'yan'), { recursive: true })
 await writeFile(join(root, 'yan', 'desktop.json'), JSON.stringify({
   fastMode: true, sessionSpeeds: { other: 'ultrafast' },
+  lastMainModel: { provider: 'p', id: 'f' },
   modelFavorites: [{ provider: 'p', id: 'f', name: 'F' }, { provider: 'p', id: 'gone' }, { provider: 'p', id: 'h' }],
   modelProviderOrder: ['not-configured', 'p'],
   modelHidden: [{ provider: 'p', id: 'h' }, { provider: 'p', id: 'm' }]
@@ -139,10 +140,19 @@ try {
   const list = agent.listModels
   agent.listModels = async () => [model, ...(await list())]
   const draft = await host.remoteModels()
-  assert.equal(draft.data.current, null, '新任务不能借用正在运行的会话模型')
+  assert.equal(draft.data.current.id, 'f', '新任务用上次选的模型，不能借用正在运行的会话模型')
   assert.equal(draft.data.models[0].draftSpeed.ultrafastSupported, true)
   assert.equal(draft.data.models[1].draftSpeed, undefined)
-  assert.equal(draft.data.thinking, null)
+  assert.equal(draft.data.thinking, null, '不支持思考的模型没有档位可选')
+  await mkdir(join(root, 'pi'), { recursive: true })
+  await writeFile(join(root, 'pi', 'settings.json'), JSON.stringify({ defaultThinkingLevel: 'max', modelThinkingLevels: { 'p/m': 'low' } }), 'utf8')
+  const levelsOf = { m: ['off', 'low', 'high'], f: ['off', 'low', 'medium', 'high'], h: ['off'] }
+  agent.listModels = async () => (await list()).map((item) => ({ ...item, thinkingLevels: levelsOf[item.id] }))
+  const leveled = await host.remoteModels()
+  assert.deepEqual(leveled.data.thinking, { level: 'high', levels: levelsOf.f }, '默认档位超出模型能力时取最近一档')
+  assert.equal(leveled.data.models.find((item) => item.id === 'm')?.draftThinking, undefined, '隐藏的模型不出现在新任务里')
+  assert.deepEqual(leveled.data.models.find((item) => item.id === 'f').draftThinking, { level: 'high', levels: levelsOf.f })
+  assert.equal((await host.remoteModels('pending-2')).data.models[0].draftThinking, undefined, '已有会话只看自己的档位')
   agent.listModels = list
   const updateSpeed = agent.setProviderConfig
   agent.setProviderConfig = async () => ({ ok: false, error: 'RPC rejected' })

@@ -445,8 +445,9 @@ export class RemoteClient {
     return this.call('session.compact', { sessionId }, { key: idempotencyKey(), timeoutMs: 45_000 })
   }
 
-  models(sessionId: string): Promise<{ providerOrder?: string[]; speed?: RemoteSpeed | null; models: RemoteModel[]; current: RemoteModel | null; thinking?: { level: string; levels: string[] } | null; pending?: boolean; favorites?: Array<{ provider: string; id: string }> }> {
-    return this.call('session.models', { sessionId })
+  /** sessionId 为空是新任务：还没建会话，只查可选的模型和各自的起始速度、档位 */
+  models(sessionId: string | null): Promise<{ providerOrder?: string[]; speed?: RemoteSpeed | null; models: RemoteModel[]; current: RemoteModel | null; thinking?: { level: string; levels: string[] } | null; pending?: boolean; favorites?: Array<{ provider: string; id: string }> }> {
+    return this.call('session.models', sessionId === null ? { draft: true } : { sessionId })
   }
 
   async setModel(sessionId: string, model: RemoteModel): Promise<RemoteModel> {

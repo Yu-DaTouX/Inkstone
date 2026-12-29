@@ -46,7 +46,15 @@ export interface RemoteSpeed {
   ultrafastSupported: boolean
 }
 
+export interface RemoteThinking {
+  level: string
+  levels: string[]
+}
+
 export interface RemoteModel {
+  /** 只在新任务的模型列表里有：还没建会话时，选中这个模型会用的速度和思考档位 */
+  draftSpeed?: RemoteSpeed
+  draftThinking?: RemoteThinking
   contextWindow?: number
   reasoning?: boolean
   ultrafastSupported?: boolean

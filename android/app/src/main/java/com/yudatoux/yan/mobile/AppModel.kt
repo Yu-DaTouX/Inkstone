@@ -85,6 +85,7 @@ class AppModel(private val app: Application) {
     var models by mutableStateOf(ModelsInfo()); private set
     private var draftModel: Model? = null
     private var draftSpeed: String? = null
+    private var draftLevel: String? = null
     private var modelRead = 0
     var changing by mutableStateOf(false); private set
     var compacting by mutableStateOf<String?>(null); private set
@@ -425,7 +426,7 @@ class AppModel(private val app: Application) {
         pendingRead?.cancel()
         tailDue = false
         modelRead++
-        draftModel = null; draftSpeed = null
+        draftModel = null; draftSpeed = null; draftLevel = null
         history = HistoryPage(); sessionState = null; queue = null; models = ModelsInfo(); changing = false; loadingMore = false; loadingHistory = false
         val c = client ?: return
         if (id == null) return
@@ -667,7 +668,9 @@ class AppModel(private val app: Application) {
         modelRead++
         draftModel = m
         draftSpeed = m.draftSpeed?.value?.takeUnless { it == "standard" }
-        models = models.copy(current = m, speed = m.draftSpeed)
+        val thinking = m.draftThinking
+        draftLevel = draftLevel?.takeIf { thinking != null }?.let { clampLevel(it, thinking!!.levels) }
+        models = models.copy(current = m, speed = m.draftSpeed, thinking = thinking?.copy(level = draftLevel ?: thinking.level))
     }
 
     fun chooseSpeed(m: Model, speed: String) {
@@ -676,6 +679,15 @@ class AppModel(private val app: Application) {
         draftModel = m
         draftSpeed = speed
         models = models.copy(speed = models.speed?.copy(value = speed))
+    }
+
+    fun chooseLevel(level: String) {
+        if (sessionId != null) return change { cl, sid -> cl.setThinking(sid, level) }
+        val m = draftModel ?: models.current ?: return
+        modelRead++
+        if (draftModel == null) { draftModel = m; draftSpeed = models.speed?.value?.takeUnless { it == "standard" } }
+        draftLevel = level
+        models = models.copy(thinking = models.thinking?.copy(level = level))
     }
 
     private suspend fun readModels(c: RemoteClient, sid: String) {
@@ -902,6 +914,7 @@ class AppModel(private val app: Application) {
                     val from = sessionId
                     val chosen = draftModel
                     val speed = draftSpeed
+                    val level = draftLevel
                     val mine = selection
                     val sid = from ?: c.newSession(newProject)?.also { id ->
                         // 先配置新实例，失败不能按电脑的默认模型发出；切换页面后也不动另一份草稿。
@@ -909,6 +922,11 @@ class AppModel(private val app: Application) {
                         if (chosen != null) {
                             c.setModel(id, chosen)
                             if (!current(c) || mine != selection) return@launch
+                            // 换模型会重设档位，所以档位排在模型后面
+                            if (level != null) {
+                                c.setThinking(id, level)
+                                if (!current(c) || mine != selection) return@launch
+                            }
                             if (speed != null) c.setSpeed(id, chosen, speed)
                         }
                         // 会话先建好了：草稿（含等待时又写的字）搬过去，这样发送失败时原文和图片还在
