@@ -1,5 +1,6 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
+import { mock } from 'node:test'
 import { makeRunnerAgent } from './lib/runner-test-fixture.mjs'
 import { execFileSync } from 'node:child_process'
 import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
@@ -147,6 +148,55 @@ try {
     assert.equal(opened, 0, '五个会话全忙时不能先创建工作树')
     assert.deepEqual(registry.statuses().map(r => r.sessionId), before)
     mod.configureRemoteHost(fakeHost)
+  }
+
+  for (const stalled of ['preview', 'worktree', 'select']) {
+    const gate = Promise.withResolvers()
+    const performed = []
+    let blocked = true
+    const step = (name, result) => {
+      performed.push(name)
+      if (blocked && name === stalled) {
+        blocked = false
+        return gate.promise.then(() => result)
+      }
+      return result
+    }
+    const registry = {
+      select: async ({ preview }) => preview ? step('preview', { ok: true, deferredReason: 'preview' }) : step('select', { ok: true, id: 'r' })
+    }
+    mod.configureRemoteHost({
+      ...fakeHost, runners: () => registry, pushRunnerSnapshot: async () => {},
+      openSessionWorktree: async () => step('worktree', { ok: true, cwd: repo }),
+      rememberRunnerSession: async () => { performed.push('remember') }
+    })
+    const flush = () => new Promise(resolve => setImmediate(resolve))
+    mock.timers.enable({ apis: ['setTimeout'] })
+    try {
+      let expired
+      const first = mod.remoteNewSession('p', true).then(r => { expired = r })
+      await flush()
+      assert.equal(performed.at(-1), stalled)
+      mock.timers.tick(30_000)
+      let later
+      const second = mod.remoteNewSession('p').then(r => { later = r })
+      await flush()
+      assert.equal(later, undefined)
+      mock.timers.tick(59_000)
+      await flush()
+      assert.equal(expired?.status, 504, stalled + ' 挂起时须在 MCP 的 90 秒之前返回')
+      assert.equal(later?.ok, true, '下一个请求不能被永久阻塞')
+      const done = performed.slice()
+      gate.resolve()
+      await Promise.all([first, second])
+      await flush()
+      assert.deepEqual(performed, done, '超时的旧请求迟到后不能继续建树、选实例或登记')
+    } finally {
+      mock.timers.reset()
+      gate.resolve()
+      await flush()
+      mod.configureRemoteHost(fakeHost)
+    }
   }
 
   const running = await mod.remoteDeleteSession('s-running')

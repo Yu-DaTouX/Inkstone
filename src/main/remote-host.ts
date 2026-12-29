@@ -848,39 +848,51 @@ export async function remoteSelectSession(sessionId: string): Promise<RemoteOper
 let creatingSession = Promise.resolve()
 
 export function remoteNewSession(requestedProjectId?: string, worktree = false): Promise<RemoteOperationResult> {
-  // 预览不占名额；让下一个远程请求等到本次 select 结束再检查。
-  const result = creatingSession.then(() => createRemoteSession(requestedProjectId, worktree))
+  // 预览不占名额，串行检查。排队也计入 MCP 的 90 秒预算，不能等调用方超时后再开工。
+  const expired = new Error('session_create_timeout')
+  let timer: ReturnType<typeof setTimeout>
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(expired), 80_000)
+  })
+  const wait = <T>(step: Promise<T>): Promise<T> => Promise.race([step, deadline])
+  const result = wait(creatingSession)
+    .then(() => createRemoteSession(requestedProjectId, worktree, wait))
+    .catch((error: unknown): RemoteOperationResult => {
+      if (error !== expired) throw error
+      return { ok: false, status: 504, code: expired.message, error: pick('新建会话超时，请核对会话和工作树后再试', 'Session creation timed out. Check sessions and worktrees before retrying.') }
+    })
+    .finally(() => clearTimeout(timer))
   creatingSession = result.then(() => undefined, () => undefined)
   return result
 }
 
-async function createRemoteSession(requestedProjectId: string | undefined, worktree: boolean): Promise<RemoteOperationResult> {
-  const settings = await getSettings()
+async function createRemoteSession(requestedProjectId: string | undefined, worktree: boolean, wait: <T>(step: Promise<T>) => Promise<T>): Promise<RemoteOperationResult> {
+  const settings = await wait(getSettings())
   const project = requestedProjectId ? settings.projects.find((item) => item.id === requestedProjectId && !item.archived) : undefined
   if (requestedProjectId && !project) return { ok: false, status: 404, error: pick('找不到这个项目', 'Project not found') }
   if (!host.runners()) {
-    const started = await host.startAgent()
+    const started = await wait(host.startAgent())
     if (!started.ok) return { ok: false, status: 503, error: started.error ?? pick('pi 未运行', 'pi is not running') }
   }
-  const cwdResult = await host.validateCwd(project?.cwd ?? settings.cwd)
+  const cwdResult = await wait(host.validateCwd(project?.cwd ?? settings.cwd))
   if (!cwdResult.ok) return { ok: false, status: 409, error: cwdResult.error }
   const projectId = project?.id ?? host.projectIdForCwd(settings, cwdResult.cwd)
   const scope = projectId ? 'project' as const : 'global' as const
   let cwd = cwdResult.cwd
   const registry = host.runners()!
   if (worktree) {
-    const preview = await registry.select({ cwd, projectId, scope, activate: false, preview: true })
+    const preview = await wait(registry.select({ cwd, projectId, scope, activate: false, preview: true }))
     if (!preview.ok) return { ok: false, status: 409, error: preview.error }
     if (preview.deferredReason === 'limit') return {
       ok: false, status: 409, code: 'session_limit',
       error: pick(`同时运行的会话已达上限（${registry.limit} 个）。请等一个会话完成或停止后再试。`, `Concurrent session limit reached (${registry.limit}). Wait for one to finish or stop it, then retry.`)
     }
-    const opened = await host.openSessionWorktree(cwd)
+    const opened = await wait(host.openSessionWorktree(cwd))
     if (!opened.ok) return { ok: false, status: 409, code: 'worktree_failed', error: opened.error }
     cwd = opened.cwd
   }
-  const result = await host.runners()!.select({ cwd, projectId, scope, activate: false })
-  if (result.ok) await host.rememberRunnerSession(result, { cwd, projectId, scope })
+  const result = await wait(host.runners()!.select({ cwd, projectId, scope, activate: false }))
+  if (result.ok) await wait(host.rememberRunnerSession(result, { cwd, projectId, scope }))
   if (result.ok && result.id) void host.pushRunnerSnapshot(result.id)
   host.pushRunners()
   return result.ok ? { ok: true, data: result } : { ok: false, status: 409, error: result.error }
