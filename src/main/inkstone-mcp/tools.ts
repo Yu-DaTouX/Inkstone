@@ -318,17 +318,23 @@ export function createTools(client: InkstoneClient, timing: { pollMs?: number; g
     const messages = history.messages.filter((message) => !message.hostNotice).slice(-options.messages)
     const pending = starting.get(id)
     const last = messages.at(-1)
-    const fresh = pending?.since !== undefined && last?.timestamp !== undefined && last.timestamp >= pending.since
-    if (pending && (history.session?.archivedAt || (fresh && last?.role === 'assistant') || Date.now() - pending.at >= graceMs)) starting.delete(id)
+    if (pending) {
+      const age = pending.since !== undefined && last?.timestamp !== undefined ? last.timestamp - pending.since : undefined
+      const previous = age !== undefined && age < 0
+      const finished = age !== undefined && age >= 0 && last?.role === 'assistant'
+      if (history.session?.archivedAt || finished || (!previous && Date.now() - pending.at >= graceMs)) starting.delete(id)
+    }
     const queued = (items: RemoteQueueItem[] | undefined, delivery: string): object[] => (items ?? []).map((item) => ({ item_id: item.id, delivery, text: clip(item.text, 500) }))
     const queue = [...queued(history.queue?.items?.steering, 'steer'), ...queued(history.queue?.items?.followUp, 'queue')]
+    const ended = endedAs(messages)
+    const betweenTurns = ended === 'done' && queue.length > 0 && !history.session?.archivedAt
     const current = runner?.model ?? history.state?.model
     const changes = insight?.changes
     // 只报这一轮的审批结果，旧的翻历史看
     const since = history.messages.findLast((message) => message.role === 'user' && !message.hostNotice)?.timestamp ?? 0
     const decided = approvals?.receipts.filter((receipt) => receipt.at >= since).slice(-10) ?? []
     const report = {
-      session_id: id, title: history.session?.title, state: state !== 'idle' ? state : starting.has(id) ? 'running' : endedAs(messages),
+      session_id: id, title: history.session?.title, state: state !== 'idle' ? state : starting.has(id) || betweenTurns ? 'running' : ended,
       ...(history.session?.archivedAt ? { archived: true } : {}),
       ...(state === 'failed' ? { error: pick('这个会话的运行进程已经退出，再发一条消息会重新启动它', 'The process running this session exited; sending another message restarts it') } : {}),
       ...(runner?.retry ? { retry: runner.retry } : {}),
@@ -419,7 +425,7 @@ export function createTools(client: InkstoneClient, timing: { pollMs?: number; g
       const delivered = receipt?.delivered ?? (!busy ? 'started' : delivery === 'steer' ? 'steered' : 'queued')
       if (!retry && delivered === 'started') {
         starting.set(id, { at: Date.now(), since: prior?.generatedAt })
-        for (const [session, pending] of starting) if (Date.now() - pending.at >= graceMs) starting.delete(session)
+        if (starting.size > 128) starting.delete(starting.keys().next().value!)
       }
       const result = { accepted: true, session_id: id, ...(given ? {} : { new_session: true }), delivered, ...applied, ...(outgoing.sent.length ? { files: outgoing.sent } : {}) }
       return seconds ? { ...result, progress: await progress(id, { messages: 4, seconds, signal }).catch((error: unknown) => ({ error: error instanceof Error ? error.message : String(error) })) } : result

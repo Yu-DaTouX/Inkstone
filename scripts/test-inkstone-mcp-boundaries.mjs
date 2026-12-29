@@ -147,6 +147,15 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline, tempDir })
     'session.send': () => ({ delivered: 'started' }),
     'session.history': () => ({ messages: [old] })
   }
+  const overdue = useClient(handlers, { graceMs: 0 })
+  await overdue('send', { text })
+  assert.equal((await overdue('progress')).state, 'running', '启动宽限期已过，但只有早于接收的旧回复')
+  const queued = useClient({
+    status: () => snapshot(quiet),
+    'session.history': () => ({ messages: [old], queue: { items: { followUp: [{ id: 'q', text }] } } })
+  })
+  assert.equal((await queued('progress')).state, 'running', '两轮间仍有待执行消息，不是已完成')
+
   const use = useClient(handlers, { pollMs: 2500 })
   const sent = await use('send', { text, wait_seconds: 1 })
   assert.equal(sent.progress.state, 'running', '接收后尚无新活动，不能把上轮回复当成本轮完成')
