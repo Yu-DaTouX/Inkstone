@@ -32,6 +32,7 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline, tempDir })
   interrupted = false
   assert.deepEqual(await fs.readdir(dir), ['报告 #1.txt'])
   const originalWrite = fs.writeFile
+  const originalUnlink = fs.unlink
   try {
     fs.writeFile = async (target, data, options) => {
       await originalWrite(target, data.subarray(0, 1), options)
@@ -39,7 +40,14 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline, tempDir })
     }
     syncBuiltinESMExports()
     assert.match((await get()).error, /ENOSPC/)
+    fs.unlink = async target => {
+      await originalUnlink(target)
+      throw new Error('fixture cleanup failed')
+    }
+    syncBuiltinESMExports()
+    assert.match((await get()).error, /ENOSPC/, '清理失败不能盖掉最初的写入错误')
   } finally {
+    fs.unlink = originalUnlink
     fs.writeFile = originalWrite
     syncBuiltinESMExports()
   }

@@ -466,7 +466,7 @@ export function createTools(client: InkstoneClient, timing: { pollMs?: number; g
         path = candidate
       } catch (error) {
         await handle.close().catch(() => undefined)
-        await unlink(candidate)
+        await unlink(candidate).catch(() => undefined)
         throw error
       }
     }
