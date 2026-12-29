@@ -1,13 +1,54 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
+import fs from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
+import { join } from 'node:path'
 import { runSuite } from './lib/test-suite.mjs'
 
-await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
+await runSuite(import.meta.url, async (ok, _compile, { compileInline, tempDir }) => {
   const S = await compileInline(`
     export { remoteHistoryPage } from './src/shared/remote-history-page'
     export { createTools, chooseModel } from './src/main/inkstone-mcp/tools'
     export { InkstoneError } from './src/main/inkstone-mcp/connection'
   `)
+  const dir = await tempDir()
+  const file = { filename: '../报告 #1.txt', mediaType: 'text/plain', bytes: Buffer.alloc(0) }
+  let interrupted = false
+  const download = S.createTools({
+    call: async () => ({}),
+    file: async () => {
+      if (interrupted) throw new S.InkstoneError('interrupted', 'offline')
+      return file
+    }
+  })
+  const get = async () => JSON.parse((await download('inkstone_get_file', { session_id: 's', file_id: 'art', save_dir: dir }, { agent: 'fixture' })).content[0].text)
+  const first = await get()
+  assert.equal(first.saved_to, join(dir, '报告 #1.txt'))
+  assert.equal((await fs.stat(first.saved_to)).size, 0)
+  file.bytes = Buffer.from('test')
+  interrupted = true
+  assert.equal((await get()).code, 'offline')
+  interrupted = false
+  assert.deepEqual(await fs.readdir(dir), ['报告 #1.txt'])
+  const originalWrite = fs.writeFile
+  try {
+    fs.writeFile = async (target, data, options) => {
+      await originalWrite(target, data.subarray(0, 1), options)
+      throw new Error('fixture ENOSPC')
+    }
+    syncBuiltinESMExports()
+    assert.match((await get()).error, /ENOSPC/)
+  } finally {
+    fs.writeFile = originalWrite
+    syncBuiltinESMExports()
+  }
+  assert.deepEqual(await fs.readdir(dir), ['报告 #1.txt'], '写一半失败只清掉本次创建的副本')
+  assert.equal((await fs.stat(first.saved_to)).size, 0)
+  const saved = await Promise.all([get(), get()])
+  assert.equal(new Set(saved.map(r => r.saved_to)).size, 2)
+  for (const r of saved) assert.deepEqual(await fs.readFile(r.saved_to), file.bytes)
+  ok(true, '空文件、路径穿越、同名并发、中断与部分写失败')
+
   const session = { session_id: 's' }
   const useClient = (handlers, timing) => {
     const tools = S.createTools({ call: async (name, ...args) => handlers[name]?.(...args) ?? (name === 'session.approvals' ? { receipts: [], reviewing: [] } : {}) }, timing)

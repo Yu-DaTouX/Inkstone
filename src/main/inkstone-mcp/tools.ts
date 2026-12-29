@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, open, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { extname, isAbsolute, join } from 'node:path'
 import type { CallToolResult, Tool } from '@modelcontextprotocol/server'
@@ -432,11 +432,21 @@ export function createTools(client: InkstoneClient, timing: { pollMs?: number; g
     let path = ''
     for (let index = 0; !path; index += 1) {
       const candidate = join(dir, index ? `${stem} (${index})${ext}` : name)
+      let handle
       try {
-        await writeFile(candidate, file.bytes, { flag: 'wx' })
-        path = candidate
+        handle = await open(candidate, 'wx', 0o600)
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || index >= 99) throw error
+        continue
+      }
+      try {
+        await writeFile(handle, file.bytes)
+        await handle.close()
+        path = candidate
+      } catch (error) {
+        await handle.close().catch(() => undefined)
+        await unlink(candidate)
+        throw error
       }
     }
     const mimeType = file.mediaType.split(';')[0].trim()
