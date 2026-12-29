@@ -26,8 +26,11 @@ const SECRET_KEY_SHAPES: RegExp[] = [
 
 const SECRET_QUERY_PARAM = /([?&](?:[A-Za-z0-9]+[_.-])*(?:key|token|secret|password|passwd|signature|sig|credential)(?:[_.-][A-Za-z0-9]+)*=)[^&#\s"']+/gi
 
+// 换行可能已折成空格或写成字面的 \n；没有 END 时只吃掉后面像密钥的部分，不误删正文
+const PRIVATE_KEY_BLOCK = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----(?:[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|[A-Za-z0-9+/=\s\\:,-]*)/g
+
 export function redactSecretText(text: string): string {
-  let out = redactCredentialShapes(text).replace(SECRET_QUERY_PARAM, '$1[redacted]')
+  let out = redactCredentialShapes(text.replace(PRIVATE_KEY_BLOCK, '[redacted]')).replace(SECRET_QUERY_PARAM, '$1[redacted]')
   for (const pattern of SECRET_KEY_SHAPES) out = out.replace(pattern, '[redacted]')
   return out
 }

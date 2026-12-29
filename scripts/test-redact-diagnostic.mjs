@@ -20,6 +20,17 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(!out.includes(secret) && out.includes('[redacted]') && out.startsWith('401 invalid key ') && out.endsWith(', check settings'), `${label} 被脱敏，前后文保留`, out)
   }
 
+  const keyBody = 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASC'
+  for (const [label, name, gap] of [['PKCS8', 'PRIVATE KEY', '\n'], ['RSA，换行已折成空格', 'RSA PRIVATE KEY', ' '], ['OpenSSH，字面 \\n', 'OPENSSH PRIVATE KEY', '\\n']]) {
+    const block = [`-----BEGIN ${name}-----`, keyBody, keyBody, `-----END ${name}-----`].join(gap)
+    const out = redactSecretText(`先放这里 ${block} 然后重启`)
+    ok(out === '先放这里 [redacted] 然后重启', `私钥整块被脱敏：${label}`, out)
+  }
+  const cut = redactSecretText(`-----BEGIN PRIVATE KEY-----\n${keyBody}\n${keyBody}`)
+  ok(cut === '[redacted]', '没有结尾的半截私钥也被脱敏', cut)
+  const certificate = '-----BEGIN CERTIFICATE-----\nMIID\n-----END CERTIFICATE-----'
+  ok(redactSecretText(certificate) === certificate, '公开证书不动')
+
   const bearer = redactSecretText('Authorization failed: Bearer eyJhbGciOi.payload.sig rejected')
   ok(!bearer.includes('eyJhbGciOi') && bearer.includes('[redacted]'), 'Bearer 令牌被脱敏', bearer)
 

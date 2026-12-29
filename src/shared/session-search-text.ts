@@ -58,16 +58,20 @@ export function queryTokens(query: string): string[] {
   return [...new Set(query.trim().split(/\s+/).filter(Boolean))].slice(0, MAX_TOKENS)
 }
 
-export function snippetAround(text: string, tokens: readonly string[], maxChars = SNIPPET_RADIUS * 3): string {
-  const limit = Math.max(24, maxChars)
-  const before = Math.max(12, Math.floor(limit / 3))
-  const after = Math.max(12, limit - before)
+export function firstMatchAt(text: string, tokens: readonly string[]): number {
   let first = Number.POSITIVE_INFINITY
   for (const token of tokens) {
     const at = token ? text.search(new RegExp(escapeRegExp(token), 'i')) : -1
     if (at >= 0) first = Math.min(first, at)
   }
-  if (!Number.isFinite(first)) first = 0
+  return Number.isFinite(first) ? first : 0
+}
+
+export function snippetAround(text: string, tokens: readonly string[], maxChars = SNIPPET_RADIUS * 3): string {
+  const limit = Math.max(24, maxChars)
+  const before = Math.max(12, Math.floor(limit / 3))
+  const after = Math.max(12, limit - before)
+  const first = firstMatchAt(text, tokens)
   const start = Math.max(0, first - before)
   const end = Math.min(text.length, first + after)
   const slice = text.slice(start, end).replace(/\s+/g, ' ').trim()

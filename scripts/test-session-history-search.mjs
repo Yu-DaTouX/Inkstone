@@ -171,6 +171,25 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(validLink.kind === 'session' && validLink.sessionId === 's-archived' && validLink.entryId === 'a1', '正确识别合法 inkstone-session 出处链接')
     ok(invalidLink.kind === 'invalid', '非法字符的 inkstone-session 链接被拦截')
 
+    // 9. 片段先遮蔽再截取：命中词紧挨着很长的密钥时，密钥前缀落在片段外也不能露出后半截
+    const longSecrets = {
+      甲词: 'sk-ant-api03-' + 'Q7x9'.repeat(40),
+      乙词: 'Bearer eyJ' + 'k3J9'.repeat(50),
+      丙词: '-----BEGIN PRIVATE KEY-----\n' + ('MIIEvQ'.repeat(10) + '\n').repeat(50) + '-----END PRIVATE KEY-----'
+    }
+    const leaks = (value) => /(Q7x9){3}|(k3J9){3}|(MIIEvQ){3}/.test(JSON.stringify(value))
+    const fSecret = join(sessionsDir, 'secrets.jsonl')
+    await writeSession(fSecret, 's-keys', 'C:/proj-b', Object.entries(longSecrets).map(([word, secret], i) => msg('k' + i, i ? 'k' + (i - 1) : null, 'user', `${secret} 配置好了 ${word}`)))
+    summaries.push({ id: 's-keys', title: '配置', path: fSecret, cwd: 'C:/proj-b', projectId: 'proj-b', updatedAt: Date.now() })
+    historyEnabled = true
+    for (const word of Object.keys(longSecrets)) {
+      const found = await runSessionMessageCommand(makeHost(), 'session.search', { query: word })
+      const hit = found.data.results[0]?.hits[0]
+      ok(hit?.excerpt.includes(word) && !leaks(found), `搜「${word}」的片段不露出旁边的密钥`, hit?.excerpt)
+    }
+    const keyTurns = await runSessionMessageCommand(makeHost(), 'session.read', { id: 's-keys', around: 'k1', window: 5 })
+    ok(keyTurns.data.messages.length === 3 && !leaks(keyTurns), '分段读取同样遮蔽私钥与令牌')
+
     index.close()
   } finally {
     await rm(base, { recursive: true, force: true })

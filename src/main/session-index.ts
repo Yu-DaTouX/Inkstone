@@ -5,7 +5,7 @@ import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { SessionSearchHit, SessionSearchResult } from '../shared/ipc'
 import { redactSecretText } from '../shared/redact-diagnostic'
-import { queryTokens, snippetAround, visibleMessage, type VisibleMessage, type VisibleMessageRole } from '../shared/session-search-text'
+import { firstMatchAt, queryTokens, snippetAround, visibleMessage, type VisibleMessage, type VisibleMessageRole } from '../shared/session-search-text'
 import { buildYearRecap, type RecapMessage, type YearRecap } from '../shared/year-recap'
 import { listSessionFiles, versionOf, type SessionFile } from './session-files'
 import { indexTerms, matchExpression } from './session-index-terms'
@@ -21,6 +21,8 @@ const TOOL_RESULT_PROBE_BYTES = 512
 const MATCH_CAP_PER_TOKEN = 20
 const MATCH_CAP = 40
 const HIT_EXCERPT_MAX = 300
+// 遮蔽在长串字母上是平方级耗时，所以只取命中处前后各一段；这段要装得下整份私钥，否则切掉开头就认不出来
+const REDACT_REACH = 6000
 const SQLITE_CORRUPT = 11
 const SQLITE_NOTADB = 26
 
@@ -102,6 +104,14 @@ export interface SessionIndex {
   recap(year: number): Promise<YearRecap | null>
   material(year: number): Promise<YearIndexMaterial | null>
   close(): void
+}
+
+/** 先遮蔽再截片段：反过来会把密钥的前缀切掉，剩下的半截就遮不住了 */
+function safeExcerpt(text: string, tokens: readonly string[]): string {
+  const at = firstMatchAt(text, tokens)
+  const from = Math.max(0, at - REDACT_REACH)
+  const near = text.slice(from, at + REDACT_REACH)
+  return snippetAround(redactSecretText(from > 0 ? near.replace(/^\S+/, '') : near), tokens, HIT_EXCERPT_MAX)
 }
 
 function openDatabase(file: string): DatabaseSync {
@@ -480,7 +490,7 @@ export function createSessionIndex(options: { sessionsDir: string; indexFile: st
             ...(row.sender ? { sender: row.sender } : {}),
             at: row.at,
             text: row.text,
-            excerpt: redactSecretText(snippetAround(row.text, tokens, HIT_EXCERPT_MAX))
+            excerpt: safeExcerpt(row.text, tokens)
           })
           if (hits.length >= hitsPerFile) break
         }
