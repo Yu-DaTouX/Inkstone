@@ -226,17 +226,38 @@ export async function decorateSessions<T extends DecoratableSession>(
     let changed = false
     const entries = [...document.entries]
     const at = now()
+    const byId = new Map(entries.map((entry, index) => [entry.sessionId, index]))
+    let byFile: Map<string, number> | undefined
+    const fileIndex = (path: string): number => {
+      if (!path) return -1
+      if (!byFile) {
+        byFile = new Map()
+        // 路径可能重复，仍按 findIndex 取最早的记录。
+        for (let i = entries.length - 1; i >= 0; i--) {
+          const file = entries[i].sessionFile
+          if (file) byFile.set(normalizeLayoutPath(file), i)
+        }
+      }
+      return byFile.get(normalizeLayoutPath(path)) ?? -1
+    }
     projected = summaries.map((summary) => {
-      const index = findEntryIndex(entries, summary.id, summary.path)
+      const index = byId.get(summary.id) ?? fileIndex(summary.path)
       let entry = index >= 0 ? entries[index] : undefined
       if (!entry) {
         entry = migratedEntry(summary, projects, at)
+        byId.set(summary.id, entries.length)
+        if (summary.path) byFile?.set(normalizeLayoutPath(summary.path), entries.length)
         entries.push(entry)
         changed = true
       } else {
         const migratedId = entry.sessionId !== summary.id
         const nextFile = summary.path
         if (migratedId || entry.sessionFile !== nextFile || entry.cwd !== summary.cwd) {
+          if (migratedId) {
+            byId.delete(entry.sessionId)
+            byId.set(summary.id, index)
+          }
+          if (entry.sessionFile !== nextFile) byFile = undefined
           entry = { ...entry, sessionId: summary.id, sessionFile: nextFile, cwd: summary.cwd, updatedAt: at }
           entries[index] = entry
           changed = true
