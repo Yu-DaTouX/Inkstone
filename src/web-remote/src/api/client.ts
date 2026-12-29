@@ -304,6 +304,12 @@ export class RemoteClient {
     }
   }
 
+  async confirmSend(intent: SendIntent): Promise<string> {
+    const state = await this.receipt(intent).catch(() => 'unknown')
+    if (state === 'accepted' || state === 'rejected') this.outbox.remove(intent.key)
+    return state
+  }
+
   async recoverSend(sessionId: string): Promise<SendIntent | undefined> {
     const intent = this.outbox.latest(sessionId)
     if (!intent) return

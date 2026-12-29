@@ -1,6 +1,8 @@
 import type { RemoteImageInput } from '@shared/remote-protocol'
+import type { SendIntent } from './send-outbox'
 
 export interface Draft {
+  pending?: SendIntent
   text: string
   images: RemoteImageInput[]
   converting?: boolean
@@ -42,10 +44,16 @@ export function moveDraft(drafts: ReadonlyMap<string, Draft>, from: string, to: 
   return next
 }
 
-export function finishSend(current: Draft, sent: Draft, accepted: boolean): Draft {
-  if (!accepted) return { ...current, sending: false }
+export function finishSend(current: Draft, sent: Draft, accepted: boolean | SendIntent): Draft {
+  if (accepted !== true) {
+    if (accepted && current.text === sent.text && current.images === sent.images) {
+      return { ...current, sending: false, pending: accepted, warning: '上次发送未确认，请核对会话后再发送' }
+    }
+    return { ...current, sending: false }
+  }
   return {
     ...current,
+    pending: undefined,
     warning: current.text === sent.text ? undefined : current.warning,
     expectedImages: current.text === sent.text ? undefined : current.expectedImages,
     sending: false,

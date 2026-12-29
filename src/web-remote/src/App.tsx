@@ -25,6 +25,7 @@ import {
   type SessionListItem,
   type StreamState
 } from './api/client'
+import { attachmentDigest, type SendIntent } from './api/send-outbox'
 import { mergeHistoryTail, readForSync, RemoteRefresh, settleQuestion, type LoadedHistory } from './api/refresh'
 import { disableWebPush, dismissRemoteNotices, registerServiceWorker } from './api/push'
 import {
@@ -653,6 +654,14 @@ export function App(): ReactElement {
     }
   }, [loadHistory, refresh, applyDataEvent, refreshQuestions])
 
+  const confirmSend = useMemo(() => !client || streamState !== 'open' ? undefined : async (intent: SendIntent) => {
+    const state = await client.confirmSend(intent)
+    if (state === 'accepted' && activeClient.current === client && activeSessionRef.current === intent.sessionId) {
+      void loadSnapshot(client)
+    }
+    return state
+  }, [client, streamState, loadSnapshot])
+
   useLayoutEffect(() => {
     setQuestions([])
     setRunners([])
@@ -1121,10 +1130,10 @@ export function App(): ReactElement {
     mainRef.current?.querySelector('textarea')?.focus({ preventScroll: true })
   }
 
-  const onSend = async (text: string, images: RemoteImageInput[], mode: 'steer' | 'followUp' | undefined, onCreated: (id: string) => void): Promise<boolean> => {
+  const onSend = async (text: string, images: RemoteImageInput[], mode: 'steer' | 'followUp' | undefined, onCreated: (id: string) => void): Promise<boolean | SendIntent> => {
     if (!client || cached || unauthorized) return false
+    let targetId = activeSessionId
     try {
-      let targetId = activeSessionId
       if (!targetId) {
         const choice = draftChoice.current
         const created = await client.newSession(composing?.projectId)
@@ -1147,8 +1156,9 @@ export function App(): ReactElement {
       void loadSnapshot(client, activeSessionRef.current)
       return true
     } catch (err) {
-      if (activeClient.current === client) setErrorBanner(err instanceof Error ? err.message : String(err))
-      return false
+      if (activeClient.current !== client) return false
+      setErrorBanner(err instanceof Error ? err.message : String(err))
+      return targetId ? client.outbox.latest(targetId, text, attachmentDigest(images)) ?? false : false
     }
   }
 
@@ -1522,6 +1532,7 @@ export function App(): ReactElement {
         <Composer
           key={connection.id}
           recoverSend={recoverSend}
+          confirmSend={confirmSend}
           savedDraft={savedDraft}
           onSaveDraft={saveDraft}
           sessionId={activeSessionId}
@@ -1550,7 +1561,7 @@ export function App(): ReactElement {
           queue={queue}
           onSend={async (...args) => {
             const sent = await onSend(...args)
-            if (sent && activeSessionRef.current === activeSessionId) setSuggestion(undefined)
+            if (sent === true && activeSessionRef.current === activeSessionId) setSuggestion(undefined)
             return sent
           }}
           onAbort={onAbort}
