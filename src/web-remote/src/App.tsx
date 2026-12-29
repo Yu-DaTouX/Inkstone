@@ -631,6 +631,8 @@ export function App(): ReactElement {
       events.forEach(applyDataEvent)
       if (version === questionVersion.current) {
         if (snap.questions) {
+          // 断线前发出的列表请求可能在新快照之后才返回。
+          questionVersion.current++
           setQuestions(snap.questions)
           void dismissRemoteNotices(c.connection.deviceId, { questions: new Set(snap.questions.map(item => item.id)) })
         } else refreshQuestions(c)
@@ -801,6 +803,7 @@ export function App(): ReactElement {
       onUnauthorized: () => {
         if (activeClient.current !== client) return
         refresh.reset()
+        questionVersion.current++
         client.reading.clear()
         setHistory({ messages: [] })
         setSessions([])

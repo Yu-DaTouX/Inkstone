@@ -90,6 +90,17 @@ await runSuite(import.meta.url, async (ok, _, { compileInline }) => {
     await act(async () => clock.tick(2000))
     await reconnect()
     ok(box().value === '新草稿' && writes === 3, '迟到回执不清除用户修改')
+    questions = [{ id: 'approval', sessionId: 's', title: '审批事项', sensitive: true, method: 'confirm', message: '操作' },
+      { id: 'ask', sessionId: 's', method: 'input', title: '待回答问题' }]
+    await reconnect()
+    ok(document.querySelector('[data-testid="remote-approval-card"]') && box().getAttribute('aria-label') === '回答', '离线新增的审批和提问均显示')
+    lateQuestions = Promise.withResolvers()
+    await act(async () => sse.onChunk('data: {"seq":1,"channel":"ui-request"}\n\n'))
+    const stale = questions
+    questions = []
+    await reconnect()
+    await act(async () => lateQuestions.resolve({ questions: stale }))
+    ok(!document.querySelector('[data-testid="remote-ask-dock"]'), '旧列表迟到不能恢复过期或已被其他端回答的卡片')
   } finally { await act(async () => root.unmount()); clock.reset(); RelayTunnel.closeAll() }
   const counts = [probes, snapshotReads]
   network.dispatchEvent(new window.Event('change'))
