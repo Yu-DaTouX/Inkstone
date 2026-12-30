@@ -98,6 +98,11 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const s3 = applyTaskRequest(s2.state, { operationId: 'op-3', action: 'advance', done: [2], start: 3 })
     ok(s3.ok && s3.state.todos[1].status === 'done' && s3.state.todos[2].status === 'running', 'advance 支持显式 done/start 1-based 步骤号推进', s3)
 
+    const replaced = applyTaskRequest(s1.state, { action: 'set', items: [{ text: '新计划' }], operationId: 'op-new' })
+    ok(replaced.ok && replaced.state.scope === undefined, '新计划没写引言时不沿用旧计划的引言', replaced)
+    const cleared = applyTaskRequest(s1.state, { action: 'clear', operationId: 'op-clear' })
+    ok(cleared.ok && cleared.state.scope === undefined, '清空计划时一并清掉引言', cleared)
+
     const entryData = toTaskPlanEntryData(s3.state)
     const parsed = readTaskPlanEntry(entryData)
     ok(parsed?.scope === s1.state.scope, '任务日志序列化与反序列化完整保留 scope', parsed)

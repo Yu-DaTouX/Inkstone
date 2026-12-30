@@ -308,7 +308,7 @@ export function applyTaskRequest(prev: TaskPlanState, request: TaskPlanRequest):
       const parsed = parseRequestItems(request.items)
       if (!parsed.ok) return parsed
       const scope = request.scope !== undefined ? normalizePlanScope(request.scope) : undefined
-      return commit(parsed.items, [{ kind: 'replaced' }], scope)
+      return commit(parsed.items, [{ kind: 'replaced' }], scope ?? '')
     }
     case 'add': {
       const parsed = parseRequestItems(request.items)
@@ -322,7 +322,7 @@ export function applyTaskRequest(prev: TaskPlanState, request: TaskPlanRequest):
       )
     }
     case 'clear': {
-      return commit([], [{ kind: 'cleared' }], undefined)
+      return commit([], [{ kind: 'cleared' }], '')
     }
     case 'advance': {
       const next = prev.todos.map((item) => ({ ...item }))
