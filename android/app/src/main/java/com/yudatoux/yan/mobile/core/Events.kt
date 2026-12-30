@@ -262,9 +262,10 @@ fun mergeTail(previous: HistoryPage, page: HistoryPage, ledger: ThreadLedger? = 
     if (page.liveOnly) {
         val live = page.messages.singleOrNull()?.takeIf { it.role == "assistant" } ?: return previous
         val at = previous.messages.indexOfLast { it.id == live.id }
-        val messages = if (at < 0) previous.messages + live else previous.messages.toMutableList().also {
-            val old = it[at]
-            it[at] = old.copy(text = live.text, thinking = live.thinking, model = live.model ?: old.model, provider = live.provider ?: old.provider)
+        val messages = if (at < 0) previous.messages + live else {
+            val old = previous.messages[at]
+            val next = old.copy(text = live.text, thinking = live.thinking, model = live.model ?: old.model, provider = live.provider ?: old.provider)
+            if (next == old) previous.messages else previous.messages.toMutableList().also { it[at] = next }
         }
         return previous.copy(messages = messages, messageSeq = page.messageSeq)
     }

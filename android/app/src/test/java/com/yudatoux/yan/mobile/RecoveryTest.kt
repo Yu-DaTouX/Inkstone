@@ -7,6 +7,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RecoveryTest {
+    @Test fun `长会话重复流式正文不复制整张消息表`() {
+        val last = Message("tail", "assistant", text = "生成中", model = "m")
+        val previous = HistoryPage(List(5000) { Message(it.toString()) } + last, messageSeq = 12)
+        val frame = HistoryPage(listOf(last.copy(model = null)), messageSeq = 13, liveOnly = true)
+        val same = mergeTail(previous, frame)
+        assertTrue(previous.messages === same.messages)
+        assertEquals(13L, same.messageSeq)
+        assertEquals("更新", mergeTail(same, frame.copy(messages = listOf(last.copy(text = "更新")))).messages.last().text)
+    }
+
     @Test fun `一千条已覆盖的脱敏消息回放不重复安排尾页读取`() {
         val refresh = Refresh()
         refresh.beginHistory("s")(1000)
