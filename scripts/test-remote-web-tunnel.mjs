@@ -300,10 +300,11 @@ await runSuite(import.meta.url, async (ok) => {
         let opens = 0
         const titles = [], refreshes = []
         const resumed = Promise.withResolvers()
+        const directory = Promise.withResolvers()
         const resumeStream = new W.RemoteEventStream(conn, {
           onEvent: event => {
             if (event.channel === 'sessions-changed') {
-              sync.accept(event, null, scope => refreshes.push(scope))
+              sync.accept(event, null, scope => { refreshes.push(scope); directory.resolve() })
             }
             if (event.channel !== 'session-title') return
             titles.push(event.payload.title)
@@ -318,10 +319,14 @@ await runSuite(import.meta.url, async (ok) => {
           onResync: () => resumed.reject(new Error('unexpected resync')),
           onUnauthorized: () => resumed.reject(new Error('unexpected unauthorized'))
         })
-        const deadline = setTimeout(() => resumed.reject(new Error('短时假死未及时恢复')), 7000)
+        const deadline = setTimeout(() => {
+          const error = new Error('短时假死未及时恢复或漏掉目录变更')
+          resumed.reject(error)
+          directory.reject(error)
+        }, 7000)
         try {
           resumeStream.start()
-          await resumed.promise
+          await Promise.all([resumed.promise, directory.promise])
           assert.deepEqual(titles, ['新标题', '锁屏期间'])
           assert.deepEqual(refreshes, ['sessions'], '重连后补收断线期间的目录变更，即使当前未打开会话')
           ok(opens === 2 && tunnel.ws !== healthy && !tunnel.probeTimer, '假死探活超时后只重连一次，从旧游标补齐事件')

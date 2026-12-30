@@ -36,6 +36,18 @@ await runSuite(import.meta.url, async (ok, _, { compileInline }) => {
   const ready = (streamId, latestSeq) => current.onChunk(`event: ready\ndata: ${JSON.stringify({ streamId, latestSeq })}\n\n`)
   clock.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: 100000 })
   try {
+    let snapshots = 0
+    const changed = seq => refresh.accept({ channel: 'sessions-changed', seq, payload: {} }, null, scope => {
+      assert.equal(scope, 'sessions')
+      snapshots++
+    })
+    for (let seq = 1; seq <= 100; seq++) changed(seq)
+    clock.tick(250)
+    assert.equal(snapshots, 1, '重连补发的一批目录变更只重读一次，不能挤满隧道')
+    changed(101)
+    refresh.reset()
+    clock.tick(250)
+    assert.equal(snapshots, 1, '切换连接后不再向旧电脑读取目录')
     const stream = make()
     stream.start(); current.onStart(200); ready('a', 0)
     current.onChunk(data(1, '甲') + data(2, '乙').slice(0, -1))

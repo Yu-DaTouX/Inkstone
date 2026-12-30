@@ -69,6 +69,7 @@ export class RemoteRefresh {
     this.delay = success ? 500 : Math.min(8000, this.delay * 2)
   }
 
+  private directoryTimer?: ReturnType<typeof setTimeout>
   private snapshot?: RemoteEventEnvelope[]
   private history?: { sid: string; events: RemoteEventEnvelope[] }
   private cursor?: { sid: string; seq: number }
@@ -79,6 +80,8 @@ export class RemoteRefresh {
   }
 
   reset(): void {
+    clearTimeout(this.directoryTimer)
+    this.directoryTimer = undefined
     this.delay = 500
     this.snapshot = undefined
     this.history = undefined
@@ -110,7 +113,13 @@ export class RemoteRefresh {
   accept(event: RemoteEventEnvelope, sid: string | null, invalidate?: (scope: 'sessions' | 'history') => void): boolean {
     if (event.channel === 'todos' && !sid) return false
     if (event.channel === 'sessions-changed') {
-      invalidate?.('sessions')
+      // 重连时目录变更会整批重放，不能让快照请求耗尽隧道的并发名额。
+      if (invalidate && this.directoryTimer === undefined) {
+        this.directoryTimer = setTimeout(() => {
+          this.directoryTimer = undefined
+          invalidate('sessions')
+        }, 250)
+      }
       return false
     }
     if (needsHistoryRead(event)) {
