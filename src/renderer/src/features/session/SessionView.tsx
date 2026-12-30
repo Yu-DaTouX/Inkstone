@@ -929,11 +929,13 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
   }, [identity, userCount, switchLoading, jumpToBottom, floor])
 
   {
-  const damageText = source.damaged ? t(turns.length ? 'chat.historyPartial' : 'chat.historyDamaged') : null
+  const damageText = source.damaged === 'header'
+    ? t(turns.length ? 'chat.historyNoHeader' : 'chat.historyDamaged')
+    : source.damaged ? t(source.damaged === 'gap' ? 'chat.historyGap' : 'chat.historyPartial') : null
   const frame = { renderTurns, answers, outcomes, branchPager, subagentScope: source.subagentScope }
   return (
     <div className="v3-session" data-view-key={view.key} data-view-active={viewActive ? '1' : '0'} data-empty={empty && !readOnly ? '' : undefined}>
-      <HomeBackdrop active={!readOnly && turns.length === 0 && !switchLoading} asciiEnabled={asciiBackgroundEnabled(settings)} lift={!pane} />
+      <HomeBackdrop active={!damageText && !readOnly && turns.length === 0 && !switchLoading} asciiEnabled={asciiBackgroundEnabled(settings)} lift={!pane} />
       {damageText ? (
         <div className="v3-history-damage" data-unreadable={!turns.length ? '' : undefined}>
           <StreamNotice testId="session-history-damaged" title={damageText}>{damageText}</StreamNotice>

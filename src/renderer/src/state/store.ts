@@ -9,6 +9,7 @@ import type {
   ApprovalReceipt,
   MainPush,
   ModelInfo,
+  HistoryDamage,
   PiInfo,
   QueueMode,
   QueueState,
@@ -207,7 +208,7 @@ export interface Store {
 
   peekedPath: string | null
   peekedSessionId: string | null
-  peekNote: { truncated: number; total: number; damaged?: true } | null
+  peekNote: { truncated: number; total: number; damaged?: HistoryDamage } | null
   switchLoading: boolean
   pendingActivation: {
     sessionFile?: string
@@ -546,6 +547,8 @@ export const useStore = create<Store>((rawSet, get) => {
     const runner = get().runners.find(r => (r.runId ?? r.id) === runtime.runId)
     return !runner || runner.generation === runtime.generation
   }
+  const syncedNote = (state: Store, sessionId?: string) =>
+    state.peekNote?.damaged && sessionId && sessionId === viewingSessionId(state) ? state.peekNote : null
   // 顶层消息与运行态缓存持有同一个数组，避免两份内容相同、身份不同的历史同时常驻。
   const adoptDeltaHistory = (prior: UIMessage[], next: UIMessage[], runtime: RuntimeEnvelope | undefined): void => {
     deltaRead = undefined
@@ -555,7 +558,7 @@ export const useStore = create<Store>((rawSet, get) => {
       sessionRuntimes: seedRuntimeHistory(get().sessionRuntimes, runtime, messages),
       peekedPath: null,
       peekedSessionId: null,
-      peekNote: null
+      peekNote: syncedNote(get(), runtime?.sessionId)
     })
     settleViewResync(runtime, false)
   }
@@ -583,7 +586,7 @@ export const useStore = create<Store>((rawSet, get) => {
       set({
         messages,
         sessionRuntimes: seedRuntimeHistory(latest.sessionRuntimes, runtime, messages),
-        ...(requestedFrom.peeked ? { peekedPath: null, peekedSessionId: null, peekNote: null } : {})
+        ...(requestedFrom.peeked ? { peekedPath: null, peekedSessionId: null, peekNote: syncedNote(latest, incoming) } : {})
       })
     }).catch(error => console.warn('[sync-delta] history refresh failed', error)).finally(() => {
       if (deltaRead === ticket) deltaRead = undefined
@@ -867,6 +870,13 @@ export const useStore = create<Store>((rawSet, get) => {
     const s = get()
     const expectedNewView = awaitingNewView()
 
+    // 激活时 pi 可能先发空快照或仅发可达的后半段，不能用它们覆盖已恢复的历史和实例缓存。
+    if (m.ch === 'sync' && !m.resync && s.peekedPath && s.peekNote?.damaged &&
+        m.runtime?.sessionId === s.peekedSessionId && m.payload.length < s.messages.length) {
+      const offset = s.messages.length - m.payload.length
+      if (m.payload.every((row, i) => row.entryId && row.entryId === s.messages[offset + i].entryId)) return
+    }
+
     const route = routePush(
       {
         runners: s.runners,
@@ -971,7 +981,7 @@ export const useStore = create<Store>((rawSet, get) => {
           messages: reuseIfSame(s.messages, m.resync ? adoptResyncSnapshot(m.payload, s.messages) : mergeSyncHistory(m.payload, s.messages, syncProtectedTail(s, m.runtime))) as typeof s.messages,
           peekedPath: null,
           peekedSessionId: null,
-          peekNote: null
+          peekNote: syncedNote(s, incoming)
         })
         if (bootPushes) {
           bootPushes.full = m.payload.length && m.runtime && s.session?.sessionFile && s.session.sessionId === incoming

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import type { QuestionLogEntry, UIMessage } from '../../../../shared/ipc'
+import type { HistoryDamage, QuestionLogEntry, UIMessage } from '../../../../shared/ipc'
 import type { ApprovalReceipt } from '../../../../shared/approval'
 import { useStore, type Store } from '../../state/store'
 import { viewingSessionId } from '../../state/push-routing'
@@ -35,7 +35,7 @@ export type SessionViewData = Pick<
 
 export interface SessionViewSource extends SessionViewData {
   partialTail?: boolean
-  damaged?: boolean
+  damaged?: HistoryDamage
   readOnly: boolean
   ownsSubmission: (identity: ComposerSubmitIdentity) => boolean
   view?: SessionViewIdentity
@@ -65,7 +65,7 @@ export function useSessionViewSource(pane?: SessionPaneBinding): SessionViewSour
   const runtime = useStore((s) => (target?.sessionId ? s.sessionRuntimes[target.sessionId] : undefined))
   const cached = runtime?.messages
   const targetId = target?.sessionId
-  const [snapshot, setSnapshot] = useState<{ path: string; owner: typeof targetId; messages: UIMessage[]; partial: boolean; damaged?: boolean } | null>(null)
+  const [snapshot, setSnapshot] = useState<{ path: string; owner: typeof targetId; messages: UIMessage[]; partial: boolean; damaged?: HistoryDamage } | null>(null)
   const history = snapshot && snapshot.path === target?.path && snapshot.owner === targetId && !(snapshot.partial && cached?.length)
     ? snapshot.messages : null
   const peerMessages = useMemo(() => newestMessages(cached, history ?? undefined) ?? NO_MESSAGES, [cached, history])
@@ -86,13 +86,16 @@ export function useSessionViewSource(pane?: SessionPaneBinding): SessionViewSour
       }
       if (!alive) return
       let messages = NO_MESSAGES
-      let damaged = false
+      let damaged: HistoryDamage | undefined
       if (peek && !('unchanged' in peek) && !peek.partialTail) {
-        damaged = !!peek.damaged
+        damaged = peek.damaged
         try { messages = restorePreviewText(peek).messages }
         catch {
           const plain = await window.yan.peekSession(targetPath, { readOnlyPane: 'full' })
-          if (plain && !('unchanged' in plain) && !plain.partialTail) messages = plain.messages
+          if (plain && !('unchanged' in plain) && !plain.partialTail) {
+            messages = plain.messages
+            damaged = plain.damaged
+          }
         }
       }
       if (alive) setSnapshot({ path: targetPath, owner: targetId, messages, partial: false, damaged })
@@ -101,7 +104,7 @@ export function useSessionViewSource(pane?: SessionPaneBinding): SessionViewSour
     return () => { alive = false }
   }, [hasPane, fromStore, cached?.length, targetPath, targetId])
 
-  const damaged = useStore((s) => fromStore ? !!s.peekNote?.damaged : !!history && !!snapshot?.damaged)
+  const damaged = useStore((s) => fromStore ? s.peekNote?.damaged : history ? snapshot?.damaged : undefined)
   const messages = useStore((s) => (fromStore ? s.messages : NO_MESSAGES))
   const session = useStore((s) => (fromStore ? s.session : null))
   const loggedSession = useStore((s) => (fromStore ? viewingSessionId(s) ?? null : null))
@@ -140,10 +143,10 @@ export function useSessionViewSource(pane?: SessionPaneBinding): SessionViewSour
 
   return useMemo<SessionViewSource>(() => {
     if (!hasPane || !target || !peerView) {
-      return { messages, session, questionLog, questionLogSession, approvalLog, approvalLogSession, runTail, peekedSessionId, peekedPath, settings, switchLoading, submittingMessages, damaged, readOnly: damaged, ownsSubmission: ownsStoreSubmission, turnScope: null }
+      return { messages, session, questionLog, questionLogSession, approvalLog, approvalLogSession, runTail, peekedSessionId, peekedPath, settings, switchLoading, submittingMessages, damaged, readOnly: damaged === 'header', ownsSubmission: ownsStoreSubmission, turnScope: null }
     }
     if (fromStore) {
-      return { messages, session, questionLog, questionLogSession, approvalLog, approvalLogSession, runTail, peekedSessionId, peekedPath, settings, switchLoading, submittingMessages, damaged, readOnly: damaged, ownsSubmission: ownsStoreSubmission, scrollKey: paneKey(target), turnScope: null }
+      return { messages, session, questionLog, questionLogSession, approvalLog, approvalLogSession, runTail, peekedSessionId, peekedPath, settings, switchLoading, submittingMessages, damaged, readOnly: damaged === 'header', ownsSubmission: ownsStoreSubmission, scrollKey: paneKey(target), turnScope: null }
     }
     return {
       messages: peerMessages,

@@ -1,6 +1,9 @@
 import { runSuite, sleep } from './lib/test-suite.mjs'
 import { loadRendererStore } from './lib/store-test-fixture.mjs'
 import assert from 'node:assert/strict'
+import { readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { withTestDir } from './lib/test-env.mjs'
 
 const OLD_STATS = { tokens: { input: 1000, output: 2000, cacheRead: 0, cacheWrite: 0, total: 999999 }, cost: 42, toolCalls: 30, userMessages: 30, assistantMessages: 30 }
 const stats = (total) => ({ ...OLD_STATS, tokens: { ...OLD_STATS.tokens, total } })
@@ -44,7 +47,7 @@ await runSuite(import.meta.url, async (ok, compile, { compileInline }) => {
 
       for (const messages of [[], [{ id: 'saved', role: 'user', text: '保留内容' }]]) {
         resetView()
-        versionedPeek = { messages, sessionId: 'sess-a', damaged: true, truncated: 0, total: messages.length }
+        versionedPeek = { messages, sessionId: 'sess-a', damaged: 'header', truncated: 0, total: messages.length }
         await useStore.getState().switchSession('A')
         const damaged = useStore.getState()
         ok(damaged.peekNote?.damaged && !damaged.switchLoading && !damaged.session, '损坏预览不显示新会话，也不挂接旧实例')
@@ -145,6 +148,76 @@ await runSuite(import.meta.url, async (ok, compile, { compileInline }) => {
       ok(useStore.getState().messages[0]?.id === 'tray-message' && useStore.getState().peekedPath === null && useStore.getState().peekNote === null, '托盘选择投影目标缓存并清除旧历史路径')
     } finally { restore() }
   }
+
+  await withTestDir('damage-flow-', async dir => {
+    const { readSessionMessages, sessionResumeError } = await compile('src/main/session-reader.ts')
+    const { createSessionPreview } = await compile('src/main/session-preview.ts')
+    const path = join(dir, 'A.jsonl'), other = join(dir, 'B.jsonl')
+    const header = id => JSON.stringify({ type: 'session', version: 3, id, cwd: dir }) + '\n'
+    const row = (id, parentId, content) => JSON.stringify({ type: 'message', id, parentId, message: { role: 'user', content } }) + '\n'
+    const a = row('a', null, '前文'), b = row('b', 'a', '后文')
+    const zeros = '\0'.repeat(1024)
+    await writeFile(other, header('B') + row('old', null, '别的会话'))
+    let running = false, active, selected = [], sent = []
+    const peek = createSessionPreview(file => readSessionMessages(file), async () => undefined, undefined, () => running)
+    const { useStore, restore } = await loadRendererStore({
+      peekSession: peek,
+      selectSession: async target => {
+        selected.push(target.sessionId)
+        if (target.preview) return { ok: true, sessionId: target.sessionId, deferred: true }
+        const error = await sessionResumeError(target.sessionFile)
+        if (error) return { ok: false, error }
+        const runtime = { sessionId: target.sessionId, runId: 'r-' + target.sessionId, generation: 1 }
+        active = { ...runtime, id: runtime.runId, isActive: true, sessionFile: target.sessionFile }
+        useStore.getState().applyPush({ ch: 'state', runtime, payload: { sessionId: target.sessionId, sessionFile: target.sessionFile, cwd: dir } })
+        const result = await readSessionMessages(target.sessionFile)
+        if (result.damaged && !running) {
+          for (const payload of [[], result.messages.slice(-1)]) {
+            useStore.getState().applyPush({ ch: 'sync', runtime, payload })
+            assert.deepEqual(useStore.getState().messages, result.messages, '激活中的空快照或仅有末段的快照不清除已恢复消息')
+          }
+        }
+        useStore.getState().applyPush({ ch: 'sync', runtime, payload: result.messages })
+        return { ok: true, ...runtime }
+      },
+      runnerStatuses: async () => active ? [active] : [],
+      send: async (text, _images, _mode, owner) => { sent.push([text, owner?.sessionId]); return { ok: true } },
+      listModels: async () => [], listCommands: async () => [], listThinkingLevels: async () => []
+    })
+    try {
+      const get = useStore.getState
+      useStore.setState({ sessions: [{ id: 'A', path, cwd: dir }, { id: 'B', path: other, cwd: dir }], settings: { cwd: dir, projects: [] } })
+      for (const [name, raw, damage, texts] of [
+        ['no header', a, 'header', ['前文']], ['all zero', zeros, 'header', []],
+        ['late header', zeros.repeat(100) + '\n' + header('A') + a, 'partial', ['前文']],
+        ['zero line', header('A') + a + zeros + '\n' + b, 'partial', ['前文', '后文']],
+        ['gap', header('A') + a + '{bad}\n' + row('c', 'lost', '后文'), 'gap', ['前文', '后文']],
+        ['cut', header('A') + a + b.slice(0, -4), 'tail', ['前文']],
+        ['running', header('A') + a + b.slice(0, -4), undefined, ['前文']],
+        ['healthy', header('A') + a + b, undefined, ['前文', '后文']]
+      ]) {
+        await get().switchSession(other)
+        assert.equal(get().peekNote, null)
+        assert.deepEqual(get().messages.map(m => m.text), ['别的会话'])
+        await writeFile(path, raw)
+        // 头部扫描窗口之外才出现 session 记录时，列表只能以路径暂代 ID。
+        useStore.setState({ sessions: [{ id: name === 'late header' ? path : 'A', path, cwd: dir }, { id: 'B', path: other, cwd: dir }] })
+        running = name === 'running'
+        selected = []; sent = []
+        await get().switchSession(path)
+        assert.deepEqual(get().messages.map(m => m.text), texts, name)
+        assert.equal(get().peekNote?.damaged, damage, name)
+        const allowed = damage !== 'header'
+        assert.equal(await get().send('继续'), allowed, name + ': ' + JSON.stringify(get().notices))
+        assert.deepEqual(sent, allowed ? [['继续', 'A']] : [], name)
+        assert.deepEqual(selected, allowed ? ['A', 'A'] : [], name)
+        get().applyPush({ ch: 'sync', runtime: { sessionId: 'B', runId: 'r-B', generation: 1 }, payload: [{ id: 'm0', role: 'user', text: '别的会话' }] })
+        assert.deepEqual(get().messages.map(m => m.text), texts, name)
+        assert.equal(get().peekNote?.damaged, damage, name)
+        assert.equal(await readFile(path, 'utf8'), raw)
+      }
+    } finally { restore() }
+  })
 
   // 2. session-reattach
   {
