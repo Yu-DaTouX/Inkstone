@@ -178,16 +178,9 @@ export function createSubagentNotifier(deps: SubagentNotifierDeps): SubagentNoti
       for (const [key, runs] of Object.entries(deps.store.load())) {
         if (!runs.length) continue
         if (!key.startsWith(SENT_KEY)) {
-          if (key.startsWith(INTERRUPTED_KEY)) {
-            undelivered.set(key, runs)
-            continue
-          }
-          for (const run of runs) {
-            const batch = noticeBatchKey(run) ?? key
-            const held = undelivered.get(batch)
-            if (held) held.push(run)
-            else undelivered.set(batch, [run])
-          }
+          // runner 和代次只在本进程内有效，重启后可能同时重号。
+          const bound = runs.filter(run => run.parentSessionId && !run.parentSessionId.startsWith('pending:'))
+          if (bound.length) undelivered.set(key, bound)
           continue
         }
         const rest = key.slice(SENT_KEY.length)

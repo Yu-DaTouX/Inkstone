@@ -733,12 +733,15 @@ try {
         const restored = createSubagentNotifier({
           enabled: () => true,
           find: run => findNoticeTarget(run, registry),
-          store: { load: () => ({ 'pending:r3': [oldFailure, newResult] }), save: () => {} }
+          store: {
+            load: () => ({ 'pending:r3': [oldFailure, newResult], [parentId]: [fromParent] }),
+            save: () => {}
+          }
         })
         restored.retry()
         await settle()
-        check(sent.length === 1 && sent[0].text.includes('sub-new') && !sent[0].text.includes('sub-old-error'),
-          '路由：从旧版混合批次补投也只发当前代次的结果')
+        check(sent.length === 1 && sent[0].to === parentId && sent[0].text.includes('sub-news-1'),
+          '路由：重启只补投已绑定正式会话的通知，不能按重号的 runner 和代次领取旧临时批次')
       }
 
       {
