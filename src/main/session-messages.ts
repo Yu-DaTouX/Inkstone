@@ -383,6 +383,7 @@ export function createSessionMessages(deps: SessionMessagesDeps): SessionMessage
       const sourceRun = statusOf(origin.sessionId)
       if (!source || !sourceRun) fail('session_source_changed', pick('来源会话已变化，消息没有发出', 'The source session changed; nothing was sent'))
       const summary = await resolveTarget(id)
+      if (!(await visibilityFor(origin, await deps.sessions())).visible(summary)) failExcluded()
       const to = { sessionId: summary.id, title: titleOf(summary) }
       if (to.sessionId === origin.sessionId) fail('session_send_self', pick('不能给自己发消息', 'A session cannot message itself'))
       if (summary.archivedAt) fail('session_archived', pick('对方会话已归档，不能发消息', 'That session is archived and cannot be messaged'))

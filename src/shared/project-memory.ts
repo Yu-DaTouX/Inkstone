@@ -113,7 +113,7 @@ export type ProjectMemoryAction =
   | { action: 'configure'; enabled: boolean }
   | { action: 'add'; text: string; category: MemoryCategory; scope?: MemoryScope; projectCwd?: string; projectId?: string; pinned?: boolean }
   | { action: 'forget'; id: string; version: number }
-  | { action: 'undo'; id: string }
+  | { action: 'undo'; id: string; version?: number }
   | { action: 'restore'; archivedId: string }
   | { action: 'inspect'; id: string; version: number }
   | {

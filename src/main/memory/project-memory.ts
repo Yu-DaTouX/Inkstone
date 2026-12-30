@@ -358,6 +358,7 @@ export class ProjectMemory {
           const cwd = action.projectCwd?.trim() || ''
           const projectId = action.projectId?.trim() || (cwd ? await this.options.resolveProject(cwd) : undefined)
           const key = scope === 'project' && (projectId || cwd) ? projectKey({ projectId, cwd }) : undefined
+          if (scope === 'project' && !key) throw new Error('Project scope requires a project')
           if (book.items.filter((i) => !derived(i)).length >= MAX_SAVED) throw new Error('Memory limit reached')
           addItem(book, { file: '', sessionId: 'manual-add', cwd, projectId }, null, kind, fields, now, {
             scope,
@@ -393,6 +394,8 @@ export class ProjectMemory {
         if (action.action === 'undo') {
           const item = book.items.find((i) => i.id === action.id)
           if (!item) return
+          if (action.version !== undefined) checkVersion(item, action.version)
+          if (item.pinned || derived(item)) throw new Error('Protected memory')
           book.items = book.items.filter((i) => i !== item)
           // 如果该条目刚刚替换过旧版本，优先把最近被替换的旧版本自动还原
           const replaced = (book.archived ?? []).find((a) => a.reason === 'replaced' && a.replacedBy === item.id && a.expiresAt > now)
@@ -452,9 +455,11 @@ export class ProjectMemory {
           if (action.projectId || action.projectCwd) {
             const cwd = action.projectCwd?.trim() || item.source.cwd
             const projectId = action.projectId?.trim() || (cwd ? await this.options.resolveProject(cwd) : item.source.projectId)
+            if (!projectId && !cwd) throw new Error('Project scope requires a project')
             nextHome = projectKey({ projectId, cwd })
             item.source = { ...item.source, cwd, projectId }
           } else if (!nextHome) {
+            if (!item.source.projectId && !item.source.cwd.trim()) throw new Error('Project scope requires a project')
             nextHome = projectKey(item.source)
           }
         } else {
@@ -514,7 +519,16 @@ export class ProjectMemory {
         resident: picked(exposed.scope === 'global' ? undefined : homeKey(i)).has(i)
       }
     })
-    const candidates = (await this.candidates.listVisible()).map((c) => {
+    // 过滤掉原条目已不存在、版本已变或已锁定的失效 replaces 候选，避免变成无法采纳的僵尸项占名额
+    const { visible: rawCandidates, staleIds } = await this.candidates.listVisible((c) => {
+      if (!c.replaces) return true
+      const target = items.find((i) => i.id === c.replaces!.id && i.version === c.replaces!.version)
+      return !!target && !target.pinned
+    })
+    if (staleIds.length && !this.options.readonly) {
+      await this.candidates.removeMany(staleIds).catch(() => undefined)
+    }
+    const candidates = rawCandidates.map((c) => {
       if (!c.replaces) return c
       const { id, version } = c.replaces
       return { ...c, replaces: { id, version, text: items.find((i) => i.id === id && i.version === version)?.text } }
@@ -687,7 +701,8 @@ export class ProjectMemory {
       }
     }
 
-    return this.transaction(async (book) => {
+    let duplicateError: Error | undefined
+    const outcome = await this.transaction(async (book) => {
       this.check(ctx, book)
       if (!ctx.current()) throw new Error('Session unavailable')
       const item = id ? changeable(book, id, version, key) : undefined
@@ -695,10 +710,14 @@ export class ProjectMemory {
         const twin = book.items.find((i) => reachable(i, key) && similarText(i.text, fields.text))
         if (twin?.pinned) throw new Error(`Already remembered and locked by the user: ${JSON.stringify(twin.text)}. Nothing to save.`)
         if (twin) {
-          // 同义习惯再次提到：更新最近提及时间并补加依据
+          // 同义习惯再次提到：更新最近提及时间并补加不重复的依据，正常提交落盘后再抛提示
           twin.lastMentionedAt = now
-          twin.evidence = [...(twin.evidence ?? []), evidenceRef].slice(-5)
-          throw new Error(`Already remembered as ${JSON.stringify({ id: twin.id, version: twin.version, text: twin.text })}. Update it by id and version only if it changed.`)
+          const prev = twin.evidence ?? []
+          if (!prev.some((e) => e.sessionId === evidenceRef.sessionId && e.entryId === evidenceRef.entryId)) {
+            twin.evidence = [...prev, evidenceRef].slice(-5)
+          }
+          duplicateError = new Error(`Already remembered as ${JSON.stringify({ id: twin.id, version: twin.version, text: twin.text })}. Update it by id and version only if it changed.`)
+          return null
         }
       }
       const home = scope === 'project' ? key : undefined
@@ -732,6 +751,8 @@ export class ProjectMemory {
       })
       return { id: added.id, version: added.version, text: added.text, category, scope }
     })
+    if (duplicateError) throw duplicateError
+    return outcome!
   }
 
   /** 找出仅依赖指定会话集合作为依据的已生效习惯，供删除会话时让用户勾选是否连带忘掉 */

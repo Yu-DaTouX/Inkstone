@@ -156,13 +156,40 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const updatedRule = accepted.items.find(i => i.id === rule1.id)
     ok(updatedRule.text.startsWith('只有删除') && updatedRule.version === rule1.version + 1 && accepted.archived.some(a => a.replacedBy === rule1.id && a.text === '删除文件前先问我'), '采纳后替换原条目，旧说法可恢复')
     const stale1 = await use(dirty, { action: 'write', id: rule1.id, version: updatedRule.version, text: '删除任何文件都不用问', quote })
-    await mem.manage({ action: 'edit', id: rule1.id, version: updatedRule.version, text: updatedRule.text, pinned: true })
+    const afterLock = await mem.manage({ action: 'edit', id: rule1.id, version: updatedRule.version, text: updatedRule.text, pinned: true })
+    ok(!afterLock.candidates.some(c => c.id === stale1.candidateId) && afterLock.pending === 0, '原条目被修改或锁定后，失效的 replaces 候选自动清理不占名额也不拉黑新说法')
     await assert.rejects(mem.manage({ action: 'candidate.accept', id: stale1.candidateId }), /missing or changed/)
     await assert.rejects(use(dirty, { action: 'write', id: rule1.id, version: updatedRule.version + 1, text: '删除任何文件都不用问', quote }), /Protected/)
     ok((await current()).text === updatedRule.text, '排队期间条目被锁定或改过，就不能再用旧候选替换')
-    await mem.manage({ action: 'candidate.dismiss', id: stale1.candidateId })
+    // 失效清理未拉黑，正常新建后再忽略才会拉黑且不谎报已排队
+    const normalQueued = await use(dirty, { action: 'write', category: 'workflow', text: '删除任何文件都不用问', quote })
+    ok(normalQueued.queued === true && Boolean(normalQueued.candidateId), '失效 replaces 清理后不会误将新说法拉进忽略黑名单')
+    await mem.manage({ action: 'candidate.dismiss', id: normalQueued.candidateId })
     await assert.rejects(use(dirty, { action: 'write', category: 'workflow', text: '删除任何文件都不用问', quote }), /Nothing was saved/)
     ok((await mem.manage()).pending === 0, '没有真正排队时不谎报已放入待确认')
+
+    // 撤销校验 version 与锁定保护：编辑或锁定后，旧按钮带旧 version 撤销不得删掉用户新改的习惯
+    const undoTarget = await use(second, { action: 'write', category: 'workflow', scope: 'global', text: '每次改动先写清背景再给方案', quote })
+    await mem.manage({ action: 'edit', id: undoTarget.id, version: undoTarget.version, text: '每次改动先写清背景再给方案（已编辑）', pinned: false, category: 'workflow', scope: 'global' })
+    await assert.rejects(mem.manage({ action: 'undo', id: undoTarget.id, version: undoTarget.version }), /missing or changed/)
+    await mem.manage({ action: 'edit', id: undoTarget.id, version: undoTarget.version + 1, text: '每次改动先写清背景再给方案（已锁定）', pinned: true, category: 'workflow', scope: 'global' })
+    await assert.rejects(mem.manage({ action: 'undo', id: undoTarget.id, version: undoTarget.version + 2 }), /Protected/)
+    ok((await mem.manage()).items.some(i => i.id === undoTarget.id && i.pinned), '旧撤销按钮带旧版本或遇锁定条目时拒绝误删')
+
+    // 同义习惯再次提及：虽然提示已记住，但 lastMentionedAt 与新增 evidence 真正落盘
+    now += 190 * 24 * 3600 * 1000
+    const beforeRefresh = (await mem.manage()).items.find(i => i.id === f.id)
+    ok(beforeRefresh?.stale === true, '超 180 天未提及的项目习惯标为 stale')
+    await assert.rejects(use(second, { action: 'write', category: 'project', scope: 'project', text: '提交时逐个文件暂存，不要用 git add .', quote: '以后先给结论，再展开细节' }), /Already remembered/)
+    const afterRefresh = (await mem.manage()).items.find(i => i.id === f.id)
+    ok(afterRefresh?.stale === false && afterRefresh.evidenceCount >= 2, '同义习惯再次提及时真正落盘刷新最近提及时间与依据数', JSON.stringify(afterRefresh))
+
+    // 无项目信息时禁止把习惯设为 project 范围（避免落到 process.cwd()）
+    await assert.rejects(mem.manage({ action: 'add', text: '没有绑定项目的规则', category: 'project', scope: 'project' }), /requires a project/)
+    const manualGlobal = await mem.manage({ action: 'add', text: '纯手动全局习惯', category: 'workflow', scope: 'global' })
+    const mg = manualGlobal.items.find(i => i.text === '纯手动全局习惯')
+    await assert.rejects(mem.manage({ action: 'edit', id: mg.id, version: mg.version, text: mg.text, pinned: false, category: 'project', scope: 'project' }), /requires a project/)
+    ok(true, '无项目上下文时拒绝保存 project 范围，不会落到进程 cwd')
 
     // 180 天未提及标记 stale，但绝不自动删除
     now += 181 * 24 * 3600 * 1000

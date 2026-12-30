@@ -197,6 +197,47 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const keyTurns = await runSessionMessageCommand(makeHost(), 'session.read', { id: 's-keys', around: 'k1', window: 5 })
     ok(keyTurns.data.messages.length === 3 && !leaks(keyTurns), '分段读取同样遮蔽私钥与令牌')
 
+    // 超长工具输出（含几十 KB 重复串）分段读取不卡顿且仍截断遮蔽
+    const fHugeTool = join(sessionsDir, 'huge-tool.jsonl')
+    await writeSession(fHugeTool, 's-huge', 'C:/proj-b', [
+      msg('h1', null, 'user', '跑一下构建'),
+      msg('h2', 'h1', 'assistant', '正在构建'),
+      toolRes('ht1', 'h2', 'bash', 'sk-huge1234567890abcdef ' + 'A'.repeat(200_000), false)
+    ])
+    summaries.push({ id: 's-huge', title: '超长日志', path: fHugeTool, cwd: 'C:/proj-b', projectId: 'proj-b', updatedAt: Date.now() })
+    const tHuge = Date.now()
+    const hugeRes = await runSessionMessageCommand(makeHost(), 'session.read', { id: 's-huge', around: 'h2', window: 2, tools: true })
+    const hugeOut = hugeRes.data.messages.find((m) => m.message === 'h2')?.tools?.[0]?.output ?? ''
+    ok(Date.now() - tHuge < 1000 && hugeOut.length <= 1500 && !hugeOut.includes('sk-huge1234567890abcdef'), '超长工具输出前置限长后再遮蔽，不卡顿且不漏密钥')
+
+    // 被排除项目同样拦截 yan session send
+    const sendLiveMessenger = createSessionMessages({
+      live: () => ({
+        statuses: () => [{ runId: 'r-cur', sessionId: 's-current', running: true, waiting: false, generation: 1 }],
+        agentOf: () => ({ running: true, getState: () => ({}), getMessages: async () => [], send: async () => ({ ok: true }), holdsNotices: () => false, hasLocalModelActivity: () => false, hasRunningBash: () => false, sshAllowed: () => [] })
+      }),
+      sessions: async () => summaries,
+      resolve: async (id) => {
+        const hit = summaries.find((s) => s.id === id)
+        return hit ? { ok: true, summary: hit } : { ok: false, error: 'not found' }
+      },
+      open: async () => ({ ok: false, error: 'unused' }),
+      snapshot: async (path) => ({ ok: true, path, messages: 2 }),
+      ask: async () => ({ choice: 'allow' }),
+      permissionMode: async () => 'danger',
+      antigravityMode: () => undefined,
+      grants: () => [],
+      runningSubagents: () => false,
+      projectName: async (id) => id,
+      cwdKey: (cwd) => cwd.toLowerCase(),
+      historySearchExcludedProjects: async () => ['proj-secret']
+    })
+    await assert.rejects(
+      runSessionMessageCommand({ ...makeHost(), sessionMessenger: () => sendLiveMessenger }, 'session.send', { id: 's-private', text: '跨项目探查' }),
+      /不让其他项目查到/
+    )
+    ok(true, '「不让其他项目查到」同样拦截跨项目的 yan session send')
+
     // 10. 筛选先于截断：长会话、高频词、大量无关会话都不能把符合条件的结果挤掉
     const add = async (id, lines, extra = {}) => {
       const path = join(sessionsDir, id + '.jsonl')

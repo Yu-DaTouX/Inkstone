@@ -217,8 +217,16 @@ export class CandidateStore {
   }
 
   async remove(id: string): Promise<void> {
+    await this.removeMany([id])
+  }
+
+  /** 无黑名单静默清理（用于采纳完成或原目标已变化/锁定的失效 replaces 候选） */
+  async removeMany(ids: readonly string[]): Promise<void> {
+    if (!ids.length || this.options.readonly) return
+    const drop = new Set(ids)
     await this.transaction((state) => {
-      state.candidates = state.candidates.filter((c) => c.id !== id)
+      const next = state.candidates.filter((c) => !drop.has(c.id))
+      if (next.length !== state.candidates.length) state.candidates = next
     })
   }
 
@@ -234,13 +242,21 @@ export class CandidateStore {
     })
   }
 
-  async listVisible(): Promise<MemoryCandidate[]> {
+  async listVisible(accept?: (candidate: StoredCandidate) => boolean): Promise<{ visible: MemoryCandidate[]; staleIds: string[] }> {
     await this.chain
     const state = await this.loadRaw()
     const now = this.now()
-    const live = state.candidates
-      .filter((c) => c.expiresAt > now && c.evidence.length > 0)
-      .slice(0, MAX_VISIBLE_CANDIDATES)
+    const staleIds: string[] = []
+    const eligible: StoredCandidate[] = []
+    for (const c of state.candidates) {
+      if (c.expiresAt <= now || c.evidence.length === 0) continue
+      if (accept && !accept(c)) {
+        staleIds.push(c.id)
+        continue
+      }
+      eligible.push(c)
+    }
+    const live = eligible.slice(0, MAX_VISIBLE_CANDIDATES)
     const out: MemoryCandidate[] = []
     for (const item of live) {
       const quotes = await resolveEvidenceQuotes(this.options.sessions, item.evidence)
@@ -260,7 +276,7 @@ export class CandidateStore {
         expiresAt: item.expiresAt
       })
     }
-    return out
+    return { visible: out, staleIds }
   }
 
   async countVisible(): Promise<number> {

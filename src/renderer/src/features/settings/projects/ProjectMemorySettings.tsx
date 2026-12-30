@@ -484,7 +484,7 @@ function AddHabitForm({
   const [projectId, setProjectId] = useState(projects[0]?.id ?? '')
   const [formError, setFormError] = useState<keyof MemoryText>()
   const trimmed = body.trim()
-  const invalid = !trimmed || Array.from(trimmed).length > 200
+  const invalid = !trimmed || Array.from(trimmed).length > 200 || (category === 'project' && projects.length === 0)
 
   return (
     <div className="mx-4 my-3 flex flex-col gap-3 rounded-lg border border-border bg-muted/30 p-3" data-testid="memory-add-form">
@@ -509,7 +509,7 @@ function AddHabitForm({
             options={[
               { value: 'workflow', label: text.groupWorkflow },
               { value: 'profile', label: text.groupProfile },
-              { value: 'project', label: text.groupProject }
+              ...(projects.length > 0 ? [{ value: 'project' as const, label: text.groupProject }] : [])
             ]}
           />
         </div>

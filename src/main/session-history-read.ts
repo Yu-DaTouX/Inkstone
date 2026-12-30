@@ -58,10 +58,15 @@ function isInjected(raw: string): boolean {
   return raw.trimStart().startsWith(`<${SUBAGENT_NOTICE_TAG}`) || isSubagentNotice(raw) || isHostTextNotice(raw) || isForkDirective(raw) || isMailedMessage(raw)
 }
 
+// 先预留足够装下整份私钥的窗口再遮蔽，避免几百 KB base64/日志触发正则平方级耗时
+const REDACT_PAD_CHARS = 8_000
+
 function clipText(raw: string, maxChars: number): { text: string; truncated: boolean } {
-  const safe = redactSecretText(raw).trim()
+  const preCut = raw.length > maxChars + REDACT_PAD_CHARS
+  const head = preCut ? raw.slice(0, maxChars + REDACT_PAD_CHARS) : raw
+  const safe = redactSecretText(head).trim()
   const chars = Array.from(safe)
-  if (chars.length <= maxChars) return { text: safe, truncated: false }
+  if (chars.length <= maxChars) return { text: safe, truncated: preCut }
   return { text: `${chars.slice(0, maxChars - 1).join('')}…`, truncated: true }
 }
 

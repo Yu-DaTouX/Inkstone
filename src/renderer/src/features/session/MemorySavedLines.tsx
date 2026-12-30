@@ -95,17 +95,26 @@ function MemorySavedLine({ item, sessionId, cwd, readOnly }: {
   useI18n()
   const storeKey = `${sessionId ?? 'pending'}:${item.toolCallId}`
   const [state, setState] = useState<NoticeState | null>(() => readState(storeKey))
+  // 点击「只用于这个项目」后版本递增 1，切走再回来时保持与服务端 version 一致
+  const [version, setVersion] = useState<number>(() => (item.version ?? 1) + (readState(storeKey) === 'scoped_project' ? 1 : 0))
   const [busy, setBusy] = useState(false)
 
   const handleUndo = async (): Promise<void> => {
     if (!item.id || busy) return
     setBusy(true)
     try {
-      await window.yan.projectMemory({ action: 'undo', id: item.id })
+      await window.yan.projectMemory({ action: 'undo', id: item.id, version })
       setState('undone')
       writeState(storeKey, 'undone')
-    } catch {
-      useStore.getState().notify('error', pick('撤销失败，请到记忆页查看', 'Could not undo this memory.'))
+    } catch (err) {
+      const msg = String(err)
+      const changed = msg.includes('missing or changed') || msg.includes('Protected')
+      useStore.getState().notify(
+        changed ? 'info' : 'error',
+        changed
+          ? pick('这条习惯已在记忆页修改或锁定，未撤销', 'This habit was edited or locked in Memory settings and was not undone.')
+          : pick('撤销失败，请到记忆页查看', 'Could not undo this memory.')
+      )
     } finally {
       setBusy(false)
     }
@@ -118,13 +127,14 @@ function MemorySavedLine({ item, sessionId, cwd, readOnly }: {
       await window.yan.projectMemory({
         action: 'edit',
         id: item.id,
-        version: item.version ?? 1,
+        version,
         text: item.text,
         pinned: false,
         scope: 'project',
         category: 'project',
         ...(cwd ? { projectCwd: cwd } : {})
       })
+      setVersion((v) => v + 1)
       setState('scoped_project')
       writeState(storeKey, 'scoped_project')
     } catch {

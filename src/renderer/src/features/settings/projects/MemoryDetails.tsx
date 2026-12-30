@@ -112,7 +112,8 @@ export function MemoryEditor({ item, projectLabel, text, disabled, onCancel, onS
 
   const max = item.text.length > 200 ? Math.min(2000, item.text.length + 200) : 200
   const trimmed = body.trim()
-  const invalid = !trimmed || Array.from(trimmed).length > max
+  const canUseProject = projects.length > 0 || item.category === 'project' || Boolean(item.sourceProjectId) || Boolean(item.sourceCwd.trim())
+  const invalid = !trimmed || Array.from(trimmed).length > max || (category === 'project' && !canUseProject)
 
   return (
     <div ref={editor} data-testid="memory-editor" className="mt-2 flex min-w-0 flex-col gap-3 rounded-lg border border-border bg-muted/30 p-3 text-foreground text-sm">
@@ -131,7 +132,7 @@ export function MemoryEditor({ item, projectLabel, text, disabled, onCancel, onS
             options={[
               { value: 'workflow', label: text.groupWorkflow },
               { value: 'profile', label: text.groupProfile },
-              { value: 'project', label: text.groupProject }
+              ...(canUseProject ? [{ value: 'project' as const, label: text.groupProject }] : [])
             ]}
           />
         </div>
