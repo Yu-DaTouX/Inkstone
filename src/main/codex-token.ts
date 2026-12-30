@@ -38,14 +38,13 @@ export function isCodexCredential(v: unknown): v is CodexOAuthCredential {
 
 export async function refreshCodexCredential(refresh: string, storedAccountId?: string, request: TokenFetch = fetch): Promise<CodexOAuthCredential> {
   const res = await request(TOKEN_URL, {
-    method: 'POST',
+    method: 'POST', redirect: 'error',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refresh, client_id: CLIENT_ID }),
     signal: AbortSignal.timeout(15_000)
   })
   if (!res.ok) {
-    const body = await res.text().catch(() => '')
-    throw new Error(res.status === 400 || res.status === 401 ? pick('登录已失效，请重新登录这个账号', 'Sign-in expired; sign in to this account again') : pick(`刷新登录失败（${res.status}）${body ? '：' + body.slice(0, 120) : ''}`, `Sign-in refresh failed (${res.status})${body ? ': ' + body.slice(0, 120) : ''}`))
+    throw new Error(res.status === 400 || res.status === 401 ? pick('登录已失效，请重新登录这个账号', 'Sign-in expired; sign in to this account again') : pick(`刷新登录失败（${res.status}）`, `Sign-in refresh failed (${res.status})`))
   }
   const json = (await res.json().catch(() => null)) as { access_token?: unknown; refresh_token?: unknown; expires_in?: unknown } | null
   if (!json || typeof json.access_token !== 'string' || typeof json.refresh_token !== 'string' || typeof json.expires_in !== 'number') {

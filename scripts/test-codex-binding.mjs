@@ -30,9 +30,13 @@ try {
       const fresh = credential(name, 2)
       return Response.json({ access_token: fresh.access, refresh_token: fresh.refresh, expires_in: 3600 })
     } }`)
-  await build({ stdin: { contents: `export * from './src/main/codex-routing'; export * from './src/main/codex-accounts'; export * from './src/main/codex-rpc'; export * from './src/main/image-credentials';`, resolveDir: process.cwd() },
+  await build({ stdin: { contents: `export * from './src/main/codex-token'; export * from './src/main/codex-routing'; export * from './src/main/codex-accounts'; export * from './src/main/codex-rpc'; export * from './src/main/image-credentials';`, resolveDir: process.cwd() },
     outfile: bundle, platform: 'node', format: 'esm', bundle: true, alias: { electron } })
   const m = await import(pathToFileURL(bundle).href)
+  await assert.rejects(m.refreshCodexCredential('fake-refresh', 'shared', async (_, init) => {
+    assert.equal(init.redirect, 'error')
+    return new Response('fake-refresh echoed by proxy', { status: 503 })
+  }), error => error.message.includes('503') && !error.message.includes('fake-refresh'))
   const base = 'openai-codex'
   const login = async (name) => { await writeFile(auth, JSON.stringify({ [base]: credential(name, 1, 1) })); await m.captureActiveCodexAccount() }
   await login('A'); await login('B')
