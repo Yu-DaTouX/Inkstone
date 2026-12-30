@@ -26,7 +26,8 @@ try {
     export const net = { fetch: async (_, init) => {
       const name = new URLSearchParams(init.body).get('refresh_token').split('-')[1]
       await appendFile(${JSON.stringify(counter)}, name)
-      await new Promise(r => setTimeout(r, 250))
+      if (globalThis.slowRefresh) await globalThis.slowRefresh()
+      else await new Promise(r => setTimeout(r, 250))
       const fresh = credential(name, 2)
       return Response.json({ access_token: fresh.access, refresh_token: fresh.refresh, expires_in: 3600 })
     } }`)
@@ -57,6 +58,18 @@ try {
   }
   assert.equal(await readFile(counter, 'utf8'), 'AB')
   assert.equal(JSON.parse(await readFile(auth, 'utf8'))[base].refresh, credential('B', 2).refresh)
+  const entered = Promise.withResolvers(), release = Promise.withResolvers()
+  globalThis.slowRefresh = () => { entered.resolve(); return release.promise }
+  await writeFile(auth, JSON.stringify({ [base]: credential('B', 3, 1) }))
+  const refreshing = m.codexAccess(b)
+  await entered.promise
+  const other = m.codexAccess(a)
+  const winner = await Promise.race([other.then(() => 'A'), new Promise(r => setTimeout(() => r('blocked'), 500))])
+  release.resolve()
+  await refreshing
+  delete globalThis.slowRefresh
+  assert.equal(winner, 'A', 'pending refresh must not stall an independent valid account')
+  assert.equal((await other).access, credential('A', 2).access)
   const rpc = (id, args = [], hostCodex = true) => {
     const bridge = new m.CodexRpc(args, !args.length)
     let sessionId = id

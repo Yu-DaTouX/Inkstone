@@ -3,7 +3,7 @@ import { constants as fsConstants } from 'node:fs'
 import { copyFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { YAN_DIR } from './paths'
-import { codexSlots, promoteCodexKey, type CodexSelection } from './codex-bindings'
+import { codexSlots, existingCodexKey, promoteCodexKey, type CodexSelection } from './codex-bindings'
 import { CODEX as PROVIDER, codexNumber } from '../shared/codex-provider'
 import { updateAuthFile } from './credentials'
 import { readCredentialFile, writeCredentialFile } from './credential-vault'
@@ -217,14 +217,23 @@ export function clearCodexAccounts(): Promise<{ ok: boolean; error?: string }> {
   })
 }
 
+// Only while the refresh owns the cross-process lock. Never rotate or grant an expired snapshot.
+let refreshing: { store: Store; active?: StoredAccount; auth: Record<string, unknown> } | undefined
+
 // The pool copy of the active slot is a rollback snapshot, never a refresh source.
 async function fresh(account: StoredAccount, active: StoredAccount | undefined, store: Store, auth: Record<string, unknown>): Promise<CodexOAuthCredential> {
   const current = account === active ? auth[PROVIDER] : account.credential
   if (!isCodexCredential(current)) throw new Error('Account unavailable')
   if (!isExpired(current)) return current
   const { net } = await import('electron')
-  const next = await refreshCodexCredential(current.refresh, current.accountId, (input, init) =>
-    net.fetch(input, { ...init, headers: { ...(init.headers as Record<string, string>), 'User-Agent': NODE_USER_AGENT } }))
+  let next: CodexOAuthCredential
+  refreshing = { store, active, auth }
+  try {
+    next = await refreshCodexCredential(current.refresh, current.accountId, (input, init) =>
+      net.fetch(input, { ...init, headers: { ...(init.headers as Record<string, string>), 'User-Agent': NODE_USER_AGENT } }))
+  } finally {
+    refreshing = undefined
+  }
   if (next.accountId !== current.accountId || (identityOf(current).userId && identityOf(next).userId !== identityOf(current).userId)) {
     throw new Error('ChatGPT identity changed')
   }
@@ -240,7 +249,16 @@ async function fresh(account: StoredAccount, active: StoredAccount | undefined, 
   return next
 }
 
-export function codexAccess(provider: string): Promise<{ access: string; accountId: string } | undefined> {
+export async function codexAccess(provider: string): Promise<{ access: string; accountId: string } | undefined> {
+  const snapshot = refreshing
+  if (snapshot && codexNumber(provider)) {
+    const key = await existingCodexKey(provider, snapshot.store.accounts.map(a => a.key))
+    const account = snapshot.store.accounts.find(a => a.key === key)
+    const current = account === snapshot.active ? snapshot.auth[PROVIDER] : account?.credential
+    if (snapshot === refreshing && account && isCodexCredential(current) && !isExpired(current)) {
+      return { access: current.access, accountId: current.accountId }
+    }
+  }
   return withPool(async (store, active, auth) => {
     const key = codexNumber(provider) ? (await codexSlots(store.accounts.map((a) => a.key))).get(provider) : undefined
     const account = provider === PROVIDER ? active : store.accounts.find((a) => a.key === key)

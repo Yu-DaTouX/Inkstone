@@ -58,6 +58,11 @@ export async function promoteCodexKey(previous: string, next: string): Promise<v
   }
 }
 
+export async function existingCodexKey(provider: string, keys: readonly string[]): Promise<string | undefined> {
+  const slot = (await readIndex()).slots.find(entry => entry.id === provider)
+  return slot && keys.find(key => digest(key) === slot.digest)
+}
+
 export async function boundCodex(sessionId: string): Promise<string | undefined> {
   const { sessions } = await readIndex()
   return Object.hasOwn(sessions, sessionId) ? sessions[sessionId] : undefined
