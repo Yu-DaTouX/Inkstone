@@ -1,3 +1,4 @@
+import { mock } from 'node:test'
 import { runSuite, sleep } from './lib/test-suite.mjs'
 import { loadRendererStore } from './lib/store-test-fixture.mjs'
 import assert from 'node:assert/strict'
@@ -237,13 +238,16 @@ await runSuite(import.meta.url, async (ok, compile) => {
   // 2. session-reattach
   {
     const runtime = await compile('src/renderer/src/state/session-runtime.ts', { platform: 'neutral' })
+    mock.timers.enable({ apis: ['setTimeout'] })
     const { useStore, restore } = await loadRendererStore({}, { docOverrides: { documentElement: { lang: 'zh-CN' } } })
     try {
       const runtimeA = { sessionId: 'sess-a', runId: 'r1', projectId: 'p', generation: 1 }
       const message = (id, role, text) => ({ id, role, text, timestamp: 1 })
       const persisted = [message('m0', 'user', '第一轮'), message('m1', 'assistant', '第一轮回复')]
       const statePayload = (sessionId, streaming) => ({ sessionId, sessionFile: `C:/sessions/${sessionId}.jsonl`, cwd: 'C:/proj', isAgentRunning: streaming, isStreaming: streaming, isCompacting: false, availableThinkingLevels: [] })
-      const settle = async () => { for (let i = 0; i < 6; i++) await sleep(0) }
+      const settle = async () => {
+        for (let i = 0; i < 6; i++) { mock.timers.tick(0); await new Promise(resolve => setImmediate(resolve)) }
+      }
 
       let m = runtime.reduceSessionRuntime({}, runtimeA, { ch: 'state', payload: statePayload('sess-a', false) })
       ok(!m['sess-a'].messagesLoaded && m['sess-a'].messages.length === 0, 'state 推送快照标记历史未知')
@@ -273,7 +277,12 @@ await runSuite(import.meta.url, async (ok, compile) => {
       useStore.getState().applyPush({ ch: 'msg-update', runtime: runtimeA, payload: { id: 'm3', patch: { textDelta: '回复继续说' } } })
       await settle()
       ok(useStore.getState().messages.map((x) => x.id).join() === 'm0,m1,m2,m3' && useStore.getState().messages.at(-1).text === '半截回复继续说' && useStore.getState().sessionRuntimes['sess-a'].messagesLoaded, '重连 sync 与后续流式增量正常合并')
-    } finally { restore() }
+    } finally {
+      restore()
+      try {
+        assert.doesNotThrow(() => mock.timers.tick(3000), '销毁重连夹具后不能再向已卸载的窗口发补读')
+      } finally { mock.timers.reset() }
+    }
   }
 
   {
@@ -362,7 +371,6 @@ await runSuite(import.meta.url, async (ok, compile) => {
       ok(calls.abortRetry === 1, 'A 查询额度期间切换到 B，不能终止 B 的重试')
       host.windows = [{ label: '5h', total: 100, used: 5 }]
       useStore.setState({ attachments: [{ kind: 'file', path: 'C:/draft.txt' }] })
-      const { mock } = await import('node:test')
       mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
       try {
         await useStore.getState().armQuotaResume()

@@ -86,5 +86,11 @@ export async function loadRendererStore(yanOverrides = {}, options = {}) {
     })
   }
   const mod = await import(`${cachedStoreUrl}?i=${++storeSeq}`)
-  return { ...mod, ...dom }
+  return {
+    ...mod, ...dom,
+    restore() {
+      mod.discardPendingMessagePatches()
+      dom.restore()
+    }
+  }
 }
