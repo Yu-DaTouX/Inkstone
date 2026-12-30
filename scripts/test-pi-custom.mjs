@@ -326,6 +326,15 @@ await runSuite(import.meta.url, async (ok) => {
     ok(await readFile(appendFile, 'utf8') === own && !(await active()).project, '取消切换后的预设不复活前一个预设')
     assertEqual(ok, await readSettings(), settingsBefore, '取消后回到最初设置')
 
+    const concise = { id: 'user:concise', name: '精简', description: '', appendSystem: '简洁' }
+    const original = '要求：简洁\r\n'
+    await writeFile(appendFile, original)
+    ok((await profiles.savePiProfile(concise, dataDir)).ok, '保存与原句部分重合的预设')
+    await profiles.applyPiProfile(concise.id, 'project', projectDir, dirs)
+    ok((await readFile(appendFile, 'utf8')).split('简洁').length === 3, '原句与追加段同时存在')
+    await profiles.cancelPiProfile('project', projectDir, dirs)
+    ok(await readFile(appendFile, 'utf8') === original, '未手工编辑时精确移除追加段，保留同文原句和换行')
+
     ok((await profiles.deletePiProfile('user:sec-audit', dataDir)).ok, 'deletePiProfile 删除自定义预设')
   })
 })
