@@ -55,10 +55,6 @@ export function registerVideoExportIpc(ipc: IpcRegistrar, deps: VideoExportIpcDe
     const target = field(request.path)
     if (!target) return failure(id, 'bad-request', pick('缺少 HTML 路径', 'Missing HTML path'))
     if (jobs.has(id)) return failure(id, 'export-busy', pick('这个导出任务已经在跑', 'This export is already running'))
-    const settings = await getSettings()
-    const fallback = field(request.cwd) || settings.cwd
-    const resolved = await deps.resolveFileContext(settings, settings.cwd, { cwd: fallback })
-    if (!resolved.ok) return failure(id, 'bad-request', pick('项目目录无效', 'Invalid project folder'))
     const controller = new AbortController()
     jobs.set(id, controller)
     const sender = event.sender
@@ -67,6 +63,10 @@ export function registerVideoExportIpc(ipc: IpcRegistrar, deps: VideoExportIpcDe
     else sender.once('destroyed', onSenderDestroyed)
     let VideoExportErrorClass: (typeof import('../video-export'))['VideoExportError'] | null = null
     try {
+      const settings = await getSettings()
+      const fallback = field(request.cwd) || settings.cwd
+      const resolved = await deps.resolveFileContext(settings, settings.cwd, { cwd: fallback })
+      if (!resolved.ok) return failure(id, 'bad-request', pick('项目目录无效', 'Invalid project folder'))
       const mod = await import('../video-export')
       VideoExportErrorClass = mod.VideoExportError
       const result = await mod.exportVideo({
@@ -98,7 +98,7 @@ export function registerVideoExportIpc(ipc: IpcRegistrar, deps: VideoExportIpcDe
       return failure(id, ERROR_CODES.includes(code) ? code : 'failed', detail)
     } finally {
       if (!sender.isDestroyed()) sender.removeListener('destroyed', onSenderDestroyed)
-      jobs.delete(id)
+      if (jobs.get(id) === controller) jobs.delete(id)
     }
   })
 

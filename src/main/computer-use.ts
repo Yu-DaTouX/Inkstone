@@ -20,6 +20,7 @@ export interface ComputerUseStatus {
 
 export interface ComputerUseResult {
   ok: boolean
+  cancelled?: boolean
   error?: string
   log?: string
   needsManual?: boolean
@@ -89,18 +90,27 @@ export function computerUseStopSync(reason: 'disabled' | 'tightened'): { immedia
   }
 }
 
+// 记录最新一次开关意图代次，防止驱动下载等耗时异步完成后反向覆写
+let desiredGeneration = 0
+
 export async function enableComputerUse(_mode?: unknown): Promise<ComputerUseResult> {
+  const generation = ++desiredGeneration
   try {
     await ensureCuaDriver()
+    if (generation !== desiredGeneration) return { ok: false, cancelled: true }
+    let applied = false
     await serializeServerWrite(async () => {
+      if (generation !== desiredGeneration) return
       const { shape, list, raw } = await readRawServers()
       await writeServers(shape, raw, [
         ...list.filter((item) => !isOurs(item)),
         { ...computerServerEntry(list.find(isOurs)), enabled: true }
       ])
+      applied = true
     })
-    return { ok: true }
+    return applied ? { ok: true } : { ok: false, cancelled: true }
   } catch (e) {
+    if (generation !== desiredGeneration) return { ok: false, cancelled: true }
     return { ok: false, error: e instanceof Error ? e.message : String(e) }
   }
 }
@@ -116,16 +126,20 @@ export async function refreshComputerUseEntry(_mode?: unknown): Promise<boolean>
 }
 
 export async function disableComputerUse(): Promise<ComputerUseResult> {
+  const generation = ++desiredGeneration
   try {
+    let applied = false
     await serializeServerWrite(async () => {
+      if (generation !== desiredGeneration) return
       const { shape, list, raw } = await readRawServers()
       await writeServers(
         shape,
         raw,
         list.filter((item) => !isOurs(item))
       )
+      applied = true
     })
-    return { ok: true }
+    return applied ? { ok: true } : { ok: false, cancelled: true }
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) }
   }

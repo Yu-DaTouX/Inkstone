@@ -2,7 +2,10 @@ import { existsSync } from 'node:fs'
 import { mkdir, readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { atomicWriteFile } from '../atomic-write'
+import { serializeModels } from '../custom-providers'
+import { noteModelsWritten } from '../models-watch'
 import { PI_AGENT_DIR } from '../paths'
+import { isRestoredReadonly, restoredReadonlyMessage } from '../restored-readonly'
 import { pick } from '../../shared/ui-lang'
 import type {
   PiCustomActionResult,
@@ -16,6 +19,7 @@ import type {
 type JsonObj = Record<string, unknown>
 const isObj = (v: unknown): v is JsonObj => !!v && typeof v === 'object' && !Array.isArray(v)
 const PROVIDER_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/
+const SENSITIVE_HEADER_RE = /(?:authorization|auth|cookie|token|secret|key|password|passwd|credential|signature|session)/i
 const ALLOWED_APIS = new Set([
   'openai-completions',
   'openai-responses',
@@ -26,6 +30,15 @@ const ALLOWED_APIS = new Set([
 function isDynamicRef(value: string): boolean {
   const t = value.trim()
   return t.startsWith('!') || /\$\{[A-Za-z_][A-Za-z0-9_]*\}/.test(t) || /^[A-Z][A-Z0-9_]{2,}$/.test(t)
+}
+
+function isSensitiveHeader(name: string): boolean {
+  return SENSITIVE_HEADER_RE.test(name)
+}
+
+function isDynamicHeaderRef(value: string): boolean {
+  const t = value.trim()
+  return t.startsWith('!') || /^(?:(?:bearer|basic|token)\s+)?\$\{[A-Za-z_][A-Za-z0-9_]*\}$/i.test(t)
 }
 
 function modelsFile(agentDir = PI_AGENT_DIR): string {
@@ -77,9 +90,18 @@ export async function readPiModelsJson(agentDir = PI_AGENT_DIR): Promise<PiModel
       if (!isObj(value)) continue
       const baseUrl = typeof value.baseUrl === 'string' ? value.baseUrl.trim() : ''
       const rawKey = typeof value.apiKey === 'string' ? value.apiKey.trim() : ''
-      const headersObj = isObj(value.headers)
-        ? Object.fromEntries(Object.entries(value.headers).filter((e): e is [string, string] => typeof e[1] === 'string'))
-        : undefined
+      const rawHeaders = isObj(value.headers)
+        ? Object.entries(value.headers).filter((e): e is [string, string] => typeof e[1] === 'string')
+        : []
+      const visibleHeaders: Record<string, string> = {}
+      const maskedHeaders: string[] = []
+      for (const [k, v] of rawHeaders) {
+        if (isSensitiveHeader(k) && v.trim() && !isDynamicHeaderRef(v)) {
+          maskedHeaders.push(k)
+        } else {
+          visibleHeaders[k] = v
+        }
+      }
       const models = Array.isArray(value.models)
         ? value.models.map(parseModel).filter((m): m is PiCustomModelEntry => m !== null)
         : []
@@ -92,7 +114,8 @@ export async function readPiModelsJson(agentDir = PI_AGENT_DIR): Promise<PiModel
             ? { apiKeyRef: rawKey }
             : { hasLiteralKey: true }
           : {}),
-        ...(headersObj && Object.keys(headersObj).length > 0 ? { headers: headersObj } : {}),
+        ...(Object.keys(visibleHeaders).length > 0 ? { headers: visibleHeaders } : {}),
+        ...(maskedHeaders.length > 0 ? { maskedHeaders } : {}),
         models
       })
     }
@@ -106,6 +129,7 @@ export async function savePiCustomProvider(
   request: PiSaveCustomProviderRequest,
   agentDir = PI_AGENT_DIR
 ): Promise<PiCustomActionResult> {
+  if (isRestoredReadonly()) return { ok: false, error: restoredReadonlyMessage() }
   const id = String(request.id ?? '').trim()
   if (!PROVIDER_ID_RE.test(id)) {
     return { ok: false, error: pick('Provider ID 只允许字母、数字、. _ -（最长 64 字符）', 'Provider ID may only contain letters, digits, . _ -') }
@@ -114,6 +138,9 @@ export async function savePiCustomProvider(
   try {
     const parsedUrl = new URL(baseUrl)
     if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') throw new Error('protocol')
+    if (parsedUrl.username || parsedUrl.password) {
+      return { ok: false, error: pick('Base URL 不要内嵌账号密码，请把密钥填在 API Key 栏', 'Base URL must not embed credentials; put the key in the API Key field') }
+    }
   } catch {
     return { ok: false, error: pick('baseUrl 必须是合法的 http 或 https 地址', 'baseUrl must be a valid http or https URL') }
   }
@@ -129,79 +156,107 @@ export async function savePiCustomProvider(
     return { ok: false, error: pick('模型列表存在空的模型 ID', 'Model list contains an empty model id') }
   }
 
-  const path = modelsFile(agentDir)
-  let doc: JsonObj = {}
-  if (existsSync(path)) {
-    try {
-      const parsed: unknown = JSON.parse((await readFile(path, 'utf8')).replace(/^\uFEFF/, ''))
-      if (!isObj(parsed)) return { ok: false, error: pick('models.json 顶层必须是 JSON 对象', 'models.json must be a JSON object') }
-      doc = { ...parsed }
-    } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error) }
-    }
-  }
-
-  const providers = isObj(doc.providers) ? { ...doc.providers } : {}
-  const prev = isObj(providers[id]) ? { ...providers[id] } : {}
-  const nextEntry: JsonObj = {
-    ...prev,
-    baseUrl,
-    ...(api ? { api } : {}),
-    models: models.map((m) => {
-      const prevModel = Array.isArray(prev.models)
-        ? (prev.models as unknown[]).find((pm) => isObj(pm) && pm.id === m.id)
-        : undefined
-      return {
-        ...(isObj(prevModel) ? prevModel : {}),
-        ...m
+  return serializeModels(async () => {
+    const path = modelsFile(agentDir)
+    let doc: JsonObj = {}
+    if (existsSync(path)) {
+      try {
+        const parsed: unknown = JSON.parse((await readFile(path, 'utf8')).replace(/^\uFEFF/, ''))
+        if (!isObj(parsed)) return { ok: false, error: pick('models.json 顶层必须是 JSON 对象', 'models.json must be a JSON object') }
+        doc = { ...parsed }
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) }
       }
-    })
-  }
-  if (!api) delete nextEntry.api
+    }
 
-  if (request.headers && Object.keys(request.headers).length > 0) {
-    const cleanHeaders = Object.fromEntries(
-      Object.entries(request.headers)
-        .filter(([k, v]) => k.trim().length > 0 && typeof v === 'string')
-        .map(([k, v]) => [k.trim(), v])
-    )
+    const providers = isObj(doc.providers) ? { ...doc.providers } : {}
+    const prev = isObj(providers[id]) ? { ...providers[id] } : {}
+    const nextEntry: JsonObj = {
+      ...prev,
+      baseUrl,
+      ...(api ? { api } : {}),
+      models: models.map((m) => {
+        const prevModel = Array.isArray(prev.models)
+          ? (prev.models as unknown[]).find((pm) => isObj(pm) && pm.id === m.id)
+          : undefined
+        return {
+          ...(isObj(prevModel) ? prevModel : {}),
+          ...m
+        }
+      })
+    }
+    if (!api) delete nextEntry.api
+
+    const prevHeaders = isObj(prev.headers)
+      ? Object.fromEntries(Object.entries(prev.headers).filter((e): e is [string, string] => typeof e[1] === 'string'))
+      : {}
+    const keepList = Array.isArray(request.keepExistingHeaders)
+      ? request.keepExistingHeaders.filter((name): name is string => typeof name === 'string' && name.trim().length > 0).map((name) => name.trim())
+      : []
+    const keepSet = new Set(keepList.map((name) => name.toLowerCase()))
+    const cleanHeaders: Record<string, string> = {}
+    for (const name of keepList) {
+      if (name in prevHeaders) {
+        cleanHeaders[name] = prevHeaders[name]
+      } else {
+        const found = Object.entries(prevHeaders).find(([k]) => k.toLowerCase() === name.toLowerCase())
+        if (found) cleanHeaders[found[0]] = found[1]
+      }
+    }
+    if (isObj(request.headers)) {
+      for (const [rawK, v] of Object.entries(request.headers)) {
+        const k = rawK.trim()
+        if (!k || typeof v !== 'string') continue
+        if (!v.trim() && keepSet.has(k.toLowerCase())) continue
+        for (const existingKey of Object.keys(cleanHeaders)) {
+          if (existingKey !== k && existingKey.toLowerCase() === k.toLowerCase()) delete cleanHeaders[existingKey]
+        }
+        cleanHeaders[k] = v
+      }
+    }
     if (Object.keys(cleanHeaders).length > 0) nextEntry.headers = cleanHeaders
     else delete nextEntry.headers
-  } else {
-    delete nextEntry.headers
-  }
 
-  const keyInput = typeof request.apiKey === 'string' ? request.apiKey.trim() : ''
-  if (keyInput) {
-    nextEntry.apiKey = keyInput
-  } else if (!request.keepExistingKey) {
-    delete nextEntry.apiKey
-  }
+    const keyInput = typeof request.apiKey === 'string' ? request.apiKey.trim() : ''
+    if (keyInput) {
+      nextEntry.apiKey = keyInput
+    } else if (!request.keepExistingKey) {
+      delete nextEntry.apiKey
+    }
 
-  providers[id] = nextEntry
-  await mkdir(dirname(path), { recursive: true })
-  await atomicWriteFile(path, `${JSON.stringify({ ...doc, providers }, null, 2)}\n`)
-  return {
-    ok: true,
-    path,
-    message: pick(`已将 Provider「${id}」保存到 pi 原生 models.json。`, `Saved provider "${id}" to pi-native models.json.`)
-  }
+    providers[id] = nextEntry
+    const text = `${JSON.stringify({ ...doc, providers }, null, 2)}\n`
+    await mkdir(dirname(path), { recursive: true })
+    await atomicWriteFile(path, text)
+    noteModelsWritten(text)
+    return {
+      ok: true,
+      path,
+      message: pick(`已将 Provider「${id}」保存到 pi 原生 models.json。`, `Saved provider "${id}" to pi-native models.json.`)
+    }
+  })
 }
 
 export async function removePiCustomProvider(id: string, agentDir = PI_AGENT_DIR): Promise<PiCustomActionResult> {
+  if (isRestoredReadonly()) return { ok: false, error: restoredReadonlyMessage() }
   const cleanId = String(id ?? '').trim()
-  const path = modelsFile(agentDir)
-  if (!cleanId || !existsSync(path)) return { ok: false, error: pick('未找到目标 Provider', 'Provider not found') }
-  try {
-    const parsed: unknown = JSON.parse((await readFile(path, 'utf8')).replace(/^\uFEFF/, ''))
-    if (!isObj(parsed) || !isObj(parsed.providers) || !(cleanId in parsed.providers)) {
-      return { ok: false, error: pick(`models.json 中不存在「${cleanId}」`, `Provider "${cleanId}" not found in models.json`) }
+  if (!cleanId) return { ok: false, error: pick('未找到目标 Provider', 'Provider not found') }
+  return serializeModels(async () => {
+    const path = modelsFile(agentDir)
+    if (!existsSync(path)) return { ok: false, error: pick('未找到目标 Provider', 'Provider not found') }
+    try {
+      const parsed: unknown = JSON.parse((await readFile(path, 'utf8')).replace(/^\uFEFF/, ''))
+      if (!isObj(parsed) || !isObj(parsed.providers) || !(cleanId in parsed.providers)) {
+        return { ok: false, error: pick(`models.json 中不存在「${cleanId}」`, `Provider "${cleanId}" not found in models.json`) }
+      }
+      const providers = { ...parsed.providers }
+      delete providers[cleanId]
+      const text = `${JSON.stringify({ ...parsed, providers }, null, 2)}\n`
+      await atomicWriteFile(path, text)
+      noteModelsWritten(text)
+      return { ok: true, path, message: pick(`已从 models.json 移除「${cleanId}」。`, `Removed "${cleanId}" from models.json.`) }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
     }
-    const providers = { ...parsed.providers }
-    delete providers[cleanId]
-    await atomicWriteFile(path, `${JSON.stringify({ ...parsed, providers }, null, 2)}\n`)
-    return { ok: true, path, message: pick(`已从 models.json 移除「${cleanId}」。`, `Removed "${cleanId}" from models.json.`) }
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : String(error) }
-  }
+  })
 }

@@ -38,6 +38,7 @@ await writeFile(
   entry,
   [
     `export { registerSessionIpc } from '${sourceOf('../src/main/ipc/session-ipc.ts')}'`,
+    `export { shell } from 'electron'`,
     `export { AUTO_ARCHIVE_FIRST_SWEEP_MS } from '${sourceOf('../src/main/session-auto-archive.ts')}'`,
     `export { sessionActionAgent } from '${sourceOf('../src/main/ipc/session-action-target.ts')}'`,
     `export { setSessionBrowserCloser, registerSessionBrowserCleanup } from '${sourceOf('../src/main/session-browser-cleanup.ts')}'`,
@@ -52,7 +53,7 @@ await bundleTest({
 })
 
 try {
-  const { registerSessionIpc, AUTO_ARCHIVE_FIRST_SWEEP_MS, configureRemoteHost, sessionActionAgent, remoteSetSessionFlag, remoteSessions, remoteDeleteSession, setSessionBrowserCloser, registerSessionBrowserCleanup } = await import(pathToFileURL(outfile).href)
+  const { registerSessionIpc, shell, AUTO_ARCHIVE_FIRST_SWEEP_MS, configureRemoteHost, sessionActionAgent, remoteSetSessionFlag, remoteSessions, remoteDeleteSession, setSessionBrowserCloser, registerSessionBrowserCleanup } = await import(pathToFileURL(outfile).href)
   await writeSession('old-1.jsonl', { id: 'old-1', timestamp: new Date(old).toISOString(), cwd: 'C:/layout-cwd' })
   await Promise.all(Array.from({ length: 205 }, async (_, index) => {
     const file = await writeSession(`recent-${index}.jsonl`, { id: `recent-${index}`, timestamp: new Date().toISOString(), cwd: 'C:/layout-cwd' })
@@ -214,6 +215,61 @@ try {
     assert.equal((await handlers.get('yan:exportHtml')('existing.html', expected)).ok, false)
     assert.equal(actions.length, 2)
     assert.equal(await readFile(join(root, 'existing.html'), 'utf8'), 'sentinel')
+  })
+
+  // F-10: Windows 大小写不敏感同文件校验 & 仅自动打开 .html/.htm，其余在文件夹中显示
+  await check('导出 HTML 按同文件规则拒绝覆盖原会话文件，且仅自动打开 .html/.htm', async () => {
+    generation = 5
+    confirm = async () => true
+    const openedPaths = []
+    const shownPaths = []
+    const origOpen = shell.openPath
+    const origShow = shell.showItemInFolder
+    shell.openPath = async (p) => { openedPaths.push(p); return '' }
+    shell.showItemInFolder = (p) => { shownPaths.push(p) }
+    try {
+      if (process.platform === 'win32') {
+        const before = actions.length
+        const sameCaseInsensitive = await handlers.get('yan:exportHtml')('b.jsonl', expected)
+        assert.equal(sameCaseInsensitive.ok, false, '大小写不同但指向同一会话文件时应拒绝覆盖')
+        assert.equal(actions.length, before, '拒绝覆盖原会话文件时不调用 exportHtml')
+      }
+      assert.equal((await handlers.get('yan:exportHtml')('report.HTM', expected)).ok, true)
+      assert.equal(openedPaths.length, 1, '.htm 文件应自动打开')
+      assert.equal(shownPaths.length, 0)
+
+      assert.equal((await handlers.get('yan:exportHtml')('danger.bat', expected)).ok, true)
+      assert.equal(openedPaths.length, 1, '非 .html/.htm 文件不得调用 shell.openPath')
+      assert.equal(shownPaths.length, 1, '非 .html/.htm 文件应在文件夹中显示')
+      assert.equal(shownPaths[0], join(root, 'danger.bat'))
+    } finally {
+      shell.openPath = origOpen
+      shell.showItemInFolder = origShow
+    }
+  })
+
+  // A2 F7: 会话链接回退匹配只精确匹配会话 id 或文件名中的 id 段，不做任意子串匹配
+  await check('resolveSessionLink 回退只精确匹配会话 id 或文件名中的 id 段', async () => {
+    const origChainOf = sessionChains.chainOf
+    sessionChains.chainOf = (file) => (
+      file && file.endsWith('old-2.jsonl')
+        ? { segments: [{ sessionId: 'seg-exact-1', sessionFile: join(sessionsDir, '2026-12-31T00-00-00Z_seg-file-2.jsonl') }] }
+        : null
+    )
+    try {
+      const resolveLink = handlers.get('yan:resolveSessionLink')
+      assert.equal((await resolveLink('2026')).exists, false, '年份子串不能误命中会话链')
+      assert.equal((await resolveLink('jsonl')).exists, false, '扩展名子串不能误命中会话链')
+      assert.equal((await resolveLink('seg-file')).exists, false, '部分 id 子串不能误命中会话链')
+      const bySegId = await resolveLink('seg-exact-1')
+      assert.equal(bySegId.exists, true, '精确匹配 seg.sessionId 应命中')
+      assert.equal(bySegId.sessionId, 'old-2')
+      const byFileId = await resolveLink('seg-file-2')
+      assert.equal(byFileId.exists, true, '精确匹配文件名中的 id 段应命中')
+      assert.equal(byFileId.sessionId, 'old-2')
+    } finally {
+      sessionChains.chainOf = origChainOf
+    }
   })
 
   process.stdout.write('\n▌工作树：手动打开才建，会话列表带上分支\n')

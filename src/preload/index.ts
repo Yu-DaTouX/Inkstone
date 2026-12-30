@@ -169,7 +169,7 @@ const api: YanBridge = {
       'mcpServices', 'changeMcpService', 'applyMcpServices'
     ]),
     snapshot: call('yan:capabilities:settings'),
-    sessionSkill: (action, name) => invoke('yan:capabilities:sessionSkill', { action, name }),
+    sessionSkill: (action, name, expectedSessionId) => invoke('yan:capabilities:sessionSkill', { action, name, expectedSessionId }),
     manageSkill: (action, scope, dir) => invoke('yan:capabilities:manageSkill', { action, scope, dir })
   },
   git: {

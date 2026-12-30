@@ -30,7 +30,7 @@ interface AdaptedChannels {
   'yan:files:searchNames': Contract<B['searchFileNames']>
 
   'yan:capabilities:settings': Contract<B['capabilities']['snapshot']>
-  'yan:capabilities:sessionSkill': Packed<B['capabilities']['sessionSkill'], { action: Arg<B['capabilities']['sessionSkill'], 0>; name: string }>
+  'yan:capabilities:sessionSkill': Packed<B['capabilities']['sessionSkill'], { action: Arg<B['capabilities']['sessionSkill'], 0>; name: string; expectedSessionId: string }>
   'yan:capabilities:manageSkill': Packed<B['capabilities']['manageSkill'], { action: Arg<B['capabilities']['manageSkill'], 0>; scope: Arg<B['capabilities']['manageSkill'], 1>; dir: string }>
 
   'yan:project:changeDirectory': Contract<B['changeProjectDirectory']>

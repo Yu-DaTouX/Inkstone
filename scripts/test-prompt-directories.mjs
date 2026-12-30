@@ -38,9 +38,15 @@ try {
   const handlers = new Map()
   let runner
   let agent
+  let runtime
   registerCapabilitiesIpc({ handle: (name, handler) => handlers.set(name, handler) }, {
     currentAgent: () => agent,
-    registry: () => ({ activeRunner: () => runner }),
+    registry: () => ({
+      activeRunner: () => runner,
+      runtimeOf: (id) => (runner?.id === id ? runtime : null),
+      agentOf: (id) => (runner?.id === id ? agent : null),
+      mcpHolderSnapshots: () => []
+    }),
     settings: async () => ({ projects: [] }),
     isProjectTrusted: async () => false
   })
@@ -155,6 +161,57 @@ try {
   const failed = await create({ name: 'unlisted', content: 'fixture' })
   assert.equal(failed.ok, false)
   assert.equal(existsSync(join(user, 'unlisted.md')), false, '读取命令失败时不写入无法确认的模板')
+
+  // F-08: MCP 验证 reject 分支同样核对 runner 代次，失配标为 stale 且不污染共享 mcpChecks 缓存
+  {
+    const verify = handlers.get('yan:capabilities:verify')
+    const verification = handlers.get('yan:capabilities:verification')
+    const capSettings = handlers.get('yan:capabilities:settings')
+    let rejectVerify
+    runner = { id: 'runner-1', cwd: join(root, 'project-a') }
+    runtime = { generation: 1 }
+    agent = {
+      capabilityProjectId: 'proj-1',
+      verifyCapabilityMcp: () => new Promise((_resolve, reject) => { rejectVerify = reject }),
+      capabilitySettingsSnapshot: async () => ({
+        skills: [],
+        servers: [{ id: 'srv-a', name: 'srv-a', enabled: true, status: 'idle', tools: [] }],
+        configWarning: false
+      })
+    }
+    const started = await verify('srv-a')
+    assert.equal(started.ok, true)
+    // 在验证结束前切换代次，再让旧验证 reject
+    runtime = { generation: 2 }
+    rejectVerify(new Error('closed on session switch'))
+    await new Promise((r) => setTimeout(r, 15))
+    const polled = await verification(started.operationId)
+    assert.equal(polled?.state, 'stale', '代次失配的 reject 应标为 stale 而非 error')
+    const snap = await capSettings()
+    const srv = snap.servers.find((s) => s.id === 'srv-a')
+    assert.equal(srv?.lastCheck, undefined, '代次失配的 reject 不得污染共享 mcpChecks 缓存')
+  }
+
+  // F-09: 会话技能提升/移除必须带上并核对 expectedSessionId
+  {
+    const sessionSkill = handlers.get('yan:capabilities:sessionSkill')
+    const called = []
+    agent = {
+      getState: () => ({ sessionId: 'sess-B' }),
+      sessionSkillAction: async (action, name) => {
+        called.push({ action, name })
+        return { ok: true }
+      }
+    }
+    const missingId = await sessionSkill({ action: 'promote', name: 'helper' })
+    assert.equal(missingId.ok, false, '缺少 expectedSessionId 时拒绝执行')
+    const wrongId = await sessionSkill({ action: 'remove', name: 'helper', expectedSessionId: 'sess-A' })
+    assert.equal(wrongId.ok, false, '会话已切换（expectedSessionId 不匹配）时拒绝执行')
+    assert.equal(called.length, 0, '归属校验未通过时不得调用 sessionSkillAction')
+    const matched = await sessionSkill({ action: 'promote', name: 'helper', expectedSessionId: 'sess-B' })
+    assert.equal(matched.ok, true, 'expectedSessionId 匹配时允许执行')
+    assert.deepEqual(called, [{ action: 'promote', name: 'helper' }])
+  }
 
   console.log('test-prompt-directories: ok')
 } finally {

@@ -53,9 +53,10 @@ export function SkillsSection({ cwd, sessionId, run }: { cwd: string; sessionId:
     setBusySkill(skill.id)
     setNotice(null)
     setProblem(null)
+    const expectedSessionId = sessionId?.trim() || useStore.getState().session?.sessionId?.trim() || ''
     try {
       if (action === 'promote') {
-        const result = await window.yan.capabilities.sessionSkill('promote', skill.title)
+        const result = await window.yan.capabilities.sessionSkill('promote', skill.title, expectedSessionId)
         if (!result.ok) {
           setProblem(result.error ?? t('cap.skillActionFailed'))
         } else {
@@ -65,7 +66,7 @@ export function SkillsSection({ cwd, sessionId, run }: { cwd: string; sessionId:
         return
       }
       const outcome = await runConfirmedOperation({
-        captureScope: () => useStore.getState().session?.sessionId ?? '',
+        captureScope: () => sessionId?.trim() || useStore.getState().session?.sessionId?.trim() || '',
         isMounted: () => mounted.current,
         confirm: () =>
           confirm({
@@ -76,7 +77,7 @@ export function SkillsSection({ cwd, sessionId, run }: { cwd: string; sessionId:
             tone: 'danger'
           }),
         run: async () => {
-          const result = await window.yan.capabilities.sessionSkill('remove', skill.title)
+          const result = await window.yan.capabilities.sessionSkill('remove', skill.title, expectedSessionId)
           if (!result.ok) setProblem(result.error ?? t('cap.skillActionFailed'))
         }
       })

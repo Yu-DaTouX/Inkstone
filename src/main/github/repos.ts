@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readdir, rm, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join, relative, resolve } from 'node:path'
-import { classifyGhFailure, prFailure, runGh, type GhRun, type GhRunner } from './command'
+import { classifyGhFailure, ghFallbackPaths, prFailure, runGh, type GhRun, type GhRunner } from './command'
 import { sanitizeWorkFolderName } from '../work-folder'
 import { killProcessTree } from '../git-service'
 import type {
@@ -311,39 +311,47 @@ export async function cloneRepository(request: GithubCloneRequest, deps: CloneDe
   }
   deps.onProgress?.({ id: request.id, phase: 'starting' })
   const spawnFn = deps.spawn ?? (nodeSpawn as Spawn)
-  const outcome = await new Promise<{ code: number | null; stderr: string; missing: boolean; timedOut: boolean; cancelled: boolean }>((done) => {
-    let stderr = ''
-    let missing = false
-    let timedOut = false
-    const child = spawnFn(built.command, built.args, {
-      cwd: resolve(parent),
-      windowsHide: true,
-      stdio: ['ignore', 'ignore', 'pipe'],
-      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', GIT_ASKPASS: '', GCM_INTERACTIVE: 'never' }
+  const runClone = (command: string): Promise<{ code: number | null; stderr: string; missing: boolean; timedOut: boolean; cancelled: boolean }> =>
+    new Promise((done) => {
+      let stderr = ''
+      let missing = false
+      let timedOut = false
+      const child = spawnFn(command, built.args, {
+        cwd: resolve(parent),
+        windowsHide: true,
+        stdio: ['ignore', 'ignore', 'pipe'],
+        env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', GIT_ASKPASS: '', GCM_INTERACTIVE: 'never' }
+      })
+      const killTree = deps.killTree ?? killProcessTree
+      const entry = { child, cancelled: false, kill: () => killTree(child) }
+      active.set(request.id, entry)
+      const timer = setTimeout(() => {
+        timedOut = true
+        entry.kill()
+      }, deps.timeoutMs ?? CLONE_TIMEOUT_MS)
+      child.stderr?.setEncoding('utf8')
+      child.stderr?.on('data', (chunk: string) => {
+        stderr = (stderr + chunk).slice(-8000)
+        const progress = parseCloneProgress(chunk, request.id)
+        if (progress) deps.onProgress?.(progress)
+      })
+      child.on('error', (error) => {
+        missing = (error as NodeJS.ErrnoException).code === 'ENOENT'
+        stderr += String(error.message)
+      })
+      child.on('close', (code) => {
+        clearTimeout(timer)
+        active.delete(request.id)
+        done({ code, stderr, missing, timedOut, cancelled: entry.cancelled })
+      })
     })
-    const killTree = deps.killTree ?? killProcessTree
-    const entry = { child, cancelled: false, kill: () => killTree(child) }
-    active.set(request.id, entry)
-    const timer = setTimeout(() => {
-      timedOut = true
-      entry.kill()
-    }, deps.timeoutMs ?? CLONE_TIMEOUT_MS)
-    child.stderr?.setEncoding('utf8')
-    child.stderr?.on('data', (chunk: string) => {
-      stderr = (stderr + chunk).slice(-8000)
-      const progress = parseCloneProgress(chunk, request.id)
-      if (progress) deps.onProgress?.(progress)
-    })
-    child.on('error', (error) => {
-      missing = (error as NodeJS.ErrnoException).code === 'ENOENT'
-      stderr += String(error.message)
-    })
-    child.on('close', (code) => {
-      clearTimeout(timer)
-      active.delete(request.id)
-      done({ code, stderr, missing, timedOut, cancelled: entry.cancelled })
-    })
-  })
+  let outcome = await runClone(built.command)
+  if (outcome.missing && !outcome.cancelled && built.command === 'gh') {
+    for (const candidate of ghFallbackPaths().filter((path) => existsSync(path))) {
+      outcome = await runClone(candidate)
+      if (!outcome.missing || outcome.cancelled) break
+    }
+  }
   if (outcome.cancelled || outcome.code !== 0) {
     const leftover = resolved.created && !(await (deps.removeDir ?? removeCloneDir)(resolved.target).then(() => true, () => false)) ? resolved.target : undefined
     const leftoverNote = leftover ? pick(`；未能删除残留文件夹，请手动删除：${leftover}`, `; could not remove the leftover folder, delete it manually: ${leftover}`) : ''

@@ -7,7 +7,9 @@ import { createSessionPreview } from '../session-preview'
 import { boundCodex } from '../codex-bindings'
 import { readSessionSelection } from '../session-selection'
 import { existsSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { basename, extname, join, resolve } from 'node:path'
+import { sameSessionFile } from '../native-session-io'
+import { isNetworkPath } from '../../shared/network-path'
 import { YAN_DIR } from '../paths'
 import { listArtifactLibrary } from '../artifact-library'
 import { INLINE_ARTIFACT_MAX_BYTES, inlineArtifactFilename, type SaveInlineArtifactInput } from '../../shared/artifact-library'
@@ -136,14 +138,19 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
     if (!agent) return { ok: false, error: sessionActionChanged() }
     const path = outputPath === undefined ? undefined : resolve(agent.workingDirectory, outputPath)
     const sessionId = agent.getState()?.sessionId
-    if (path && path === agent.getState()?.sessionFile) return { ok: false, error: pick('不能覆盖原始会话文件', 'Cannot overwrite the original session file') }
+    const sessionFile = agent.getState()?.sessionFile
+    if (path && sessionFile && await sameSessionFile(sessionFile, path)) return { ok: false, error: pick('不能覆盖原始会话文件', 'Cannot overwrite the original session file') }
     if (path && existsSync(path)) {
       const confirmed = await agent.confirmNativeOperation({ title: pick('覆盖 HTML 导出文件？', 'Overwrite HTML export file?'), message: pick(`将覆盖 ${path}。`, `${path} will be overwritten.`), acceptLabel: pick('覆盖', 'Overwrite') })
       if (!confirmed) return { ok: false, cancelled: true }
       if (requiredSessionActionAgent(host, expected) !== agent || agent.getState()?.sessionId !== sessionId) return { ok: false, error: pick('会话已切换，导出已取消', 'Session changed; export cancelled') }
     }
     const res = await agent.exportHtml(path)
-    if (res.ok && res.path) await shell.openPath(res.path)
+    if (res.ok && res.path) {
+      const ext = extname(res.path).toLowerCase()
+      if ((ext === '.html' || ext === '.htm') && !isNetworkPath(res.path)) await shell.openPath(res.path)
+      else shell.showItemInFolder(resolve(res.path))
+    }
     return res
   })
   handle('yan:listArtifactLibrary', async () => {
@@ -382,9 +389,18 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
     let match = all.find((item) => item.id === sid)
     if (!match) {
       await host.sessionChains.load()
+      const matchesSegment = (seg: { sessionId?: string; sessionFile: string }): boolean => {
+        if (seg.sessionId === sid) return true
+        const fileName = basename(seg.sessionFile)
+        if (!fileName.toLowerCase().endsWith('.jsonl')) return false
+        const stem = fileName.slice(0, -'.jsonl'.length)
+        if (stem === sid) return true
+        const sep = stem.lastIndexOf('_')
+        return sep >= 0 && stem.slice(sep + 1) === sid
+      }
       for (const item of all) {
         const chain = item.path ? host.sessionChains.chainOf(item.path) : undefined
-        if (chain?.segments.some((seg) => seg.sessionId === sid || seg.sessionFile.includes(sid))) {
+        if (chain?.segments.some(matchesSegment)) {
           match = item
           break
         }

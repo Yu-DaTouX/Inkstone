@@ -379,7 +379,7 @@ export interface ExportJsonlSuccess {
   entryCount: number
 }
 
-async function sameSessionFile(sourcePath: string, outputPath: string): Promise<boolean> {
+export async function sameSessionFile(sourcePath: string, outputPath: string): Promise<boolean> {
   const key = (file: string) => process.platform === 'win32' ? file.toLowerCase() : file
   if (key(resolve(sourcePath)) === key(resolve(outputPath))) return true
   try {

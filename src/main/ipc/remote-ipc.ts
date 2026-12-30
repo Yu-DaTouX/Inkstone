@@ -58,7 +58,11 @@ export function registerRemoteIpc(ipc: IpcRegistrar, deps: RemoteIpcDeps): void 
   handle('yan:remote:sshRetry', async (deviceId: string) => {
     const access = deps.access()
     // 排上队就返回，进度靠设置页刷新状态看
-    if (access) void access.runSshSetup(String(deviceId ?? ''))
+    if (access) {
+      void access.runSshSetup(String(deviceId ?? '')).catch((error: unknown) => {
+        console.error('[remote] sshRetry failed', error)
+      })
+    }
     await new Promise((resolve) => setTimeout(resolve, 50))
     return status()
   })

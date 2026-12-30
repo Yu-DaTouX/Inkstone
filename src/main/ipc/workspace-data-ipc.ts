@@ -1,9 +1,10 @@
 import { app, dialog, shell, type BrowserWindow } from 'electron'
+import { rm } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import type { IpcRegistrar } from './registrar'
 import { BackupTooLargeError, autoBackupRoot, createDataBackup, inside, listAutoBackups, verifyDataBackup } from '../data-backup'
 import { restoreDataBackup } from '../data-restore'
-import { forgetIncompleteRestore, listIncompleteRestores, registerIncompleteRestore, trashIncompleteRestore } from '../restore-incomplete'
+import { forgetIncompleteRestore, listIncompleteRestores, registerIncompleteRestore, trashIncompleteRestore, writeIncompleteMarker } from '../restore-incomplete'
 import { cancelStorageMove, scheduleStorageMove, storageMovable, storageSize } from '../storage-move'
 import { launchRestoredData } from '../data-restore-launch'
 import { getSettings } from '../settings'
@@ -233,23 +234,78 @@ export function registerWorkspaceDataIpc(
         })
         if (confirmation.response !== 0) return { ok: false, cancelled: true }
         const applyParent = dirname(resolve(INKSTONE_ROOT))
+        const startedAt = new Date().toISOString()
+        let createdPath: string | null = null
+        const samePath = (a: string, b: string): boolean => {
+          const left = resolve(a)
+          const right = resolve(b)
+          return process.platform === 'win32' ? left.toLowerCase() === right.toLowerCase() : left === right
+        }
+        const isCreatedAppliedDir = (target: string): boolean => {
+          if (!createdPath || !samePath(target, createdPath)) return false
+          const resolvedTarget = resolve(target)
+          const resolvedParent = resolve(applyParent)
+          if (!inside(resolvedParent, resolvedTarget) || samePath(resolvedParent, resolvedTarget)) return false
+          if (!samePath(dirname(resolvedTarget), resolvedParent)) return false
+          if ([INKSTONE_ROOT, PI_AGENT_DIR, YAN_DIR, SESSIONS_DIR].some((root) => samePath(resolvedTarget, root))) return false
+          return true
+        }
         const applied = await restoreDataBackup(checked.path, applyParent, [INKSTONE_ROOT, PI_AGENT_DIR, SESSIONS_DIR, YAN_DIR], {
           mode: 'apply',
           onProgress: report,
           ...(options?.passphrase ? { passphrase: options.passphrase, writeVault: (file, content) => writeCredentialFile(file, content) } : {}),
-          started: (path) => registerIncompleteRestore(incompleteRegistry, path),
-          finished: (path) => forgetIncompleteRestore(incompleteRegistry, path),
+          started: async (path) => {
+            createdPath = path
+            await registerIncompleteRestore(incompleteRegistry, path)
+          },
           warn: (message) => logMainEvent('apply-backup', message)
         })
-        const scheduled = await scheduleStorageMove(applied.path, { mode: 'attach' })
-        if (!scheduled.ok) return { ok: false, error: scheduled.error }
-        if (requestRelaunch) {
-          const exit = await requestRelaunch()
-          if (exit.action === 'cancelled') {
-            cancelStorageMove()
-            return { ok: false, error: en ? 'Tasks are still running; switching was canceled' : '仍有会话在运行，已取消重启切换' }
+        const cleanupApplied = async (baseError: string): Promise<BackupResult> => {
+          let removeError: string | null = null
+          const matched = isCreatedAppliedDir(applied.path)
+          if (!matched) {
+            removeError = en
+              ? 'Restored folder path did not match the folder created for this run'
+              : '待清理路径与本次创建的还原目录不一致，已跳过删除'
+          } else {
+            try {
+              await rm(applied.path, { recursive: true, force: true })
+            } catch (err) {
+              removeError = err instanceof Error ? err.message : String(err)
+            }
           }
+          if (!removeError) {
+            await forgetIncompleteRestore(incompleteRegistry, applied.path).catch(() => undefined)
+            return { ok: false, error: baseError }
+          }
+          // 删不掉时在本次创建的目录上补写未完成标记并保留记录，方便后续清理
+          const tracked = matched ? applied.path : createdPath
+          if (tracked && isCreatedAppliedDir(tracked)) {
+            await writeIncompleteMarker(tracked, { source: checked.path, startedAt, error: `${baseError} (${removeError})` }).catch(() => undefined)
+            await registerIncompleteRestore(incompleteRegistry, tracked).catch(() => undefined)
+          }
+          const detail = en
+            ? `${baseError}\nCould not delete restored folder (${removeError}): ${applied.path}`
+            : `${baseError}\n无法删除刚还原的目录（${removeError}）：${applied.path}`
+          return { ok: false, error: detail }
         }
+        try {
+          const scheduled = await scheduleStorageMove(applied.path, { mode: 'attach' })
+          if (!scheduled.ok) {
+            return await cleanupApplied(scheduled.error || (en ? 'Failed to schedule data switch' : '安排数据切换失败'))
+          }
+          if (requestRelaunch) {
+            const exit = await requestRelaunch()
+            if (exit.action === 'cancelled') {
+              cancelStorageMove()
+              return await cleanupApplied(en ? 'Tasks are still running; switching was canceled' : '仍有会话在运行，已取消重启切换')
+            }
+          }
+        } catch (err) {
+          cancelStorageMove()
+          return await cleanupApplied(err instanceof Error ? err.message : String(err))
+        }
+        await forgetIncompleteRestore(incompleteRegistry, applied.path).catch(() => undefined)
         return { ok: true, summary: applied }
       }
 

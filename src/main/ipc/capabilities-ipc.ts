@@ -97,14 +97,19 @@ export function registerCapabilitiesIpc(ipc: IpcRegistrar, deps: CapabilitiesIpc
   })
   handle('yan:computerUse:set', async (value: unknown) => {
     if (value === true) {
-      const result = await enableComputerUse((await getSettings()).permissionMode)
+      // 同步进入 enableComputerUse 以先登记最新代次，避免 await getSettings 期间被关闭请求插队
+      const result = await enableComputerUse()
       if (result.ok) await registry()?.reloadMcpServers()
       return result
     }
+    let result: Awaited<ReturnType<typeof disableComputerUse>> | undefined
     try {
-      return await disableComputerUse()
+      result = await disableComputerUse()
+      return result
     } finally {
-      await registry()?.reloadMcpServers(computerUseStopSync('disabled')).catch(() => undefined)
+      if (!result?.cancelled) {
+        await registry()?.reloadMcpServers(computerUseStopSync('disabled')).catch(() => undefined)
+      }
     }
   })
 
@@ -213,12 +218,18 @@ export function registerCapabilitiesIpc(ipc: IpcRegistrar, deps: CapabilitiesIpc
     }
   })
   handle('yan:capabilities:sessionSkill', async (value: unknown) => {
-    const input = value && typeof value === 'object' ? (value as { action?: unknown; name?: unknown }) : {}
+    const input = value && typeof value === 'object' ? (value as { action?: unknown; name?: unknown; expectedSessionId?: unknown }) : {}
     const action = input.action === 'promote' || input.action === 'remove' ? input.action : null
     const name = typeof input.name === 'string' ? input.name.trim().slice(0, 64) : ''
-    if (!action || !name) return { ok: false, error: pick('参数无效', 'Invalid arguments') }
+    const expectedSessionId = typeof input.expectedSessionId === 'string' ? input.expectedSessionId.trim() : ''
+    if (!action || !name || !expectedSessionId) return { ok: false, error: pick('参数无效', 'Invalid arguments') }
     const agent = currentAgent()
-    return agent ? agent.sessionSkillAction(action, name) : { ok: false, error: pick('当前没有可用的运行实例', 'No runtime available') }
+    if (!agent) return { ok: false, error: pick('当前没有可用的运行实例', 'No runtime available') }
+    const currentSessionId = agent.getState()?.sessionId?.trim() ?? ''
+    if (!currentSessionId || currentSessionId !== expectedSessionId) {
+      return { ok: false, error: pick('会话已切换，请重新操作', 'Session changed; try again') }
+    }
+    return agent.sessionSkillAction(action, name)
   })
   handle('yan:capabilities:manageSkill', async (value: unknown) => {
     const input = value && typeof value === 'object' ? (value as { action?: unknown; scope?: unknown; dir?: unknown }) : {}
@@ -295,7 +306,11 @@ export function registerCapabilitiesIpc(ipc: IpcRegistrar, deps: CapabilitiesIpc
         operation.updatedAt = Date.now()
       },
       (error: unknown) => {
-        if (operation.state !== 'cancelled') {
+        if (operation.state === 'cancelled') return
+        const current = registry()?.runtimeOf(operation.runnerId)
+        if (!current || current.generation !== operation.generation || registry()?.agentOf(operation.runnerId) !== agent) {
+          operation.state = 'stale'
+        } else {
           operation.state = 'error'
           operation.error = verificationErrorText(error)
           mcpChecks.record(serverId, { ok: false, error: operation.error }, operation.scope)

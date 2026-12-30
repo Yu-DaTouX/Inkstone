@@ -25,6 +25,7 @@ import {
 import { readPiModelCatalog } from './pi-model-catalog'
 import { resolveNativeConfigValue } from './quota-credentials'
 import { isLocalBaseUrl } from '../shared/model-capabilities'
+import { redactSecretText } from '../shared/redact-diagnostic'
 
 export const MODELS_FILE = join(PI_AGENT_DIR, 'models.json')
 const AUTO_BACKUP_PREFIX = 'models.json.bak-yan-auto-'
@@ -408,7 +409,9 @@ export async function testCustomProviderEndpoint(id: string): Promise<CustomProv
       ok: false,
       mode: 'endpoint',
       ms,
-      message: aborted ? pick('连接超时（10 秒）', 'Connection timed out (10 s)') : pick(`连不上：${describeFetchError(error)}`, `Could not connect: ${describeFetchError(error)}`)
+      message: aborted
+        ? pick('连接超时（10 秒）', 'Connection timed out (10 s)')
+        : redactSecretText(pick(`连不上：${describeFetchError(error)}`, `Could not connect: ${describeFetchError(error)}`))
     }
   } finally {
     clearTimeout(timer)
@@ -465,14 +468,14 @@ export async function testCustomProviderBillable(opts: {
     })
     child.on('error', (error) => {
       clearTimeout(timer)
-      resolve({ ok: false, mode: 'billable', ms: Date.now() - started, message: error.message })
+      resolve({ ok: false, mode: 'billable', ms: Date.now() - started, message: redactSecretText(error.message) })
     })
     child.on('close', (code) => {
       clearTimeout(timer)
       const ms = Date.now() - started
       const text = stdout.trim()
       if (code === 0 && text) return resolve({ ok: true, mode: 'billable', ms, message: pick('真实请求成功', 'Real request succeeded'), text })
-      const reason = stderr.trim().split('\n').filter(Boolean).slice(-1)[0] ?? pick(`退出码 ${code}`, `Exit code ${code}`)
+      const reason = redactSecretText(stderr.trim().split('\n').filter(Boolean).slice(-1)[0] ?? pick(`退出码 ${code}`, `Exit code ${code}`))
       resolve({ ok: false, mode: 'billable', ms, message: reason.slice(0, 200) })
     })
   })

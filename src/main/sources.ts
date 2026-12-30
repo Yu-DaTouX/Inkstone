@@ -41,7 +41,8 @@ const IMAGE_EXT: Record<string, string> = {
   'image/jpeg': '.jpg',
   'image/webp': '.webp',
   'image/gif': '.gif',
-  'image/bmp': '.bmp'
+  'image/bmp': '.bmp',
+  'image/avif': '.avif'
 }
 
 function imageExt(mimeType: string, name: string): string {
@@ -64,35 +65,31 @@ export function saveImage(params: {
   const fingerprint = createHash('sha256').update(data).digest('hex').slice(0, 32)
   const dir = sourcesDir(params.sessionId)
   const file = join(dir, fingerprint + imageExt(params.mimeType, params.name))
+  if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
+  let validExisting = false
   try {
-    if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-    let validExisting = false
+    const existing = readFileSync(file)
+    validExisting = existing.length === data.length && createHash('sha256').update(existing).digest('hex').slice(0, 32) === fingerprint
+  } catch { }
+  if (!validExisting) {
+    const temp = join(dir, `.${fingerprint}.${randomUUID()}.part`)
     try {
-      const existing = readFileSync(file)
-      validExisting = existing.length === data.length && createHash('sha256').update(existing).digest('hex').slice(0, 32) === fingerprint
-    } catch { }
-    if (!validExisting) {
-      const temp = join(dir, `.${fingerprint}.${randomUUID()}.part`)
-      try {
-        writeFileSync(temp, data, { flag: 'wx' })
-        renameSync(temp, file)
-      } finally {
-        try { rmSync(temp, { force: true }) } catch { }
-      }
+      writeFileSync(temp, data, { flag: 'wx' })
+      renameSync(temp, file)
+    } finally {
+      try { rmSync(temp, { force: true }) } catch { }
     }
-    return {
-      sourceId: `image:${fingerprint}`,
-      sessionId: params.sessionId,
-      kind: 'image',
-      title: String(params.name ?? '') || pick('图片', 'Image'),
-      ref: file,
-      fingerprint,
-      origin: String(params.name ?? ''),
-      addedAt: Date.now(),
-      available: true
-    }
-  } catch {
-    return null
+  }
+  return {
+    sourceId: `image:${fingerprint}`,
+    sessionId: params.sessionId,
+    kind: 'image',
+    title: String(params.name ?? '') || pick('图片', 'Image'),
+    ref: file,
+    fingerprint,
+    origin: String(params.name ?? ''),
+    addedAt: Date.now(),
+    available: true
   }
 }
 
@@ -124,7 +121,7 @@ function listImages(sessionId: string): SourceRef[] {
   if (!existsSync(dir)) return []
   try {
     return readdirSync(dir)
-      .filter((f) => /\.(png|jpe?g|webp|gif|bmp|bin)$/i.test(f))
+      .filter((f) => /\.(png|jpe?g|webp|gif|bmp|avif|bin)$/i.test(f))
       .flatMap((f) => {
         const fingerprint = f.replace(/\.[^.]+$/, '')
         const file = join(dir, f)
@@ -210,17 +207,28 @@ function linksFile(sessionId: string): string {
   return join(sourcesDir(sessionId), LINKS_FILE)
 }
 
+// 写盘前严格读取，仅 ENOENT 视为空表，损坏或读失败直接抛错以防空列表覆盖
+function readLinksStrict(sessionId: string): SourceLink[] {
+  let raw: string
+  try {
+    raw = readFileSync(linksFile(sessionId), 'utf8')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+    throw error
+  }
+  const parsed: unknown = JSON.parse(raw)
+  if (!Array.isArray(parsed)) throw new Error(pick('links.json 不是有效数组', 'links.json is not a valid array'))
+  return parsed.filter(
+    (x): x is SourceLink =>
+      !!x &&
+      typeof (x as SourceLink).sourceId === 'string' &&
+      typeof (x as SourceLink).messageId === 'string'
+  )
+}
+
 function readLinks(sessionId: string): SourceLink[] {
   try {
-    const raw = readFileSync(linksFile(sessionId), 'utf8')
-    const parsed: unknown = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return []
-    return parsed.filter(
-      (x): x is SourceLink =>
-        !!x &&
-        typeof (x as SourceLink).sourceId === 'string' &&
-        typeof (x as SourceLink).messageId === 'string'
-    )
+    return readLinksStrict(sessionId)
   } catch {
     return []
   }
@@ -253,7 +261,12 @@ export function linkSources(params: {
   const skipped = (params.sourceIds ?? []).length - ids.length
   if (ids.length === 0) return { ok: true, added: 0, skipped }
 
-  const existing = readLinks(params.sessionId)
+  let existing: SourceLink[]
+  try {
+    existing = readLinksStrict(params.sessionId)
+  } catch (error) {
+    return { ok: false, added: 0, skipped, error: error instanceof Error ? error.message : String(error) }
+  }
   const key = (x: { sourceId: string; messageId: string }): string => `${x.sourceId}\u0000${x.messageId}`
   const seen = new Set(existing.map(key))
   const now = Date.now()

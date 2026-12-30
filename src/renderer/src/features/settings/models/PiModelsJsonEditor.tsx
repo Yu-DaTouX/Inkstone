@@ -16,6 +16,7 @@ const API_PROTOCOLS = ['openai-completions', 'openai-responses', 'anthropic-mess
 interface KvRow {
   key: string
   value: string
+  masked?: boolean
 }
 
 interface ProviderDraft {
@@ -53,7 +54,10 @@ function draftFromProvider(p: PiCustomProviderEntry): ProviderDraft {
     apiKey: p.apiKeyRef ?? '',
     keepExistingKey: Boolean(p.hasLiteralKey),
     hasLiteralKey: Boolean(p.hasLiteralKey),
-    headers: Object.entries(p.headers ?? {}).map(([key, value]) => ({ key, value })),
+    headers: [
+      ...Object.entries(p.headers ?? {}).map(([key, value]) => ({ key, value })),
+      ...(p.maskedHeaders ?? []).map((key) => ({ key, value: '', masked: true }))
+    ],
     models: p.models.length > 0 ? p.models.map((m) => ({ ...m, compat: m.compat ? { ...m.compat } : undefined })) : [{ id: '' }]
   }
 }
@@ -98,7 +102,9 @@ export function PiModelsJsonEditor(): ReactElement {
     if (!draft) return
     setError('')
     if (nextMode === 'json') {
-      const headers = Object.fromEntries(draft.headers.filter((h) => h.key.trim()).map((h) => [h.key.trim(), h.value]))
+      const headers = Object.fromEntries(
+        draft.headers.filter((h) => h.key.trim() && (!h.masked || h.value.trim())).map((h) => [h.key.trim(), h.value])
+      )
       const obj = {
         baseUrl: draft.baseUrl,
         api: draft.api,
@@ -112,14 +118,17 @@ export function PiModelsJsonEditor(): ReactElement {
     }
     try {
       const parsed = JSON.parse(jsonText) as Record<string, unknown>
+      const parsedHeaders = parsed.headers && typeof parsed.headers === 'object' && !Array.isArray(parsed.headers)
+        ? Object.entries(parsed.headers as Record<string, string>).map(([key, value]) => ({ key, value: String(value) }))
+        : []
+      const overridden = new Set(parsedHeaders.map((h) => h.key.trim().toLowerCase()))
+      const keptMasked = draft.headers.filter((h) => h.masked && !h.value.trim() && !overridden.has(h.key.trim().toLowerCase()))
       setDraft({
         ...draft,
         baseUrl: typeof parsed.baseUrl === 'string' ? parsed.baseUrl : draft.baseUrl,
         api: typeof parsed.api === 'string' ? parsed.api : draft.api,
         apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : draft.apiKey,
-        headers: parsed.headers && typeof parsed.headers === 'object' && !Array.isArray(parsed.headers)
-          ? Object.entries(parsed.headers as Record<string, string>).map(([key, value]) => ({ key, value: String(value) }))
-          : [],
+        headers: [...parsedHeaders, ...keptMasked],
         models: Array.isArray(parsed.models) ? (parsed.models as PiCustomModelEntry[]) : draft.models
       })
       setEditMode('form')
@@ -137,18 +146,26 @@ export function PiModelsJsonEditor(): ReactElement {
       let target = draft
       if (editMode === 'json') {
         const parsed = JSON.parse(jsonText) as Record<string, unknown>
+        const parsedHeaders = parsed.headers && typeof parsed.headers === 'object' && !Array.isArray(parsed.headers)
+          ? Object.entries(parsed.headers as Record<string, string>).map(([key, value]) => ({ key, value: String(value) }))
+          : []
+        const overridden = new Set(parsedHeaders.map((h) => h.key.trim().toLowerCase()))
+        const keptMasked = draft.headers.filter((h) => h.masked && !h.value.trim() && !overridden.has(h.key.trim().toLowerCase()))
         target = {
           ...draft,
           baseUrl: typeof parsed.baseUrl === 'string' ? parsed.baseUrl : draft.baseUrl,
           api: typeof parsed.api === 'string' ? parsed.api : draft.api,
           apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
-          headers: parsed.headers && typeof parsed.headers === 'object' && !Array.isArray(parsed.headers)
-            ? Object.entries(parsed.headers as Record<string, string>).map(([key, value]) => ({ key, value: String(value) }))
-            : [],
+          headers: [...parsedHeaders, ...keptMasked],
           models: Array.isArray(parsed.models) ? (parsed.models as PiCustomModelEntry[]) : []
         }
       }
-      const headers = Object.fromEntries(target.headers.filter((h) => h.key.trim()).map((h) => [h.key.trim(), h.value]))
+      const keepExistingHeaders = target.headers
+        .filter((h) => h.masked && !h.value.trim() && h.key.trim())
+        .map((h) => h.key.trim())
+      const headers = Object.fromEntries(
+        target.headers.filter((h) => h.key.trim() && (!h.masked || h.value.trim())).map((h) => [h.key.trim(), h.value])
+      )
       const res = await window.yan.piCustom.saveCustomProvider({
         id: target.id.trim(),
         baseUrl: target.baseUrl.trim(),
@@ -156,6 +173,7 @@ export function PiModelsJsonEditor(): ReactElement {
         ...(target.apiKey.trim() ? { apiKey: target.apiKey.trim() } : {}),
         keepExistingKey: target.keepExistingKey && !target.apiKey.trim(),
         ...(Object.keys(headers).length ? { headers } : {}),
+        ...(keepExistingHeaders.length ? { keepExistingHeaders } : {}),
         models: target.models
       })
       if (!res.ok) setError(res.error ?? 'Save failed')
@@ -246,7 +264,7 @@ export function PiModelsJsonEditor(): ReactElement {
                     <span className="font-mono">{p.id}</span>
                     {p.api ? <span className="pi-layer-tag">{p.api}</span> : null}
                     <span className="pi-layer-tag">{p.models.length} {en ? 'models' : '个模型'}</span>
-                    {p.headers ? <span className="pi-layer-tag" data-tone="accent">Headers</span> : null}
+                    {p.headers || p.maskedHeaders?.length ? <span className="pi-layer-tag" data-tone="accent">Headers</span> : null}
                     {p.apiKeyRef ? (
                       <span className="pi-layer-tag" data-tone="ok">{p.apiKeyRef}</span>
                     ) : p.hasLiteralKey ? (
@@ -336,7 +354,7 @@ export function PiModelsJsonEditor(): ReactElement {
                   </div>
                   {draft.headers.map((h, i) => (
                     <div key={i} className="pi-mcp-kv-row">
-                      <Input size="sm" value={h.key} onValueChange={(v) => setDraft({ ...draft, headers: draft.headers.map((r, j) => (j === i ? { ...r, key: v } : r)) })} placeholder="X-Custom-Header" className="font-mono" />
+                      <Input size="sm" value={h.key} onValueChange={(v) => setDraft({ ...draft, headers: draft.headers.map((r, j) => (j === i ? { ...r, key: v, masked: r.masked && v === r.key } : r)) })} placeholder="X-Custom-Header" className="font-mono" />
                       <Input size="sm" value={h.value} onValueChange={(v) => setDraft({ ...draft, headers: draft.headers.map((r, j) => (j === i ? { ...r, value: v } : r)) })} placeholder="${HEADER_VALUE}" className="font-mono" />
                       <Button type="button" variant="ghost" size="icon-sm" aria-label={en ? 'Remove header' : '移除请求头'} onClick={() => setDraft({ ...draft, headers: draft.headers.filter((_, j) => j !== i) })}>
                         <Trash2 className="size-3.5" />

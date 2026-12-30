@@ -203,12 +203,19 @@ try {
   const { registerVideoExportIpc } = await import(pathToFileURL(ipcOut).href)
   const { EventEmitter } = await import('node:events')
   const handlers = new Map()
+  let resolveContextGate = null
   registerVideoExportIpc(
     { rawHandle: (channel, fn) => handlers.set(channel, fn), handle: (channel, fn) => handlers.set(channel, fn) },
-    { resolveFileContext: async (_settings, _cwd, raw) => ({ ok: true, context: { cwd: raw.cwd } }) }
+    {
+      resolveFileContext: async (_settings, _cwd, raw) => {
+        if (resolveContextGate) await resolveContextGate
+        return { ok: true, context: { cwd: raw.cwd } }
+      }
+    }
   )
   const startChannel = [...handlers.keys()].find((name) => /start/i.test(name))
-  ok(Boolean(startChannel), '注册了导出入口', [...handlers.keys()])
+  const cancelChannel = [...handlers.keys()].find((name) => /cancel/i.test(name))
+  ok(Boolean(startChannel) && Boolean(cancelChannel), '注册了导出与取消入口', [...handlers.keys()])
   const makeEvent = () => {
     const sender = Object.assign(new EventEmitter(), { destroyed: false, isDestroyed() { return this.destroyed }, send() {} })
     return { sender }
@@ -239,6 +246,29 @@ try {
   gone.sender.destroyed = true
   const early = await handlers.get(startChannel)(gone, { id: 'job-3', path: 'C:/project/a.html' })
   ok(early.ok === false && early.error === 'cancelled', '发起窗口在开始前已销毁则直接取消', early)
+
+  // A2 F8: 同 id 并发 start 在 await 期间查重与登记不留空档，第二次立刻返回 export-busy
+  {
+    globalThis.__ve.inputs.length = 0
+    globalThis.__ve.finishNow = false
+    let releaseGate
+    resolveContextGate = new Promise((resolve) => { releaseGate = resolve })
+    const e1 = makeEvent()
+    const e2 = makeEvent()
+    const firstRace = handlers.get(startChannel)(e1, { id: 'job-race', path: 'C:/project/a.html' })
+    const secondRace = await handlers.get(startChannel)(e2, { id: 'job-race', path: 'C:/project/a.html' })
+    ok(secondRace.ok === false && secondRace.error === 'export-busy', '跨 await 期间同 id 并发调用直接被 export-busy 拦截', secondRace)
+    releaseGate()
+    resolveContextGate = null
+    await wait(() => globalThis.__ve.inputs.length === 1)
+    ok(handlers.get(cancelChannel)('job-race') === true, '第一路任务仍可通过 cancel 取消')
+    const firstRes = await firstRace
+    ok(firstRes.ok === false && firstRes.error === 'cancelled', '第一路取消后正常退出', firstRes)
+    // 清理完成后同 id 可重新启动
+    globalThis.__ve.finishNow = true
+    const rerun = await handlers.get(startChannel)(makeEvent(), { id: 'job-race', path: 'C:/project/a.html' })
+    ok(rerun.ok === true, '第一路结束后释放占位，同 id 可再次导出', rerun)
+  }
 } finally {
   if (previousFfmpeg === undefined) delete process.env.YAN_FFMPEG
   else process.env.YAN_FFMPEG = previousFfmpeg

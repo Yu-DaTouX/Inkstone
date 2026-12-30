@@ -2,7 +2,118 @@ import { runSuite } from './lib/test-suite.mjs'
 
 await runSuite(import.meta.url, async (ok, compile) => {
   await runCustomProviderTests(ok, await compile('src/shared/custom-provider.ts', { platform: 'neutral' }))
+  await runTestCustomProviderF6Tests(ok, compile)
 })
+
+async function runTestCustomProviderF6Tests(ok, compile) {
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const dir = mkdtempSync(join(tmpdir(), 'yan-test-cp-f6-'))
+  const prevPiDir = process.env.YAN_PI_DIR
+  const prevDataDir = process.env.YAN_DATA_DIR
+  const prevReadonly = process.env.YAN_RESTORED_READONLY
+  const realFetch = globalThis.fetch
+  process.env.YAN_PI_DIR = dir
+  process.env.YAN_DATA_DIR = dir
+  try {
+    writeFileSync(
+      join(dir, 'models.json'),
+      JSON.stringify({
+        providers: {
+          'yan-demo': {
+            api: 'google-generative-ai',
+            baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+            apiKey: 'AIzaSyTestSecretKey12345678901234567890',
+            models: [{ id: 'gemini-demo' }]
+          }
+        }
+      })
+    )
+    const cp = await compile('src/main/custom-providers.ts')
+
+    // 1. billable 失败错误文本脱敏
+    const fakePi = join(dir, 'fake-pi.cjs')
+    writeFileSync(
+      fakePi,
+      'process.stderr.write("Request failed: https://generativelanguage.googleapis.com/v1beta/models?key=AIzaSySecret1234567890123456789012345 Bearer sk-proj-secret12345678901234567890\\n"); process.exit(1);\n'
+    )
+    const billRes = await cp.testCustomProviderBillable({ id: 'yan-demo', modelId: 'gemini-demo', piBin: fakePi })
+    ok(!billRes.ok, 'billable 失败返回 ok: false')
+    ok(
+      !billRes.message.includes('AIzaSySecret') && !billRes.message.includes('sk-proj-secret'),
+      'billable 返回给界面的错误文本已脱敏',
+      billRes.message
+    )
+
+    // 2. endpoint 失败错误文本脱敏
+    globalThis.fetch = async () => {
+      throw new Error('fetch failed for https://api.example.com/v1/models?api_key=sk-secret-999999999999999999')
+    }
+    const endRes = await cp.testCustomProviderEndpoint('yan-demo')
+    ok(!endRes.ok, 'endpoint 失败返回 ok: false')
+    ok(!endRes.message.includes('sk-secret-999999999999999999'), 'endpoint 返回给界面的错误文本已脱敏', endRes.message)
+
+    // 3. yan:testCustomProvider 严格校验 mode（非 endpoint/billable 不误走计费路径）
+    let billableCalls = 0
+    const stubPlugin = {
+      name: 'auth-ipc-f6-stub',
+      setup(b) {
+        b.onResolve({ filter: /^\.\.\/custom-providers$/ }, () => ({ path: 'cp-stub', namespace: 'f6' }))
+        b.onResolve({ filter: /^\.\.\/settings$/ }, () => ({ path: 'settings-stub', namespace: 'f6' }))
+        b.onResolve({ filter: /^\.\.\/protocol$/ }, () => ({ path: 'proto-stub', namespace: 'f6' }))
+        b.onResolve({ filter: /^\.\.\/portable-unlock-window$/ }, () => ({ path: 'unlock-stub', namespace: 'f6' }))
+        b.onLoad({ filter: /.*/, namespace: 'f6' }, ({ path }) => ({
+          contents: path === 'cp-stub'
+            ? `
+              export const addLocalModel = async () => ({ ok: true })
+              export const discoverCustomProviderModels = async () => ({ ok: true, models: [], message: '' })
+              export const listCustomProviders = async () => []
+              export const removeCustomProvider = async () => ({ ok: true })
+              export const removeLocalModel = async () => ({ ok: true })
+              export const saveCustomProvider = async () => ({ ok: true })
+              export const syncCustomProviderModels = async () => ({ ok: true })
+              export const testCustomProviderEndpoint = async () => ({ ok: true, mode: 'endpoint', ms: 1, message: 'ok' })
+              export const testCustomProviderBillable = async () => { globalThis.__f6BillableCalls++; return { ok: true, mode: 'billable', ms: 1, message: 'ok' } }
+            `
+            : path === 'settings-stub'
+            ? 'export const getSettings = async () => ({}); export const updateSettings = async () => ({})'
+            : path === 'unlock-stub'
+            ? 'export const promptPortablePassphrase = async () => null; export const setPortablePasswordLater = async () => ({ ok: false })'
+            : 'export const resolvePi = () => ({ args: ["pi"] })'
+        }))
+      }
+    }
+    globalThis.__f6BillableCalls = 0
+    const { registerAuthIpc } = await compile('src/main/ipc/auth-ipc.ts', { electron: true, plugins: [stubPlugin] })
+    const handlers = new Map()
+    registerAuthIpc({ handle: (ch, fn) => handlers.set(ch, fn) }, {
+      window: () => null,
+      restartAgent: async () => undefined,
+      push: () => undefined,
+      refreshQuota: () => undefined
+    })
+    const testProvider = handlers.get('yan:testCustomProvider')
+    const badMode1 = await testProvider('yan-demo', undefined, 'gemini-demo')
+    const badMode2 = await testProvider('yan-demo', 'invalid-mode', 'gemini-demo')
+    billableCalls = globalThis.__f6BillableCalls
+    ok(!badMode1.ok && !badMode2.ok && billableCalls === 0, '非法 mode 拒绝执行且不误走计费路径', { badMode1, badMode2, billableCalls })
+
+    process.env.YAN_RESTORED_READONLY = '1'
+    const roBillable = await testProvider('yan-demo', 'billable', 'gemini-demo')
+    ok(!roBillable.ok && globalThis.__f6BillableCalls === 0, '只读恢复模式下 billable 测试被拒绝')
+    delete globalThis.__f6BillableCalls
+  } finally {
+    globalThis.fetch = realFetch
+    if (prevPiDir === undefined) delete process.env.YAN_PI_DIR
+    else process.env.YAN_PI_DIR = prevPiDir
+    if (prevDataDir === undefined) delete process.env.YAN_DATA_DIR
+    else process.env.YAN_DATA_DIR = prevDataDir
+    if (prevReadonly === undefined) delete process.env.YAN_RESTORED_READONLY
+    else process.env.YAN_RESTORED_READONLY = prevReadonly
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
 
 export async function runCustomProviderTests(ok, mod) {
   const {

@@ -129,6 +129,14 @@ export async function runSourcesTests(ok, sourcesModule) {
 
     writeFileSync(file, '{ 这不是 JSON')
     ok(listLinks(session).length === 0, 'links.json 坏了 → 当空表（不让菜单整个报错）')
+    const corruptWrite = linkSources({ sessionId: session, sourceIds: ['web:after-corrupt'], messageId: 'm-after' })
+    ok(corruptWrite.ok === false, 'links.json 损坏时 linkSources 拒绝写入并返回失败', JSON.stringify(corruptWrite))
+    ok(readFileSync(file, 'utf8') === '{ 这不是 JSON', 'links.json 损坏时保留原文件不被空列表覆盖')
+
+    writeFileSync(file, '{"not":"array"}')
+    ok(listLinks(session).length === 0, 'links.json 结构不是数组时展示仍返回空表')
+    const badShapeWrite = linkSources({ sessionId: session, sourceIds: ['web:after-obj'], messageId: 'm-obj' })
+    ok(badShapeWrite.ok === false && readFileSync(file, 'utf8') === '{"not":"array"}', 'links.json 非数组时同样拒绝覆盖原文件')
 
     const many = Array.from({ length: 520 }, (_, i) => ({ sourceId: `web:w-${i}`, messageId: `m-${i}`, at: i }))
     writeFileSync(file, JSON.stringify(many))
@@ -147,6 +155,37 @@ export async function runSourcesTests(ok, sourcesModule) {
     ok(trashed.length === 1 && trashed[0] === dir && !existsSync(dir), '会话被清理时它的图片副本也一起走了', trashed.join())
     ok(!(await trashSessionSources('sess-tmp', async () => { throw new Error('不该再调用') })), '没有副本目录时不调用回收站')
     ok(!(await trashSessionSources('../escape', async () => { throw new Error('不该再调用') })), '不合法的会话 id 不动任何目录')
+  }
+
+  // A2 F4: avif 落盘与列表可见；贴图写盘失败向上抛错（不静默返回 null）
+  {
+    const avifSession = 'sess-avif'
+    const avifBytes = Buffer.from([0x00, 0x00, 0x00, 0x1c, 0x66, 0x74, 0x79, 0x70, 0x61, 0x76, 0x69, 0x66])
+    const avifRef = saveImage({
+      sessionId: avifSession,
+      name: 'photo-without-ext',
+      mimeType: 'image/avif',
+      base64: avifBytes.toString('base64')
+    })
+    ok(!!avifRef && avifRef.ref.endsWith('.avif'), 'image/avif 按 .avif 扩展名落盘', String(avifRef?.ref))
+    const avifListed = listImagesForSession(avifSession)
+    ok(
+      avifListed.ok && avifListed.images.some((img) => img.sourceId === avifRef?.sourceId),
+      'avif 贴图能在来源列表里看到',
+      JSON.stringify(avifListed.images)
+    )
+
+    // 用同名文件占住会话目录位置，稳定触发写盘失败
+    const blockedSession = 'sess-blocked-dir'
+    mkdirSync(join(root, 'sources'), { recursive: true })
+    writeFileSync(sourcesDir(blockedSession), 'not-a-directory')
+    let saveThrew = false
+    try {
+      saveImage({ sessionId: blockedSession, name: 'fail.png', mimeType: 'image/png', base64: pngB64 })
+    } catch {
+      saveThrew = true
+    }
+    ok(saveThrew, 'saveImage 写盘失败时抛出错误而非静默返回 null')
   }
 
   rmSync(root, { recursive: true, force: true })

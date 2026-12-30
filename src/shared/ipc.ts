@@ -604,6 +604,7 @@ export interface ComputerUseStatusView {
 
 export interface ComputerUseActionResult {
   ok: boolean
+  cancelled?: boolean
   error?: string
   log?: string
   needsManual?: boolean
@@ -1444,7 +1445,7 @@ export interface CapabilitiesBridge {
   openPromptDirectory(path: string): Promise<{ ok: boolean; error?: string }>
   createPromptTemplate(input: { name: string; content: string }): Promise<{ ok: boolean; path?: string; error?: string }>
   discover(queryText: string): Promise<CapabilitySearchResultView>
-  sessionSkill(action: 'promote' | 'remove', name: string): Promise<{ ok: boolean; error?: string }>
+  sessionSkill(action: 'promote' | 'remove', name: string, expectedSessionId: string): Promise<{ ok: boolean; error?: string }>
   manageSkill(action: ManagedSkillAction, scope: 'yan' | 'pi', dir: string): Promise<{ ok: boolean; error?: string }>
   revealSkill(location: string): Promise<{ ok: boolean; error?: string }>
   verify(serverId: string): Promise<{ ok: boolean; operationId?: string; error?: string }>

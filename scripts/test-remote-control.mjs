@@ -2,7 +2,7 @@ import './lib/test-isolate.mjs'
 import { createServer } from 'node:http'
 import assert from 'node:assert/strict'
 import { createServer as createTcpServer } from 'node:net'
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, sep } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { importTestBundle } from './lib/test-bundle.mjs'
@@ -249,6 +249,44 @@ await runSuite(import.meta.url, async (ok, compile) => {
       const replacement = (await computers.list()).find(t => t.linuxHost === 'my-devbox')
       ok(replacement && replacement.id !== linuxId && !await computers.remove(linuxId), '删除后同名重建的主机不能继承旧项目绑定')
       await computers.remove(replacement.id)
+
+      // A2 F9: saveComputer 写盘失败时回滚内存（新增 Linux 主机与修改配对电脑备注）
+      {
+        const failDir = join(dataDir, 'control-save-fail')
+        const blockedFile = join(failDir, 'computers.json')
+        await mkdir(failDir, { recursive: true })
+        await writeFile(blockedFile, JSON.stringify({
+          version: 1,
+          computers: [{
+            id: 'paired-1',
+            baseUrl: 'relay://demo',
+            relay: { hostKey: 'a'.repeat(64), clientKey: 'b'.repeat(64) },
+            token: 'tok',
+            deviceId: 'dev-1',
+            computerName: 'DemoPC',
+            deviceName: 'Self',
+            fingerprint: 'FP',
+            pairedAt: 1,
+            nickname: '原备注'
+          }],
+          linux: [{ id: 'ssh:existing', host: 'keep-box', nickname: '原Linux名' }]
+        }))
+        const rollbackTest = S.createRemoteComputers({ file: blockedFile, sshDir: join(failDir, 'ssh') })
+        // 先触发 load() 把记录读入内存，再把目标文件换成目录制造写盘失败
+        const initial = await rollbackTest.list()
+        ok(initial.length === 2, '回滚测试预加载两条记录')
+        await rm(blockedFile, { force: true })
+        await mkdir(blockedFile, { recursive: true })
+
+        await assert.rejects(rollbackTest.saveComputer('paired-1', '坏备注'))
+        await assert.rejects(rollbackTest.saveComputer('', '坏Linux', 'new-box'))
+        await assert.rejects(rollbackTest.saveComputer('ssh:existing', '改坏名', 'keep-box'))
+
+        const afterFail = await rollbackTest.list()
+        ok(afterFail.find(c => c.id === 'paired-1')?.nickname === '原备注', '保存失败后配对电脑备注回滚到原值', afterFail)
+        ok(!afterFail.some(c => c.linuxHost === 'new-box'), '保存失败后新增 Linux 主机从内存回滚', afterFail)
+        ok(afterFail.find(c => c.linuxHost === 'keep-box')?.nickname === '原Linux名', '保存失败后已有 Linux 主机备注回滚到原值', afterFail)
+      }
       const request = { channel: 'a'.repeat(32), tool: 'Snapshot', args: {} }
       await assert.rejects(computers.desktop(id, refreshed.ssh.alias, request))
       ok(await access.setDeviceDesktop(conn.deviceId, true), '已配对设备额外开启桌面协助')

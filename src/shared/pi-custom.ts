@@ -139,6 +139,8 @@ export interface PiCustomProviderEntry {
   apiKeyRef?: string
   hasLiteralKey?: boolean
   headers?: Record<string, string>
+  /** 已掩码的敏感请求头名称（不回传明文） */
+  maskedHeaders?: string[]
   models: PiCustomModelEntry[]
 }
 
@@ -158,6 +160,8 @@ export interface PiSaveCustomProviderRequest {
   apiKey?: string
   keepExistingKey?: boolean
   headers?: Record<string, string>
+  /** 未改动且希望保留原值的既有敏感请求头名称 */
+  keepExistingHeaders?: string[]
   models: PiCustomModelEntry[]
 }
 

@@ -198,6 +198,47 @@ await withTestDir('yan-repos-', async (dir) => {
   })))
   assert.equal(noGit.failure.code, 'gh-missing')
 
+  // F-03：gh 不在 PATH 时复用 ghFallbackPaths() 定位 gh.exe
+  if (process.platform === 'win32') {
+    const fakePf = join(dir, 'pf-root')
+    const fakeGh = join(fakePf, 'GitHub CLI', 'gh.exe')
+    await mkdir(join(fakePf, 'GitHub CLI'), { recursive: true })
+    await writeFile(fakeGh, 'stub')
+    const savedEnv = {
+      ProgramFiles: process.env.ProgramFiles,
+      'ProgramFiles(x86)': process.env['ProgramFiles(x86)'],
+      ProgramW6432: process.env.ProgramW6432,
+      LOCALAPPDATA: process.env.LOCALAPPDATA
+    }
+    process.env.ProgramFiles = fakePf
+    delete process.env['ProgramFiles(x86)']
+    delete process.env.ProgramW6432
+    delete process.env.LOCALAPPDATA
+    const tried = []
+    try {
+      const fbClone = await repos.cloneRepository(
+        { id: 'gh-fb', source: { kind: 'github', nameWithOwner: 'demo/fallback-repo' }, parentDir: dir },
+        deps(fakeSpawn(async (child, args, command) => {
+          tried.push(command)
+          if (command === 'gh') {
+            child.emit('error', Object.assign(new Error('spawn gh ENOENT'), { code: 'ENOENT' }))
+            child.emit('close', null)
+            return
+          }
+          await mkdir(args[3], { recursive: true })
+          child.emit('close', 0)
+        }))
+      )
+      assert.equal(fbClone.ok, true)
+      assert.deepEqual(tried, ['gh', fakeGh])
+    } finally {
+      for (const [k, v] of Object.entries(savedEnv)) {
+        if (v === undefined) delete process.env[k]
+        else process.env[k] = v
+      }
+    }
+  }
+
   const created = await repos.createLocalProject('我的 项目', dir, { gitInit: async (target) => { await writeFile(join(target, '.git-marker'), '') }, addProject: async () => ({ projectId: 'p2' }), trusted: async cwd => cwd === join(dir, '我的 项目') })
   assert.equal(created.ok, true)
   assert.equal(created.cwd, join(dir, '我的 项目'))
