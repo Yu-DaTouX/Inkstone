@@ -328,5 +328,8 @@ export async function runCredentialsTests(ok) {
     )
     const afterLock = JSON.parse(await readFile(authPath, 'utf8'))
     ok(Boolean(afterLock['lock-order-1'] && afterLock['lock-order-2']), '两次持锁写入的结果都在（没有互相覆盖）')
+    await writeFile(authPath, '{"access":fake-secret-value}')
+    const broken = await mergeAuthEntry('fixture', { type: 'api_key', key: 'new' })
+    ok(!broken.ok && !broken.error.includes('fake-secret'), '损坏的凭据文件不能把解析器引用的内容带到 IPC 错误')
   }
 }

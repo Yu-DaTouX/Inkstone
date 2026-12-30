@@ -126,7 +126,8 @@ export async function readAuth(): Promise<Record<string, unknown>> {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {}
     throw error
   }
-  const value = JSON.parse(raw) as unknown
+  let value: unknown
+  try { value = JSON.parse(raw) } catch { /* SyntaxError may quote credentials. */ }
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(pick('auth.json 格式无效；为保护现有凭证，已拒绝写入', 'auth.json is invalid; write refused to protect existing credentials'))
   return value as Record<string, unknown>
 }
