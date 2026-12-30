@@ -15,6 +15,7 @@ export const preferenceDefaults = {
   visualAnswers: true,
   streamLoopAutoContinue: true,
   quotaAutoResume: false,
+  keepAwake: false,
   keepAwakeWhileWorking: true,
   keepAwakeOnBattery: true,
   promptSuggestions: true

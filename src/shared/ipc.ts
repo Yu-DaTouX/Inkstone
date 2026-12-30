@@ -715,6 +715,7 @@ export interface AppSettings {
   codemode?: 'auto' | 'on' | 'off'
   asciiBackground?: boolean
   autoArchiveDays?: number
+  keepAwake?: boolean
   keepAwakeWhileWorking?: boolean
   visualAnswers?: boolean
   autoCompactTokens?: number

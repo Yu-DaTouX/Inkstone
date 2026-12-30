@@ -23,6 +23,7 @@ const toggles = {
   streamLoopAutoContinue: '流式输出中断后自动继续',
   quotaAutoResume: '额度恢复后自动继续',
   promptSuggestions: '输入建议',
+  keepAwake: '保持唤醒',
   keepAwakeWhileWorking: '任务运行时防止电脑休眠',
   keepAwakeOnBattery: '使用电池时也保持唤醒'
 } as const
@@ -66,10 +67,12 @@ export function HostPreferences({ client }: { client: RemoteClient }): ReactElem
   }
 
   const toggle = (key: keyof typeof toggles): ReactElement | null => {
-    if (!settings) return null
+    // 旧版电脑端不返回新开关，点了也存不下
+    if (typeof settings?.[key] !== 'boolean') return null
+    const covered = key === 'keepAwakeWhileWorking' && settings.keepAwake
     const disabled = (key === 'guardOutsideWrites' && settings.permissionMode !== 'danger') ||
-      (key === 'keepAwakeOnBattery' && !settings.keepAwakeWhileWorking)
-    return <SetToggle key={key} label={toggles[key]} on={!disabled && settings[key]} disabled={disabled || busy || !!pending} onChange={on => choose(key, on)} />
+      (key === 'keepAwakeOnBattery' && !settings.keepAwake && !settings.keepAwakeWhileWorking)
+    return <SetToggle key={key} label={toggles[key]} detail={key === 'keepAwake' ? '砚开着时电脑不睡' : undefined} on={covered || (!disabled && settings[key])} disabled={covered || disabled || busy || !!pending} onChange={on => choose(key, on)} />
   }
   const choice = (key: keyof typeof groups): ReactElement => (
     <SetChoice key={key} label={groups[key][0]} title={groups[key][0]} value={settings?.[key]} disabled={busy || !!pending}

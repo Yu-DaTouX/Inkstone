@@ -3,7 +3,7 @@ import { KEEP_AWAKE_RELEASE_MS, shouldKeepAwake } from '../shared/keep-awake'
 
 let blockerId: number | null = null
 let releaseTimer: NodeJS.Timeout | null = null
-let last = { working: false, whileWorking: undefined as boolean | undefined, onBatteryAllowed: undefined as boolean | undefined }
+let last = { working: false, always: undefined as boolean | undefined, whileWorking: undefined as boolean | undefined, onBatteryAllowed: undefined as boolean | undefined }
 
 function acquire(): void {
   if (blockerId !== null && powerSaveBlocker.isStarted(blockerId)) return
@@ -22,8 +22,8 @@ function onBattery(): boolean {
   try { return powerMonitor.isOnBatteryPower() } catch { return false }
 }
 
-export function updateKeepAwake(next: { working: boolean; whileWorking?: boolean; onBatteryAllowed?: boolean }): void {
-  last = { working: next.working, whileWorking: next.whileWorking, onBatteryAllowed: next.onBatteryAllowed }
+export function updateKeepAwake(next: { working: boolean; always?: boolean; whileWorking?: boolean; onBatteryAllowed?: boolean }): void {
+  last = { working: next.working, always: next.always, whileWorking: next.whileWorking, onBatteryAllowed: next.onBatteryAllowed }
   const keep = shouldKeepAwake({ ...last, onBattery: onBattery() })
   if (keep) {
     if (releaseTimer) { clearTimeout(releaseTimer); releaseTimer = null }

@@ -49,6 +49,7 @@ import { AUTO_COMPACT_WINDOW_RATIO, DEFAULT_AUTO_COMPACT_TOKENS } from '../share
 import { registerWorkspaceDataIpc } from './ipc/workspace-data-ipc'
 import { getSessionLayout, moveSessionLayout, rememberSession } from './session-layout'
 import { disposeKeepAwake, updateKeepAwake, watchPowerSource } from './keep-awake'
+import { hasKeepAwakeWork } from '../shared/keep-awake'
 import { SessionMoveCoordinator, normalizeCwdForIdentity } from './session-move-coordinator'
 import { WindowMaterialController, initialWindowBackground } from './window-material'
 import type { SessionMoveAnswer, SessionMovePrompt } from './session-move'
@@ -419,6 +420,8 @@ let primaryRestoring = false
 let primaryRestoreFile: string | null = null
 let trayLanguage: string | undefined
 let trayMotionAllowed = false
+let quotaWaiting = false
+let keepAwakeWorking = false
 let attention: AttentionService | null = null
 let auxWindows: AuxWindows | null = null
 let isQuitting = false
@@ -508,7 +511,7 @@ async function switchSpareAccount(provider: string, options?: SpareAccountOption
   return account
 }
 
-const quotaHost = createQuotaHost(join(YAN_DIR, 'quota-resume.json'), push, e => reportMainError('quota-resume', e))
+const quotaHost = createQuotaHost(join(YAN_DIR, 'quota-resume.json'), push, e => reportMainError('quota-resume', e), setQuotaWaiting)
 const subagentQuotaWatch = createSubagentQuotaWatch({
   activeAccount: activeAccountKey,
   switchAccount: switchSpareAccount,
@@ -638,6 +641,7 @@ const subagentService: SubagentService = new SubagentService({
     }
     subagentPushBatch.change(run, patch)
     refreshTaskbar()
+    if (keepAwakeWork() !== keepAwakeWorking) void syncKeepAwake()
     workflowService.onSubagentChange()
   },
   onPatch: (patch) => subagentPushBatch.patch(patch),
@@ -1161,7 +1165,7 @@ function pushRunners(): void {
   push({ ch: 'runners', payload: statuses })
   refreshTrayMenu()
   refreshTaskbar()
-  void syncKeepAwake(statuses.some((r) => r.running))
+  void syncKeepAwake()
   adoptSubagentParentSessions(statuses)
   notifySubagentFinished.retry()
   workflowService.adoptSessions(statuses)
@@ -1285,9 +1289,25 @@ function resolveSubagentParentContext(
   return parentContextFromCapture(captured, settings)
 }
 
-async function syncKeepAwake(working: boolean): Promise<void> {
+function keepAwakeWork(): boolean {
+  return hasKeepAwakeWork({
+    sessions: runners?.statuses() ?? [],
+    runningSubagents: subagentService.current()?.runningCount ?? 0,
+    quotaWaiting
+  })
+}
+
+function setQuotaWaiting(waiting: boolean): void {
+  if (waiting === quotaWaiting) return
+  quotaWaiting = waiting
+  void syncKeepAwake()
+}
+
+async function syncKeepAwake(): Promise<void> {
   const s = await getSettings().catch(() => null)
-  updateKeepAwake({ working, whileWorking: s?.keepAwakeWhileWorking, onBatteryAllowed: s?.keepAwakeOnBattery })
+  if (shuttingDown) return
+  keepAwakeWorking = keepAwakeWork()
+  updateKeepAwake({ working: keepAwakeWorking, always: s?.keepAwake, whileWorking: s?.keepAwakeWhileWorking, onBatteryAllowed: s?.keepAwakeOnBattery })
 }
 
 async function pushRunnerSnapshot(id: string, opts: { chainHistory?: boolean; resync?: boolean } = {}): Promise<void> {
@@ -3317,6 +3337,7 @@ app.whenReady().then(async () => {
   ])
   restoreReady.catch(() => undefined)
   watchPowerSource()
+  void syncKeepAwake()
   browser = new BrowserController(() => win, push, askLargeDownloadApproval)
   browser.setDefaultZoom(initialSettings.browserZoom ?? 1)
   const resourcesRoot = app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources')

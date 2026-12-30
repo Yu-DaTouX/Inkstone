@@ -68,21 +68,28 @@ await runSuite(import.meta.url, async (ok, _, { compileInline, tempDir, withEnv 
     M.configureRemoteHost({ runners: () => registry, ac: () => registry.active(), validateCwd: async cwd => ({ ok: true, cwd }), projectIdForCwd: () => undefined,
       pushRunners() {}, sessionChains: { load: async () => {}, representativeOf: () => null, chains: () => [] } })
     await registry.startPrimary(dir)
-    const host = () => M.createQuotaHost(disk, msg => pushes.push(msg), error => errors.push(String(error)))
+    const awake = []
+    const host = () => M.createQuotaHost(disk, msg => pushes.push(msg), error => errors.push(String(error)), waiting => awake.push(waiting))
     const old = host()
     old.start(true)
     old.service.arm({ sessionId: id, provider, errorAt })
+    old.service.arm({ sessionId: 'another', provider, errorAt })
+    old.service.cancel('another')
+    ok(awake.at(-1) === true, '取消另一会话后后台等待仍保持唤醒，无需前台窗口')
     old.service.stop()
+    awake.length = 0
     const saved = JSON.parse(await readFile(disk, 'utf8'))
     saved.waits[0].armedAt = errorAt
     await writeFile(disk, JSON.stringify(saved))
     const next = host()
     next.start(true)
+    ok(awake.at(-1) === true, '重启读回等待即保持唤醒，不依赖窗口或首次轮询')
     const service = next.service
     const check = async () => { service.wake(); clearTimeout(service.timer); await service.tick() }
     try {
       await check(); await check()
       ok(sent.length === 1 && sent[0].prompt === M.QUOTA_RESUME_PROMPT && sent[0].generation && sent[0].id === id, `重启消费一次，目标为后台实例：${JSON.stringify({ sent, errors, waits: service.snapshot() })}`)
+      ok(awake.at(-1) === false, '后台续跑消费最后一个等待后释放等待唤醒')
       ok(registry.active() === foreground && foreground.calls.switchSession.length === 0, '不激活后台实例，也不切换前台历史')
       ok(!JSON.parse(await readFile(disk, 'utf8')).waits.length, '已消费等待不再落盘')
       service.setEnabled(false)
@@ -90,7 +97,7 @@ await runSuite(import.meta.url, async (ok, _, { compileInline, tempDir, withEnv 
       const wait = service.view(id)
       ok(!await next.command('cancel', id, wait.armedAt - 1, foreground) && !!service.view(id), '过期取消不能影响新等待')
       await M.setSessionFlags({ sessionId: id, cwd: dir, sessionFile: file }, { archived: true })
-      ok(!service.view(id), '归档取消等待')
+      ok(!service.view(id) && awake.at(-1) === false, '归档取消等待并释放唤醒')
       await M.setSessionFlags({ sessionId: id, cwd: dir, sessionFile: file }, { archived: false })
       service.setEnabled(true); service.arm({ sessionId: id, provider, errorAt })
       await M.archiveSessionsBatch([id]); ok(!service.view(id), '自动归档取消等待')
@@ -99,6 +106,7 @@ await runSuite(import.meta.url, async (ok, _, { compileInline, tempDir, withEnv 
       service.arm({ sessionId: id, provider, errorAt })
       service.waits.get(id).resetAt = errorAt; service.lastStart = -Infinity
       await check()
+      ok(awake.at(-1) === false, '放弃续跑也释放唤醒')
       ok(sent.length === 1 && !service.view(id), '历史已有新任务时不续跑')
       messages = history
       await M.removeCodexAccount(slots.get(provider))

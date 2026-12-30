@@ -17,11 +17,12 @@ export function quotaTail(messages: UIMessage[], rate = false): number | undefin
   if (isQuotaWaitError(error) || (rate && isRateLimitError(error))) return tail.timestamp
 }
 
-export function createQuotaHost(file: string, push: (msg: MainPush) => void, error: (e: unknown) => void) {
+export function createQuotaHost(file: string, push: (msg: MainPush) => void, error: (e: unknown) => void, setQuotaWaiting: (waiting: boolean) => void) {
   const quota = async (provider: string) => providerQuota(provider, (await getSettings()).providerBudgets?.[provider])
   const service: QuotaResumes = new QuotaResumes({
     save: json => atomicWriteFileSync(file, json),
     publish: payload => {
+      setQuotaWaiting(payload.length > 0)
       push({ ch: 'quota-resumes', payload })
       push({ ch: 'sessions-changed', payload: null })
     },
