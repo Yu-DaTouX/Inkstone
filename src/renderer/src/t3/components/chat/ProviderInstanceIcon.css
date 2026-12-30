@@ -43,15 +43,29 @@
     font-size: 0.4375rem;
     line-height: 1;
   }
-  .t3-provider-icon__badge--account {
+  .t3-provider-icon .t3-provider-icon__badge--account {
     right: -0.25rem;
     bottom: -0.25rem;
-    border-radius: var(--r-full);
-    background: var(--fg);
-    color: var(--bg);
+    min-width: 0.875rem;
+    height: 0.875rem;
+    padding-inline: 0.125rem;
     font-size: 0.625rem;
-    font-variant-numeric: tabular-nums;
     font-weight: 700;
+  }
+  .t3-provider-icon .t3-provider-icon__badge--account[data-custom] {
+    position: relative;
+    margin-inline-start: -0.125rem;
+    right: auto;
+    bottom: -0.1875rem;
+    width: max-content;
+  }
+  :is(.t3-model-sidebar__item, .v3-sa-bot, .sa-pane-bot) .t3-provider-icon .t3-provider-icon__badge--account[data-custom] {
+    position: absolute;
+    right: -0.1875rem;
+    bottom: -0.375rem;
+  }
+  .t3-model-sidebar__item .t3-provider-icon:has([data-custom]) {
+    translate: 0 -0.125rem;
   }
   .t3-provider-icon__badge--flat {
     box-shadow: none;

@@ -25,7 +25,7 @@ async function runCodexAuthIpcTests(ok, build) {
     'listAuthProviders', 'setApiKey', 'addApiKey', 'clearApiKeys', 'listApiKeyPools', 'removeApiKey', 'renameApiKey',
     'switchApiKey', 'detectToolchain', 'detectLocalModelServers', 'cancelCodexLogin', 'startCodexLogin',
     'answerOAuthPrompt', 'cancelOAuthLogin', 'startOAuthLogin', 'accountQuotaReport', 'invalidateAccountQuotaReport',
-    'captureActiveCodexAccount', 'clearCodexAccounts', 'codexInstances', 'listCodexAccounts', 'removeCodexAccount', 'switchCodexAccount',
+    'updateSettings', 'captureActiveCodexAccount', 'clearCodexAccounts', 'codexInstances', 'listCodexAccounts', 'removeCodexAccount', 'switchCodexAccount',
     'captureActiveApiKey', 'captureActiveOAuthAccount', 'clearOAuthAccounts', 'listOAuthAccounts', 'removeOAuthAccount',
     'renameOAuthAccount', 'switchOAuthAccount', 'consumeResetCredit', 'detectLocalLauncher', 'listLocalLaunchers',
     'renameLocalModel', 'saveLocalLauncher', 'addLocalModel', 'removeLocalModel', 'credentialBackupProgress', 'removeCredentialBackups', 'syncCustomProviderModelsNow', 'checkProviderKey',
@@ -83,7 +83,7 @@ async function runCodexAuthIpcTests(ok, build) {
       accountQuotaReport: { cards: [{ key: 'b' }, { key: views[0].key }] } })
     const accounts = await handlers.get('yan:codexAccounts')()
     const report = await handlers.get('yan:accountQuota')()
-    ok(accounts[0].instance === 'slot-a' && report.cards[0].sessionIds.join() === 'two' && report.cards[1].sessionIds.join() === 'one', 'IPC：额度卡按绑定列出会话而非按顺序匹配')
+    ok(accounts[0].instance === 'slot-a' && report.cards[0].instance === 'slot-b' && report.cards[0].sessionIds.join() === 'two' && report.cards[1].sessionIds.join() === 'one', 'IPC：额度卡按绑定列出会话而非按顺序匹配')
     reset()
     let r = await handlers.get('yan:clearAuth')('openai-codex')
     ok(r.ok && called('clearCodexAccounts').length === 1 && called('clearAuth').length === 0, 'IPC：移除 ChatGPT 服务走账号池清理，不只删除当前登录')
@@ -102,9 +102,13 @@ async function runCodexAuthIpcTests(ok, build) {
     await handlers.get('yan:codexAccountSwitch')('missing')
     ok(called('restartAgent').length === 0 && called('invalidateAccountQuotaReport').length === 0, 'IPC：切换失败不影响当前运行实例')
 
-    reset({ removeCodexAccount: { ok: true, wasActive: false } })
+    let prefs = { codexBadges: { 'slot-a': { text: '甲', color: 'blue' }, 'slot-b': { text: '乙', color: 'red' } } }
+    reset({ getSettings: () => prefs, updateSettings: fn => (prefs = fn(prefs)), codexInstances: async () => new Map([['slot-a', 'current']]), removeCodexAccount: { ok: true, wasActive: false } })
     await handlers.get('yan:codexAccountRemove')('old')
     ok(called('invalidateAccountQuotaReport').length === 1 && called('restartAgent').length === 0, 'IPC：删除旧账号只刷新额度，不打扰当前登录')
+    ok(Object.keys(prefs.codexBadges).join() === 'slot-a', '删除账号只清除对应角标')
+    await handlers.get('yan:clearAuth')('openai-codex')
+    ok(!prefs.codexBadges, '移除服务清除所有角标')
     reset({ removeCodexAccount: { ok: true, wasActive: true } })
     await handlers.get('yan:codexAccountRemove')('current')
     ok(called('restartAgent').length === 1, 'IPC：删除当前账号后刷新凭证')

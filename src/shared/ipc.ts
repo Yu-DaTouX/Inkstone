@@ -701,6 +701,7 @@ export interface AppSettings {
   modelFavorites?: import('./model-selection').ModelChoice[]
   modelHidden?: import('./model-selection').ModelChoice[]
   modelProviderOrder?: string[]
+  codexBadges?: import('./codex-badge').CodexBadges
   cwd: string
   theme: 'dark' | 'light'
   themeFollowSystem?: boolean
@@ -1233,6 +1234,7 @@ export type MainPushBody =
   | { ch: 'widget'; payload: { key: string; lines?: string[]; placement?: 'aboveEditor' | 'belowEditor' } }
   | { ch: 'pi-info'; payload: PiInfo }
   // providersChanged：增减了 provider，运行实例会重启，界面要等新的模型表
+  | { ch: 'codex-badges-changed'; payload: null }
   | { ch: 'auth-changed'; payload: { providersChanged: boolean } }
   | { ch: 'proc'; payload: { state: 'starting' | 'ready' | 'exited' | 'stderr' | 'error'; detail?: string; code?: number | null } }
   | { ch: 'fast-mode'; payload: { sessionId: string; fastMode: import('./fast-mode').FastMode } }

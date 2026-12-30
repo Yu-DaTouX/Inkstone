@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactElement } from 'react'
 import { ChevronRight, Eye, Search, Star } from '../../../ui/icons'
 import { useT } from '../../../i18n'
 import { useStore } from '../../../state/store'
+import { AccountBadge, useMultipleCodexAccounts } from '../../../patterns/AccountBadge'
 import { codexNumber, nativeProvider } from '../../../../../shared/codex-provider'
 import { modelKey } from '../../../../../shared/model-selection'
 import type { ModelInfo } from '../../../../../shared/ipc'
@@ -15,6 +16,7 @@ const EMPTY: never[] = []
 export function ModelVisibilityGroup(): ReactElement {
   const t = useT()
   const text = useModelsText()
+  const multi = useMultipleCodexAccounts()
   const models = useStore((s) => s.models)
   const favorites = useStore((s) => s.settings?.modelFavorites ?? EMPTY)
   const hidden = useStore((s) => s.settings?.modelHidden ?? EMPTY)
@@ -116,7 +118,7 @@ export function ModelVisibilityGroup(): ReactElement {
                 onClick={() => toggleProvider(provider)}
               >
                 <ChevronRight className={open ? 'size-3.5 rotate-90 text-muted-foreground transition-transform motion-reduce:transition-none' : 'size-3.5 text-muted-foreground transition-transform motion-reduce:transition-none'} aria-hidden="true" />
-                {nativeProvider(provider)}{codexNumber(provider) && <sup>{codexNumber(provider)}</sup>}
+                {nativeProvider(provider)}{multi && codexNumber(provider) && <AccountBadge instance={provider} />}
               </button>
             }
             description={<span className="ps-5">{summary}</span>}

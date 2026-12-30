@@ -1,0 +1,17 @@
+@layer features {
+  .account-mark {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.125rem;
+    height: 1.125rem;
+    padding-inline: 0.25rem;
+    border-radius: var(--r-full);
+    white-space: nowrap;
+    font-size: var(--t-footnote);
+    line-height: 1;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+}

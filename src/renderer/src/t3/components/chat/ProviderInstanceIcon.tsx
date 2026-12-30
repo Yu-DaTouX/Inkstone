@@ -5,6 +5,7 @@ import { ANTIGRAVITY_PROVIDER } from "../../../../../shared/antigravity";
 import type { ProviderDriverKind } from "../../adapters/contracts";
 import type { ModelEsque } from "./providerIconUtils";
 import { cx } from "../../../ui/cx";
+import { AccountBadge } from "../../../patterns/AccountBadge";
 import { ModelBot } from "../../../patterns/ModelBot";
 import { brandOfModel } from "../../../patterns/model-vendor";
 import { providerFavicon } from "../../../patterns/provider-favicon";
@@ -61,17 +62,22 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
       ) : (
         <ModelBot brand={brand} mood="icon" size={iconSize} className={cx(props.iconClassName)} />
       )}
-      {number || props.showBadge ? (
+      {number ? (
+        <AccountBadge
+          instance={props.driverKind}
+          className={cx("t3-provider-icon__badge", "t3-provider-icon__badge--account", props.badgeClassName)}
+          borderColor={props.indicatorBackground ?? "var(--surface)"}
+        />
+      ) : props.showBadge ? (
         <span
           className={cx(
             "t3-provider-icon__badge",
-            number && "t3-provider-icon__badge--account",
             props.badgeClassName,
           )}
           style={{ borderColor: props.indicatorBackground ?? "var(--surface)" }}
           aria-hidden
         >
-          {number ?? providerInitials(props.displayName)}
+          {providerInitials(props.displayName)}
         </span>
       ) : null}
     </span>

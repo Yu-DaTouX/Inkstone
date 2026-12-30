@@ -1,5 +1,6 @@
 import { quotaResumes } from './quota-resume-link'
 import { pick, setUiLang } from '../shared/ui-lang'
+import { cleanCodexBadges } from '../shared/codex-badge'
 import { cleanSessionSpeeds, savedSpeed } from '../shared/fast-mode'
 import { readFile, mkdir, copyFile, rename, stat } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
@@ -266,6 +267,7 @@ function sanitizeSettings(parsed: Partial<AppSettings>): AppSettings {
   settings.modelFavorites = cleanModelFavorites(settings.modelFavorites)
   settings.modelHidden = cleanModelHidden(settings.modelHidden)
   settings.modelProviderOrder = cleanProviderOrder(settings.modelProviderOrder)
+  settings.codexBadges = cleanCodexBadges(settings.codexBadges)
   settings.checkpointsEnabled = settings.checkpointsEnabled !== false
   settings.userAddressEnabled = settings.userAddressEnabled === false ? false : undefined
   settings.guardAllowRoots = normalizeAllowRoots(settings.guardAllowRoots)
@@ -515,7 +517,7 @@ async function filterExistingAllowRoots(roots: string[]): Promise<string[]> {
   return roots.filter((_root, index) => checks[index])
 }
 
-const RENDERER_SETTINGS_KEYS = new Set<string>(['apiKeyFailover','accountFailover','lastMainModel','modelFavorites','modelHidden','modelProviderOrder','cwd','theme','themeFollowSystem','darkStyle','timeFormat','renderMath','diffIgnoreWhitespace','titleInstructions','lang','recentCwds','projectNames','projects','providerBudgets','rightPanelOpen','alwaysOnTop','closeAction','uiScale','profile','codemode','asciiBackground','guardOutsideWrites','permissionMode','checkpointsEnabled','userAddressEnabled','sendKey','queuePlacement','responseDetail','density','sound','subagentNotify','streamLoopAutoContinue','quotaAutoResume','subscriptionSchedule','subagentHistoryPrune','promptSuggestions','promptSuggestionsLocal','suggestionInk','workspaceTiles','streamPlanCard','smoothText','frictionRecorder','telemetry','usageCurrency','remoteAccess','keepAwakeWhileWorking','keepAwakeOnBattery','visualAnswers','autoCompactTokens','fontUi','fontUiCustom','fontCode','fontCodeCustom','fontSizeUi','streamWidth','composerHeight','reduceMotion','scrollbars','glassOpacity','sessionBarOpacity','windowGlass','windowGlassOpacity','windowGradient','contrast','codeWrap','panelMotionMs','sidebarLayout','cloneDir','autoArchiveDays','voiceInput','shortcutOverrides','browserSearchEngine','browserZoom','linkOpenTarget','nativeWebSearch','defaultSessionSpeed','sessionSpeeds','compressArchivedSessions','thinkingDisplay','translateService','translateTarget','translateModel','historySearchEnabled','historySearchExcludedProjects','memoryAutoOrganize','memoryOrganizeModel'])
+const RENDERER_SETTINGS_KEYS = new Set<string>(['apiKeyFailover','accountFailover','codexBadges','lastMainModel','modelFavorites','modelHidden','modelProviderOrder','cwd','theme','themeFollowSystem','darkStyle','timeFormat','renderMath','diffIgnoreWhitespace','titleInstructions','lang','recentCwds','projectNames','projects','providerBudgets','rightPanelOpen','alwaysOnTop','closeAction','uiScale','profile','codemode','asciiBackground','guardOutsideWrites','permissionMode','checkpointsEnabled','userAddressEnabled','sendKey','queuePlacement','responseDetail','density','sound','subagentNotify','streamLoopAutoContinue','quotaAutoResume','subscriptionSchedule','subagentHistoryPrune','promptSuggestions','promptSuggestionsLocal','suggestionInk','workspaceTiles','streamPlanCard','smoothText','frictionRecorder','telemetry','usageCurrency','remoteAccess','keepAwakeWhileWorking','keepAwakeOnBattery','visualAnswers','autoCompactTokens','fontUi','fontUiCustom','fontCode','fontCodeCustom','fontSizeUi','streamWidth','composerHeight','reduceMotion','scrollbars','glassOpacity','sessionBarOpacity','windowGlass','windowGlassOpacity','windowGradient','contrast','codeWrap','panelMotionMs','sidebarLayout','cloneDir','autoArchiveDays','voiceInput','shortcutOverrides','browserSearchEngine','browserZoom','linkOpenTarget','nativeWebSearch','defaultSessionSpeed','sessionSpeeds','compressArchivedSessions','thinkingDisplay','translateService','translateTarget','translateModel','historySearchEnabled','historySearchExcludedProjects','memoryAutoOrganize','memoryOrganizeModel'])
 export function validateRendererSettingsPatch(value: unknown): Partial<AppSettings> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(pick('设置补丁必须是对象', 'The settings patch must be an object'))
   for (const key of Object.keys(value)) if (!RENDERER_SETTINGS_KEYS.has(key) || ['__proto__','constructor','prototype'].includes(key)) throw new Error(pick(`不允许修改设置项：${key}`, `Changing this setting is not allowed: ${key}`))

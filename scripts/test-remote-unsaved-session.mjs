@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { remoteHostElectronStub } from './lib/electron-test-fixtures.mjs'
 
 const root = await mkdtemp(join(tmpdir(), 'inkstone-remote-unsaved-'))
+const badgeSlots = ['a', 'b', 'c'].map((id, i) => 'openai-codex-' + (i + 1) + '-' + id.repeat(24))
 const sessionsDir = join(root, 'sessions')
 await mkdir(sessionsDir, { recursive: true })
 
@@ -16,6 +17,7 @@ process.env.YAN_SESSIONS_DIR = sessionsDir
 process.env.YAN_USER_DATA = join(root, 'electron')
 await mkdir(join(root, 'yan'), { recursive: true })
 await writeFile(join(root, 'yan', 'desktop.json'), JSON.stringify({
+  codexBadges: Object.fromEntries(badgeSlots.map(id => [id, { text: 'AB', color: 'blue', key: 'chatgpt:secret', email: 'fake@example.test' }])),
   fastMode: true, sessionSpeeds: { other: 'ultrafast' },
   lastMainModel: { provider: 'p', id: 'f' },
   modelFavorites: [{ provider: 'p', id: 'f', name: 'F' }, { provider: 'p', id: 'gone' }, { provider: 'p', id: 'h' }],
@@ -223,6 +225,14 @@ try {
   assert.equal(leveled.data.models.find((item) => item.id === 'm')?.draftThinking, undefined, '隐藏的模型不出现在新任务里')
   assert.deepEqual(leveled.data.models.find((item) => item.id === 'f').draftThinking, { level: 'high', levels: levelsOf.f })
   assert.equal((await host.remoteModels('pending-2')).data.models[0].draftThinking, undefined, '已有会话只看自己的档位')
+  agent.listModels = async () => badgeSlots.slice(0, 2).map(provider => ({ provider, id: 'gpt', name: 'GPT', email: 'fake@example.test', key: 'chatgpt:secret', access: 'token-fixture' }))
+  const paired = (await host.remoteModels(undefined, true)).data
+  assert.deepEqual(Object.keys(paired.accountBadges), badgeSlots.slice(0, 2))
+  assert.deepEqual(paired.accountBadges[badgeSlots[0]], { text: 'AB', color: 'blue' })
+  assert.doesNotMatch(JSON.stringify(paired), /accountHints|@|chatgpt:|token-fixture/)
+  assert.equal((await host.remoteModels()).data.accountBadges, undefined)
+  agent.listModels = async () => [{ provider: badgeSlots[0], id: 'gpt' }]
+  assert.equal((await host.remoteModels(undefined, true)).data.accountBadges, undefined)
   agent.listModels = list
   const updateSpeed = agent.setProviderConfig
   agent.setProviderConfig = async () => ({ ok: false, error: 'RPC rejected' })

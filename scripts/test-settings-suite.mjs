@@ -22,6 +22,21 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir, withEnv }) => {
     return withEnv({ YAN_DATA_DIR: dataDir, YAN_PI_DIR: piDir }, () => fn({ root, dataDir, piDir, file: join(dataDir, 'desktop.json') }))
   }
 
+  await withIsolated(async ({ file }) => {
+    const { getSettings, patchSettings, validateRendererSettingsPatch } = await freshSettings()
+    const slot = 'openai-codex-1-' + 'a'.repeat(24)
+    ok(!(await getSettings()).codexBadges, '旧设置默认显示账号编号')
+    const save = (value) => patchSettings(validateRendererSettingsPatch({ codexBadges: value }))
+    await save({ [slot]: { text: ' \n👩🏽‍💻\u0000中AB ', color: 'blue', email: 'fake@example.test' }, 'chatgpt:private': { text: 'x', color: 'red' } })
+    const stored = JSON.parse(await readFile(file, 'utf8')).codexBadges
+    ok(JSON.stringify(stored) === JSON.stringify({ [slot]: { text: '👩🏽‍💻中', color: 'blue' } }), '主进程按字素截断并丢弃控制字符、非匿名键和额外字段')
+    ok((await (await freshSettings()).getSettings()).codexBadges[slot].text === '👩🏽‍💻中', '重读设置保留同一实例角标')
+    ok((await save({ [slot]: { text: '  ', color: 'green' } })).codexBadges[slot].text === '', '仅设底色时保留编号')
+    for (const value of [null, [], { [slot]: null }, { [slot]: { text: 1, color: 'blue' } }, { [slot]: { text: 'xx', color: 'url(x)' } }, { [slot]: { text: ' ', color: 'default' } }]) {
+      ok(!(await save(value)).codexBadges, '清空或损坏的角标回退到编号')
+    }
+  })
+
   // 1. streamLoopAutoContinue
   await withIsolated(async ({ file }) => {
     const { getSettings, patchSettings, validateRendererSettingsPatch } = await freshSettings()

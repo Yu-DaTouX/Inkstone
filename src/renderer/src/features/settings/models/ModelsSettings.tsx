@@ -35,6 +35,7 @@ const EMPTY: never[] = []
 export function ModelsSettings(): ReactElement {
   const t = useT()
   const text = useModelsText()
+  const codexBadges = useStore(s => s.settings?.codexBadges)
   const accountFailover = useStore((s) => s.settings?.accountFailover === true)
   const keyFailover = useStore((s) => s.settings?.apiKeyFailover === true)
   const patchSettings = useStore((s) => s.patchSettings)
@@ -149,8 +150,12 @@ export function ModelsSettings(): ReactElement {
   // 页面自己的写入和随后到达的 auth-changed 通知合成一次读取
   const refreshLists = useMemo(() => coalesce(() => reloadLists.current()), [])
 
-  const refreshAfterWrite = async (): Promise<void> => {
+  const refreshAfterWrite = async (removedCodex = false): Promise<void> => {
     await Promise.all([loadAuthProviders(), refreshLists()])
+    if (removedCodex && codexBadges) {
+      const { codexBadges: remaining } = await window.yan.getSettings()
+      useStore.setState(s => s.settings ? { settings: { ...s.settings, codexBadges: remaining } } : {})
+    }
   }
 
   const seenRevision = useRef(authRevision)
@@ -208,7 +213,7 @@ export function ModelsSettings(): ReactElement {
           ? text('keySwitched').replace('{label}', (account.label && !account.label.includes('@') ? account.label : provider))
           : t('auth.cleared') })
         refreshModelsAfterRestart()
-        await refreshAfterWrite()
+        await refreshAfterWrite(provider === 'openai-codex' && action === 'remove')
       } else {
         setMsg({ kind: 'fail', text: r.error ?? t('auth.saveFailed') })
         // 失败多半是页面上的状态已经过时（比如账号在别处被删了），重新读一遍
@@ -229,7 +234,7 @@ export function ModelsSettings(): ReactElement {
       if (r.ok) {
         setMsg({ kind: 'ok', text: t('auth.cleared') })
         refreshModelsAfterRestart()
-        await refreshAfterWrite()
+        await refreshAfterWrite((info.authKey || info.id) === 'openai-codex')
       } else {
         setMsg({ kind: 'fail', text: r.error ?? t('auth.saveFailed') })
         // 失败多半是页面上的状态已经过时（比如账号在别处被删了），重新读一遍
@@ -440,6 +445,8 @@ export function ModelsSettings(): ReactElement {
                   provider={p.id === 'openai-codex' ? 'codex' : p.id}
                   name={providerName(p)}
                   accounts={accounts}
+                  badges={codexBadges}
+                  onBadge={(id, badge) => patchSettings({ codexBadges: { [id]: badge } })}
                   disabled={locked || !!pendingRemove}
                   onSwitch={(account) => void actOnAccount(p.id, account, 'switch')}
                   onRemove={(account) => void actOnAccount(p.id, account, 'remove')}

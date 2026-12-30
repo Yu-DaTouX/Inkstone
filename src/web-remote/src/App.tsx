@@ -415,14 +415,15 @@ export function App(): ReactElement {
     try {
       const res = await c.models(sid)
       if (read !== modelsRead.current || activeClient.current !== c || activeSessionRef.current !== sid) return
-      setSpeed(res.speed ?? null)
-      setPendingModel(!!res.pending)
       const entries = (res.models ?? []).map(model => {
-        const accountHint = res.accountHints?.[model.provider]
-        return typeof accountHint === 'string' ? { ...model, accountHint } : model
+        const accountBadge = res.accountBadges?.[model.provider]
+        return accountBadge ? { ...model, accountBadge } : model
       })
       setModels(sortByProviderThenNewest(entries, res.providerOrder ?? []))
       setFavorites(res.favorites ?? [])
+      if (sid === null && draftChoice.current) return
+      setSpeed(res.speed ?? null)
+      setPendingModel(!!res.pending)
       lastModel.current = res.current ?? null
       setCurrentModel(lastModel.current)
       setThinkingLevel(res.thinking?.level ?? '')
@@ -439,6 +440,9 @@ export function App(): ReactElement {
     const p = event.payload as Record<string, unknown>
 
     switch (event.channel) {
+      case 'codex-badges-changed':
+        if (activeClient.current) void loadModels(activeClient.current, activeSessionRef.current)
+        break
       case 'status':
         if (sid && isCurrent && p?.key === PROMPT_SUGGESTION_STATUS_KEY) setSuggestion(typeof p.text === 'string' ? p.text : undefined)
         break
