@@ -108,6 +108,29 @@ export async function runRemoteDeviceTests(ok, { RemoteDeviceStore }) {
   }
 
   {
+    const dir = await mkdtemp(join(tmpdir(), 'yan-devices-roles-'))
+    const now = () => 1000 // 固定在首次 lastSeen 后台写入阈值以内，避免两个存储实例同时写盘
+    const store = new RemoteDeviceStore(dir, now)
+    const program = await store.pair(store.startPairing().code, '旧连接', 'client-a')
+    const phone = await store.pair(store.startPairing().code, '手机', 'client-b')
+    ok(program.ok && phone.ok, '准备：程序和手机分别配对')
+    await store.markAgent(program.device.id)
+    await store.renameDevice(program.device.id, '助手')
+
+    const reloaded = new RemoteDeviceStore(dir, now)
+    const agent = await reloaded.authenticate(program.token)
+    ok(agent?.id === program.device.id && agent.agent === true && agent.name === '助手', '旧连接标为程序后，改名和重载都保留程序身份')
+    const records = await reloaded.list()
+    ok(records.length === 2 && [agent, ...records].every((item) => !('token' in item) && !('tokenHash' in item)), '认证摘要和设备列表不包含令牌或摘要值')
+    ok(await reloaded.revoke(program.device.id), '撤销程序设备')
+
+    const reopened = new RemoteDeviceStore(dir, now)
+    ok(await reopened.authenticate(program.token) === null, '再次重载后已撤销的程序令牌仍不可用')
+    const mobile = await reopened.authenticate(phone.token)
+    ok(mobile?.id === phone.device.id && !mobile.agent && mobile.tunnelClientId === 'client-b', '另一台手机保留独立身份和隧道关联')
+  }
+
+  {
     const dir = await mkdtemp(join(tmpdir(), 'yan-devices-revoke-'))
     const store = new RemoteDeviceStore(dir)
     await store.list()
