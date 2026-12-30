@@ -7,6 +7,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RecoveryTest {
+    @Test fun `正在停止的命令仍计入活动但不能再次停止`() {
+        val stopping = Job("j", state = "stopping", live = true)
+        assertTrue(stopping.live)
+        assertFalse(stopping.canStop)
+        assertTrue(stopping.copy(state = "running").canStop)
+        assertTrue(stopping.copy(state = "timeout").canStop)
+        assertFalse(stopping.copy(state = "timeout", live = false).canStop)
+    }
+
     @Test fun `单独压缩与重试也属于活动任务并随快照结束`() {
         val active = AppJson.decodeFromString<List<Runner>>("""[{"sessionId":"a","running":false,"compacting":true},{"sessionId":"b","retry":{"attempt":1,"maxAttempts":3}},{"sessionId":"c","running":false}]""")
         assertEquals(setOf("a", "b"), runningIds(active))

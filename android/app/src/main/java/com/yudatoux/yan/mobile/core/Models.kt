@@ -170,7 +170,9 @@ private const val OUTSIDE = "写入项目之外的路径："
 )
 @Serializable data class Subagents(val runs: List<Subagent> = emptyList())
 @Serializable data class Patch(val patch: String = "", val truncated: Boolean = false)
-@Serializable data class Job(val id: String, val command: String = "", val state: String = "", val live: Boolean = false)
+@Serializable data class Job(val id: String, val command: String = "", val state: String = "", val live: Boolean = false) {
+    val canStop get() = live && (state == "running" || state == "timeout")
+}
 @Serializable data class Jobs(val jobs: List<Job> = emptyList())
 @Serializable data class WorkflowProgress(val total: Int = 0, val done: Int = 0)
 @Serializable data class Workflow(

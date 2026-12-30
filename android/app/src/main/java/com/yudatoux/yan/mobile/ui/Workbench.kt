@@ -153,7 +153,7 @@ private fun Activity(model: AppModel, client: RemoteClient, sid: String, onPatch
                 }
             }
             if (data.jobs.isNotEmpty()) Head("后台命令")
-            data.jobs.forEach { j -> Card { Text(j.command, style = T.mono, maxLines = 3, overflow = TextOverflow.Ellipsis); Foot({ if (j.live) Spinner(13.dp); Note(statusName(j.state)) }) { if (j.live) Btn("停止", kind = Kind.Danger) { act { it.stopJob(sid, j.id) } } } } }
+            data.jobs.forEach { j -> Card { Text(j.command, style = T.mono, maxLines = 3, overflow = TextOverflow.Ellipsis); Foot({ if (j.live) Spinner(13.dp); Note(statusName(j.state)) }) { if (j.canStop) Btn("停止", kind = Kind.Danger) { act { it.stopJob(sid, j.id) } } } } }
             if (data.flows.isNotEmpty()) Head("工作流")
             data.flows.forEach { w ->
                 Card {
