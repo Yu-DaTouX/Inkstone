@@ -222,16 +222,19 @@ export async function saveRotatedCredential(write: () => Promise<void>): Promise
 }
 
 export async function updateAuthFile<T>(
-  fn: (data: Record<string, unknown>) => { write: boolean; result: T } | Promise<{ write: boolean; result: T }>,
+  fn: (data: Record<string, unknown>) =>
+    | { write: boolean; result: T; afterWrite?: () => Promise<void> }
+    | Promise<{ write: boolean; result: T; afterWrite?: () => Promise<void> }>,
   options?: { retryRotationWrite: boolean }
 ): Promise<T> {
   await mkdir(PI_DIR, { recursive: true })
   const release = await acquireAuthLock()
   try {
     const data = await readAuth()
-    const { write, result } = await fn(data)
+    const { write, result, afterWrite } = await fn(data)
     if (write && options?.retryRotationWrite) await saveRotatedCredential(() => writeAuthAtomic(data))
     else if (write) await writeAuthAtomic(data)
+    if (afterWrite) await afterWrite()
     return result
   } finally {
     await release()

@@ -24,16 +24,20 @@ const wait = (ms) => new Promise((done) => setTimeout(done, ms))
 
 const outfile = join(process.cwd(), 'out', 'test', 'disk-flush.mjs')
 await mkdir(dirname(outfile), { recursive: true })
-const { DiskFlusher, diskFlush, syncFile, writesSession, AgentController, SubagentController, shutdown, patchSettings, rememberSession, saveQueue, QUEUE_RECOVERY_DIR } = await importTestOutput({
+const { DiskFlusher, diskFlush, syncFile, writesSession, AgentController, SubagentController, SubagentHistory, shutdown, prepareUpdateAfterWriters, patchSettings, updateSettings, ProjectMemory, CandidateStore, rememberSession, saveQueue, loadQueue, QUEUE_RECOVERY_DIR } = await importTestOutput({
   stdin: {
     contents: `
       export { DiskFlusher, diskFlush, syncFile, writesSession } from './src/main/disk-flush'
       export * as shutdown from './src/main/shutdown'
-      export { patchSettings } from './src/main/settings'
+      export { prepareUpdateAfterWriters } from './src/main/shutdown-update'
+      export { patchSettings, updateSettings } from './src/main/settings'
+      export { ProjectMemory } from './src/main/memory/project-memory'
+      export { CandidateStore } from './src/main/memory/memory-candidates'
       export { rememberSession } from './src/main/session-layout'
-      export { saveQueue, QUEUE_RECOVERY_DIR } from './src/main/queue-persistence'
+      export { saveQueue, loadQueue, QUEUE_RECOVERY_DIR } from './src/main/queue-persistence'
       export { AgentController } from './src/main/agent'
       export { SubagentController } from './src/main/subagents'
+      export { SubagentHistory } from './src/main/subagent-history'
     `,
     resolveDir: process.cwd(),
     loader: 'ts'
@@ -164,6 +168,105 @@ console.log('\n--- 退出前刷盘 ---')
   shutdown.trackPendingWrite(failed.promise)
   const outcomes = await shutdown.runShutdownSteps([{ name: 'stop', run: () => { failed.reject(new Error('disk')) } }])
   check(outcomes.some(step => step.name === 'pending-writes' && !step.ok), '在其他退出步骤中提前失败的写入也会被记录')
+
+  // 退出期间的业务性拒绝（乐观锁冲突、只读配置等）不能被当成写盘失败，也不应拦住更新安装
+  const memDir = join(root, 'memory-biz')
+  const roMemory = new ProjectMemory({ root: memDir, sessions: join(root, 'sessions'), readonly: true })
+  const roCandidates = new CandidateStore({ root: memDir, sessions: join(root, 'sessions'), readonly: true })
+  let bizSettled = false
+  const bizOutcomes = await shutdown.runShutdownSteps([{
+    name: 'biz-rejects',
+    run: async () => {
+      const p1 = updateSettings(() => { throw new Error('conflict') }).catch(() => undefined)
+      const p2 = roMemory.manage({ action: 'add', text: 'x', scope: 'global' }).catch(() => undefined)
+      const p3 = roCandidates.recordRun({ attempted: true }).catch(() => undefined)
+      await Promise.all([p1, p2, p3])
+      bizSettled = true
+    }
+  }])
+  check(bizSettled && !bizOutcomes.some(step => step.name === 'pending-writes' && !step.ok), '退出期间业务性拒绝不会导致 pending-writes 失败', JSON.stringify(bizOutcomes))
+  let bizCancelled = false
+  const bizPreflight = await prepareUpdateAfterWriters(bizOutcomes, {
+    prepare: async () => ({ install: true, reason: 'backed-up' }),
+    cancel: () => { bizCancelled = true }
+  })
+  check(bizPreflight.install && !bizCancelled, '业务性拒绝不阻断退出时的更新安装', JSON.stringify(bizPreflight))
+
+  // 真实写盘失败仍必须触发 pending-writes 失败并挡住更新安装
+  const settingsPath = join(process.env.YAN_DATA_DIR, 'desktop.json')
+  const backupSettings = await readFile(settingsPath, 'utf8')
+  await rm(settingsPath)
+  await mkdir(settingsPath)
+  let realWriteOutcomes = []
+  try {
+    realWriteOutcomes = await shutdown.runShutdownSteps([{
+      name: 'real-write-fail',
+      run: async () => {
+        await patchSettings({ lang: 'en' }).catch(() => undefined)
+      }
+    }])
+  } finally {
+    await rm(settingsPath, { recursive: true, force: true })
+    await writeFile(settingsPath, backupSettings)
+  }
+  check(realWriteOutcomes.some(step => step.name === 'pending-writes' && !step.ok), '设置真实写盘失败仍会被 pending-writes 记录')
+  let realCancelled = false
+  const realPreflight = await prepareUpdateAfterWriters(realWriteOutcomes, {
+    prepare: async () => ({ install: true, reason: 'backed-up' }),
+    cancel: () => { realCancelled = true }
+  }, { warn: () => undefined })
+  check(!realPreflight.install && realPreflight.skipped === 'writers-unconfirmed' && realCancelled, '真实写盘失败仍会阻断退出时的更新安装')
+
+  // Item 8：subagent 清理账本（cleared-usage.json）和排队恢复归档（.reclaimed）退出时写盘失败也必须被记录并阻断更新安装
+  {
+    const fsPromises = (await import('node:fs/promises')).default
+    const { syncBuiltinESMExports } = await import('node:module')
+    const histDir = join(root, 'subagent-ledger')
+    await mkdir(histDir, { recursive: true })
+    const hist = new SubagentHistory(histDir)
+    await hist.save({ id: 'sub-ledger-1', parentSessionId: 's', task: 't', cwd: root, isolation: 'shared-cwd', status: 'done', startedAt: 1, transcript: [], toolCalls: 0, review: 'none', usage: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, totalTokens: 15, cost: 0.01 } }, root)
+    const origOpen = fsPromises.open
+    let ledgerOutcomes = []
+    fsPromises.open = async (path, ...rest) => {
+      if (String(path).includes('cleared-usage.json.')) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+      return origOpen(path, ...rest)
+    }
+    syncBuiltinESMExports()
+    try {
+      ledgerOutcomes = await shutdown.runShutdownSteps([{
+        name: 'ledger-fail',
+        run: async () => { await hist.forget(['sub-ledger-1']).catch(() => undefined) }
+      }])
+    } finally {
+      fsPromises.open = origOpen
+      syncBuiltinESMExports()
+    }
+    check(ledgerOutcomes.some(step => step.name === 'pending-writes' && !step.ok), 'subagent 清理账本写盘失败在退出时被 pending-writes 记录')
+    const ledgerPre = await prepareUpdateAfterWriters(ledgerOutcomes, { prepare: async () => ({ install: true, reason: 'backed-up' }), cancel: () => undefined }, { warn: () => undefined })
+    check(!ledgerPre.install && ledgerPre.skipped === 'writers-unconfirmed', 'subagent 清理账本写盘失败会阻断退出更新安装')
+
+    await saveQueue({ sessionId: 'archive-fail-s1', steering: ['m1'], followUp: [] })
+    const origRename = fsPromises.rename
+    let archiveCbCalled = false
+    let archiveOutcomes = []
+    fsPromises.rename = async (from, to) => {
+      if (String(to).endsWith('.reclaimed')) throw Object.assign(new Error('rename failed'), { code: 'EIO' })
+      return origRename(from, to)
+    }
+    syncBuiltinESMExports()
+    try {
+      archiveOutcomes = await shutdown.runShutdownSteps([{
+        name: 'archive-fail',
+        run: async () => { await loadQueue('archive-fail-s1', { onArchiveFailure: () => { archiveCbCalled = true } }) }
+      }])
+    } finally {
+      fsPromises.rename = origRename
+      syncBuiltinESMExports()
+    }
+    check(archiveCbCalled && archiveOutcomes.some(step => step.name === 'pending-writes' && !step.ok), '排队恢复归档 rename 失败在退出时被 pending-writes 记录')
+    const archivePre = await prepareUpdateAfterWriters(archiveOutcomes, { prepare: async () => ({ install: true, reason: 'backed-up' }), cancel: () => undefined }, { warn: () => undefined })
+    check(!archivePre.install && archivePre.skipped === 'writers-unconfirmed', '排队恢复归档失败会阻断退出更新安装')
+  }
 }
 
 console.log('\n--- 真实文件 ---')

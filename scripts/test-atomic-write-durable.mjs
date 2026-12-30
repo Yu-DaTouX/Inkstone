@@ -2,12 +2,15 @@
 import './lib/test-isolate.mjs'
 import { createTestReport } from './lib/test-report.mjs'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { bundleTestInMemory } from './lib/test-bundle.mjs'
 import { testModulePlugin } from './lib/test-module-stubs.mjs'
+import { electronStub } from './lib/test-suite.mjs'
 
 const { report, check } = createTestReport()
 const stub = `
@@ -102,6 +105,74 @@ try {
     assert.deepEqual(globalThis.__fsLog.filter((entry) => entry.startsWith('rename:')), ['rename:strict.json.tmp>strict.json'])
     assert.equal(await readFile(target, 'utf8'), 'old')
     assert.deepEqual((await readdir(root)).filter((n) => n.startsWith('strict.json.')), [])
+  })
+
+  // 验证三个同步持久化存储均启用 durable（writeFileSync 带 flush: true）
+  const syncOut = await bundleTestInMemory({
+    stdin: {
+      contents: `
+        export { createMailboxStore } from './src/main/session-mailbox-store'
+        export { createSubagentNoticeStore } from './src/main/subagent-notice-store'
+        export { createQuotaHost } from './src/main/quota-resume-host'
+      `,
+      resolveDir: process.cwd(),
+      loader: 'ts'
+    },
+    external: ['@modelcontextprotocol/*'],
+    plugins: [electronStub({ userData: root })]
+  })
+  const syncModuleFile = join(root, 'sync-stores.mjs')
+  await (await import('node:fs/promises')).writeFile(syncModuleFile, syncOut.outputFiles[0].text)
+  const syncStores = await import(pathToFileURL(syncModuleFile).href)
+  const captureSyncWrites = async (run) => {
+    const calls = []
+    const orig = fs.writeFileSync
+    fs.writeFileSync = (path, content, options) => {
+      calls.push({ path: String(path), flush: options?.flush === true })
+      return orig(path, content, options)
+    }
+    syncBuiltinESMExports()
+    try {
+      await run()
+      return calls
+    } finally {
+      fs.writeFileSync = orig
+      syncBuiltinESMExports()
+    }
+  }
+
+  await check('session-mailbox-store 同步写入启用 durable (flush: true)', async () => {
+    const file = join(root, 'session-messages.json')
+    const calls = await captureSyncWrites(() => {
+      syncStores.createMailboxStore(file).save({ letters: [], stopped: [], words: [] })
+    })
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].flush, true)
+    assert.ok(JSON.parse(await readFile(file, 'utf8')).version === 1)
+  })
+  await check('subagent-notice-store 同步写入启用 durable (flush: true)', async () => {
+    const file = join(root, 'subagent-notices.json')
+    const calls = await captureSyncWrites(() => {
+      syncStores.createSubagentNoticeStore(file).save({ s1: [] })
+    })
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].flush, true)
+    assert.ok(JSON.parse(await readFile(file, 'utf8')).version === 1)
+  })
+  await check('quota-resume-host 同步写入启用 durable (flush: true)', async () => {
+    const file = join(root, 'quota-resume.json')
+    const host = syncStores.createQuotaHost(file, () => {}, () => {}, () => {})
+    try {
+      host.service.suspend()
+      const calls = await captureSyncWrites(() => {
+        host.service.arm({ sessionId: 'sync-durable-s1', provider: 'anthropic', errorAt: Date.now() }, true)
+      })
+      assert.equal(calls.length, 1)
+      assert.equal(calls[0].flush, true)
+      assert.equal(JSON.parse(await readFile(file, 'utf8')).waits[0].sessionId, 'sync-durable-s1')
+    } finally {
+      host.service.stop()
+    }
   })
 } finally {
   await rm(root, { recursive: true, force: true }).catch(() => undefined)

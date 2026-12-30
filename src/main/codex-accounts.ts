@@ -16,6 +16,8 @@ const EXPIRY_MARGIN_MS = 60_000
 
 interface StoredAccount {
   key: string
+  // 非 active 账号轮换升级 key 时先随账号表落盘，断电后重启凭此补完 codex-bindings 迁移
+  previousKey?: string
   email?: string
   plan?: string
   credential: CodexOAuthCredential
@@ -89,35 +91,76 @@ async function writeStore(store: Store, background = false): Promise<void> {
   await writeCredentialFile(STORE_FILE, JSON.stringify(store, null, 2) + '\n', { background })
 }
 
-function upsert(store: Store, credential: CodexOAuthCredential, saved?: StoredAccount): { key?: string; changed: boolean } {
+function upsert(store: Store, credential: CodexOAuthCredential, saved?: StoredAccount): { key?: string; previousKey?: string; changed: boolean } {
   const id = identityOf(credential)
   if (!id.key) return { changed: false }
   const existing = store.accounts.find((a) => a.key === id.key || sameAccount(a, credential))
   const savedAt = saved?.savedAt ?? Date.now()
   if (!existing) {
     const key = !id.userId && saved?.key.startsWith(`chatgpt:${id.accountId}:`) ? saved.key : id.key
-    store.accounts.push({ key, email: id.email ?? saved?.email, plan: id.plan ?? saved?.plan, credential, savedAt })
+    const previousKey = saved?.previousKey && saved.previousKey !== key
+      ? saved.previousKey
+      : saved?.key && saved.key !== key ? saved.key : undefined
+    store.accounts.push({ key, ...(previousKey ? { previousKey } : {}), email: id.email ?? saved?.email, plan: id.plan ?? saved?.plan, credential, savedAt })
     return { key, changed: true }
   }
   let changed = false
+  let previousKey: string | undefined
   if ((existing.credential.access !== credential.access || existing.credential.refresh !== credential.refresh) &&
       (Number(credential.expires) > Number(existing.credential.expires) ||
        (Number(credential.expires) === Number(existing.credential.expires) && savedAt >= existing.savedAt))) {
-    Object.assign(existing, { key: id.userId ? id.key : existing.key, email: id.email ?? saved?.email ?? existing.email, plan: id.plan ?? saved?.plan ?? existing.plan, credential, savedAt })
+    const nextKey = id.userId ? id.key : existing.key
+    if (nextKey !== existing.key) previousKey = existing.key
+    Object.assign(existing, { key: nextKey, email: id.email ?? saved?.email ?? existing.email, plan: id.plan ?? saved?.plan ?? existing.plan, credential, savedAt })
     changed = true
   }
-  return { key: existing.key, changed }
+  return { key: existing.key, previousKey, changed }
 }
 
-function withPool<T>(run: (store: Store, active: StoredAccount | undefined, auth: Record<string, unknown>) => Promise<T>): Promise<T> {
+async function tryPromoteCodexKey(previous: string, next: string): Promise<boolean> {
+  try {
+    await promoteCodexKey(previous, next)
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function reconcilePendingPromotions(store: Store, background = false): Promise<void> {
+  let dirty = false
+  for (const account of store.accounts) {
+    if (!account.previousKey) continue
+    // 绑定文件损坏或暂不可写时保留 previousKey 留待下次重试，不阻塞无关账号操作
+    if (!(await tryPromoteCodexKey(account.previousKey, account.key))) continue
+    delete account.previousKey
+    dirty = true
+  }
+  if (dirty) await writeStore(store, background)
+}
+
+async function promoteUpserted(store: Store, saved: { key?: string; previousKey?: string; changed: boolean } | undefined): Promise<void> {
+  if (!saved?.previousKey || !saved.key) return
+  if (await tryPromoteCodexKey(saved.previousKey, saved.key)) return
+  const account = store.accounts.find((a) => a.key === saved.key)
+  if (account) account.previousKey ??= saved.previousKey
+}
+
+function withPool<T>(run: (store: Store, active: StoredAccount | undefined, auth: Record<string, unknown>, onAfterAuthWrite: (fn: () => Promise<void>) => void) => Promise<T>): Promise<T> {
   return serial(() => updateAuthFile(async (auth) => {
     const store = await readStore()
+    await reconcilePendingPromotions(store, true)
     const current = auth[PROVIDER]
     const saved = isCodexCredential(current) ? upsert(store, current) : undefined
     const active = store.accounts.find((a) => a.key === saved?.key)
+    // auth.json 已有新凭证时先迁 codex-bindings 再改账号表，中途断电或绑定损坏时保留 previousKey 以便恢复
+    await promoteUpserted(store, saved)
     if (saved?.changed) await writeStore(store, true)
-    const result = await run(store, active, auth)
-    return { write: auth[PROVIDER] !== current, result }
+    const afterWrites: Array<() => Promise<void>> = []
+    const result = await run(store, active, auth, (fn) => { afterWrites.push(fn) })
+    const afterWrite = afterWrites.length
+      ? async () => { for (const fn of afterWrites) await fn() }
+      : undefined
+    return { write: auth[PROVIDER] !== current, result, afterWrite }
   }, { retryRotationWrite: true }))
 }
 
@@ -156,17 +199,20 @@ export function switchCodexAccount(key: string): Promise<{ ok: boolean; error?: 
     try {
       await updateAuthFile(async (auth) => {
         const store = await readStore()
-        if (!store.accounts.some((a) => a.key === key)) throw new Error(pick('没有找到这个账号，可能已被移除', 'Account not found; it may have been removed'))
+        await reconcilePendingPromotions(store)
         const current = auth[PROVIDER]
+        let saved: { key?: string; previousKey?: string; changed: boolean } | undefined
         if (isCodexCredential(current)) {
-          const saved = upsert(store, current)
-          const active = store.accounts.find((a) => a.key === saved.key)
+          saved = upsert(store, current)
+          await promoteUpserted(store, saved)
+          const active = store.accounts.find((a) => a.key === saved?.key)
           if (active) {
             active.credential = current
             await writeStore(store)
           }
         }
-        const target = store.accounts.find((a) => a.key === key)!
+        const target = store.accounts.find((a) => a.key === key || (saved?.previousKey === key && a.key === saved.key))
+        if (!target) throw new Error(pick('没有找到这个账号，可能已被移除', 'Account not found; it may have been removed'))
         auth[PROVIDER] = target.credential
         return { write: true, result: undefined }
       })
@@ -183,12 +229,14 @@ export function removeCodexAccount(key: string): Promise<{ ok: boolean; wasActiv
     try {
       await updateAuthFile(async (auth) => {
         const store = await readStore()
+        await reconcilePendingPromotions(store)
         const current = auth[PROVIDER]
-        if (isCodexCredential(current)) upsert(store, current)
-        const target = store.accounts.find((a) => a.key === key)
+        const saved = isCodexCredential(current) ? upsert(store, current) : undefined
+        await promoteUpserted(store, saved)
+        const target = store.accounts.find((a) => a.key === key || (saved?.previousKey === key && a.key === saved.key))
         if (!target) throw new Error(pick('没有找到这个账号，可能已被移除', 'Account not found; it may have been removed'))
-        wasActive = isCodexCredential(current) && (identityOf(current).key === key || sameAccount(target, current))
-        store.accounts = store.accounts.filter((a) => a.key !== key)
+        wasActive = isCodexCredential(current) && (identityOf(current).key === target.key || sameAccount(target, current))
+        store.accounts = store.accounts.filter((a) => a !== target)
         await writeStore(store)
         if (wasActive) delete auth[PROVIDER]
         return { write: wasActive, result: undefined }
@@ -221,7 +269,13 @@ export function clearCodexAccounts(): Promise<{ ok: boolean; error?: string }> {
 let refreshing: { store: Store; active?: StoredAccount; auth: Record<string, unknown> } | undefined
 
 // The pool copy of the active slot is a rollback snapshot, never a refresh source.
-async function fresh(account: StoredAccount, active: StoredAccount | undefined, store: Store, auth: Record<string, unknown>): Promise<CodexOAuthCredential> {
+async function fresh(
+  account: StoredAccount,
+  active: StoredAccount | undefined,
+  store: Store,
+  auth: Record<string, unknown>,
+  onAfterAuthWrite?: (fn: () => Promise<void>) => void
+): Promise<CodexOAuthCredential> {
   const current = account === active ? auth[PROVIDER] : account.credential
   if (!isCodexCredential(current)) throw new Error('Account unavailable')
   if (!isExpired(current)) return current
@@ -237,14 +291,31 @@ async function fresh(account: StoredAccount, active: StoredAccount | undefined, 
   if (next.accountId !== current.accountId || (identityOf(current).userId && identityOf(next).userId !== identityOf(current).userId)) {
     throw new Error('ChatGPT identity changed')
   }
-  if (account === active) auth[PROVIDER] = next
-  else {
-    const previous = account.key
+  const previous = account.key
+  const nextKey = identityOf(next).key ?? previous
+  if (account === active) {
+    auth[PROVIDER] = next
+    // auth.json 落盘后再在同把锁内迁 codex-bindings 并更新账号表，避免 auth 未写成功时提前改坏绑定
+    if (nextKey !== previous && onAfterAuthWrite) {
+      onAfterAuthWrite(async () => {
+        const promoted = await tryPromoteCodexKey(previous, nextKey)
+        account.key = nextKey
+        if (!promoted) account.previousKey ??= previous
+        account.credential = next
+        account.savedAt = Date.now()
+        await writeStore(store, true)
+      })
+    }
+  } else {
     account.credential = next
-    account.key = identityOf(next).key ?? previous
+    account.key = nextKey
+    if (nextKey !== previous) account.previousKey ??= previous
     account.savedAt = Date.now()
     await saveRotatedCredential(() => writeStore(store))
-    await promoteCodexKey(previous, account.key)
+    if (nextKey !== previous && await tryPromoteCodexKey(previous, nextKey)) {
+      delete account.previousKey
+      await writeStore(store, true).catch(() => undefined)
+    }
   }
   return next
 }
@@ -259,18 +330,23 @@ export async function codexAccess(provider: string): Promise<{ access: string; a
       return { access: current.access, accountId: current.accountId }
     }
   }
-  return withPool(async (store, active, auth) => {
-    const key = codexNumber(provider) ? (await codexSlots(store.accounts.map((a) => a.key))).get(provider) : undefined
+  return withPool(async (store, active, auth, onAfterAuthWrite) => {
+    const keys = store.accounts.map((a) => a.key)
+    let key: string | undefined
+    if (codexNumber(provider)) {
+      await codexSlots(keys)
+      key = await existingCodexKey(provider, keys)
+    }
     const account = provider === PROVIDER ? active : store.accounts.find((a) => a.key === key)
     if (!account) return undefined
-    const { access, accountId } = await fresh(account, active, store, auth)
+    const { access, accountId } = await fresh(account, active, store, auth, onAfterAuthWrite)
     return { access, accountId }
   })
 }
 
 export async function codexAccountTargets(): Promise<CodexAccountTarget[]> {
   const accounts = await listCodexAccounts()
-  return Promise.all(accounts.map((view) => withPool(async (store, active, auth): Promise<CodexAccountTarget> => {
+  return Promise.all(accounts.map((view) => withPool(async (store, active, auth, onAfterAuthWrite): Promise<CodexAccountTarget> => {
     const account = store.accounts.find((a) => a.key === view.key)
     const base = { ...view, active: !!account && account === active }
     if (!account) return { ...base, problem: 'expired' }
@@ -280,7 +356,7 @@ export async function codexAccountTargets(): Promise<CodexAccountTarget[]> {
         : { ...base, problem: 'expired', refreshable: isCodexCredential(current) && !!current.refresh }
     }
     try {
-      const credential = await fresh(account, active, store, auth)
+      const credential = await fresh(account, active, store, auth, onAfterAuthWrite)
       return { ...base, key: account.key, credential }
     } catch {
       return { ...base, problem: 'expired' }

@@ -174,6 +174,95 @@ await runSuite(import.meta.url, async (ok, compile) => {
       await tick(minutes * 60000 + 5000)
     }
     ok(sent.length === 3 && !service.arm(target()), '三次失败后停止自动续跑')
+
+    // 手动换号：清 confirmed/resetAt 并立即复查；在途旧号结果不得写回；不复活已取消等待；不重复发送；只影响对应 provider
+    {
+      boot()
+      const claude = 'anthropic'
+      const sharedCodex = 'openai-codex'
+      const pinned = 'openai-codex-1-0123456789abcdef01234567'
+      const oldReset = Date.now() + 4 * hour
+      const sharedCodexReset = Date.now() + 5 * hour
+      const pinnedReset = Date.now() + 6 * hour
+      let claudeFull = true
+      let sharedCodexFull = true
+      read = () => fresh()
+      service?.stop()
+      sent = []; checked = []; failures = []
+      let claudeGate = null
+      service = new QuotaResumes({
+        error: e => failures.push(e), save: json => { disk = json }, publish: () => {},
+        isArchived: async () => false,
+        quota: async p => {
+          checked.push(p)
+          if (p === claude) {
+            if (claudeGate) {
+              const g = claudeGate
+              claudeGate = null
+              await g.promise
+              return { provider: claude, supported: true, checkedAt: Date.now(), windows: [{ id: '5h', used: 100, total: 100, resetAt: oldReset }] }
+            }
+            return { provider: claude, supported: true, checkedAt: Date.now(), windows: [{ id: '5h', used: claudeFull ? 100 : 0, total: 100, resetAt: claudeFull ? oldReset : undefined }] }
+          }
+          if (p === sharedCodex) {
+            return { provider: sharedCodex, supported: true, checkedAt: Date.now(), windows: [{ id: '5h', used: sharedCodexFull ? 100 : 0, total: 100, resetAt: sharedCodexFull ? sharedCodexReset : undefined }] }
+          }
+          return { provider: pinned, supported: true, checkedAt: Date.now(), windows: [{ id: '5h', used: 100, total: 100, resetAt: pinnedReset }] }
+        },
+        resume: async (w, claim) => {
+          if (claim()) sent.push(w.sessionId)
+        }
+      })
+      service.start('', true)
+      const armedAt = Date.now()
+      service.arm({ sessionId: 'c1', provider: claude, errorAt: armedAt })
+      service.arm({ sessionId: 'c2', provider: claude, errorAt: armedAt })
+      service.arm({ sessionId: 'o1', provider: sharedCodex, errorAt: armedAt })
+      service.arm({ sessionId: 'p1', provider: pinned, errorAt: armedAt })
+      await tick(0)
+      ok(service.view('c1')?.resetAt === oldReset && service.view('o1')?.resetAt === sharedCodexReset && service.view('p1')?.resetAt === pinnedReset, '换号前按旧号确认的重置时间等待')
+      service.cancel('c2')
+      // 未指定 provider（undefined）不得清掉任何服务商的已确认重置时间
+      await tick(360000)
+      sharedCodexFull = false
+      service.accountChanged(undefined)
+      await tick(0)
+      ok(!sent.length && service.view('c1')?.resetAt === oldReset && service.view('o1')?.resetAt === sharedCodexReset, 'accountChanged(undefined) 不得误清任何服务商的已确认重置时间', JSON.stringify({ sent, c1: service.view('c1'), o1: service.view('o1') }))
+      // 正在查旧号额度期间手动切换到有额度的新 Anthropic 账号：只影响 anthropic，不动 openai-codex 与固定编号槽位
+      const firstGate = claudeGate = deferred()
+      await tick(60000)
+      claudeFull = false
+      ok(typeof service.accountChanged === 'function', 'QuotaResumes 提供 accountChanged 方法')
+      service.accountChanged(claude)
+      firstGate.release()
+      await new Promise(resolve => setImmediate(resolve))
+      await tick(0)
+      ok(sent.join() === 'c1', '换 Anthropic 号后只立即复查并续跑 anthropic，且不重复发送、不复活已取消的 c2', JSON.stringify({ sent, c1: service.view('c1'), c2: service.view('c2') }))
+      ok(service.view('o1')?.resetAt === sharedCodexReset, '换 Anthropic 号不影响共享 openai-codex 已确认的重置时间', JSON.stringify(service.view('o1')))
+      ok(service.view('p1')?.resetAt === pinnedReset, '换 Anthropic 号不影响固定编号 ChatGPT 槽位的已确认重置时间', JSON.stringify(service.view('p1')))
+      ok(!service.view('c2'), '已取消的等待不会因换号复活')
+      await tick(60000)
+      ok(sent.join() === 'c1', '换号续跑后不会重复发送')
+
+      // 指定 provider 时清 confirmed/resetAt 后，在途旧号返回不能写回旧 resetAt，新号检查生效
+      const newReset = Date.now() + 2 * hour
+      service.arm({ sessionId: 'c3', provider: claude, errorAt: Date.now() })
+      claudeFull = true
+      await tick(0)
+      ok(service.view('c3')?.resetAt === oldReset, 'c3 先确认旧号 4h 重置时间')
+      const oldPromise = claudeGate = deferred()
+      await tick(60000)
+      // 在途旧号请求尚未返回时换到新号
+      const prevRead = oldReset
+      service.accountChanged(claude)
+      // 在新号查询返回前，旧号查询先回来，绝不能把旧号 4h 写回来
+      oldPromise.release()
+      await new Promise(resolve => setImmediate(resolve))
+      ok(service.view('c3')?.resetAt !== prevRead, '在途旧账号检查结果不能写回已清空的 resetAt', JSON.stringify(service.view('c3')))
+      claudeFull = false
+      await tick(0)
+      ok(service.view('c3')?.resetAt !== oldReset && service.view('c3')?.resetAt < newReset, '换号后按新账号重算，不再按旧号 4h 干等', JSON.stringify(service.view('c3')))
+    }
   } finally {
     service?.stop(); mock.timers.reset(); mock.restoreAll()
   }

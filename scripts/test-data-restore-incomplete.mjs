@@ -58,15 +58,18 @@ await runSuite(import.meta.url, async (ok, compile) => {
 
     const write = fs.writeFile
     let interrupted
+    let markerDuringWrite = false
     fs.writeFile = async (path, ...rest) => {
       if (!String(path).endsWith('restored.json')) return write(path, ...rest)
       interrupted = dirname(path)
+      markerDuringWrite = existsSync(join(interrupted, 'restore-incomplete.json'))
       throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
     }
     syncBuiltinESMExports()
     try {
       const failure = await m.restoreDataBackup(good2.path, out, [], hooks).then(() => null, error => error)
       ok(interrupted && failure?.message.includes('disk full') && failure.message.includes(interrupted), '完成记录写满磁盘时报告失败及保留目录')
+      ok(markerDuringWrite, '写完成记录时仍有未完成标记，中断后目录仍可定位')
       ok(!existsSync(join(interrupted, 'restored.json')), '完成记录写入前失败不留下成功标记')
       const entries = await m.listIncompleteRestores(registry)
       ok(entries.some(item => item.path === interrupted && item.error === 'disk full'), '捕获完成记录写入错误后，未完成清单可定位失败目录')
@@ -110,6 +113,48 @@ await runSuite(import.meta.url, async (ok, compile) => {
     await m.clearIncompleteMarker(crashed)
     ok(!(await m.trashIncompleteRestore(registry, crashed, trash)) && existsSync(crashed), '标记已清除（已不是未完成）的目录拒绝处理')
     ok((await m.listIncompleteRestores(registry)).length === 0, '没有标记的目录从清单里剔除')
+
+    // 写完 restored.json 后强杀、未来得及清 restore-incomplete.json：双标记并存时应视为已完成，不列入未完成且禁止移入回收站
+    const bothComplete = join(out, 'Inkstone-restored-both-complete')
+    mkdirSync(bothComplete)
+    writeFileSync(join(bothComplete, 'restore-incomplete.json'), JSON.stringify({ format: 'inkstone-restore-incomplete', version: 1, source: bad.path, startedAt: new Date().toISOString() }))
+    writeFileSync(join(bothComplete, 'restored.json'), JSON.stringify({ format: 'inkstone-restored', version: 1, mode: 'preview', source: bad.path, restoredAt: new Date().toISOString() }))
+    await m.registerIncompleteRestore(registry, bothComplete)
+    ok(!(await m.trashIncompleteRestore(registry, bothComplete, trash)) && existsSync(bothComplete), '双标记并存且 restored.json 完整时拒绝移入回收站')
+    ok((await m.listIncompleteRestores(registry)).length === 0 && !existsSync(join(bothComplete, 'restore-incomplete.json')), '双标记并存且 restored.json 完整时不列为未完成，并顺带清掉残留未完成标记')
+
+    // 若 restored.json 写了一半损坏、同时留着 restore-incomplete.json：仍视为未完成
+    const halfWritten = join(out, 'Inkstone-restored-half')
+    mkdirSync(halfWritten)
+    writeFileSync(join(halfWritten, 'restore-incomplete.json'), JSON.stringify({ format: 'inkstone-restore-incomplete', version: 1, source: bad.path, startedAt: new Date().toISOString() }))
+    writeFileSync(join(halfWritten, 'restored.json'), '{"format":"inkstone-restored"')
+    await m.registerIncompleteRestore(registry, halfWritten)
+    ok((await m.listIncompleteRestores(registry)).some((item) => item.path === halfWritten), 'restored.json 残缺且仍有未完成标记时仍识别为未完成')
+    await m.forgetIncompleteRestore(registry, halfWritten)
+
+    // restored.json 内容写完但 flush 报错：恢复函数已报告失败并写入 error，列清单时必须保留未完成记录而不删掉失败标记
+    {
+      const origWrite = fs.writeFile
+      let flushDir
+      fs.writeFile = async (path, content, opts) => {
+        if (!String(path).endsWith('restored.json')) return origWrite(path, content, opts)
+        flushDir = dirname(path)
+        await origWrite(path, content, { ...(typeof opts === 'object' ? opts : {}), flush: false })
+        throw Object.assign(new Error('flush failed'), { code: 'EIO' })
+      }
+      syncBuiltinESMExports()
+      try {
+        const failed = await m.restoreDataBackup(good2.path, out, [], hooks).then(() => false, () => true)
+        ok(failed && flushDir && existsSync(join(flushDir, 'restore-incomplete.json')), 'restored.json flush 失败时恢复报错并保留未完成标记')
+      } finally {
+        fs.writeFile = origWrite
+        syncBuiltinESMExports()
+      }
+      const listedAfterFlush = await m.listIncompleteRestores(registry)
+      ok(listedAfterFlush.some((item) => item.path === flushDir && item.error === 'flush failed') && existsSync(join(flushDir, 'restore-incomplete.json')), 'flush 报错的失败目录在列清单时仍被列为未完成，且不删掉失败标记', JSON.stringify(listedAfterFlush))
+      await m.forgetIncompleteRestore(registry, flushDir)
+    }
+
     rmSync(dir, { recursive: true, force: true })
     await m.registerIncompleteRestore(registry, join(out, 'gone-dir'))
     ok((await m.listIncompleteRestores(registry)).length === 0, '已被手动删除的目录自动从清单剔除')

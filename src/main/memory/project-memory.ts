@@ -19,7 +19,7 @@ import {
   type ProjectMemoryView
 } from '../../shared/project-memory'
 import { atomicWriteFile } from '../atomic-write'
-import { trackPendingWrite } from '../shutdown'
+import { trackPendingTransaction, trackPendingWrite } from '../shutdown'
 import { CandidateStore, type CandidateProposal } from './memory-candidates'
 import {
   cwdKey,
@@ -248,18 +248,20 @@ export class ProjectMemory {
     const result = this.chain.then(async () => {
       if (this.options.readonly) throw new Error('Read-only profile')
       const legacy = new Map<string, string>()
-      const book = await this.load(legacy)
+      const book = await trackPendingWrite(this.load(legacy))
       const value = await update(book)
-      await atomicWriteFile(this.path(GLOBAL_KEY), JSON.stringify(book), { strictReplace: true, durable: true })
-      for (const [path, raw] of legacy) {
-        if (await readFile(path, 'utf8') === raw) {
-          await atomicWriteFile(path, JSON.stringify({ migrated: true, project: JSON.parse(raw).project, enabled: false, items: [], jobs: [] }), { strictReplace: true, durable: true })
+      await trackPendingWrite((async () => {
+        await atomicWriteFile(this.path(GLOBAL_KEY), JSON.stringify(book), { strictReplace: true, durable: true })
+        for (const [path, raw] of legacy) {
+          if (await readFile(path, 'utf8') === raw) {
+            await atomicWriteFile(path, JSON.stringify({ migrated: true, project: JSON.parse(raw).project, enabled: false, items: [], jobs: [] }), { strictReplace: true, durable: true })
+          }
         }
-      }
+      })())
       return value
     })
     this.chain = result.then(() => undefined, () => undefined)
-    return trackPendingWrite(result)
+    return trackPendingTransaction(result)
   }
 
   /** 只展示正式习惯，旧压缩摘要/episode 不再显示但保留原文件不删 */

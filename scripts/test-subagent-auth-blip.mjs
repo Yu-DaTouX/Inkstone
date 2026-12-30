@@ -40,6 +40,9 @@ for (const text of ['503 credential validation failed', '403 MODEL_NOT_IN_PLAN: 
 ok(blip.isAuthBlipRecoverable(UNAUTHORIZED) && !blip.isAuthBlipRecoverable(REFRESH_FAILED), '刷新失败不再等待续跑')
 ok(blip.providerOfModelLabel('anthropic/claude-x') === 'anthropic' && blip.providerOfModelLabel('openrouter/a/b') === 'openrouter' && blip.providerOfModelLabel('claude-x') === undefined, '从模型标签取服务商')
 ok(await blip.providerUsesOAuth('anthropic') && !(await blip.providerUsesOAuth('deepseek')) && !(await blip.providerUsesOAuth('missing')), '只认 OAuth 登录的服务商')
+ok(!(await blip.providerUsesOAuth('openai-codex')), '未登录 openai-codex 时裸名仍返回 false，不改变订阅登录检测语义')
+const numberedCodex = 'openai-codex-1-0123456789abcdef01234567'
+ok(await blip.providerUsesOAuth(numberedCodex), '编号 ChatGPT 账号槽位识别为 OAuth')
 
 const [agentSource, subagentSource] = await Promise.all([readFile('src/main/agent.ts', 'utf8'), readFile('src/main/subagents.ts', 'utf8')])
 for (const [name, source] of [['agent.ts', agentSource], ['subagents.ts', subagentSource]]) {
@@ -163,6 +166,14 @@ await withController('anthropic/claude-test', async ({ ctrl, id, rpc }) => {
     await pending
     ok(!run.settled && run.status === 'running', '旧代次发送失败不能结束新轮')
   } finally { rpc.command = command }
+})
+
+await withController(`${numberedCodex}/gpt-6`, async ({ ctrl, id, rpc, state }) => {
+  failWith(rpc, UNAUTHORIZED)
+  ok(await waitFor(() => promptCount(rpc) === 2), '编号 ChatGPT 账号 401 等待后自动续跑一次', rpc.commands.join(','))
+  rpc.emit('event', assistant('续跑完成', { stopReason: 'stop' }))
+  rpc.emit('event', { type: 'agent_settled' })
+  ok(await waitFor(() => state.finished === 1) && ctrl.get(id).status === 'done', '编号 ChatGPT 账号续跑成功后收口')
 })
 
 console.log(`subagent auth blip: ${checks} checks passed`)

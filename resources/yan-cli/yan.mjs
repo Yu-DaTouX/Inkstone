@@ -264,7 +264,8 @@ pi 插件（pi-package：扩展、技能、提示词模板的合集）。
 一次列全计划，之后只在清单项完成或计划变化时更新。
 
 task-update.json：
-  {"action":"set","items":[{"text":"读现有实现","status":"running"},{"text":"改写","status":"pending"}]}
+  {"action":"set","scope":"一句话计划说明（可选）","items":[{"text":"读现有实现","status":"running"},{"text":"改写","status":"pending"}]}
+  {"action":"advance","done":[1],"start":2}    不传 done/start 时默认完成当前项并开始下一项
   {"action":"add","items":[{"text":"补测试","done":false}]}
   {"action":"complete","index":1}        index 从 1 开始；uncomplete / remove 同样写法
   {"action":"clear"}

@@ -51,9 +51,14 @@ export async function promoteCodexKey(previous: string, next: string): Promise<v
   const data = await readIndex()
   const from = digest(previous)
   const to = digest(next)
-  const slot = data.slots.find((s) => s.digest === from)
-  if (slot && !data.slots.some((s) => s.digest === to)) {
+  let dirty = false
+  // 目标槽位已存在时也把旧槽位 digest 同步迁到新 key（同一账号的多槽位别名），保持只追加顺序且旧会话不失联
+  for (const slot of data.slots) {
+    if (slot.digest !== from) continue
     slot.digest = to
+    dirty = true
+  }
+  if (dirty) {
     await atomicWriteFile(file, JSON.stringify(data) + '\n', { mode: 0o600, durable: true, strictReplace: true })
   }
 }
@@ -101,7 +106,9 @@ export async function codexSlots(keys: readonly string[], selection?: CodexSelec
   }
   if (selection) {
     const { sessionId, provider } = selection
-    if (!sessionId || sessionId === '__proto__' || (provider && !providers.has(provider))) throw new Error('ChatGPT account unavailable')
+    const validProvider = !provider || providers.has(provider) ||
+      data.slots.some((entry) => entry.id === provider && keys.some((key) => digest(key) === entry.digest))
+    if (!sessionId || sessionId === '__proto__' || !validProvider) throw new Error('ChatGPT account unavailable')
     if (selection.onlyIfUnbound && Object.hasOwn(data.sessions, sessionId) && data.sessions[sessionId] !== provider) {
       throw new Error('ChatGPT account selection changed')
     }

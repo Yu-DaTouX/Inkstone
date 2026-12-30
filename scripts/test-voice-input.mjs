@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { crc32 } from 'node:zlib'
-import { runSuite } from './lib/test-suite.mjs'
+import { electronStub, runSuite } from './lib/test-suite.mjs'
 
 function storedZip(files) {
   const locals = []
@@ -47,7 +47,7 @@ function storedZip(files) {
   return Buffer.concat([...locals, central, end])
 }
 
-await runSuite(import.meta.url, async (ok) => {
+await runSuite(import.meta.url, async (ok, compile) => {
   const root = mkdtempSync(join(tmpdir(), 'yan-voice-input-'))
   const previousRoot = process.env.INKSTONE_DATA_ROOT
   process.env.INKSTONE_DATA_ROOT = root
@@ -88,6 +88,23 @@ await runSuite(import.meta.url, async (ok) => {
     await service.runDownload(plan, undefined, new AbortController().signal)
     ok(service.progress.state === 'failed' && /SHA-256/.test(service.progress.error ?? ''), '大小对但内容不符的模型下载判为失败', JSON.stringify(service.progress))
     ok(!existsSync(destination) && !existsSync(`${destination}.part`), '校验失败的模型不落成正式文件，临时文件也删掉')
+
+    const prevDataDir = process.env.YAN_DATA_DIR
+    process.env.YAN_DATA_DIR = join(root, 'settings-data')
+    try {
+      const settings = await compile('src/main/settings.ts', { plugins: [electronStub({ userData: process.env.YAN_DATA_DIR })] })
+      const ggufPath = join(root, 'whisper-large.gguf')
+      const binPath = join(root, 'ggml-base.bin')
+      const withGguf = await settings.patchSettings({ voiceInput: { model: { kind: 'file', path: ggufPath } } })
+      ok(withGguf.voiceInput?.model?.kind === 'file' && withGguf.voiceInput.model.path === ggufPath, 'sanitizeVoiceInput 接受 .gguf 本地语音模型', JSON.stringify(withGguf.voiceInput))
+      const withBin = await settings.patchSettings({ voiceInput: { model: { kind: 'file', path: binPath } } })
+      ok(withBin.voiceInput?.model?.kind === 'file' && withBin.voiceInput.model.path === binPath, 'sanitizeVoiceInput 继续接受 .bin 本地语音模型')
+      const withTxt = await settings.patchSettings({ voiceInput: { model: { kind: 'file', path: join(root, 'bad.txt') } } })
+      ok(withTxt.voiceInput?.model === undefined, 'sanitizeVoiceInput 仍拒绝非 .bin/.gguf 模型后缀')
+    } finally {
+      if (prevDataDir === undefined) delete process.env.YAN_DATA_DIR
+      else process.env.YAN_DATA_DIR = prevDataDir
+    }
   } finally {
     server.close()
     if (previousRoot === undefined) delete process.env.INKSTONE_DATA_ROOT

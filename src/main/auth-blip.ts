@@ -1,3 +1,4 @@
+import { codexNumber } from '../shared/codex-provider'
 import { isAuthRejected, isOAuthRefreshFailure } from '../shared/model-errors'
 import { readAuthEntry } from './credentials'
 
@@ -12,6 +13,8 @@ export function isAuthBlipRecoverable(errorText: unknown): boolean {
 }
 
 export async function providerUsesOAuth(provider: string): Promise<boolean> {
+  // 编号槽位仅由 ChatGPT OAuth 账号池分配；裸 openai-codex 仍查 auth.json，不改变订阅登录检测语义
+  if (codexNumber(provider)) return true
   const entry = await readAuthEntry(provider).catch(() => undefined) as { type?: unknown } | undefined
   return entry?.type === 'oauth'
 }

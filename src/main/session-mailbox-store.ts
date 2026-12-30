@@ -107,7 +107,7 @@ export function createMailboxStore(file: string, now: () => number = Date.now): 
           backupCorruptFileSync(file)
           needsBackup = false
         }
-        atomicWriteFileSync(file, JSON.stringify({ version: 1, state: pruneMailbox(state, now()) }))
+        atomicWriteFileSync(file, JSON.stringify({ version: 1, state: pruneMailbox(state, now()) }), { durable: true })
       } catch (error) {
         console.warn('[session-mailbox] 会话消息没能写盘', error)
       }

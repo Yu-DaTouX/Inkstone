@@ -26,7 +26,7 @@ import { supportsOAuthAccounts } from '../../shared/oauth-accounts'
 import { isRestoredReadonly, restoredReadonlyMessage } from '../restored-readonly'
 
 export interface AuthIpcDeps {
-  restartAgent(reason: string): Promise<void>
+  restartAgent(reason: string, provider?: string): Promise<void>
   providerEndpoint(provider: string): Promise<ProviderEndpoint | null>
   sendOAuthEvent(event: OAuthLoginEvent): void
   codexSessions?(): { provider: string; id: string }[]
@@ -297,7 +297,7 @@ export function registerAuthIpc(ipc: IpcRegistrar, deps: AuthIpcDeps): void {
     const r = await switchOAuthAccount(provider, key)
     if (r.ok) {
       invalidateAccountQuotaReport()
-      void restartAgent('订阅账号已切换').catch((error) => console.error('[auth] 换号后刷新失败', error))
+      void restartAgent('订阅账号已切换', provider).catch((error) => console.error('[auth] 换号后刷新失败', error))
     }
     return r
   })

@@ -269,7 +269,7 @@ export async function restoreDataBackup(backup: string, parent: string, protecte
     if (mode === 'preview') {
       for (const dir of ['electron', 'downloads', 'workspace']) await mkdir(join(path, dir), { recursive: true })
     }
-    await clearIncompleteMarker(path)
+    // 先落盘完成标记，再清理未完成标记；若中途崩溃导致双标记并存，以完整 restored.json 为准
     await writeFile(
       join(path, 'restored.json'),
       JSON.stringify(
@@ -287,8 +287,13 @@ export async function restoreDataBackup(backup: string, parent: string, protecte
         null,
         2
       ),
-      { flag: 'wx', mode: 0o600 }
+      { flag: 'wx', mode: 0o600, flush: true }
     )
+    try {
+      await clearIncompleteMarker(path)
+    } catch (error) {
+      hooks.warn?.(`restore clear incomplete marker failed: ${error instanceof Error ? error.message : String(error)}`)
+    }
     await runHook('finished')
     return { ...summary, path, ...(mode === 'apply' ? { applied: true } : {}), ...(damagedRecords.length ? { damagedRecords } : {}) }
   } catch (error) {

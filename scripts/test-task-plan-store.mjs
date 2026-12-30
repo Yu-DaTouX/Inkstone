@@ -1,8 +1,77 @@
-import { runSuite } from './lib/test-suite.mjs'
+import './lib/test-isolate.mjs'
+import { electronStub, runSuite } from './lib/test-suite.mjs'
 
 await runSuite(import.meta.url, async (ok, compile) => {
   await runTaskPlanStoreTests(ok, await compile('src/main/task-plan-store.ts'))
+  await runAgentTaskPlanTests(ok, compile)
 })
+
+async function runAgentTaskPlanTests(ok, compile) {
+  const { mkdir, mkdtemp, rm } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const root = await mkdtemp(join(tmpdir(), 'yan-agent-task-plan-'))
+  const prevData = process.env.YAN_DATA_DIR
+  process.env.YAN_DATA_DIR = join(root, 'data')
+  try {
+    const cwd = join(root, 'project')
+    await mkdir(cwd, { recursive: true })
+    const { AgentController } = await compile('src/main/agent.ts', {
+      external: ['@modelcontextprotocol/*'],
+      plugins: [electronStub({ userData: process.env.YAN_DATA_DIR })]
+    })
+    const store = await compile('src/main/task-plan-store.ts')
+    const agent = new AgentController({ push: () => undefined, cwd })
+    agent.state = { sessionId: 'agent-plan-s1', cwd }
+    agent.refreshTodos = async () => undefined
+
+    const setRes = await agent.applyTaskPlan({
+      action: 'set',
+      scope: '迁移配置并回归',
+      items: [
+        { text: '一', status: 'running' },
+        { text: '二' },
+        { text: '三' },
+        { text: '四' }
+      ],
+      operationId: 'ag-op-1'
+    })
+    const afterSet = await store.currentTaskPlan('agent-plan-s1')
+    ok(afterSet.state.scope === '迁移配置并回归' && setRes.data.scope === '迁移配置并回归', 'AgentController.applyTaskPlan 透传 set 的 scope', JSON.stringify({ stored: afterSet.state, data: setRes.data }))
+
+    const advRes = await agent.applyTaskPlan({
+      action: 'advance',
+      done: [1, 2],
+      start: 4,
+      scope: '进入收尾',
+      operationId: 'ag-op-2'
+    })
+    const afterAdv = await store.currentTaskPlan('agent-plan-s1')
+    ok(
+      afterAdv.state.scope === '进入收尾' &&
+      afterAdv.state.todos[0].done === true &&
+      afterAdv.state.todos[1].done === true &&
+      afterAdv.state.todos[2].status !== 'running' &&
+      afterAdv.state.todos[3].status === 'running' &&
+      advRes.data.scope === '进入收尾',
+      'AgentController.applyTaskPlan 透传 advance 的 done / start / scope',
+      JSON.stringify(afterAdv.state)
+    )
+
+    // 运行时非法类型校验：done/start 非法应拒绝，非字符串 scope 不崩溃也不误覆盖
+    const badDone = await agent.applyTaskPlan({ action: 'advance', done: '1', operationId: 'ag-op-3' }).then(() => null, (e) => e)
+    const badStart = await agent.applyTaskPlan({ action: 'advance', start: '2', operationId: 'ag-op-4' }).then(() => null, (e) => e)
+    ok(badDone?.code === 'bad_index' && badStart?.code === 'bad_index', 'applyTaskPlan 对非法运行时 done/start 报错拒绝', JSON.stringify({ badDone: badDone?.code, badStart: badStart?.code }))
+
+    await agent.applyTaskPlan({ action: 'advance', scope: 123, operationId: 'ag-op-5' })
+    const afterNonStringScope = await store.currentTaskPlan('agent-plan-s1')
+    ok(afterNonStringScope.state.scope === '进入收尾', '非字符串 scope 被安全忽略，保留原 scope')
+  } finally {
+    if (prevData === undefined) delete process.env.YAN_DATA_DIR
+    else process.env.YAN_DATA_DIR = prevData
+    await rm(root, { recursive: true, force: true })
+  }
+}
 
 export async function runTaskPlanStoreTests(ok, store) {
   const {

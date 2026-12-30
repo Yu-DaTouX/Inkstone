@@ -508,7 +508,10 @@ async function switchSpareAccount(provider: string, options?: SpareAccountOption
     return slot ? { key: slot, label: `ChatGPT ${codexNumber(slot)}`, switched: true, slot } : null
   }
   const account = await switchToSpareAccount(provider, options)
-  if (account && !shuttingDown) void subagentService.current()?.quotaAccountChanged(provider, account).catch((error) => reportMainError('subagent-quota', error))
+  if (account && !shuttingDown) {
+    quotaHost.service.accountChanged(provider)
+    void subagentService.current()?.quotaAccountChanged(provider, account).catch((error) => reportMainError('subagent-quota', error))
+  }
   return account
 }
 
@@ -2624,10 +2627,12 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
       const provider = state?.model?.provider
       return state?.sessionId && provider && codexNumber(provider) ? [{ provider, id: state.sessionId }] : []
     }),
-    restartAgent: (reason: string) => {
+    restartAgent: (reason: string, changedProvider?: string) => {
       if (!shuttingDown && (reason === 'ChatGPT 账号已切换' || reason === '订阅账号已切换')) {
-        const provider = reason === 'ChatGPT 账号已切换' ? 'openai-codex' : undefined
-        void subagentService.current()?.quotaAccountChanged(provider).catch((error) => reportMainError('subagent-quota', error))
+        const subagentProvider = reason === 'ChatGPT 账号已切换' ? 'openai-codex' : undefined
+        const quotaProvider = reason === 'ChatGPT 账号已切换' ? 'openai-codex' : changedProvider
+        if (quotaProvider) quotaHost.service.accountChanged(quotaProvider)
+        void subagentService.current()?.quotaAccountChanged(subagentProvider).catch((error) => reportMainError('subagent-quota', error))
       }
       return restartAgent(reason)
     },

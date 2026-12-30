@@ -4,6 +4,7 @@ import { atomicWriteFile } from './atomic-write'
 import { readPersistedJson, validatePersistedDocument } from './persisted-document'
 
 export const RESTORE_INCOMPLETE_MARKER = 'restore-incomplete.json'
+const RESTORE_COMPLETE_MARKER = 'restored.json'
 
 export interface IncompleteRestore {
   path: string
@@ -67,14 +68,30 @@ export async function clearIncompleteMarker(dir: string): Promise<void> {
   await rm(join(dir, RESTORE_INCOMPLETE_MARKER), { force: true })
 }
 
-async function readMarker(dir: string): Promise<{ error?: string } | null> {
+async function hasCompletedMarker(dir: string): Promise<boolean> {
   try {
-    const marker = JSON.parse(await readFile(join(dir, RESTORE_INCOMPLETE_MARKER), 'utf8')) as { format?: unknown; error?: unknown }
-    if (marker?.format !== 'inkstone-restore-incomplete') return null
-    return typeof marker.error === 'string' ? { error: marker.error } : {}
+    const marker = JSON.parse(await readFile(join(dir, RESTORE_COMPLETE_MARKER), 'utf8')) as { format?: unknown }
+    return marker?.format === 'inkstone-restored'
+  } catch {
+    return false
+  }
+}
+
+async function readMarker(dir: string): Promise<{ error?: string } | null> {
+  let marker: { format?: unknown; error?: unknown }
+  try {
+    marker = JSON.parse(await readFile(join(dir, RESTORE_INCOMPLETE_MARKER), 'utf8')) as { format?: unknown; error?: unknown }
   } catch {
     return null
   }
+  if (marker?.format !== 'inkstone-restore-incomplete') return null
+  const hasError = typeof marker.error === 'string' && marker.error.length > 0
+  // 未完成标记尚未写入 error（仅开始标记）且 restored.json 完整，才是写完后被强杀；已记录明确 error 时必须保留失败态
+  if (!hasError && await hasCompletedMarker(dir)) {
+    await rm(join(dir, RESTORE_INCOMPLETE_MARKER), { force: true }).catch(() => undefined)
+    return null
+  }
+  return hasError ? { error: marker.error as string } : {}
 }
 
 export function registerIncompleteRestore(file: string, dir: string): Promise<void> {

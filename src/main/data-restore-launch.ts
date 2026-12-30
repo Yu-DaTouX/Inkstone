@@ -1,6 +1,7 @@
 import { RESTORED_READONLY_ENV } from './restored-readonly'
+import { RESTORE_INCOMPLETE_MARKER } from './restore-incomplete'
 import { spawn } from 'node:child_process'
-import { lstat } from 'node:fs/promises'
+import { lstat, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 export function restoredDataEnvironment(root: string, source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
@@ -22,8 +23,27 @@ export async function launchRestoredData(root: string, executable: string, appPa
     const info = await lstat(join(root, ...parts))
     if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('Restored data contains an invalid directory')
   }
-  const marker = await lstat(join(root, 'restored.json'))
+  const markerPath = join(root, 'restored.json')
+  const marker = await lstat(markerPath)
   if (!marker.isFile() || marker.isSymbolicLink()) throw new Error('Restored data is incomplete')
+  try {
+    const parsed = JSON.parse(await readFile(markerPath, 'utf8')) as { format?: unknown }
+    if (parsed?.format !== 'inkstone-restored') throw new Error('invalid')
+  } catch {
+    throw new Error('Restored data is incomplete')
+  }
+  // 若恢复失败时在未完成标记里写入了明确 error（例如 restored.json flush 报错），拒绝启动
+  const incompleteRaw = await readFile(join(root, RESTORE_INCOMPLETE_MARKER), 'utf8').catch(() => null)
+  if (incompleteRaw !== null) {
+    try {
+      const incomplete = JSON.parse(incompleteRaw) as { format?: unknown; error?: unknown }
+      if (incomplete?.format === 'inkstone-restore-incomplete' && typeof incomplete.error === 'string' && incomplete.error.length > 0) {
+        throw new Error('Restored data is incomplete')
+      }
+    } catch (error) {
+      if (error instanceof Error && error.message === 'Restored data is incomplete') throw error
+    }
+  }
   await new Promise<void>((resolve, reject) => {
     const child = spawn(executable, appPath ? [appPath] : [], { cwd: root, env: restoredDataEnvironment(root), detached: true, stdio: 'ignore', windowsHide: false })
     child.once('error', reject)

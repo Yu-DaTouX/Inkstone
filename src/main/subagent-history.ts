@@ -101,7 +101,7 @@ export class SubagentHistory {
     }
     if (!mergeClearedUsage(gone).length) return
     this.ledger = mergeClearedUsage([...this.ledger, ...gone])
-    await atomicWriteFile(join(this.dir, LEDGER_FILE), JSON.stringify({ version: 1, usage: this.ledger }), { durable: true, strictReplace: true })
+    await trackPendingWrite(atomicWriteFile(join(this.dir, LEDGER_FILE), JSON.stringify({ version: 1, usage: this.ledger }), { durable: true, strictReplace: true }))
   }
 
   clearedUsage(): ClearedSubagentUsage[] {

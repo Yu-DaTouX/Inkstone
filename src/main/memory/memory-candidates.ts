@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { MemoryCandidate, MemoryCategory, MemoryEvidenceRef, MemoryOrganizeStatus, MemoryScope } from '../../shared/project-memory'
 import { atomicWriteFile } from '../atomic-write'
-import { trackPendingWrite } from '../shutdown'
+import { trackPendingTransaction, trackPendingWrite } from '../shutdown'
 import { backupCorruptFile, parsePersistedDocument } from '../persisted-document'
 import { resolveEvidenceQuotes } from './memory-history'
 import { similarText, usableText } from './memory-index'
@@ -133,14 +133,14 @@ export class CandidateStore {
   private transaction<T>(update: (state: CandidateStoreFile) => Promise<T> | T): Promise<T> {
     const result = this.chain.then(async () => {
       if (this.options.readonly) throw new Error('Read-only profile')
-      const state = await this.loadRaw(true)
+      const state = await trackPendingWrite(this.loadRaw(true))
       this.prune(state)
       const value = await update(state)
-      await atomicWriteFile(this.file, JSON.stringify(state), { strictReplace: true, durable: true })
+      await trackPendingWrite(atomicWriteFile(this.file, JSON.stringify(state), { strictReplace: true, durable: true }))
       return value
     })
     this.chain = result.then(() => undefined, () => undefined)
-    return trackPendingWrite(result)
+    return trackPendingTransaction(result)
   }
 
   async status(): Promise<MemoryOrganizeStatus> {

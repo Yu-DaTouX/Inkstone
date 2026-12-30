@@ -15,6 +15,7 @@ interface Wait extends QuotaTarget {
   resetAt?: number
   confirmed?: boolean
   next: number
+  generation: number
 }
 
 interface Ports {
@@ -40,7 +41,7 @@ function restore(json: string): Wait[] {
     if (data?.version !== 1 || !Array.isArray(data.waits)) return []
     return data.waits.filter((w: Wait) => w && valid(w) && typeof w.manual === 'boolean' && time(w.armedAt) &&
       (w.resetAt === undefined || time(w.resetAt)) && Number.isInteger(w.attempts) && w.attempts >= 0 && w.attempts < QUOTA_RESUME_MAX_ATTEMPTS)
-      .map(({ sessionId, provider, errorAt, manual, armedAt, attempts, resetAt, confirmed }: Wait) => ({ sessionId, provider, errorAt, manual, armedAt, attempts, resetAt, confirmed: confirmed === true, next: 0 }))
+      .map(({ sessionId, provider, errorAt, manual, armedAt, attempts, resetAt, confirmed }: Wait) => ({ sessionId, provider, errorAt, manual, armedAt, attempts, resetAt, confirmed: confirmed === true, next: 0, generation: 0 }))
   } catch { return [] }
 }
 
@@ -100,7 +101,7 @@ export class QuotaResumes {
     for (const [id, sent] of this.sent) if (now - sent.at >= FAILURE_WINDOW) this.sent.delete(id)
     const attempts = manual ? 0 : this.sent.get(sessionId)?.attempts ?? 0
     if (attempts >= QUOTA_RESUME_MAX_ATTEMPTS) return false
-    this.waits.set(sessionId, { sessionId, provider, errorAt, manual, armedAt: now, attempts, next: 0 })
+    this.waits.set(sessionId, { sessionId, provider, errorAt, manual, armedAt: now, attempts, next: 0, generation: 0 })
     this.changed()
     return true
   }
@@ -128,8 +129,22 @@ export class QuotaResumes {
     this.schedule()
   }
 
+  accountChanged(provider?: string): void {
+    if (this.stopped || !provider) return
+    let matched = false
+    for (const w of this.waits.values()) {
+      if (w.provider !== provider) continue
+      w.confirmed = false
+      w.resetAt = undefined
+      w.next = 0
+      w.generation++
+      matched = true
+    }
+    if (matched) this.changed()
+  }
+
   private persist(): void {
-    const waits = Array.from(this.waits.values(), ({ next: _, ...w }) => w)
+    const waits = Array.from(this.waits.values(), ({ next: _, generation: __, ...w }) => w)
     this.ports.save(JSON.stringify({ version: 1, waits }))
   }
 
@@ -168,7 +183,8 @@ export class QuotaResumes {
 
   private async check(w: Wait): Promise<void> {
     const epoch = this.epoch
-    const pending = () => this.current(w) && epoch === this.epoch
+    const generation = w.generation
+    const pending = () => this.current(w) && epoch === this.epoch && generation === w.generation
     // 归档可能先于换号失败回执；不能等额度恢复后才发现会话已归档。
     const archived = await this.ports.isArchived(w.sessionId)
     if (!pending()) return

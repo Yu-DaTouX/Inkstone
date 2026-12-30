@@ -157,7 +157,7 @@ export function loadQueue(sessionId: string, reclaim?: { onArchiveFailure(): voi
     const followUp = cleanItems(source.version === 2 ? source.items?.followUp : source.followUp)
     const lostImages = source.version === 1 && typeof source.images === 'number' && Number.isSafeInteger(source.images) && source.images > 0 ? source.images : 0
     if (!hasContent(steering) && !hasContent(followUp) && !lostImages) return null
-    if (reclaim) await archiveReclaimed(sessionId).catch(() => reclaim.onArchiveFailure())
+    if (reclaim) await trackPendingWrite(archiveReclaimed(sessionId)).catch(() => reclaim.onArchiveFailure())
     return {
       version: 2,
       sessionId,

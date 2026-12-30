@@ -1984,6 +1984,9 @@ export class AgentController extends EventEmitter {
       action: params.action as TaskAction,
       items: params.items,
       index: params.index,
+      ...(typeof params.scope === 'string' ? { scope: params.scope } : {}),
+      ...(params.done !== undefined ? { done: params.done } : {}),
+      ...(params.start !== undefined ? { start: params.start } : {}),
       operationId: rawOperationId || randomUUID()
     }
 
@@ -2015,6 +2018,7 @@ export class AgentController extends EventEmitter {
         revision: state.revision,
         replayed: outcome.replayed,
         changed: outcome.changed,
+        ...(state.scope ? { scope: state.scope } : {}),
         todos: state.todos
       },
       summary: {

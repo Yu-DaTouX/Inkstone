@@ -24,12 +24,25 @@ let activeRun: Promise<ShutdownOutcome[]> | undefined
 const pendingWrites = new Set<Promise<unknown>>()
 let writeFailure: { error: unknown } | undefined
 
-// 跟踪整笔操作，不能只等已经打开文件的那一步：前面可能还有排队、读盘或校验。
+// 仅记录真实落盘失败，供退出前更新预检阻断安装。
+export function recordPendingWriteFailure(error: unknown): void {
+  if (activeRun) writeFailure ??= { error }
+}
+
+// 跟踪整笔在途事务的排空，不把业务校验/冲突拒绝当成写盘失败；真实写盘阶段另由 trackPendingWrite/recordPendingWriteFailure 记录。
+export function trackPendingTransaction<T>(task: Promise<T>): Promise<T> {
+  pendingWrites.add(task)
+  const settled = (): void => { pendingWrites.delete(task) }
+  void task.then(settled, settled)
+  return task
+}
+
+// 跟踪整笔纯写盘操作，既等待排空，又在退出期间失败时记录写盘失败。
 export function trackPendingWrite<T>(task: Promise<T>): Promise<T> {
   pendingWrites.add(task)
   const settled = (): void => { pendingWrites.delete(task) }
   void task.then(settled, error => {
-    if (activeRun) writeFailure ??= { error }
+    recordPendingWriteFailure(error)
     settled()
   })
   return task

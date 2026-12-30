@@ -15,6 +15,8 @@ process.env.YAN_PI_DIR = join(root, 'agent')
 process.env.YAN_DATA_DIR = join(root, 'data')
 const credential = (name, rev, expires = Date.now() + 3600000) => ({ type: 'oauth', accountId: 'shared',
   access: `fixture.${Buffer.from(JSON.stringify({ 'https://api.openai.com/auth': { chatgpt_account_id: 'shared', chatgpt_user_id: name }, rev })).toString('base64url')}.sig`, refresh: `fake-${name}-${rev}`, expires })
+const legacyCredential = (accountId, email, rev, expires = Date.now() + 3600000, userId = undefined) => ({ type: 'oauth', accountId,
+  access: `fixture.${Buffer.from(JSON.stringify({ 'https://api.openai.com/auth': { chatgpt_account_id: accountId, ...(userId ? { chatgpt_user_id: userId } : {}) }, 'https://api.openai.com/profile': { email }, rev })).toString('base64url')}.sig`, refresh: `fake-${accountId}-${rev}`, expires })
 try {
   await mkdir(process.env.YAN_PI_DIR)
   const bundle = join(root, 'host.mjs')
@@ -23,6 +25,7 @@ try {
   const electron = join(root, 'electron.mjs')
   await writeFile(electron, `import { appendFile } from 'node:fs/promises'
     const credential = ${credential}
+    const legacyCredential = ${legacyCredential}
     export const session = {}
     export const app = { isPackaged: false, getPath: () => ${JSON.stringify(root)}, getLocale: () => 'zh-CN', getVersion: () => 'fixture' }
     export const net = { fetch: async (_, init) => {
@@ -30,7 +33,9 @@ try {
       await appendFile(${JSON.stringify(counter)}, name)
       if (globalThis.slowRefresh) await globalThis.slowRefresh()
       else await new Promise(r => setTimeout(r, 250))
-      const fresh = credential(name, 2)
+      const fresh = name === 'upacc'
+        ? legacyCredential('upacc', 'up@example.com', 2, Date.now() + 3600000, 'user-up')
+        : credential(name, 2)
       return Response.json({ access_token: fresh.access, refresh_token: fresh.refresh, expires_in: 3600 })
     } }`)
   await build({ stdin: { contents: `export * from './src/main/native-session-io'; export * from './src/main/session-transfer'; export * from './src/main/codex-token'; export * from './src/main/codex-routing'; export * from './src/main/codex-accounts'; export * from './src/main/codex-rpc'; export * from './src/main/image-credentials';`, resolveDir: process.cwd() },
@@ -184,6 +189,136 @@ try {
   await assert.rejects(cleanProcess.codexInstances())
   await writeFile(index, intact)
   assert.equal((await rpc('left').command('get_state')).data.model.provider, b)
+
+  // active 账号轮换升级 key（从无 userId 升级为含 userId）时同步 promoteCodexKey，原槽位与历史会话绑定不失联
+  const slotsBeforeUpgrade = await m.codexInstances()
+  const countBeforeUpgrade = slotsBeforeUpgrade.size
+  await writeFile(auth, JSON.stringify({ [base]: legacyCredential('upacc', 'up@example.com', 1, 1) }))
+  await m.captureActiveCodexAccount()
+  const afterLegacyLogin = await m.codexInstances()
+  const upSlot = [...afterLegacyLogin.entries()].find(([, key]) => key === 'chatgpt:upacc:up@example.com')?.[0]
+  assert.ok(upSlot, '旧格式 active 账号分配了槽位')
+  const indexSlotsAfterLegacy = JSON.parse(await readFile(index, 'utf8')).slots.length
+  const upSession = rpc('up-session')
+  await upSession.command('get_state')
+  await upSession.command('set_model', { provider: upSlot })
+  const refreshedUp = await m.codexAccess(upSlot)
+  assert.equal(refreshedUp?.access, legacyCredential('upacc', 'up@example.com', 2, Date.now() + 3600000, 'user-up').access, 'active 账号轮换拿到带 userId 的新令牌')
+  const afterActivePromote = await m.codexInstances()
+  assert.equal(JSON.parse(await readFile(index, 'utf8')).slots.length, indexSlotsAfterLegacy, 'active 账号 key 升级不增加 codex-bindings 槽位（无残留墓碑）')
+  assert.equal(afterActivePromote.size, countBeforeUpgrade + 1, 'active 账号 key 升级不分配重复新槽位')
+  assert.equal(afterActivePromote.get(upSlot), 'chatgpt:upacc:user-up', '原槽位就地迁移到新 key')
+  const upReloaded = rpc('up-session')
+  assert.equal((await upReloaded.command('get_state')).data.model.provider, upSlot, '历史会话仍绑定原槽位')
+  assert.equal(await upReloaded.grant(), refreshedUp.access, '历史会话经原槽位仍能拿到新令牌')
+
+  // 外部刷新 auth.json 触发 upsert 升级 key 时，同样同步 promoteCodexKey 不丢原槽位
+  await writeFile(auth, JSON.stringify({ [base]: legacyCredential('extacc', 'ext@example.com', 1, Date.now() + 60000) }))
+  await m.captureActiveCodexAccount()
+  const extSlotsBefore = await m.codexInstances()
+  const extSlot = [...extSlotsBefore.entries()].find(([, key]) => key === 'chatgpt:extacc:ext@example.com')?.[0]
+  assert.ok(extSlot, '外部刷新测试账号分配了槽位')
+  const extSession = rpc('ext-session')
+  await extSession.command('get_state')
+  await extSession.command('set_model', { provider: extSlot })
+  const extFresh = legacyCredential('extacc', 'ext@example.com', 2, Date.now() + 3600000, 'user-ext')
+  await writeFile(auth, JSON.stringify({ [base]: extFresh }))
+  const extSlotsAfter = await m.codexInstances()
+  assert.equal(extSlotsAfter.size, extSlotsBefore.size, 'upsert 升级 key 不分配重复新槽位')
+  assert.equal(extSlotsAfter.get(extSlot), 'chatgpt:extacc:user-ext', 'upsert 升级后原槽位迁移到新 key')
+  const extReloaded = rpc('ext-session')
+  assert.equal((await extReloaded.command('get_state')).data.model.provider, extSlot, '外部刷新后历史会话仍绑定原槽位')
+  assert.equal(await extReloaded.grant(), extFresh.access, '外部刷新升级 key 后历史会话绑定不失联')
+
+  // 模拟非 active 账号写完 codex-accounts.json（带 previousKey）后、promoteCodexKey 前断电：重启后能恢复绑定
+  const storePath = join(process.env.YAN_DATA_DIR, 'codex-accounts.json')
+  await writeFile(auth, JSON.stringify({ [base]: legacyCredential('crashacc', 'crash@example.com', 1, Date.now() + 60000) }))
+  await m.captureActiveCodexAccount()
+  const crashSlotsBefore = await m.codexInstances()
+  const crashSlot = [...crashSlotsBefore.entries()].find(([, key]) => key === 'chatgpt:crashacc:crash@example.com')?.[0]
+  assert.ok(crashSlot)
+  const storeJson = JSON.parse(await readFile(storePath, 'utf8'))
+  const crashEntry = storeJson.accounts.find((entry) => entry.key === 'chatgpt:crashacc:crash@example.com')
+  crashEntry.previousKey = crashEntry.key
+  crashEntry.key = 'chatgpt:crashacc:user-crash'
+  crashEntry.credential = legacyCredential('crashacc', 'crash@example.com', 2, Date.now() + 3600000, 'user-crash')
+  await writeFile(storePath, JSON.stringify(storeJson, null, 2))
+  await writeFile(auth, JSON.stringify({ [base]: extFresh }))
+  const crashSlotsAfter = await m.codexInstances()
+  assert.equal(crashSlotsAfter.size, crashSlotsBefore.size, '断电残留 previousKey 重启后不分配重复新槽位')
+  assert.equal(crashSlotsAfter.get(crashSlot), 'chatgpt:crashacc:user-crash', '断电残留 previousKey 重启后完成 promoteCodexKey')
+
+  // Item 3 (target-exists)：目标槽位已存在（曾登录并移除过新 key），旧 key 升级后旧槽位会话仍能用到同一个账号
+  {
+    const targetFresh = legacyCredential('tgtacc', 'tgt@example.com', 2, Date.now() + 3600000, 'user-tgt')
+    await writeFile(auth, JSON.stringify({ [base]: targetFresh }))
+    const tgtKey = await m.captureActiveCodexAccount()
+    const tgtSlots1 = await m.codexInstances()
+    const tgtCanonicalSlot = [...tgtSlots1.entries()].find(([, key]) => key === tgtKey)?.[0]
+    assert.ok(tgtCanonicalSlot, 'target-exists：目标新 key 先占有一个槽位')
+    await m.removeCodexAccount(tgtKey)
+
+    const tgtLegacy = legacyCredential('tgtacc', 'tgt@example.com', 1, Date.now() + 60000)
+    await writeFile(auth, JSON.stringify({ [base]: tgtLegacy }))
+    await m.captureActiveCodexAccount()
+    const tgtSlots2 = await m.codexInstances()
+    const tgtOldSlot = [...tgtSlots2.entries()].find(([, key]) => key === 'chatgpt:tgtacc:tgt@example.com')?.[0]
+    assert.ok(tgtOldSlot && tgtOldSlot !== tgtCanonicalSlot, 'target-exists：旧格式 key 分配到不同槽位')
+    const tgtSession = rpc('tgt-session')
+    await tgtSession.command('get_state')
+    await tgtSession.command('set_model', { provider: tgtOldSlot })
+
+    // 升级到已存在目标槽位的 key
+    await writeFile(auth, JSON.stringify({ [base]: targetFresh }))
+    const tgtSlotsAfter = await m.codexInstances()
+    assert.ok(tgtSlotsAfter.has(tgtCanonicalSlot), 'target-exists：模型列表仍保留规范槽位且不重复列出')
+    const tgtReloaded = rpc('tgt-session')
+    assert.equal((await tgtReloaded.command('get_state')).data.model.provider, tgtOldSlot, 'target-exists：旧会话仍绑定旧槽位')
+    assert.equal((await tgtReloaded.command('prompt')).success, true, 'target-exists：旧槽位会话发送消息不报账号不可用')
+    assert.equal(await tgtReloaded.grant(), targetFresh.access, 'target-exists：旧槽位会话仍能取到同一账号的新令牌')
+    assert.equal((await m.codexAccess(tgtOldSlot))?.access, targetFresh.access, 'target-exists：codexAccess(旧槽位) 正常返回新令牌')
+    await m.removeCodexAccount(tgtKey)
+    assert.equal(await m.codexAccess(tgtOldSlot), undefined, 'target-exists：移除账号后旧槽位不再误指向任何其他账号')
+  }
+
+  // Item 2 (bad-index)：绑定文件损坏时，待迁移的 previousKey 不得挡住列出/切换/移除/裸 provider 取令牌，且保留 previousKey 待恢复后重试
+  {
+    const badAcc = legacyCredential('badidx', 'badidx@example.com', 1, Date.now() + 3600000, 'user-badidx')
+    await writeFile(auth, JSON.stringify({ [base]: badAcc }))
+    await m.captureActiveCodexAccount()
+    const badSlotsBefore = await m.codexInstances()
+    const badSlot = [...badSlotsBefore.entries()].find(([, key]) => key === 'chatgpt:badidx:user-badidx')?.[0]
+    assert.ok(badSlot)
+    const savedIndex = await readFile(index, 'utf8')
+    const rawStore = JSON.parse(await readFile(storePath, 'utf8'))
+    const entry = rawStore.accounts.find((item) => item.key === 'chatgpt:badidx:user-badidx')
+    entry.previousKey = 'chatgpt:badidx:badidx@example.com'
+    await writeFile(storePath, JSON.stringify(rawStore, null, 2))
+    await writeFile(index, '{')
+    try {
+      const listed = await m.listCodexAccounts()
+      assert.ok(listed.some((item) => item.key === 'chatgpt:badidx:user-badidx'), 'bad-index：绑定损坏时 listCodexAccounts 仍可用')
+      assert.equal((await m.codexAccess(base))?.access, badAcc.access, 'bad-index：绑定损坏时裸 openai-codex 取令牌仍可用')
+      assert.equal((await m.switchCodexAccount('chatgpt:badidx:user-badidx')).ok, true, 'bad-index：绑定损坏时 switchCodexAccount 仍可用')
+      assert.equal((await m.removeCodexAccount('chatgpt:extacc:user-ext')).ok, true, 'bad-index：绑定损坏时 removeCodexAccount 仍可用')
+      await assert.rejects(m.codexInstances(), 'bad-index：真正依赖绑定的 codexInstances 仍报错')
+      await assert.rejects(m.codexAccess(badSlot), 'bad-index：真正依赖绑定的编号槽位取令牌仍报错')
+      const storeStillPending = JSON.parse(await readFile(storePath, 'utf8'))
+      assert.equal(
+        storeStillPending.accounts.find((item) => item.key === 'chatgpt:badidx:user-badidx')?.previousKey,
+        'chatgpt:badidx:badidx@example.com',
+        'bad-index：迁移失败时保留 previousKey 留待恢复后重试'
+      )
+      assert.equal(await readFile(index, 'utf8'), '{', 'bad-index：不静默重建损坏的绑定文件')
+    } finally {
+      await writeFile(index, savedIndex)
+    }
+    // 绑定文件恢复后，previousKey 自动补完迁移并清理
+    await m.codexInstances()
+    const storeCleared = JSON.parse(await readFile(storePath, 'utf8'))
+    assert.equal(storeCleared.accounts.find((item) => item.key === 'chatgpt:badidx:user-badidx')?.previousKey, undefined, 'bad-index：绑定恢复后完成迁移并清理 previousKey')
+  }
+
   await writeFile(index, '{')
   const broken = rpc('right'); await broken.command('get_state')
   assert.equal((await broken.command('prompt')).success, false)

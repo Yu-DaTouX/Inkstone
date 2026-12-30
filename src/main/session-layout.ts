@@ -13,7 +13,7 @@ import type {
 } from '../shared/ipc'
 import { YAN_DIR } from './paths'
 import { atomicWriteFile } from './atomic-write'
-import { trackPendingWrite } from './shutdown'
+import { trackPendingTransaction, trackPendingWrite } from './shutdown'
 import { normalizeLayoutPath } from '../shared/session-path'
 import { pick } from '../shared/ui-lang'
 
@@ -166,15 +166,15 @@ async function persist(document: SessionLayoutDocument): Promise<void> {
 
 async function update(mutator: (document: SessionLayoutDocument) => SessionLayoutDocument): Promise<SessionLayoutDocument> {
   const task = writeTail.then(async () => {
-    const current = sanitizeDocument(await readFromDisk())
+    const current = sanitizeDocument(await trackPendingWrite(readFromDisk()))
     const rawNext = mutator(current)
     const next = rawNext === current ? current : sanitizeDocument({ ...current, ...rawNext })
-    if (next !== current) await persist(next)
+    if (next !== current) await trackPendingWrite(persist(next))
     cached = next
     return next
   })
   writeTail = task.then(() => undefined, () => undefined)
-  return trackPendingWrite(task)
+  return trackPendingTransaction(task)
 }
 
 function cloneDocument(document: SessionLayoutDocument): SessionLayoutDocument {

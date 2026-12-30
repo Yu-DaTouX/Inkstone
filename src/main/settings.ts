@@ -35,7 +35,7 @@ import { normalizeBrowserZoom, normalizeSearchEngine } from '../shared/browser-n
 import { electronGuardSealStore, guardFieldsOf, sameGuardFields, trustedGuardFields, type GuardFields } from './settings-guard-seal'
 import { subscriptionSchedule } from '../shared/subscription-schedule'
 import { atomicWriteFile } from './atomic-write'
-import { trackPendingWrite } from './shutdown'
+import { recordPendingWriteFailure, trackPendingTransaction, trackPendingWrite } from './shutdown'
 
 const DIR = YAN_DIR
 const FILE = join(DIR, 'desktop.json')
@@ -462,7 +462,7 @@ function sanitizeVoiceInput(value: unknown): AppSettings['voiceInput'] {
   const isAbs = (p: unknown): p is string => typeof p === 'string' && /^(?:[a-zA-Z]:[\\/]|\\\\|\/)/.test(p)
   const out: NonNullable<AppSettings['voiceInput']> = {}
   if (model?.kind === 'catalog' && typeof model.id === 'string' && /^[\w.-]{1,64}$/.test(model.id)) out.model = { kind: 'catalog', id: model.id }
-  else if (model?.kind === 'file' && isAbs(model.path) && /\.bin$/i.test(model.path)) out.model = { kind: 'file', path: model.path }
+  else if (model?.kind === 'file' && isAbs(model.path) && /\.(?:bin|gguf)$/i.test(model.path)) out.model = { kind: 'file', path: model.path }
   if (isAbs(raw.binaryPath) && /\.exe$/i.test(raw.binaryPath)) out.binaryPath = raw.binaryPath
   if (raw.language === 'auto' || raw.language === 'zh' || raw.language === 'en') out.language = raw.language
   return Object.keys(out).length ? out : undefined
@@ -528,16 +528,16 @@ export function validateRendererSettingsPatch(value: unknown): Partial<AppSettin
 
 export async function updateSettings(fn: (current: AppSettings) => Partial<AppSettings>): Promise<AppSettings> {
   const run = async (): Promise<AppSettings> => {
-    const cur = await getSettings()
+    const cur = await trackPendingWrite(getSettings())
     return applyPatch(fn(cur), cur)
   }
-  const task = trackPendingWrite(writeQueue.then(run, run))
+  const task = trackPendingTransaction(writeQueue.then(run, run))
   writeQueue = task.catch(() => undefined)
   return task
 }
 
 export async function patchSettings(patch: Partial<AppSettings>): Promise<AppSettings> {
-  const task = trackPendingWrite(writeQueue.then(() => applyPatch(patch), () => applyPatch(patch)))
+  const task = trackPendingTransaction(writeQueue.then(() => applyPatch(patch), () => applyPatch(patch)))
   writeQueue = task.catch(() => undefined)
   return task
 }
@@ -548,7 +548,7 @@ async function applyPatch(patch: Partial<AppSettings>, preloaded?: AppSettings):
     cur = preloaded
   } else {
     if (!guardSealRehealing) invalidate()
-    cur = await getSettings()
+    cur = await trackPendingWrite(getSettings())
   }
   let next: AppSettings = { ...cur, ...patch }
   if (typeof next.cwd !== 'string' || !next.cwd.trim() || !isAbsolute(next.cwd)) next.cwd = cur.cwd
@@ -593,6 +593,7 @@ async function applyPatch(patch: Partial<AppSettings>, preloaded?: AppSettings):
     }
     await atomicWriteFile(FILE, JSON.stringify(next, null, 2), { syncDir: true, durable: true })
   } catch (e) {
+    recordPendingWriteFailure(e)
     if (sealStore && sealWritten) await sealStore.write(guardFieldsOf(cur)).catch(() => undefined)
     invalidate()
     throw new Error(pick(`设置写入失败：${e instanceof Error ? e.message : String(e)}`, `Failed to write settings: ${e instanceof Error ? e.message : String(e)}`))

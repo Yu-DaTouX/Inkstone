@@ -54,7 +54,7 @@ async function runCodexAuthIpcTests(ok, build) {
   const called = (name) => state.calls.filter((entry) => entry[0] === name)
   registerAuthIpc({ handle: (name, fn) => handlers.set(name, fn) }, {
     codexSessions: () => [{ provider: 'slot-a', id: 'one' }, { provider: 'slot-b', id: 'two' }],
-    restartAgent: async (reason) => { state.calls.push(['restartAgent', reason]) }, sendOAuthEvent: () => {}
+    restartAgent: async (reason, provider) => { state.calls.push(['restartAgent', reason, provider]) }, sendOAuthEvent: () => {}
   })
   try {
     state.readonly = true
@@ -88,6 +88,9 @@ async function runCodexAuthIpcTests(ok, build) {
     let r = await handlers.get('yan:clearAuth')('openai-codex')
     ok(r.ok && called('clearCodexAccounts').length === 1 && called('clearAuth').length === 0, 'IPC：移除 ChatGPT 服务走账号池清理，不只删除当前登录')
     ok(called('invalidateAccountQuotaReport').length === 1 && called('restartAgent').length === 1, 'IPC：移除登录后失效额度查询并刷新运行实例')
+    reset({ captureActiveApiKey: { ok: true }, switchOAuthAccount: { ok: true } })
+    const switched = await handlers.get('yan:oauthAccountSwitch')('anthropic', 'claude:acc-2')
+    ok(switched.ok && called('restartAgent')[0]?.[1] === '订阅账号已切换' && called('restartAgent')[0]?.[2] === 'anthropic', 'IPC：yan:oauthAccountSwitch 刷新时向 restartAgent 透传 provider', JSON.stringify(called('restartAgent')))
     reset({ clearCodexAccounts: { ok: false, error: 'blocked' } })
     r = await handlers.get('yan:clearAuth')('openai-codex')
     ok(!r.ok && called('restartAgent').length === 0, 'IPC：清理失败不假报成功、不刷新运行实例')

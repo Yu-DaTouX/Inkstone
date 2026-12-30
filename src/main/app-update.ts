@@ -1,6 +1,8 @@
 import { app, BrowserWindow, dialog, net } from 'electron'
 import type { AppUpdater } from 'electron-updater'
-import { readFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { constants } from 'node:fs'
+import { copyFile, readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { compareAppVersions, friendlyUpdateError, installRestartRecord, installRestartsExhausted, normalizeInstallExe, signatureProblemKind, signatureProblemText, startupInstallDue, updateChangedText, type AppUpdateFailedStage, type AppUpdateInstallStage, type InstallRestartRecord, type AppUpdateStatus, type AppUpdateWhatsNew } from '../shared/app-update'
 import { displayVersion } from '../shared/app-version'
@@ -11,8 +13,7 @@ import { logMainEvent } from './main-log'
 import { appLogNote, errorDetail } from './app-log'
 import { SESSIONS_DIR } from './sessions'
 import { AUTO_BACKUPS_DIR, IS_PORTABLE, PI_AGENT_DIR, YAN_DIR } from './paths'
-import { atomicWriteFile } from './atomic-write'
-import { backupCorruptFile } from './persisted-document'
+import { atomicWriteFile, atomicWriteFileSync } from './atomic-write'
 import { trackPendingWrite } from './shutdown'
 import { pick } from '../shared/ui-lang'
 import { UPDATE_PUBLIC_KEYS } from './update-public-keys'
@@ -262,8 +263,22 @@ export function registerAppUpdate(
     if ('problem' in fetched) return fetched.problem
     return updateFileProblem({ file: update.file, version: update.version, name: update.name, signature: fetched.signature, publicKeys })
   })
+  type PrefsReadResult =
+    | { kind: 'ok'; value: UpdatePreferences }
+    | { kind: 'missing' }
+    | { kind: 'corrupt' }
+    | { kind: 'error'; error: unknown }
   let prefsReadFailure: unknown
-  const readPrefs = async (): Promise<UpdatePreferences> => {
+  // 按损坏内容哈希去重备份且不删除原文件：既保证只留一份备份，也避免写回失败后重启退回默认值或误删并发写入的新文件
+  const backupCorruptPrefs = async (raw: string): Promise<void> => {
+    const hash = createHash('sha256').update(raw, 'utf8').digest('hex').slice(0, 12)
+    try {
+      await copyFile(preferences, `${preferences}.corrupt-${hash}`, constants.COPYFILE_EXCL)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    }
+  }
+  const readPrefsFromDisk = async (): Promise<PrefsReadResult> => {
     try {
       const raw = await readFile(preferences, 'utf8')
       try {
@@ -272,67 +287,131 @@ export function registerAppUpdate(
           (value.pending !== undefined && typeof value.pending !== 'string') ||
           (value.automatic !== undefined && typeof value.automatic !== 'boolean') ||
           (value.autoInstallShown !== undefined && typeof value.autoInstallShown !== 'boolean')) throw new Error('Invalid update preferences')
-        prefsReadFailure = undefined
-        return value
+        return { kind: 'ok', value }
       } catch {
-        await backupCorruptFile(preferences)
-        prefsReadFailure = undefined
-        return { ...prefs, automatic: false }
+        await backupCorruptPrefs(raw)
+        return { kind: 'corrupt' }
       }
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return prefs
-      prefsReadFailure = error
-      return { ...prefs, automatic: false }
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { kind: 'missing' }
+      return { kind: 'error', error }
     }
   }
+  const clonePrefs = (source: UpdatePreferences): UpdatePreferences => ({
+    ...source,
+    ...(source.notes ? { notes: { ...source.notes } } : {}),
+    ...(source.installTried ? { installTried: { ...source.installTried } } : {}),
+    ...(source.installTriedByExe ? { installTriedByExe: { ...source.installTriedByExe } } : {})
+  })
+  // 粘性改动（如用户关闭自动更新、刚下载完的待装版本、计数回滚）带序号入队，写盘前后按序号重放，确保后发生的改动必胜
+  let prefsSeq = 0
+  let pendingLocal: Array<{ seq: number; apply: (draft: UpdatePreferences) => void }> = []
   let prefsWrite: Promise<void> = Promise.resolve()
-  const writePrefs = (): Promise<void> => {
-    const next = prefsWrite.catch(() => undefined).then(() => {
-      if (prefsReadFailure) throw prefsReadFailure
-      return atomicWriteFile(preferences, JSON.stringify(prefs), { durable: true, strictReplace: true })
+  const commitPrefs = <T = void>(
+    mutate?: (draft: UpdatePreferences) => { apply?: (live: UpdatePreferences) => void; value?: T; abort?: boolean } | void,
+    options: { sticky?: boolean } = {}
+  ): Promise<T> => {
+    const seq = ++prefsSeq
+    if (options.sticky && mutate) {
+      const applySticky = (targetPrefs: UpdatePreferences): void => { mutate(targetPrefs) }
+      applySticky(prefs)
+      pendingLocal.push({ seq, apply: applySticky })
+    }
+    const next = prefsWrite.catch(() => undefined).then(async () => {
+      let recoveredBase: UpdatePreferences | undefined
+      // 曾读盘失败时，写入前先重读：已恢复就以磁盘内容为底叠加本进程粘性改动，仍不可读则拒绝覆盖
+      if (prefsReadFailure) {
+        const reread = await readPrefsFromDisk()
+        if (reread.kind === 'error') {
+          prefsReadFailure = reread.error
+          throw reread.error
+        }
+        recoveredBase = reread.kind === 'ok' ? reread.value : reread.kind === 'corrupt' ? { automatic: false } : {}
+        const merged = clonePrefs(recoveredBase)
+        for (const entry of pendingLocal) entry.apply(merged)
+        prefs = merged
+        prefsReadFailure = undefined
+      }
+      // 草稿先按顺序套用本操作之前（含自身）尚未落盘的粘性改动，再应用本次非粘性改动
+      const draft = clonePrefs(recoveredBase ?? prefs)
+      for (const entry of pendingLocal) {
+        if (entry.seq <= seq) entry.apply(draft)
+      }
+      const outcome = !options.sticky && mutate ? mutate(draft) : undefined
+      if (outcome && outcome.abort) {
+        if (recoveredBase) installStalled = installRestartsExhausted(readTriedFrom(recoveredBase, prefs.pending))
+        return outcome.value as T
+      }
+      await atomicWriteFile(preferences, JSON.stringify(draft), { durable: true, strictReplace: true })
+      // 仅把本次非粘性改动应用到最新内存 prefs，随后重放写盘期间新入队的粘性改动，防止旧写盘覆写后发生的改动
+      if (!options.sticky && outcome?.apply) outcome.apply(prefs)
+      pendingLocal = pendingLocal.filter((entry) => entry.seq > seq)
+      for (const entry of pendingLocal) entry.apply(prefs)
+      if (recoveredBase) installStalled = installRestartsExhausted(readTriedFrom(recoveredBase, prefs.pending))
+      return outcome?.value as T
     })
-    prefsWrite = trackPendingWrite(next)
+    prefsWrite = trackPendingWrite(next).then(() => undefined, () => undefined)
     return next
   }
-  const savePrefs = (): Promise<void> => writePrefs().catch(() => undefined)
+  const savePrefs = (mutate?: (draft: UpdatePreferences) => void, options: { sticky?: boolean } = {}): Promise<void> =>
+    commitPrefs(mutate, options).catch(() => undefined)
   const revokeQuitApproval = (): void => {
     if (!verifiedVersion) return
     manualQuitVersion = undefined
     askedVersion = undefined
     pausedVersion = verifiedVersion
   }
-  const readTried = (target: string | undefined): InstallRestartRecord | undefined => {
-    const perExe = currentExe ? prefs.installTriedByExe?.[currentExe] : undefined
-    return installRestartRecord(perExe ?? prefs.installTried, target, state.current, currentExe)
+  const readTriedFrom = (source: UpdatePreferences, target: string | undefined): InstallRestartRecord | undefined => {
+    const perExe = currentExe ? source.installTriedByExe?.[currentExe] : undefined
+    return installRestartRecord(perExe ?? source.installTried, target, state.current, currentExe)
   }
-  const writeTried = (record: InstallRestartRecord | undefined): void => {
+  const readTried = (target: string | undefined): InstallRestartRecord | undefined => readTriedFrom(prefs, target)
+  const applyTried = (targetPrefs: UpdatePreferences, record: InstallRestartRecord | undefined): void => {
     if (record) {
       const stored: InstallRestartRecord = { ...record, ...(currentExe ? { exe: currentExe } : {}) }
       if (currentExe) {
-        prefs.installTriedByExe = { ...(prefs.installTriedByExe ?? {}), [currentExe]: stored }
+        targetPrefs.installTriedByExe = { ...(targetPrefs.installTriedByExe ?? {}), [currentExe]: stored }
       }
-      prefs.installTried = stored
+      targetPrefs.installTried = stored
       return
     }
-    if (currentExe && prefs.installTriedByExe) {
-      delete prefs.installTriedByExe[currentExe]
-      if (Object.keys(prefs.installTriedByExe).length === 0) delete prefs.installTriedByExe
+    if (currentExe && targetPrefs.installTriedByExe) {
+      delete targetPrefs.installTriedByExe[currentExe]
+      if (Object.keys(targetPrefs.installTriedByExe).length === 0) delete targetPrefs.installTriedByExe
     }
-    if (prefs.installTried && (!currentExe || !prefs.installTried.exe || normalizeInstallExe(prefs.installTried.exe) === currentExe)) {
-      delete prefs.installTried
+    if (targetPrefs.installTried && (!currentExe || !targetPrefs.installTried.exe || normalizeInstallExe(targetPrefs.installTried.exe) === currentExe)) {
+      delete targetPrefs.installTried
     }
   }
   let preparing: Promise<AutomaticInstallPreparation> | null = null
   let prepareAbort: AbortController | null = null
   let intent: { source: InstallExitSource; backup?: BackupSummary; target: string; earlier?: InstallRestartRecord } | null = null
-  let approval: { restart: boolean; requiresAutomatic: boolean; counted: boolean; target: string; earlier?: InstallRestartRecord } | null = null
+  let approval: { restart: boolean; requiresAutomatic: boolean; counted: boolean; countedInPrepare?: boolean; target: string; earlier?: InstallRestartRecord } | null = null
+  const rollbackPreparedCount = (prepared: typeof approval): void => {
+    if (!prepared?.countedInPrepare) return
+    if (prepared.target && prefs.pending === prepared.target) {
+      void savePrefs((draft) => applyTried(draft, prepared.earlier), { sticky: true })
+    }
+  }
   const requestRestart = async (source: InstallExitSource, target: string, backup?: BackupSummary): Promise<boolean> => {
     if (!isVerified(target)) return false
-    const earlier = readTried(target)
-    const next = { source, backup, target, earlier }
+    const next: { source: InstallExitSource; backup?: BackupSummary; target: string; earlier?: InstallRestartRecord } = { source, backup, target }
     intent = next
-    writeTried({ version: target, from: state.current, count: (earlier?.count ?? 0) + 1 })
-    await savePrefs()
+    let earlier: InstallRestartRecord | undefined
+    try {
+      earlier = await commitPrefs((draft) => {
+        const prev = readTriedFrom(draft, target)
+        const record: InstallRestartRecord = { version: target, from: state.current, count: (prev?.count ?? 0) + 1 }
+        applyTried(draft, record)
+        return { apply: (live) => applyTried(live, record), value: prev }
+      })
+      next.earlier = earlier
+    } catch (error) {
+      if (intent === next) intent = null
+      state.error = error instanceof Error ? error.message : String(error)
+      logUpdate(`install-restart-prefs-failed source=${source} ${errorDetail(error)}`)
+      return false
+    }
     logUpdate(`install-restart source=${source} from=${state.current} to=${target} attempt=${readTried(target)?.count ?? '?'} exe=${process.execPath}`)
     let accepted = false
     try {
@@ -348,8 +427,7 @@ export function registerAppUpdate(
       if (!accepted) {
         if (intent === next) intent = null
         if (target && prefs.pending === target) {
-          writeTried(earlier)
-          void savePrefs()
+          void savePrefs((draft) => applyTried(draft, earlier), { sticky: true })
         }
         logUpdate(`install-restart-declined source=${source}`)
       }
@@ -407,7 +485,9 @@ export function registerAppUpdate(
     const requiresAutomatic = requested ? requested.source !== 'manual' : manualQuitVersion !== target
     const disabled = (): boolean => !isVerified(target) || (requiresAutomatic && !state.automatic) ||
       (requested?.source !== 'manual' && !installApproved())
+    const previousApproval = approval
     approval = null
+    rollbackPreparedCount(previousApproval)
     preparing = (async (): Promise<AutomaticInstallPreparation> => {
       if (aborted()) return { install: false, reason: 'aborted' }
       if (state.phase !== 'downloaded') return { install: false, reason: 'no-update' }
@@ -440,17 +520,45 @@ export function registerAppUpdate(
         return { install: false, reason: 'cancelled' }
       }
     })()
-      .then((result): AutomaticInstallPreparation => {
+      .then(async (result): Promise<AutomaticInstallPreparation> => {
         if (aborted() || intent !== requested) return { install: false, reason: 'aborted' }
-        if (result.install) {
-          if (!target || disabled()) return { install: false, reason: 'disabled' }
+        if (!result.install) return result
+        if (!target || disabled()) return { install: false, reason: 'disabled' }
+        if (requested !== null) {
           approval = {
-            restart: requested !== null,
+            restart: true,
             requiresAutomatic,
-            counted: requested !== null,
+            counted: true,
             target,
-            earlier: requested?.earlier
+            earlier: requested.earlier
           }
+          return result
+        }
+        // 普通退出在预检阶段同步落盘尝试计数（以重读后的磁盘计数为底加一），写盘失败或已达上限时不放行安装且不卡住退出
+        const counted = await commitPrefs<{ stalled: boolean; earlier?: InstallRestartRecord }>((draft) => {
+          const prev = readTriedFrom(draft, target)
+          if (installRestartsExhausted(prev)) {
+            installStalled = true
+            return { abort: true, value: { stalled: true, earlier: prev } }
+          }
+          const record: InstallRestartRecord = { version: target, from: state.current, count: (prev?.count ?? 0) + 1 }
+          applyTried(draft, record)
+          return { apply: (live) => applyTried(live, record), value: { stalled: false, earlier: prev } }
+        })
+        if (counted.stalled) return { install: false, reason: 'disabled' }
+        const earlier = counted.earlier
+        if (aborted() || intent !== requested || disabled()) {
+          if (prefs.pending === target) void savePrefs((draft) => applyTried(draft, earlier), { sticky: true })
+          return { install: false, reason: aborted() ? 'aborted' : 'disabled' }
+        }
+        logUpdate(`install-on-quit from=${state.current} to=${target} attempt=${readTried(target)?.count ?? '?'} exe=${process.execPath}`)
+        approval = {
+          restart: false,
+          requiresAutomatic,
+          counted: true,
+          countedInPrepare: true,
+          target,
+          earlier
         }
         return result
       })
@@ -467,37 +575,49 @@ export function registerAppUpdate(
   const cancelInstallPreparation = (): void => {
     prepareAbort?.abort()
     intent = null
+    const prepared = approval
     approval = null
+    rollbackPreparedCount(prepared)
   }
   const installAfterShutdown = (): boolean => {
     const prepared = approval
+    approval = null
     cancelInstallPreparation()
-    if (!prepared || !isVerified(prepared.target) || (prepared.requiresAutomatic && !state.automatic)) return false
-    if ((!prepared.restart || prepared.requiresAutomatic) && !installApproved()) return false
-    const target = prepared.target
-    const earlier = prepared.counted ? prepared.earlier : readTried(target)
-    if (!prepared.counted && target) {
-      writeTried({ version: target, from: state.current, count: (earlier?.count ?? 0) + 1 })
-      void savePrefs()
-      logUpdate(`install-on-quit from=${state.current} to=${target} attempt=${readTried(target)?.count ?? '?'} exe=${process.execPath}`)
+    if (!prepared || !isVerified(prepared.target) || (prepared.requiresAutomatic && !state.automatic)) {
+      rollbackPreparedCount(prepared)
+      return false
     }
+    if ((!prepared.restart || prepared.requiresAutomatic) && !installApproved()) {
+      rollbackPreparedCount(prepared)
+      return false
+    }
+    const target = prepared.target
+    const earlier = prepared.earlier
+    if (!prepared.counted) return false
     const updater = loadedAutoUpdater
-    if (!updater) return false
+    if (!updater) {
+      rollbackPreparedCount(prepared)
+      return false
+    }
+    // 安装器启动同步失败时在 app.quit() 前立即同步回滚计数，不影响正常退出路径
+    const rollbackLaunchFailure = (): void => {
+      if (!target || prefs.pending !== target) return
+      applyTried(prefs, earlier)
+      try {
+        atomicWriteFileSync(preferences, JSON.stringify(prefs), { durable: true })
+      } catch {
+        void savePrefs((draft) => applyTried(draft, earlier), { sticky: true })
+      }
+    }
     let failed = false
     const onError = (): void => { failed = true }
     updater.once('error', onError)
     try {
       updater.quitAndInstall(true, prepared.restart)
-      if (failed && target && prefs.pending === target) {
-        writeTried(earlier)
-        void savePrefs()
-      }
+      if (failed) rollbackLaunchFailure()
       return !failed
     } catch (error) {
-      if (target && prefs.pending === target) {
-        writeTried(earlier)
-        void savePrefs()
-      }
+      rollbackLaunchFailure()
       logUpdate(`install-launch-failed message=${error instanceof Error ? error.message : String(error)}`)
       console.warn('[update] could not launch installer', error)
       return false
@@ -561,15 +681,18 @@ export function registerAppUpdate(
       state.signature = undefined
       state.failedStage = undefined
       cancelInstallPreparation()
-      if (latestNotes?.version === version) prefs.notes = latestNotes
+      const notes = latestNotes?.version === version ? latestNotes : undefined
       if (prefs.pending !== version) installStalled = false
-      prefs.pending = version
-      prefs.pendingSince ??= Date.now()
-      if (currentExe) prefs.pendingExe = currentExe
-      void savePrefs()
+      const pendingSince = prefs.pendingSince ?? Date.now()
+      void savePrefs((draft) => {
+        if (notes) draft.notes = notes
+        draft.pending = version
+        draft.pendingSince ??= pendingSince
+        if (currentExe) draft.pendingExe = currentExe
+      }, { sticky: true })
       notifyChange()
       const approved = installApproved()
-      if (startupInstallDue({ pending: launchPending, downloaded: version, current: state.current, automatic: state.automatic, approved, busy: busy() || heldByWindow || installing, sinceLaunchMs: Date.now() - launchedAt, waitedMs: Date.now() - prefs.pendingSince })) void autoInstall(version, 'startup')
+      if (startupInstallDue({ pending: launchPending, downloaded: version, current: state.current, automatic: state.automatic, approved, busy: busy() || heldByWindow || installing, sinceLaunchMs: Date.now() - launchedAt, waitedMs: Date.now() - (prefs.pendingSince ?? pendingSince) })) void autoInstall(version, 'startup')
       else if (!state.automatic && !approved && !installStalled) void askToInstall(version)
     })()
   }
@@ -608,13 +731,18 @@ export function registerAppUpdate(
   }
   const approveLater = async (version: string, automatic: boolean): Promise<boolean> => {
     if (!isVerified(version) || installing || installStalled || automatic !== state.automatic) return false
-    manualQuitVersion = automatic ? undefined : version
     if (automatic) {
-      pausedVersion = undefined
       if (!prefs.autoInstallShown) {
-        prefs.autoInstallShown = true
-        await savePrefs()
+        await commitPrefs((draft) => {
+          draft.autoInstallShown = true
+          return { apply: (live) => { live.autoInstallShown = true } }
+        })
       }
+      if (!isVerified(version) || installing || installStalled || !state.automatic) return false
+      manualQuitVersion = undefined
+      pausedVersion = undefined
+    } else {
+      manualQuitVersion = version
     }
     return isVerified(version) && installApproved()
   }
@@ -746,24 +874,50 @@ export function registerAppUpdate(
   }
   ipc.handle('yan:update:status', async () => { await prefsLoaded; return snapshot() })
   ipc.handle('yan:update:check', check)
+  let automaticSeq = 0
   ipc.handle('yan:update:automatic', async (enabled: boolean) => {
     await prefsLoaded
+    const seq = ++automaticSeq
     const automatic = !IS_PORTABLE && enabled === true
+    const prevAutomatic = state.automatic
+    const prevAsked = askedVersion
+    const prevPaused = pausedVersion
+    const enabling = automatic && !state.automatic
     if (automatic !== state.automatic) askedVersion = undefined
     // 自己打开开关就是同意自动安装，不用再提醒一次
-    if (automatic && !state.automatic) {
-      pausedVersion = undefined
-      prefs.autoInstallShown = true
+    if (enabling) pausedVersion = undefined
+    if (!automatic && approval?.requiresAutomatic) {
+      const prepared = approval
+      approval = null
+      rollbackPreparedCount(prepared)
     }
-    if (!automatic && approval?.requiresAutomatic) approval = null
     state.automatic = automatic
-    prefs.automatic = state.automatic
     try {
-      await writePrefs()
-    } catch (error) {
       if (automatic) {
-        state.automatic = prefs.automatic = false
-        if (approval?.requiresAutomatic) approval = null
+        await commitPrefs((draft) => {
+          draft.automatic = true
+          if (enabling) draft.autoInstallShown = true
+          return {
+            apply: (live) => {
+              live.automatic = true
+              if (enabling) live.autoInstallShown = true
+            }
+          }
+        })
+      } else {
+        // 用户关闭自动更新时即刻置粘性态：本次写盘失败仍抛错，但后续任何成功写入都会一并落盘为 false
+        await commitPrefs((draft) => { draft.automatic = false }, { sticky: true })
+      }
+    } catch (error) {
+      if (automatic && automaticSeq === seq) {
+        state.automatic = prevAutomatic
+        askedVersion = prevAsked
+        pausedVersion = prevPaused
+        if (approval?.requiresAutomatic) {
+          const prepared = approval
+          approval = null
+          rollbackPreparedCount(prepared)
+        }
       }
       throw error
     }
@@ -773,17 +927,18 @@ export function registerAppUpdate(
   ipc.handle('yan:update:whatsNew', async (): Promise<AppUpdateWhatsNew | null> => {
     await prefsLoaded
     // 只刷新发布说明，不能用并发读取的旧偏好恢复已取消的授权或覆盖待装版本。
-    const saved = await readPrefs()
-    prefs.seenVersion = saved.seenVersion
-    if (saved.notes?.version === state.current) prefs.notes = saved.notes
+    const disk = await readPrefsFromDisk()
+    if (disk.kind === 'error') return null
+    const saved = disk.kind === 'ok' ? disk.value : {}
+    const seenVersion = saved.seenVersion
+    const savedNotes = saved.notes?.version === state.current ? saved.notes : undefined
     const version = state.current
-    if (prefs.seenVersion === version) return null
-    if (!prefs.seenVersion) {
-      prefs.seenVersion = version
-      await savePrefs()
+    if (seenVersion === version) return null
+    if (!seenVersion) {
+      await savePrefs((draft) => { draft.seenVersion = version }, { sticky: true })
       return null
     }
-    let notes = prefs.notes?.version === version ? prefs.notes.text : ''
+    let notes = savedNotes?.text ?? (prefs.notes?.version === version ? prefs.notes.text : '')
     if (!notes) {
       const response = await updateFetch(`${RELEASES_API}/tags/v${version}`, { headers: { Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(15_000) }).catch(() => null)
       if (!response || response.status === 403 || response.status === 429) return null
@@ -791,16 +946,16 @@ export function registerAppUpdate(
       notes = release?.body?.trim().slice(0, NOTES_MAX_CHARS) ?? ''
     }
     if (notes) return { version, notes }
-    prefs.seenVersion = version
-    await savePrefs()
+    await savePrefs((draft) => { draft.seenVersion = version }, { sticky: true })
     return null
   })
   ipc.handle('yan:update:whatsNewSeen', async (version: unknown) => {
     await prefsLoaded
     if (version !== state.current) return
-    prefs.seenVersion = state.current
-    delete prefs.notes
-    await savePrefs()
+    await savePrefs((draft) => {
+      draft.seenVersion = state.current
+      delete draft.notes
+    }, { sticky: true })
   })
   ipc.handle('yan:update:installLater', async (version, automatic) => {
     await prefsLoaded
@@ -910,26 +1065,36 @@ export function registerAppUpdate(
   ipc.handle('yan:update:hold', async (held: unknown) => { heldByWindow = held === true })
   if (options.idle) setInterval(idleTick, options.idlePollMs ?? IDLE_POLL_MS).unref()
 
-  prefsLoaded = readPrefs().then(async (saved) => {
-    prefs = saved
+  prefsLoaded = readPrefsFromDisk().then(async (loaded) => {
+    let dirty = false
+    if (loaded.kind === 'error') {
+      prefsReadFailure = loaded.error
+      prefs = { automatic: false }
+    } else if (loaded.kind === 'corrupt') {
+      prefsReadFailure = undefined
+      prefs = { automatic: false }
+      dirty = true
+    } else {
+      prefsReadFailure = undefined
+      prefs = loaded.kind === 'ok' ? loaded.value : {}
+    }
     const pendingExe = normalizeInstallExe(prefs.pendingExe)
     const samePendingExe = !pendingExe || !currentExe || pendingExe === currentExe
-    let dirty = false
     if (prefs.pending && compareAppVersions(state.current, prefs.pending) >= 0) {
       if (samePendingExe) {
         delete prefs.pending
         delete prefs.pendingExe
         delete prefs.pendingSince
-        writeTried(undefined)
+        applyTried(prefs, undefined)
         dirty = true
       } else if (currentExe && prefs.installTriedByExe?.[currentExe]) {
-        writeTried(undefined)
+        applyTried(prefs, undefined)
         dirty = true
       }
     }
     const tried = readTried(prefs.pending)
     if (!tried && ((currentExe && prefs.installTriedByExe?.[currentExe]) || (prefs.installTried && (!currentExe || !prefs.installTried.exe || normalizeInstallExe(prefs.installTried.exe) === currentExe)))) {
-      writeTried(undefined)
+      applyTried(prefs, undefined)
       dirty = true
     }
     if (dirty) void savePrefs()
@@ -946,8 +1111,7 @@ export function registerAppUpdate(
     if (!prefs.pending && !IS_PORTABLE) await clearInstallerCache()
     if (prefs.pending) logUpdate(`launch current=${state.current} pending=${prefs.pending} restarts=${tried?.count ?? 0} stalled=${installStalled ? 'yes' : 'no'} exe=${process.execPath}`)
     if (installStalled && tried && !tried.notified) {
-      writeTried({ ...tried, notified: true })
-      void savePrefs()
+      void savePrefs((draft) => applyTried(draft, { ...tried, notified: true }), { sticky: true })
       notifyInstallStalled(tried)
     }
     void check()

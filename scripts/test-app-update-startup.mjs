@@ -1,4 +1,5 @@
 import './lib/test-isolate.mjs'
+import { readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -98,6 +99,10 @@ await runSuite(import.meta.url, async (ok, compile) => {
         await rename(previous, prefsFile)
       }
     }
+    await blockPrefs(async () => {
+      const rejected = await first.call('installLater', '0.3.3', true).then(() => false, () => true)
+      ok(rejected && !(await first.call('status')).scheduled, '写不进首次自动安装确认时不返回预约成功，也不在内存里放行')
+    })
     await first.call('automatic', false)
     await blockPrefs(async () => {
       const rejected = await first.call('automatic', true).then(() => false, () => true)
@@ -268,10 +273,16 @@ await runSuite(import.meta.url, async (ok, compile) => {
     await onQuit.call('check')
     await onQuit.call('download', '0.3.4')
     await onQuit.call('automatic', false)
+    await blockPrefs(async () => {
+      const ready = await onQuit.control.prepareInstallOnQuit()
+      ok(!ready.install || !onQuit.control.installAfterShutdown(), '退出时安装计数不能落盘就不启动安装器')
+      ok(!model.installs.length, '磁盘故障不调用安装器')
+    })
     const manualPrefs = JSON.parse(await readFile(prefsFile, 'utf8'))
     ok(!manualPrefs.approved && !manualPrefs.automatic && !model.dialogResponses.length, '关闭自动更新后手动选「退出时安装」不记成启动续装授权')
     ok((await onQuit.control.prepareInstallOnQuit()).install && onQuit.control.installAfterShutdown() && !onQuit.control.installAfterShutdown(), '手动选「退出时安装」只在清理后执行一次')
     ok(JSON.stringify(model.installs) === '[[true,false]]' && !exits.length, '手动退出安装不重启')
+    ok(JSON.parse(readFileSync(prefsFile, 'utf8')).installTried?.count === 1, '调用退出安装器时尝试次数已经落盘')
     await onQuit.call('automatic', false)
     model.installs = []
 
@@ -317,6 +328,179 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(replaced.phase === 'downloaded' && replaced.latest === '0.3.6', '有待装包时发布了更新的版本，检查后改下新版本', JSON.stringify(replaced))
     ok((await prefsWhen((prefs) => prefs.pending === '0.3.6')).pending === '0.3.6' && !exits.length && !model.installs.length, '待装版本换成新的，不会自动重启安装')
     await waiting.call('automatic', false)
+
+    // 1) 写盘期间 update-downloaded 写入 pending，前一次写盘结束不能覆盖 prefs.pending（lost-pending）
+    {
+      const fsPromises = (await import('node:fs/promises')).default
+      const { syncBuiltinESMExports } = await import('node:module')
+      await writeFile(prefsFile, JSON.stringify({ automatic: false }))
+      model.current = '0.3.4'
+      model.release = { ...model.release, tag_name: 'v0.3.6' }
+      const lp = await launch()
+      await lp.call('check')
+      const origOpen = fsPromises.open
+      let phase = 'slow'
+      const entered = Promise.withResolvers()
+      const gate = Promise.withResolvers()
+      fsPromises.open = async (path, ...rest) => {
+        if (String(path).startsWith(`${prefsFile}.`)) {
+          if (phase === 'slow') {
+            phase = 'fail'
+            entered.resolve()
+            await gate.promise
+          } else if (phase === 'fail') {
+            throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+          }
+        }
+        return origOpen(path, ...rest)
+      }
+      syncBuiltinESMExports()
+      try {
+        const seen = lp.call('whatsNewSeen', '0.3.4')
+        await entered.promise
+        await lp.call('download', '0.3.6')
+        for (let i = 0; i < 100 && (await lp.call('status')).phase !== 'downloaded'; i++) await wait(5)
+        const before = lp.control.pendingVersion()
+        gate.resolve()
+        await seen
+        await wait(30)
+        phase = 'ok'
+        await lp.call('whatsNewSeen', '0.3.4')
+        const after = lp.control.pendingVersion()
+        const savedDisk = JSON.parse(await readFile(prefsFile, 'utf8'))
+        ok(before === '0.3.6' && after === '0.3.6' && savedDisk.pending === '0.3.6', '并发写盘期间下载完成的 pending 不会被旧草稿覆盖丢失', JSON.stringify({ before, after, savedDisk }))
+      } finally {
+        gate.resolve()
+        fsPromises.open = origOpen
+        syncBuiltinESMExports()
+      }
+    }
+
+    // 2) 启动读盘失败后重读磁盘已有计数：count-recovery (1->2) 与 count-limit (2 不被重置为 1 且触发上限)
+    {
+      const fsPromises = (await import('node:fs/promises')).default
+      const { syncBuiltinESMExports } = await import('node:module')
+      for (const initialCount of [1, 2]) {
+        await writeFile(prefsFile, JSON.stringify({
+          automatic: true,
+          autoInstallShown: true,
+          pending: '0.3.6',
+          installTried: { version: '0.3.6', from: '0.3.4', count: initialCount }
+        }))
+        model.current = '0.3.4'
+        model.release = { ...model.release, tag_name: 'v0.3.6' }
+        model.installs = []
+        const origReadFile = fsPromises.readFile
+        const origOpen = fsPromises.open
+        let failFirstRead = true
+        let failWrites = true
+        fsPromises.readFile = async (path, ...rest) => {
+          if (path === prefsFile && failFirstRead) {
+            failFirstRead = false
+            throw Object.assign(new Error('transient EIO'), { code: 'EIO' })
+          }
+          return origReadFile(path, ...rest)
+        }
+        fsPromises.open = async (path, ...rest) => {
+          if (failWrites && String(path).startsWith(`${prefsFile}.`)) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+          return origOpen(path, ...rest)
+        }
+        syncBuiltinESMExports()
+        let inst
+        try {
+          const handlers = new Map()
+          const control = mod.registerAppUpdate({ handle: (channel, fn) => handlers.set(channel, fn) }, () => false, requestExit, backup, { verifyDownload: async () => null })
+          const call = (name, ...args) => handlers.get(`yan:update:${name}`)(...args)
+          for (let i = 0; i < 200 && !['available', 'downloaded', 'error'].includes((await call('status')).phase); i++) await wait(5)
+          inst = { call, control }
+          await inst.call('download', '0.3.6')
+          for (let i = 0; i < 100 && (await inst.call('status')).phase !== 'downloaded'; i++) await wait(5)
+          await inst.call('installLater', '0.3.6', false)
+          failWrites = false
+        } finally {
+          fsPromises.readFile = origReadFile
+          fsPromises.open = origOpen
+          syncBuiltinESMExports()
+        }
+        const pre = await inst.control.prepareInstallOnQuit()
+        const started = inst.control.installAfterShutdown()
+        const disk = JSON.parse(readFileSync(prefsFile, 'utf8'))
+        if (initialCount === 1) {
+          ok(pre.install && started && disk.installTried?.count === 2, '启动读盘失败恢复后，退出安装计数以磁盘已有 1 次为底加一变为 2', JSON.stringify({ pre, started, disk }))
+        } else {
+          ok(!pre.install && !started && disk.installTried?.count >= 2, '启动读盘失败恢复后，磁盘已达 2 次上限时不再归零重计也不绕过上限', JSON.stringify({ pre, started, disk }))
+        }
+      }
+    }
+
+    // 3) 安装器同步启动失败时，计数回滚在返回前即已落盘（不等 app.quit 后的异步写）
+    {
+      await writeFile(prefsFile, JSON.stringify({
+        automatic: true,
+        autoInstallShown: true,
+        pending: '0.3.6',
+        installTried: { version: '0.3.6', from: '0.3.4', count: 1 }
+      }))
+      model.current = '0.3.4'
+      model.release = { ...model.release, tag_name: 'v0.3.6' }
+      const rb = await launch()
+      ok((await rb.control.prepareInstallOnQuit()).install, '退出预检已落盘 count=2')
+      ok(JSON.parse(readFileSync(prefsFile, 'utf8')).installTried?.count === 2, '调用安装器前计数为 2')
+      const origQai = (await import('node:events')) && null
+      void origQai
+      // 通过给 model.installs.push 注入异常模拟 quitAndInstall 同步抛错
+      const realPush = model.installs.push
+      model.installs.push = () => { throw new Error('launch failed') }
+      try {
+        ok(!rb.control.installAfterShutdown(), '安装器启动抛错返回 false')
+        ok(JSON.parse(readFileSync(prefsFile, 'utf8')).installTried?.count === 1, '安装器启动失败后计数立即同步回滚落盘为 1', readFileSync(prefsFile, 'utf8'))
+      } finally {
+        model.installs.push = realPush
+      }
+    }
+
+    // 4) 计数写盘期间发生回滚（如退出预检超时取消），回滚结果不被先前的计数写入盖掉
+    {
+      const fsPromises = (await import('node:fs/promises')).default
+      const { syncBuiltinESMExports } = await import('node:module')
+      await writeFile(prefsFile, JSON.stringify({
+        automatic: true,
+        autoInstallShown: true,
+        pending: '0.3.6',
+        installTried: { version: '0.3.6', from: '0.3.4', count: 1 }
+      }))
+      model.current = '0.3.4'
+      model.release = { ...model.release, tag_name: 'v0.3.6' }
+      const cr = await launch()
+      const origOpen = fsPromises.open
+      const entered = Promise.withResolvers()
+      const gate = Promise.withResolvers()
+      let holdOnce = true
+      fsPromises.open = async (path, ...rest) => {
+        if (holdOnce && String(path).startsWith(`${prefsFile}.`)) {
+          holdOnce = false
+          entered.resolve()
+          await gate.promise
+        }
+        return origOpen(path, ...rest)
+      }
+      syncBuiltinESMExports()
+      try {
+        const pre = cr.control.prepareInstallOnQuit()
+        await entered.promise
+        // 计数写入尚未完成时取消预检（触发 abort 后回滚，以及验证回滚写入落在最后）
+        cr.control.cancelInstallPreparation()
+        gate.resolve()
+        const res = await pre
+        await wait(40)
+        const afterDisk = JSON.parse(readFileSync(prefsFile, 'utf8'))
+        ok(!res.install && afterDisk.installTried?.count === 1, '计数写盘期间取消预检，回滚计数不被覆盖，磁盘保持 1', JSON.stringify({ res, afterDisk }))
+      } finally {
+        gate.resolve()
+        fsPromises.open = origOpen
+        syncBuiltinESMExports()
+      }
+    }
   } finally {
     delete globalThis.__startupUpdate
     await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })

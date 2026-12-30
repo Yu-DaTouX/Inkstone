@@ -4,7 +4,7 @@ import { YAN_DIR } from './paths'
 import { readSessionId } from './artifacts'
 import { isRestoredReadonly } from './restored-readonly'
 import { atomicWriteFile } from './atomic-write'
-import { trackPendingWrite } from './shutdown'
+import { recordPendingWriteFailure, trackPendingTransaction } from './shutdown'
 import { readPersistedJson, validatePersistedDocument } from './persisted-document'
 import {
   SESSION_CHAIN_FILE_NAME,
@@ -166,7 +166,10 @@ export class SessionChainStore {
 
   private async ready(): Promise<void> {
     await this.load()
-    if (this.loadError) throw this.loadError
+    if (this.loadError) {
+      recordPendingWriteFailure(this.loadError)
+      throw this.loadError
+    }
   }
 
   private async readDisk(): Promise<void> {
@@ -199,13 +202,14 @@ export class SessionChainStore {
   private enqueue<T>(job: () => Promise<T>): Promise<T> {
     const next = this.tail.then(job, job)
     this.tail = next.catch(() => {})
-    return trackPendingWrite(next)
+    return trackPendingTransaction(next)
   }
 
   private async persist(): Promise<void> {
     try {
       await atomicWriteFile(sessionChainDocumentPath(this.root), JSON.stringify(this.doc), { durable: true })
     } catch (error) {
+      recordPendingWriteFailure(error)
       this.doc = { ...this.committed, chains: [...this.committed.chains] }
       throw new Error(pick('会话链落盘失败', 'Failed to save the session chain'), { cause: error })
     }

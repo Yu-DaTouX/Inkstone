@@ -49,6 +49,205 @@ export async function runAppUpdateTests(ok, compile) {
     ok(!(await blocked('status')).automatic, '开启失败后不能在内存中授权自动更新')
     await rm(fixturePrefs, { recursive: true })
 
+    // 损坏的偏好只备份隔离一次，后续重复读取不再复制，且自动更新保持关闭
+    const existingCorrupt = new Set((await readdir(directory)).filter(name => name.startsWith('update-preferences.json.corrupt-')))
+    const brokenSample = '{"pending":true,"broken":'
+    await writeFile(fixturePrefs, brokenSample)
+    const corruptOnce = fixture()
+    const corruptStatus = await corruptOnce('status')
+    await corruptOnce('whatsNew')
+    await corruptOnce('whatsNew')
+    const newCorrupt = (await readdir(directory)).filter(name => name.startsWith('update-preferences.json.corrupt-') && !existingCorrupt.has(name))
+    ok(!corruptStatus.automatic && newCorrupt.length === 1 && (await readFile(join(directory, newCorrupt[0]), 'utf8')) === brokenSample, '更新偏好损坏时只留一份损坏备份，重复读取不再复制，且自动更新回退关闭', JSON.stringify({ corruptStatus, newCorrupt }))
+
+    // 损坏后若写回失败，下次重启仍保持自动更新关闭且只留一份备份；并发写入相撞时不能删掉刚写好的有效偏好
+    {
+      const fsPromises = (await import('node:fs/promises')).default
+      const { syncBuiltinESMExports } = await import('node:module')
+      const corruptSample2 = '{"broken_restart":'
+      await writeFile(fixturePrefs, corruptSample2)
+      const beforeNames = new Set((await readdir(directory)).filter(name => name.startsWith('update-preferences.json.corrupt-')))
+      const origOpen = fsPromises.open
+      fsPromises.open = async (path, ...rest) => {
+        if (String(path).startsWith(`${fixturePrefs}.`)) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+        return origOpen(path, ...rest)
+      }
+      syncBuiltinESMExports()
+      try {
+        const c1 = fixture()
+        const s1 = await c1('status')
+        await new Promise((r) => setTimeout(r, 30))
+        ok(!s1.automatic, '损坏且写回失败时当次自动更新关闭')
+      } finally {
+        fsPromises.open = origOpen
+        syncBuiltinESMExports()
+      }
+      const c2 = fixture()
+      const s2 = await c2('status')
+      const added = (await readdir(directory)).filter(name => name.startsWith('update-preferences.json.corrupt-') && !beforeNames.has(name))
+      ok(!s2.automatic && added.length === 1, '损坏后写回失败再重启，自动更新仍保持关闭且只留一份备份', JSON.stringify({ s2, added }))
+
+      // quarantine-race：读到损坏时不能删掉并发刚写成功的有效偏好文件
+      await writeFile(fixturePrefs, '{"race_broken":')
+      const origUnlink = fsPromises.unlink
+      const enteredUnlink = Promise.withResolvers()
+      const releaseUnlink = Promise.withResolvers()
+      let unlinkedTarget = false
+      fsPromises.unlink = async (path, ...rest) => {
+        if (path === fixturePrefs) {
+          unlinkedTarget = true
+          enteredUnlink.resolve()
+          await releaseUnlink.promise
+        }
+        return origUnlink(path, ...rest)
+      }
+      syncBuiltinESMExports()
+      try {
+        const race = fixture()
+        await race('status')
+        await writeFile(fixturePrefs, '{"race_broken_2":')
+        const pendingWhatsNew = race('whatsNew')
+        await Promise.race([enteredUnlink.promise, pendingWhatsNew])
+        await race('automatic', false)
+        releaseUnlink.resolve()
+        await pendingWhatsNew
+        const afterRace = JSON.parse(await readFile(fixturePrefs, 'utf8').catch(() => '{}'))
+        ok(!unlinkedTarget && afterRace.automatic === false, '损坏备份不删除目标文件，与并发写入相撞后不会删掉刚写好的 automatic:false', JSON.stringify({ unlinkedTarget, afterRace }))
+      } finally {
+        releaseUnlink.resolve()
+        fsPromises.unlink = origUnlink
+        syncBuiltinESMExports()
+      }
+    }
+
+    // 关闭自动更新写盘失败后，后续写其他字段成功时应一并落盘 automatic: false
+    {
+      const fsPromises = (await import('node:fs/promises')).default
+      const { syncBuiltinESMExports } = await import('node:module')
+      await writeFile(fixturePrefs, JSON.stringify({ automatic: true, autoInstallShown: true }))
+      const stickyOff = fixture()
+      ok((await stickyOff('status')).automatic === true, '初始自动更新开启')
+      const origOpen = fsPromises.open
+      let failWrite = true
+      fsPromises.open = async (path, ...rest) => {
+        if (failWrite && String(path).startsWith(`${fixturePrefs}.`)) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+        return origOpen(path, ...rest)
+      }
+      syncBuiltinESMExports()
+      try {
+        const rejected = await stickyOff('automatic', false).then(() => false, () => true)
+        ok(rejected && !(await stickyOff('status')).automatic, '关闭自动更新写盘失败时报错且内存态已关闭')
+      } finally {
+        failWrite = false
+        fsPromises.open = origOpen
+        syncBuiltinESMExports()
+      }
+      await stickyOff('whatsNewSeen', '0.3.2')
+      const afterDisk = JSON.parse(await readFile(fixturePrefs, 'utf8'))
+      const restarted = fixture()
+      ok(afterDisk.automatic === false && !(await restarted('status')).automatic, '关闭自动更新写失败后，下一次成功写入一并落盘且重启保持关闭', JSON.stringify(afterDisk))
+    }
+
+    // 并发切换自动更新：后发生的改动必须赢（开→未写完→关；关→未写完→开；开→未写完→关且失败→写其他字段成功）
+    {
+      const fsPromises = (await import('node:fs/promises')).default
+      const { syncBuiltinESMExports } = await import('node:module')
+      const origOpen = fsPromises.open
+      let mode = 'pass'
+      let entered = Promise.withResolvers()
+      let gate = Promise.withResolvers()
+      fsPromises.open = async (path, ...rest) => {
+        if (String(path).startsWith(`${fixturePrefs}.`)) {
+          if (mode === 'slow-then-pass') {
+            mode = 'pass'
+            entered.resolve()
+            await gate.promise
+          } else if (mode === 'slow-then-fail') {
+            mode = 'fail'
+            entered.resolve()
+            await gate.promise
+          } else if (mode === 'fail') {
+            throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+          }
+        }
+        return origOpen(path, ...rest)
+      }
+      syncBuiltinESMExports()
+      try {
+        // 1) 开→未写完→关：磁盘 false、内存 false、重启后 false
+        await writeFile(fixturePrefs, JSON.stringify({ automatic: false }))
+        const onThenOff = fixture()
+        await onThenOff('status')
+        entered = Promise.withResolvers()
+        gate = Promise.withResolvers()
+        mode = 'slow-then-pass'
+        const pOn = onThenOff('automatic', true)
+        await entered.promise
+        const pOff = onThenOff('automatic', false)
+        await new Promise((r) => setTimeout(r, 20))
+        gate.resolve()
+        await pOn
+        await pOff
+        const disk1 = JSON.parse(await readFile(fixturePrefs, 'utf8'))
+        const restart1 = fixture()
+        ok(!(await onThenOff('status')).automatic && disk1.automatic === false && !(await restart1('status')).automatic, '开→未写完→关：内存、磁盘与重启后均为关闭', JSON.stringify(disk1))
+
+        // 2) 关→未写完→开：磁盘 true、内存 true
+        await writeFile(fixturePrefs, JSON.stringify({ automatic: true }))
+        const offThenOn = fixture()
+        await offThenOn('status')
+        entered = Promise.withResolvers()
+        gate = Promise.withResolvers()
+        mode = 'slow-then-pass'
+        const pOff2 = offThenOn('automatic', false)
+        await entered.promise
+        const pOn2 = offThenOn('automatic', true)
+        await new Promise((r) => setTimeout(r, 20))
+        gate.resolve()
+        await pOff2
+        await pOn2
+        const disk2 = JSON.parse(await readFile(fixturePrefs, 'utf8'))
+        ok((await offThenOn('status')).automatic === true && disk2.automatic === true, '关→未写完→开：内存与磁盘均为开启', JSON.stringify(disk2))
+
+        // 3) 开→未写完→关且关闭写盘失败→再写别的字段成功：磁盘为 false
+        await writeFile(fixturePrefs, JSON.stringify({ automatic: false }))
+        const onOffFail = fixture()
+        await onOffFail('status')
+        entered = Promise.withResolvers()
+        gate = Promise.withResolvers()
+        mode = 'slow-then-fail'
+        const pOn3 = onOffFail('automatic', true)
+        await entered.promise
+        const pOff3 = onOffFail('automatic', false).then(() => false, () => true)
+        await new Promise((r) => setTimeout(r, 20))
+        gate.resolve()
+        await pOn3
+        const off3Rejected = await pOff3
+        mode = 'pass'
+        await onOffFail('whatsNewSeen', '0.3.2')
+        const disk3 = JSON.parse(await readFile(fixturePrefs, 'utf8'))
+        ok(off3Rejected && !(await onOffFail('status')).automatic && disk3.automatic === false, '开→未写完→关失败→写其他字段成功：磁盘落盘为关闭', JSON.stringify({ off3Rejected, disk3 }))
+      } finally {
+        gate.resolve()
+        mode = 'pass'
+        fsPromises.open = origOpen
+        syncBuiltinESMExports()
+      }
+    }
+
+    // 一次性读失败后，文件恢复正常时写入前会重读并保留原有字段，不会永久拒绝或用默认值覆盖
+    await rm(fixturePrefs, { force: true })
+    await mkdir(fixturePrefs)
+    const transient = fixture()
+    await transient('status')
+    ok(await transient('automatic', true).then(() => false, () => true), '偏好仍不可读时拒绝写入')
+    await rm(fixturePrefs, { recursive: true })
+    await writeFile(fixturePrefs, JSON.stringify({ automatic: false, seenVersion: '0.3.1', pending: '0.3.3', pendingSince: 12345 }))
+    const recovered = await transient('automatic', true).catch(() => null)
+    const merged = JSON.parse(await readFile(fixturePrefs, 'utf8'))
+    ok(recovered?.automatic === true && merged.automatic === true && merged.seenVersion === '0.3.1' && merged.pending === '0.3.3' && merged.pendingSince === 12345, '读故障恢复后写入前重读，保留原有偏好字段不用默认值覆盖', JSON.stringify({ recovered, merged }))
+    await rm(fixturePrefs, { force: true })
+
     const handlers = new Map(); let busy = false
     const exits = []
     const backups = []

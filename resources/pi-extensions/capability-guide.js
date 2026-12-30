@@ -161,17 +161,18 @@ export function environmentGuide(now = new Date(), platform = process.platform, 
 }
 const ENVIRONMENT_SECTION = 'inkstone_environment'
 
-const TODO_ACTIONS = ['set', 'add', 'complete', 'uncomplete', 'remove', 'clear']
+const TODO_ACTIONS = ['set', 'add', 'complete', 'uncomplete', 'remove', 'clear', 'advance']
 const TODO_EXAMPLE = 'Example (replaces the list): {"items":[{"text":"A"}]}'
 
 const TODOS_TOOL = {
   name: 'todos',
   label: 'To-dos',
-  description: 'Update to-do panel. action: "set" (default with items) replaces, "add" appends, "complete"/"uncomplete"/"remove" take 1-based index, "clear" empties. status: pending/running/done/blocked.',
+  description: 'Update to-do panel. action: "set" (default with items) replaces, "add" appends, "complete"/"uncomplete"/"remove" take 1-based index, "clear" empties, "advance" moves progress (optional done[], start). scope: brief plan heading. status: pending/running/done/blocked.',
   parameters: {
     type: 'object',
     properties: {
       action: { type: 'string', enum: TODO_ACTIONS },
+      scope: { type: 'string' },
       items: {
         type: 'array',
         maxItems: 20,
@@ -185,7 +186,9 @@ const TODOS_TOOL = {
           required: ['text']
         }
       },
-      index: { type: 'integer', minimum: 1 }
+      index: { type: 'integer', minimum: 1 },
+      done: { type: 'array', items: { type: 'integer', minimum: 1 } },
+      start: { type: 'integer', minimum: 1 }
     },
   }
 }
@@ -212,7 +215,7 @@ export function todosResult(outcome) {
   const todos = Array.isArray(data.todos) ? data.todos : []
   const done = todos.filter(todoDone).length
   const lines = [`To-dos (${done}/${todos.length} done):`, ...todos.map(todoLine)]
-  return toolText(lines.join('\n'), { action: data.action, revision: data.revision, replayed: data.replayed === true, todos })
+  return toolText(lines.join('\n'), { action: data.action, revision: data.revision, replayed: data.replayed === true, ...(typeof data.scope === 'string' && data.scope ? { scope: data.scope } : {}), todos })
 }
 
 export function createTodosTool(call = callHostTool) {
@@ -222,7 +225,15 @@ export function createTodosTool(call = callHostTool) {
       const input = params ?? {}
       const action = input.action ?? (input.items?.length ? 'set' : undefined)
       if (action === undefined) return toolText(`Provide an action (${TODO_ACTIONS.join(', ')}) or a nonempty items array. ${TODO_EXAMPLE}`, {}, true)
-      const request = { action, ...(input.items !== undefined ? { items: input.items } : {}), ...(input.index !== undefined ? { index: input.index } : {}), operationId: toolCallId }
+      const request = {
+        action,
+        ...(input.items !== undefined ? { items: input.items } : {}),
+        ...(input.index !== undefined ? { index: input.index } : {}),
+        ...(input.scope !== undefined ? { scope: input.scope } : {}),
+        ...(input.done !== undefined ? { done: input.done } : {}),
+        ...(input.start !== undefined ? { start: input.start } : {}),
+        operationId: toolCallId
+      }
       return todosResult(await call({ command: 'tasks.apply', params: request, toolCallId, cwd: ctx?.cwd, signal }))
     }
   }

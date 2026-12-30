@@ -50,7 +50,7 @@ export function createSubagentNoticeStore(file: string, now: () => number = Date
           backupCorruptFileSync(file)
           needsBackup = false
         }
-        atomicWriteFileSync(file, JSON.stringify({ version: 1, state }))
+        atomicWriteFileSync(file, JSON.stringify({ version: 1, state }), { durable: true })
       } catch (error) {
         console.warn('[subagent-notify] 未投递通知没能写盘', error)
       }
