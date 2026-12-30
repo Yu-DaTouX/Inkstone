@@ -25,7 +25,7 @@ async function runCodexAuthIpcTests(ok, build) {
     'listAuthProviders', 'setApiKey', 'addApiKey', 'clearApiKeys', 'listApiKeyPools', 'removeApiKey', 'renameApiKey',
     'switchApiKey', 'detectToolchain', 'detectLocalModelServers', 'cancelCodexLogin', 'startCodexLogin',
     'answerOAuthPrompt', 'cancelOAuthLogin', 'startOAuthLogin', 'accountQuotaReport', 'invalidateAccountQuotaReport',
-    'captureActiveCodexAccount', 'clearCodexAccounts', 'listCodexAccounts', 'removeCodexAccount', 'switchCodexAccount',
+    'captureActiveCodexAccount', 'clearCodexAccounts', 'codexInstances', 'listCodexAccounts', 'removeCodexAccount', 'switchCodexAccount',
     'captureActiveApiKey', 'captureActiveOAuthAccount', 'clearOAuthAccounts', 'listOAuthAccounts', 'removeOAuthAccount',
     'renameOAuthAccount', 'switchOAuthAccount', 'consumeResetCredit', 'detectLocalLauncher', 'listLocalLaunchers',
     'renameLocalModel', 'saveLocalLauncher', 'addLocalModel', 'removeLocalModel', 'credentialBackupProgress', 'removeCredentialBackups', 'syncCustomProviderModelsNow', 'checkProviderKey',
@@ -53,6 +53,7 @@ async function runCodexAuthIpcTests(ok, build) {
   const reset = (results = {}) => { state.calls = []; state.results = { getSettings: {}, resolvePi: { args: ['fixture.js'] }, ...results } }
   const called = (name) => state.calls.filter((entry) => entry[0] === name)
   registerAuthIpc({ handle: (name, fn) => handlers.set(name, fn) }, {
+    codexSessions: () => [{ provider: 'slot-a', id: 'one' }, { provider: 'slot-b', id: 'two' }],
     restartAgent: async (reason) => { state.calls.push(['restartAgent', reason]) }, sendOAuthEvent: () => {}
   })
   try {
@@ -78,6 +79,11 @@ async function runCodexAuthIpcTests(ok, build) {
     reset({ listCodexAccounts: views })
     ok(await handlers.get('yan:codexAccounts')() === views, 'IPC：账号管理读取安全账号列表')
 
+    reset({ listCodexAccounts: [...views, { key: 'b', active: false }], codexInstances: async () => new Map([['slot-a', views[0].key], ['slot-b', 'b']]),
+      accountQuotaReport: { cards: [{ key: 'b' }, { key: views[0].key }] } })
+    const accounts = await handlers.get('yan:codexAccounts')()
+    const report = await handlers.get('yan:accountQuota')()
+    ok(accounts[0].instance === 'slot-a' && report.cards[0].sessionIds.join() === 'two' && report.cards[1].sessionIds.join() === 'one', 'IPC：额度卡按绑定列出会话而非按顺序匹配')
     reset()
     let r = await handlers.get('yan:clearAuth')('openai-codex')
     ok(r.ok && called('clearCodexAccounts').length === 1 && called('clearAuth').length === 0, 'IPC：移除 ChatGPT 服务走账号池清理，不只删除当前登录')

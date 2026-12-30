@@ -2,6 +2,7 @@ import { hourCycleOption } from '../../lib/time-format'
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import { ChevronDown, RefreshCw, Settings, Ticket } from '../../ui/icons'
 import { currentLang, useT, type MessageKey, type TFunc } from '../../i18n'
+import { nativeProvider } from '../../../../shared/codex-provider'
 import { useStore } from '../../state/store'
 import { LIVE_QUOTA_MIN_GAP_MS, LIVE_QUOTA_POLL_MS, publishAccountQuotaReport } from '../../state/live-quota'
 import { Badge, Button, Card, EmptyState, IconButton, Notice, Spinner } from '../../ui'
@@ -63,7 +64,7 @@ export function QuotaPane({ visible = true }: QuotaPaneProps): ReactElement {
   const t = useT()
   const model = useStore((s) => s.session?.model)
   const antigravityTier = useStore((s) => s.session?.antigravity?.tier?.name)
-  const provider = model?.provider ?? ''
+  const provider = nativeProvider(model?.provider ?? '')
   const authProviders = useStore((s) => s.authProviders)
   const [report, setReport] = useState<AccountQuotaReport | null>(null)
   const [loading, setLoading] = useState(false)
@@ -310,6 +311,9 @@ export function QuotaCard({
             </span>
           )
           : null
+  const sessionNames = useStore((s) => card.sessionIds?.map(id =>
+    s.manualTitles?.[id] || s.titles?.[id] || s.sessions?.find(item => item.id === id)?.title || id.slice(0, 8)
+  ).join(' · '))
   const nameLine = (
     <span className="wb-quota-name" title={tip || undefined}>
       {email ? (
@@ -317,6 +321,7 @@ export function QuotaCard({
       ) : (
         <span className="wb-quota-name-main">{publicName}</span>
       )}
+      {sessionNames ? <span className="wb-quota-name-plan truncate" title={sessionNames}>{sessionNames}</span> : null}
       {plan ? <span className="wb-quota-name-plan" data-testid="v3-wb-quota-plan">{plan}</span> : null}
     </span>
   )

@@ -475,7 +475,7 @@ export class AgentController extends EventEmitter {
   private requestSessionMove?: (request: SessionMovePrompt) => Promise<SessionMoveAnswer>
   private sessionMessenger?: SessionMessenger
   private userSpoke?: (sessionId: string | undefined) => () => void
-  private switchSpareAccount?: (provider: string, opts?: { quotaExhausted?: boolean; refreshFailed?: boolean; failedKey?: string }) => Promise<{ key?: string; label: string; switched: boolean } | null>
+  private switchSpareAccount?: (provider: string, opts?: { quotaExhausted?: boolean; refreshFailed?: boolean; failedKey?: string }) => Promise<{ key?: string; label: string; switched: boolean; slot?: string } | null>
   private activeAccountKey?: (provider: string) => Promise<string | undefined>
   private dangerGuardExtension?: string
   private providerExtensions: string[] = []
@@ -888,7 +888,7 @@ export class AgentController extends EventEmitter {
     sessionMessenger?: SessionMessenger
     /** 用户在这个会话里亲自发言；发送失败时调用返回的函数撤回 */
     userSpoke?: (sessionId: string | undefined) => () => void
-    switchSpareAccount?: (provider: string, opts?: { quotaExhausted?: boolean; refreshFailed?: boolean; failedKey?: string }) => Promise<{ key?: string; label: string; switched: boolean } | null>
+    switchSpareAccount?: (provider: string, opts?: { quotaExhausted?: boolean; refreshFailed?: boolean; failedKey?: string }) => Promise<{ key?: string; label: string; switched: boolean; slot?: string } | null>
     activeAccountKey?: (provider: string) => Promise<string | undefined>
     dangerGuardExtension?: string
     providerExtensions?: string[]
@@ -2397,7 +2397,7 @@ export class AgentController extends EventEmitter {
           ? { rpc: this.rpc, sessionId: this.state.sessionId, generation: this.capabilityOpts?.runnerGeneration,
             runId: this.turn.runId, version: this.autoContinue.version, reason: 'model-error' as const }
           : null
-        const failedProvider = this.state?.model?.provider
+        const failedProvider = this.requestAccount?.provider ?? this.state?.model?.provider
         const failedModelId = this.state?.model?.id
         const visionFallback = !continuation && !errorContinuation && modelError && this.lastImagePrompt &&
           isVisionRejectionError(modelError.text) && this.rpc && this.state?.sessionId &&
@@ -3032,7 +3032,12 @@ export class AgentController extends EventEmitter {
     scope = { ...scope, reason: 'account-switch' }
     const failedKey = await failedAccount
     if (!this.canAutoContinue(scope)) return false
-    const account = !this.autoContinue.spent ? await this.switchSpareAccount?.(provider, { quotaExhausted: true, failedKey }).catch(() => null) : null
+    let account = !this.autoContinue.spent ? await this.switchSpareAccount?.(provider, { quotaExhausted: true, failedKey }).catch(() => null) : null
+    if (account?.slot) {
+      const model = this.state?.model
+      if (!this.canAutoContinue(scope) || model?.provider !== provider) return false
+      if (!(await this.applyModel(account.slot, model.id)).ok) account = null
+    }
     if (!this.autoContinue.spent) logModelEvent('account-switch', { provider, reason: 'quota', outcome: account ? (account.switched ? 'switched' : 'recent') : 'none', to: accountLogId(account?.key), session: scope.sessionId })
     if (!account || !this.canAutoContinue(scope)) {
       if (this.canAutoContinue(scope)) this.push({ ch: 'quota-wait', payload: { provider } })

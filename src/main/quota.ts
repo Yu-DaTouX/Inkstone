@@ -1,3 +1,4 @@
+import { isCodexProvider, codexNumber } from '../shared/codex-provider'
 import { pick } from '../shared/ui-lang'
 import { net } from 'electron'
 import { fetchCodexQuotaJson } from './codex-quota-network'
@@ -84,9 +85,11 @@ export async function providerQuota(rawProvider: string, monthlyBudget?: number,
       }
     }
   }
-  const isCodex = provider === 'openai-codex'
+  const isCodex = isCodexProvider(provider)
   const openai = provider === 'openai'
-  const codexCredential = isCodex ? await hostImageCredentials.codex() : null
+  const codexCredential = codexNumber(provider)
+    ? await (await import('./image-credentials')).imageCredentialsFor(provider).codex().catch(() => null)
+    : isCodex ? await hostImageCredentials.codex() : null
   const key = isCodex ? codexCredential?.access : openai ? (process.env.OPENAI_ADMIN_KEY || await resolveQuotaProviderSecret(provider)) : (resolvedSecret ?? await resolveQuotaProviderSecret(provider))
   const moonshotHost = provider === 'moonshotai-cn' ? 'api.moonshot.cn' : provider === 'moonshotai' ? 'api.moonshot.ai' : ''
   const known = !!moonshotHost || provider === 'openrouter' || provider === 'vercel-ai-gateway' || provider === 'deepseek' || provider === 'commandcode' || provider === 'opencode-go' || isCodex || openai
@@ -250,6 +253,7 @@ function hasQuotaData(q: ProviderQuota): boolean {
 }
 
 async function lastGoodKey(provider: string, monthlyBudget?: number, resolvedSecret?: string): Promise<string> {
+  if (codexNumber(provider)) return provider
   if (provider === 'openai-codex') {
     const entry = await readAuthEntry(provider).catch(() => undefined) as { access?: unknown; accountId?: unknown } | undefined
     const accountId = typeof entry?.accountId === 'string' ? entry.accountId : undefined
@@ -268,7 +272,7 @@ async function lastGoodKey(provider: string, monthlyBudget?: number, resolvedSec
 
 export async function providerQuotaWithFallback(rawProvider: string, monthlyBudget?: number): Promise<ProviderQuota> {
   const provider = rawProvider.trim().toLowerCase()
-  const secret = provider === 'openai-codex' ? undefined : await resolveQuotaProviderSecret(provider).catch(() => undefined)
+  const secret = isCodexProvider(provider) ? undefined : await resolveQuotaProviderSecret(provider).catch(() => undefined)
   const fresh = await providerQuota(rawProvider, monthlyBudget, secret)
   const key = await lastGoodKey(provider, monthlyBudget, secret)
   if (fresh.windows?.length) fresh.windows = await quotaSamples.withForecasts(`provider|${key}`, fresh.windows, fresh.checkedAt)

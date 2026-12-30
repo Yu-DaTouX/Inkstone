@@ -1,3 +1,4 @@
+import { isCodexProvider } from '../shared/codex-provider'
 import { supportsOAuthAccounts } from '../shared/oauth-accounts'
 import { buildSubagentQuotaNotice } from '../shared/subagent-notice'
 import { subagentQuotaProvider, type SubagentRun } from '../shared/subagent-run'
@@ -10,12 +11,12 @@ import type { SubagentQuotaWatch } from './subagents'
 export interface SubagentQuotaWatchDeps {
   notifyParent(run: SubagentRun, text: string): void
   activeAccount?(provider: string): Promise<string | undefined>
-  switchAccount?(provider: string, options: SpareAccountOptions): Promise<{ label: string; switched: boolean } | null>
+  switchAccount?(provider: string, options: SpareAccountOptions): Promise<{ label: string; switched: boolean; slot?: string } | null>
 }
 
 async function accountCount(provider: string): Promise<number> {
   try {
-    if (provider === 'openai-codex') return Math.max(1, (await listCodexAccounts()).length)
+    if (isCodexProvider(provider)) return Math.max(1, (await listCodexAccounts()).length)
     if (supportsOAuthAccounts(provider)) return Math.max(1, (await oauthAccountTargets(provider)).length)
   } catch {
   }
@@ -30,7 +31,7 @@ export function createSubagentQuotaWatch(deps: SubagentQuotaWatchDeps): Subagent
         const provider = subagentQuotaProvider(run.model)
         if (!provider) return null
         const result = await deps.switchAccount!(provider, { quotaExhausted: true, failedKey }).catch(() => null)
-        return result?.label ?? null
+        return result?.slot ? { slot: result.slot, label: result.label } : result?.label ?? null
       }
     } : {}),
     async check(model) {

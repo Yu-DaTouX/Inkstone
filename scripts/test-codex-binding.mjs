@@ -21,6 +21,7 @@ try {
   const electron = join(root, 'electron.mjs')
   await writeFile(electron, `import { appendFile } from 'node:fs/promises'
     const credential = ${credential}
+    export const session = {}
     export const app = { isPackaged: false, getPath: () => ${JSON.stringify(root)}, getLocale: () => 'zh-CN', getVersion: () => 'fixture' }
     export const net = { fetch: async (_, init) => {
       const name = new URLSearchParams(init.body).get('refresh_token').split('-')[1]
@@ -29,13 +30,21 @@ try {
       const fresh = credential(name, 2)
       return Response.json({ access_token: fresh.access, refresh_token: fresh.refresh, expires_in: 3600 })
     } }`)
-  await build({ stdin: { contents: `export * from './src/main/codex-accounts'; export * from './src/main/codex-rpc'; export * from './src/main/image-credentials';`, resolveDir: process.cwd() },
+  await build({ stdin: { contents: `export * from './src/main/codex-routing'; export * from './src/main/codex-accounts'; export * from './src/main/codex-rpc'; export * from './src/main/image-credentials';`, resolveDir: process.cwd() },
     outfile: bundle, platform: 'node', format: 'esm', bundle: true, alias: { electron } })
   const m = await import(pathToFileURL(bundle).href)
   const base = 'openai-codex'
   const login = async (name) => { await writeFile(auth, JSON.stringify({ [base]: credential(name, 1, 1) })); await m.captureActiveCodexAccount() }
   await login('A'); await login('B')
   const [a, b] = [...(await m.codexInstances()).keys()]
+  const slots = await m.codexInstances()
+  const cards = [a, b].map((slot, i) => ({ key: slots.get(slot), source: 'yan', provider: base, status: 'ok', switchable: true, windows: [{ used: i ? 40 : 99, total: 100 }] }))
+  assert.equal(m.chooseCodexSlot(slots, cards, a, true), b)
+  assert.equal(m.chooseCodexSlot(slots, cards, a, false), b)
+  assert.equal(m.chooseCodexSlot(slots, cards, b, false), b)
+  assert.equal(m.chooseCodexSlot(slots, cards.slice(1), a, false), undefined)
+  assert.equal(m.chooseCodexSlot(slots, cards.slice(0, 1), a, true), undefined)
+  assert.equal(m.chooseCodexSlot(slots, cards, 'missing', true), undefined)
   const worker = join(root, 'worker.mjs')
   await writeFile(worker, `import {codexAccess} from './host.mjs'; const r = await codexAccess(process.argv[2]); if (!r?.access || 'refresh' in r) process.exitCode = 1`)
   for (const slot of [a, b]) {

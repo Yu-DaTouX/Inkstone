@@ -1,3 +1,5 @@
+import { CODEX, codexNumber, nativeModelLabel } from '../../shared/codex-provider'
+
 export interface ModelLabelCandidate {
   provider: string
   id: string
@@ -56,6 +58,11 @@ export function resolveSubagentModelLabel(
   if (!raw || models.length === 0) return { ok: true, label: raw }
   const exact = models.find((model) => labelOf(model) === raw)
   if (exact) return { ok: true, label: raw }
+  if (codexNumber(raw.split('/')[0])) return unknownModel(raw, models)
+  if (raw.startsWith(`${CODEX}/`)) {
+    const same = models.filter(m => nativeModelLabel(labelOf(m)) === raw)
+    return same.length ? pickAmong(raw, same, parentLabel) : unknownModel(raw, models)
+  }
   const wanted = lower(raw)
   const hits = models.filter((model) => matches(model, wanted))
   if (hits.length) return pickAmong(raw, hits, parentLabel)

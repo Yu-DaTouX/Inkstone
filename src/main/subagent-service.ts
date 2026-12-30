@@ -141,6 +141,7 @@ export interface SubagentServiceDeps {
   exportImage?: SubagentOptions['exportImage']
   approveAntigravity?: SubagentOptions['approveAntigravity']
   resolveModelApi?(label: string, origin: { sessionId?: string; runId?: string }): Promise<string | undefined>
+  allocateModel?(parent?: string): Promise<string | undefined>
   resolveModelLabel?(requested: string, context: SubagentCommandContext): Promise<ModelLabelResolution>
   listModels?(context: SubagentCommandContext): Promise<SubagentModelChoice[]>
   confirmDanger?(
@@ -369,6 +370,8 @@ export class SubagentService {
       if (context.fromAntigravity && model?.startsWith('antigravity/')) throw new CapabilityCommandError('subagent_model_invalid', pick('Antigravity 只可从此入口派发 Pi 子代理', 'Antigravity can only delegate to Pi subagents through this entry point'))
       const extensionSkip = this.deps.extensionSkip?.(context) ?? null
       const startContext = { ...context, ...(fastMode !== undefined ? { fastMode } : {}), ...(context.fromAntigravity && signal ? { launchSignal: signal } : {}), ...(model ? { modelPinned: true } : {}), ...(thinkingLevel ? { thinkingLevel } : {}), ...(extensionSkip ? { extensionSkip } : {}), ...(memoryConfirmed ? { memoryConfirmed } : {}), ...(params.mcp === true || params.mcp === 'true' ? { mcp: true } : {}) }
+      if (!requested && !context.fromAntigravity) model = await this.deps.allocateModel?.(context.model) ?? model
+      if (signal?.aborted) throw new CapabilityCommandError('cancelled', pick('父会话已停止，未派发子代理', 'The parent session stopped; no subagent was started'))
       const autoIsolate = !readOnly && !isolation && (params.isolation === undefined || params.isolation === null || params.isolation === '')
       const started = autoIsolate
         ? await this.startDefaultWriter(ctrl, context.cwd, (choice) => ctrl.start(task, model ?? (context.fromAntigravity ? undefined : context.model), choice, briefInput, undefined, startContext))

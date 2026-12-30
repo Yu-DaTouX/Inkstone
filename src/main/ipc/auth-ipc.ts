@@ -20,7 +20,7 @@ import { cancelCodexLogin, startCodexLogin } from '../oauth'
 import { answerOAuthPrompt, cancelOAuthLogin, startOAuthLogin } from '../oauth-providers'
 import type { OAuthLoginEvent } from '../../shared/ipc'
 import { accountQuotaReport, consumeResetCredit, invalidateAccountQuotaReport } from '../account-quota'
-import { captureActiveCodexAccount, clearCodexAccounts, listCodexAccounts, removeCodexAccount, switchCodexAccount } from '../codex-accounts'
+import { captureActiveCodexAccount, clearCodexAccounts, codexInstances, listCodexAccounts, removeCodexAccount, switchCodexAccount } from '../codex-accounts'
 import { captureActiveOAuthAccount, clearOAuthAccounts, listOAuthAccounts, removeOAuthAccount, renameOAuthAccount, switchOAuthAccount } from '../oauth-accounts'
 import { supportsOAuthAccounts } from '../../shared/oauth-accounts'
 import { isRestoredReadonly, restoredReadonlyMessage } from '../restored-readonly'
@@ -29,6 +29,7 @@ export interface AuthIpcDeps {
   restartAgent(reason: string): Promise<void>
   providerEndpoint(provider: string): Promise<ProviderEndpoint | null>
   sendOAuthEvent(event: OAuthLoginEvent): void
+  codexSessions?(): { provider: string; id: string }[]
 }
 
 export function registerAuthIpc(ipc: IpcRegistrar, deps: AuthIpcDeps): void {
@@ -296,11 +297,25 @@ export function registerAuthIpc(ipc: IpcRegistrar, deps: AuthIpcDeps): void {
     isRestoredReadonly() ? { ok: false, error: restoredReadonlyMessage() } : renameOAuthAccount(provider, key, label)
   )
 
-  handle('yan:accountQuota', async () => accountQuotaReport())
+  handle('yan:accountQuota', async () => {
+    const report = await accountQuotaReport()
+    const sessions = deps.codexSessions?.() ?? []
+    if (!sessions.length) return report
+    const slots = await codexInstances().catch(() => new Map<string, string>())
+    return { ...report, cards: report.cards.map(card => {
+      const sessionIds = sessions.filter(s => slots.get(s.provider) === card.key).map(s => s.id)
+      return sessionIds.length ? { ...card, sessionIds } : card
+    }) }
+  })
   handle('yan:accountResetCredit', async (provider: unknown, key: unknown, creditId: unknown) =>
     isRestoredReadonly() ? { ok: false, error: restoredReadonlyMessage() } : consumeResetCredit(String(provider ?? ''), String(key ?? ''), String(creditId ?? ''))
   )
-  handle('yan:codexAccounts', async () => listCodexAccounts())
+  handle('yan:codexAccounts', async () => {
+    const accounts = await listCodexAccounts()
+    if (accounts.length < 2) return accounts
+    const slots = await codexInstances()
+    return accounts.map(account => ({ ...account, instance: [...slots].find(([, key]) => key === account.key)?.[0] }))
+  })
   handle('yan:codexAccountSwitch', async (key: unknown) => {
     if (isRestoredReadonly()) return { ok: false, error: restoredReadonlyMessage() }
     const r = await switchCodexAccount(String(key ?? ''))
