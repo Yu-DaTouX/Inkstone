@@ -100,6 +100,20 @@ await runSuite(import.meta.url, async (ok, compile) => {
   push('sub-1')
   ok(total(view.subagents, view.clearedSubagentUsage).cost === 3, '重复的删除推送不重复计费')
 
+  await withTestDir('inkstone-legacy-usage-', async dir => {
+    const old = record('sub-legacy', 'a', 0, { hidden: true, usage: { totalTokens: 17, cost: 1.25 } })
+    await writeFile(join(dir, 'sub-legacy.json'), JSON.stringify(old))
+    await writeFile(join(dir, 'cleared-usage.json'), JSON.stringify({ version: 1, usage: [
+      { parentSessionId: 'a', tokens: 11, cost: 2 },
+      { parentSessionId: 'b', tokens: 7, cost: 3 }
+    ] }))
+    const history = new SubagentHistory(dir)
+    await history.load()
+    const metrics = total([], history.clearedUsage())
+    ok(!history.list().length && metrics.tokens === 28 && metrics.cost === 3.25, '旧版隐藏记录只有 totalTokens 时与同会话旧账合并')
+    ok(total([], history.clearedUsage(), 'b').cost === 3, '旧账本其他会话保持独立')
+  })
+
   const runs = [record('sub-1', 'a', 1), record('sub-2', 'a', 2)]
   const cleared = mergeClearedUsage([clearedUsageOf(runs[0])])
   const first = total(runs, [])
