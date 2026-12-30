@@ -7,6 +7,26 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RecoveryTest {
+    @Test fun `一千条已覆盖的脱敏消息回放不重复安排尾页读取`() {
+        val refresh = Refresh()
+        refresh.beginHistory("s")(1000)
+        var reads = 0
+        for (seq in 1L..1000L) {
+            val ch = listOf("msg-add", "msg-update", "tool")[(seq % 3).toInt()]
+            refresh.accept(Envelope(seq, ch), "s") { reads++ }
+        }
+        assertEquals(0, reads)
+        refresh.accept(Envelope(999, "msg-add"), "other") { reads++ }
+        refresh.accept(Envelope(1001, "tool"), "s") { reads++ }
+        assertEquals(2, reads)
+        val live = refresh.beginHistory("s")
+        refresh.accept(Envelope(1002, "status"), "s") { fail() }
+        assertEquals(listOf("status"), live(1004, liveOnly = true)!!.map { it.channel })
+        refresh.accept(Envelope(1003, "msg-update"), "s") { fail() }
+        refresh.accept(Envelope(1003, "tool"), "s") { reads++ }
+        assertEquals(3, reads)
+    }
+
     @Test fun `首条位置相同但条目标识已换不能拼上旧分支前缀`() {
         val previous = HistoryPage(listOf(Message("1", text = "旧分支"), Message("2", entryId = "old")))
         val next = HistoryPage(listOf(Message("2", entryId = "new")), hasMore = true, nextBefore = "2")

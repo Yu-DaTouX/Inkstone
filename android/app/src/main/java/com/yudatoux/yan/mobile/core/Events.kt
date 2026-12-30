@@ -180,12 +180,13 @@ private val PAGED_CHANNELS = MESSAGE_CHANNELS + "status"
 /** 电脑端 api/refresh.ts 的对应：读历史期间到的实时事件先存着，历史回来后只补它没包含的那几条 */
 class Refresh {
     private var snapshot: MutableList<Envelope>? = null
-    private var history: Pair<String, MutableList<Envelope>>? = null
+    private var history: HistoryRead? = null
+    private var liveCursor: Pair<String, Long>? = null
     private var cursor: Pair<String, Long>? = null
     val ledger = ThreadLedger()
 
-    fun reading(sid: String) = history?.first == sid
-    fun reset() { snapshot = null; history = null; cursor = null; ledger.reset() }
+    fun reading(sid: String) = history?.sid == sid
+    fun reset() { snapshot = null; history = null; cursor = null; liveCursor = null; ledger.reset() }
 
     fun beginSnapshot(): () -> List<Envelope>? {
         val events = mutableListOf<Envelope>()
@@ -193,16 +194,26 @@ class Refresh {
         return { if (snapshot !== events) null else { snapshot = null; events } }
     }
 
-    fun beginHistory(sid: String): (Long?) -> List<Envelope>? {
-        val mine = sid to mutableListOf<Envelope>()
-        history = mine
-        return { seq ->
-            if (history !== mine) null else {
-                history = null
-                if (seq != null) cursor = sid to seq
-                mine.second.filter { seq == null || it.channel !in PAGED_CHANNELS || it.seq > seq }
-            }
+    fun beginHistory(sid: String) = HistoryRead(sid).also { history = it }
+
+    inner class HistoryRead(val sid: String) {
+        internal val events = mutableListOf<Envelope>()
+
+        operator fun invoke(seq: Long?, liveOnly: Boolean = false): List<Envelope>? {
+            if (history !== this) return null
+            history = null
+            if (seq == null) return events
+            // 流式页只有助手正文，不能用它的序号吞掉尚未收到的新增消息、工具或建议。
+            if (!liveOnly) cursor = sid to seq
+            liveCursor = sid to seq
+            return events.filterNot { covered(it, sid) }
         }
+    }
+
+    private fun covered(e: Envelope, sid: String?): Boolean {
+        if (e.channel !in PAGED_CHANNELS) return false
+        val page = (if (e.channel == "msg-update") liveCursor else cursor) ?: return false
+        return page.first == sid && e.seq <= page.second
     }
 
     // 电脑端对私密内容只广播「有变化」，不带正文，这时要重读历史而不是当数据用
@@ -221,17 +232,17 @@ class Refresh {
     }
 
     fun accept(e: Envelope, sid: String?, invalidate: () -> Unit): Boolean {
+        if (covered(e, sid)) return false
         if (needsRead(e)) { invalidate(); return false }
         when (e.channel) {
             "session-title", "runners", "turn-settled", "session-seen" -> snapshot?.add(e)
         }
         val message = e.channel in MESSAGE_CHANNELS
-        cursor?.let { (id, seq) -> if (e.channel in PAGED_CHANNELS && id == sid && e.seq <= seq) return false }
         if (message) {
             val id = e.body?.str("id") ?: e.body?.str("msgId")
             if (!id.isNullOrBlank()) ledger.markLiveWrite(id)
         }
-        history?.let { (id, events) -> if (id == sid && (e.channel in PAGED_CHANNELS || e.channel == "state" || e.channel == "queue" || e.channel == "todos" || e.channel == "session-seen")) events += e }
+        history?.let { read -> if (read.sid == sid && (e.channel in PAGED_CHANNELS || e.channel == "state" || e.channel == "queue" || e.channel == "todos" || e.channel == "session-seen")) read.events += e }
         return true
     }
 }

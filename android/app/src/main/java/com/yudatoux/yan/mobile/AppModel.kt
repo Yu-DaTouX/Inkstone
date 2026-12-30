@@ -568,7 +568,7 @@ class AppModel(private val app: Application) {
         historyRead = scope.launch {
             try {
                 val page = readTwice(c) { c.history(sid, if (tailOnly) 8 else 150, liveOnly = liveOnly && tailOnly && livePage) }
-                val events = finish(page.messageSeq) ?: return@launch
+                val events = finish(page.messageSeq, page.liveOnly) ?: return@launch
                 if (!current(c, sid)) return@launch
                 history = if (cached && !tailOnly) page else mergeTail(history, page, refresh.ledger)
                 if (page.liveOnly) {
