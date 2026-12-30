@@ -75,4 +75,11 @@ console.log('▌渲染端拿不到 owner 的路径')
   ok(calls.length === 0, '切换后旧 generation 不中止新实例')
 }
 
+{
+  const running = new Set(['A', 'B'])
+  for (const agent of agents.values()) agent.abortBash = async () => { running.delete(agent.getState().sessionId) }
+  const result = await abortBashFor(host, { runId: 'r2', sessionId: 'B', generation: 7 })
+  ok(result?.ok !== false && running.has('A') && !running.has('B'), '中止当前命令不影响后台会话的命令')
+}
+
 console.log(`会话命令目标核对：${pass} 项通过`)
