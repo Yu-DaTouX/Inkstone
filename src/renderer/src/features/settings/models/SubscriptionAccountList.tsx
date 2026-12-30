@@ -57,7 +57,7 @@ export function SubscriptionAccountList({ provider, name, accounts, badges, onBa
             <>
               {provider === 'codex' && accounts.length > 1 && account.instance ? (
                 <AccountBadgeEditor instance={account.instance} badge={badges?.[account.instance]} disabled={disabled}
-                  onSave={badge => onBadge(account.instance!, badge)} />
+                  onSave={onBadge} />
               ) : null}
               <span className="min-w-0 truncate text-foreground text-sm">
                 {accountAlias(account) || (account.email

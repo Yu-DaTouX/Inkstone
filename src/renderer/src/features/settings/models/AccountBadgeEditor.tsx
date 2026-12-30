@@ -11,7 +11,7 @@ interface Props {
   instance: string
   badge?: CodexBadge
   disabled: boolean
-  onSave: (badge: CodexBadge) => Promise<void>
+  onSave: (instance: string, badge: CodexBadge) => Promise<void>
 }
 
 export function AccountBadgeEditor({ instance, badge, disabled, onSave }: Props): ReactElement {
@@ -29,7 +29,7 @@ export function AccountBadgeEditor({ instance, badge, disabled, onSave }: Props)
     if (disabled || saving || composing.current) return
     setSaving(true)
     try {
-      await onSave({ text: badgeText(draft), color })
+      await onSave(instance, { text: badgeText(draft), color })
       setOpen(false)
     } catch {
       // patchSettings reports the error; leave the draft open for retry.
