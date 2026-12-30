@@ -13,6 +13,7 @@ import type {
 } from '../shared/ipc'
 import { YAN_DIR } from './paths'
 import { atomicWriteFile } from './atomic-write'
+import { trackPendingWrite } from './shutdown'
 import { normalizeLayoutPath } from '../shared/session-path'
 import { pick } from '../shared/ui-lang'
 
@@ -173,7 +174,7 @@ async function update(mutator: (document: SessionLayoutDocument) => SessionLayou
     return next
   })
   writeTail = task.then(() => undefined, () => undefined)
-  return task
+  return trackPendingWrite(task)
 }
 
 function cloneDocument(document: SessionLayoutDocument): SessionLayoutDocument {

@@ -2,6 +2,7 @@ import { readdir, readFile, rename, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { YAN_DIR } from './paths'
 import { atomicWriteFile } from './atomic-write'
+import { trackPendingWrite } from './shutdown'
 import { backupCorruptFile } from './persisted-document'
 
 export const QUEUE_RECOVERY_DIR = join(YAN_DIR, 'queue-recovery')
@@ -122,7 +123,7 @@ export function saveQueue(input: QueueToPersist): Promise<void> {
     await beforeReplace(sessionId)
     await atomicWriteFile(queueFile(sessionId), `${JSON.stringify(entry.record)}\n`, { durable: true, strictReplace: true })
   }, true)
-  return entry.done
+  return trackPendingWrite(entry.done)
 }
 
 export function loadQueue(sessionId: string, reclaim?: { onArchiveFailure(): void }): Promise<PersistedQueue | null> {
@@ -171,10 +172,10 @@ export function loadQueue(sessionId: string, reclaim?: { onArchiveFailure(): voi
 
 export function clearQueueFile(sessionId: string): Promise<void> {
   if (!sessionId) return Promise.resolve()
-  return serialize(sessionId, async () => {
+  return trackPendingWrite(serialize(sessionId, async () => {
     await beforeReplace(sessionId)
     await rm(queueFile(sessionId), { force: true })
-  })
+  }))
 }
 
 export const RECLAIMED_QUEUE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000

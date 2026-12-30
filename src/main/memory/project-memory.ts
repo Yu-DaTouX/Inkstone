@@ -19,6 +19,7 @@ import {
   type ProjectMemoryView
 } from '../../shared/project-memory'
 import { atomicWriteFile } from '../atomic-write'
+import { trackPendingWrite } from '../shutdown'
 import { CandidateStore, type CandidateProposal } from './memory-candidates'
 import {
   cwdKey,
@@ -258,7 +259,7 @@ export class ProjectMemory {
       return value
     })
     this.chain = result.then(() => undefined, () => undefined)
-    return result
+    return trackPendingWrite(result)
   }
 
   /** 只展示正式习惯，旧压缩摘要/episode 不再显示但保留原文件不删 */

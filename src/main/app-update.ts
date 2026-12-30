@@ -12,6 +12,7 @@ import { appLogNote, errorDetail } from './app-log'
 import { SESSIONS_DIR } from './sessions'
 import { AUTO_BACKUPS_DIR, IS_PORTABLE, PI_AGENT_DIR, YAN_DIR } from './paths'
 import { atomicWriteFile } from './atomic-write'
+import { trackPendingWrite } from './shutdown'
 import { pick } from '../shared/ui-lang'
 import { UPDATE_PUBLIC_KEYS } from './update-public-keys'
 import { updateFileProblem } from './update-signature'
@@ -265,7 +266,7 @@ export function registerAppUpdate(
   let prefsWrite: Promise<void> = Promise.resolve()
   const writePrefs = (): Promise<void> => {
     const next = prefsWrite.catch(() => undefined).then(() => atomicWriteFile(preferences, JSON.stringify(prefs)))
-    prefsWrite = next
+    prefsWrite = trackPendingWrite(next)
     return next
   }
   const savePrefs = (): Promise<void> => writePrefs().catch(() => undefined)

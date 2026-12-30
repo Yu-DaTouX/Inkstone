@@ -3,6 +3,7 @@ import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 
 import { readFile, copyFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { atomicWriteFile } from './atomic-write'
+import { trackPendingWrite } from './shutdown'
 import {
   REMOTE_PAIRING_CODE_RE,
   REMOTE_PAIRING_TTL_MS,
@@ -71,7 +72,7 @@ export class RemoteDeviceStore {
   }
 
   private enqueue<T>(task: () => Promise<T>): Promise<T> {
-    const next = this.queue.then(task, task)
+    const next = trackPendingWrite(this.queue.then(task, task))
     this.queue = next.then(
       () => undefined,
       () => undefined

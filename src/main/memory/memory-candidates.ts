@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { MemoryCandidate, MemoryCategory, MemoryEvidenceRef, MemoryOrganizeStatus, MemoryScope } from '../../shared/project-memory'
 import { atomicWriteFile } from '../atomic-write'
+import { trackPendingWrite } from '../shutdown'
 import { backupCorruptFile, parsePersistedDocument } from '../persisted-document'
 import { resolveEvidenceQuotes } from './memory-history'
 import { similarText, usableText } from './memory-index'
@@ -139,7 +140,7 @@ export class CandidateStore {
       return value
     })
     this.chain = result.then(() => undefined, () => undefined)
-    return result
+    return trackPendingWrite(result)
   }
 
   async status(): Promise<MemoryOrganizeStatus> {

@@ -1,6 +1,7 @@
 import { pick } from '../shared/ui-lang'
 import { readFile, readdir, stat } from 'node:fs/promises'
 import { atomicWriteFile } from './atomic-write'
+import { trackPendingWrite } from './shutdown'
 import { join } from 'node:path'
 import type { SubagentRun, UIMessage } from '../shared/ipc'
 import { readSessionMessages } from './session-reader'
@@ -190,7 +191,7 @@ export class SubagentHistory {
       await atomicWriteFile(join(this.dir, `${run.id}.json`), JSON.stringify(record, null, 2), { durable: true, strictReplace: true })
       this.records.set(run.id, { run: withoutTranscript(saved), rootCwd, resume })
     })
-    this.writes.set(run.id, next)
+    this.writes.set(run.id, trackPendingWrite(next))
     try { await next } finally { if (this.writes.get(run.id) === next) this.writes.delete(run.id) }
   }
 
