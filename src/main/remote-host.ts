@@ -50,6 +50,7 @@ import type { GitChangeEntry } from '../shared/git'
 import type { AssistantArtifact, ExtensionUiRequest, ModelInfo, QueueItem, QueueState, RunnerStatus, SessionStats, SessionState, SessionSummary, SessionTodo, SubagentRun, UIToolCall } from '../shared/ipc'
 import type { RunSnapshot } from '../shared/runs'
 import { SessionEntriesLite } from './session-entries-lite'
+import { sessionResumeError } from './session-reader'
 import { readTaskPlanLog, taskPlanLogPath } from './task-plan-store'
 import { sameVersion } from './session-file-version'
 import { taskPlanLogEntry } from '../shared/task-plan'
@@ -926,9 +927,6 @@ export async function withRemoteSession(sessionId: string, operation: (agent: Ag
   if (!selected.ok || !selected.id) {
     return { ok: false, status: 409, error: selected.error ?? pick('无法为目标会话准备后台运行实例', 'Cannot prepare a background runtime for the session') }
   }
-  if (registry.blocksConcurrentRun(cwdResult.cwd, selected.id)) {
-    return { ok: false, status: 409, error: pick('同一工作目录的另一个运行实例正在工作，暂不向目标会话发送以避免并发写入', 'Another runtime in the same working folder is busy. Not sending to avoid concurrent writes') }
-  }
   const agent = registry.agentOf(selected.id)
   const generation = selected.generation
   const current = () => host.runners() === registry && registry.agentOf(selected.id!) === agent &&
@@ -936,6 +934,16 @@ export async function withRemoteSession(sessionId: string, operation: (agent: Ag
     agent?.getState()?.sessionId === summary.id && selected.sessionId === summary.id
   const changed = { ok: false, status: 409, error: pick('目标会话运行实例已变化，请刷新后重试', 'The session\'s runtime changed. Refresh and retry') }
   if (!agent || !current() || generation === undefined) return changed
+  // 命中就绪实例不会经过 start/switchSession；预览后文件可能已损坏。
+  if (selected.via === 'hit') {
+    const file = agent.getState()?.sessionFile || summary.path
+    const error = file && await sessionResumeError(file)
+    if (!current()) return changed
+    if (error) return { ok: false, status: 409, error }
+  }
+  if (registry.blocksConcurrentRun(cwdResult.cwd, selected.id)) {
+    return { ok: false, status: 409, error: pick('同一工作目录的另一个运行实例正在工作，暂不向目标会话发送以避免并发写入', 'Another runtime in the same working folder is busy. Not sending to avoid concurrent writes') }
+  }
   const admission = reserve ? registry.admitExecute(selected.id) : null
   if (admission && !admission.ok) return { ok: false, status: 409, error: admission.error }
   try {

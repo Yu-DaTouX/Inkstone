@@ -301,7 +301,7 @@ const DEFAULT_SNAPSHOT_TTL_MS = 30_000
 const LARGE_READ_HANDOFF_MS = 5_000
 const LARGE_READ_HANDOFF_BYTES = 8 * 1024 * 1024
 
-// 只复用完整扫描的文件版本，预览后激活不再扫描一遍大文件。
+// 只复用已核对的稳定版本；预览和激活共用首条可解析记录的判定。
 const checkedFiles = new Map<string, { version: BigIntStats; blocked: boolean }>()
 
 export async function sessionResumeError(path: string): Promise<string | undefined> {
@@ -634,7 +634,7 @@ async function readStable(path: string, opts?: ReadOptions, checkOnly = false): 
         }
       }
       const lite = ttl && !fullText && !spans ? beginLiteHandoff(path, before, ttl) : undefined
-      for (const span of spans ?? [{ start: 0, end: size }]) {
+      scan: for (const span of spans ?? [{ start: 0, end: size }]) {
         lineStart = span.start
         let offset = span.start
         while (offset < span.end) {
@@ -658,6 +658,8 @@ async function readStable(path: string, opts?: ReadOptions, checkOnly = false): 
             } else {
               flush(bytes.toString('utf8', start, end))
             }
+            // 续聊准入只取决于首条可解析记录，仍须在下方核对文件版本。
+            if (checkOnly && validHeader !== undefined) break scan
             start = end + 1
             if (end === zero) {
               while (bytes[start] === 0) start++
