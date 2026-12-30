@@ -87,9 +87,12 @@ export async function providerQuota(rawProvider: string, monthlyBudget?: number,
   }
   const isCodex = isCodexProvider(provider)
   const openai = provider === 'openai'
-  const codexCredential = codexNumber(provider)
-    ? await (await import('./image-credentials')).imageCredentialsFor(provider).codex().catch(() => null)
+  const numbered = codexNumber(provider)
+  const codexCredential = numbered
+    ? await (await import('./image-credentials')).imageCredentialsFor(provider).codex().catch(() => undefined)
     : isCodex ? await hostImageCredentials.codex() : null
+  // 只有明确查无此账号才终止等待；临时读取或刷新失败仍可重试。
+  if (numbered && codexCredential === null) return { provider, supported: false, checkedAt }
   const key = isCodex ? codexCredential?.access : openai ? (process.env.OPENAI_ADMIN_KEY || await resolveQuotaProviderSecret(provider)) : (resolvedSecret ?? await resolveQuotaProviderSecret(provider))
   const moonshotHost = provider === 'moonshotai-cn' ? 'api.moonshot.cn' : provider === 'moonshotai' ? 'api.moonshot.ai' : ''
   const known = !!moonshotHost || provider === 'openrouter' || provider === 'vercel-ai-gateway' || provider === 'deepseek' || provider === 'commandcode' || provider === 'opencode-go' || isCodex || openai

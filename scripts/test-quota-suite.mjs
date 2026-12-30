@@ -270,7 +270,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const stubs = {
       electron: 'export const session = {}; export const net = { fetch: (...args) => globalThis.fetch(...args) }',
       './credentials': 'export const readAuthEntry = async () => undefined; export const resolveCodexAccountId = async () => undefined',
-      './image-credentials': 'export const hostImageCredentials = { codex: async () => null }',
+      './image-credentials': 'export const hostImageCredentials = { codex: async () => null }; export const imageCredentialsFor = () => ({ codex: async () => { throw Error("offline") } })',
       './quota-credentials': 'export const resolveQuotaProviderSecret = async () => "key-fixture"'
     }
     const quota = await compile('src/main/quota.ts', { plugins: [{ name: 'key-limit-fixture', setup(build) {
@@ -289,6 +289,8 @@ await runSuite(import.meta.url, async (ok, compile) => {
         'https://openrouter.ai/api/v1/credits': { data: { total_credits: 20, total_usage: 5 } },
         'https://openrouter.ai/api/v1/key': { data: { limit: 10, limit_remaining: 7.5, limit_reset: 'monthly' } }
       })
+      const transient = await quota.providerQuota('openai-codex-1-' + 'a'.repeat(24))
+      ok(transient.supported && !!transient.error && !seen.length, '编号账号凭据暂时不可读时保留等待，不借用主账号')
       const both = await quota.providerQuota('openrouter')
       ok(seen.every((s) => s.auth === 'Bearer key-fixture') && seen.some((s) => s.url.endsWith('/api/v1/key')), 'OpenRouter 同时查账户余额和 Key 限额', JSON.stringify(seen))
       ok(both.remaining === 15 && both.balance?.amount === 15, 'OpenRouter 余额 = 充值 - 已用', JSON.stringify(both))

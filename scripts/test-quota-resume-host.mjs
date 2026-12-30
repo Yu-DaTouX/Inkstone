@@ -114,6 +114,10 @@ await runSuite(import.meta.url, async (ok, _, { compileInline, tempDir, withEnv 
       service.waits.get(id).resetAt = errorAt; service.lastStart = -Infinity
       await check()
       ok(sent.length === 1 && !errors.length, '即使删除前查到额度充足，删号后也不能向主号投递')
+      await writeFile(fixture, '[]')
+      service.arm({ sessionId: id, provider, errorAt })
+      await check()
+      ok(!service.view(id) && awake.at(-1) === false && !errors.length, '确认编号账号已删除后，停止轮询并释放等待唤醒')
     } finally {
       service.stop(); await registry.stopAll()
     }
