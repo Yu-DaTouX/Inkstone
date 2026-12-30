@@ -12,7 +12,7 @@ const sessions = [
   { path: 'B', id: 'sess-b', cwd: 'C:/proj', scope: 'global', title: 'B' }
 ]
 
-await runSuite(import.meta.url, async (ok, compile, { compileInline }) => {
+await runSuite(import.meta.url, async (ok, compile) => {
   {
     const stale = Promise.withResolvers()
     let reads = 0
@@ -308,12 +308,15 @@ await runSuite(import.meta.url, async (ok, compile, { compileInline }) => {
       pendingApprovals: async () => host.pending,
       answerApproval: async (id) => { calls.approvals.push(id); if (host.answerThrows) throw new Error('ipc broke'); return { ok: host.answerOk } },
       respondUi: async (res) => { calls.respond.push(res); if (host.respondThrows) throw new Error('ipc broke'); return host.respondResult },
+      quotaResume: async (action, sessionId) => {
+        useStore.getState().applyPush({ ch: 'quota-resumes', payload: action === 'cancel' ? [] : [{ sessionId, armedAt: 1 }] })
+        return true
+      },
       providerQuota: async () => { calls.quota++; return { supported: true, windows: host.windows } },
       sources: { verifyFiles: async () => [{ sourceId: 'file:draft' }] },
       abortRetry: async () => { calls.abortRetry++; return { ok: true } },
       send: async (text) => { calls.send.push(text); return { ok: true } }
     })
-    const { quotaAutoBlocked } = await compileInline("export { quotaAutoBlocked } from './src/renderer/src/state/slices/quota-resume.ts'", { platform: 'neutral' })
     const shared = await compile('src/shared/quota-resume.ts', { platform: 'neutral' })
     const turns = await compile('src/shared/turns.ts', { platform: 'neutral' })
     try {
@@ -353,10 +356,9 @@ await runSuite(import.meta.url, async (ok, compile, { compileInline }) => {
       ok((await useStore.getState().armQuotaResume()) === true && !!useStore.getState().quotaResume, '手动武装生效')
       useStore.getState().cancelQuotaResume()
       ok(useStore.getState().quotaResume === null, '取消后清空等待')
-      const arming = useStore.getState().armQuotaResume(true)
+      useStore.getState().applyPush({ ch: 'quota-wait', payload: { ifWindowFull: true } })
       reset({ session: { sessionId: 's2', model: { provider: 'p', id: 'm' } }, activeRunnerId: 'r2', runners: [{ id: 'r2', runId: 'r2', sessionId: 's2', sessionFile: 'C:/s/s2.jsonl', generation: 2, running: true }] })
-      await arming
-      useStore.getState().cancelQuotaResume()
+      await sleep(0)
       ok(calls.abortRetry === 1, 'A 查询额度期间切换到 B，不能终止 B 的重试')
       host.windows = [{ label: '5h', total: 100, used: 5 }]
       useStore.setState({ attachments: [{ kind: 'file', path: 'C:/draft.txt' }] })
@@ -369,7 +371,7 @@ await runSuite(import.meta.url, async (ok, compile, { compileInline }) => {
       } finally {
         mock.timers.reset()
       }
-      ok(calls.send[0] === shared.QUOTA_RESUME_PROMPT, '额度恢复后发出续跑提示')
+      ok(!calls.send.length && useStore.getState().session.sessionId === 's2', '渲染进程不重复发送、不切会话')
       ok(!useStore.getState().pendingSourceLinks.length && useStore.getState().attachments.length === 1, '续跑提示不关联未发送的草稿文件且保留附件')
 
       const now = 1_000_000, win = (used, resetAt) => [{ id: '5h', label: '5h', used, total: 100, resetAt }]
@@ -382,7 +384,7 @@ await runSuite(import.meta.url, async (ok, compile, { compileInline }) => {
       const out = turns.groupIntoTurns([usr('u1', '任务'), err('a1'), usr('h1', resume), err('a2'), usr('h2', resume), err('a3')])
       const viaProj = turns.createTurnProjector()([usr('u1', '任务'), err('a1'), usr('h1', resume), err('a2')])
       const kept = turns.groupIntoTurns([usr('u1', '任务'), err('a1'), usr('h1', resume), { id: 'a2', role: 'assistant', text: '继续' }])
-      ok(out.length === 3 && out[2].errorMsgId === 'a3' && viaProj.length === 3 && viaProj[2].errorMsgId === 'a2' && kept.length === 4 && typeof quotaAutoBlocked === 'function', '连续 429 折叠且续跑成功保留历史卡')
+      ok(out.length === 3 && out[2].errorMsgId === 'a3' && viaProj.length === 3 && viaProj[2].errorMsgId === 'a2' && kept.length === 4, '连续 429 折叠且续跑成功保留历史卡')
     } finally { restore() }
   }
 })

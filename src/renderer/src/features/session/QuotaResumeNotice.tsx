@@ -28,7 +28,7 @@ function useMinuteClock(active: boolean): number {
 export function QuotaResumeNotice({ sessionId }: { sessionId: string | null | undefined }): JSX.Element | null {
   'use no memo' // 时间文案读当前语言
   const t = useT()
-  const wait = useStore((s) => s.quotaResume)
+  const wait = useStore((s) => sessionId ? s.quotaResume?.[sessionId] : undefined)
   const cancel = useStore((s) => s.cancelQuotaResume)
   const visible = !!wait && !!sessionId && wait.sessionId === sessionId
   const now = useMinuteClock(visible)
@@ -43,8 +43,8 @@ export function QuotaResumeNotice({ sessionId }: { sessionId: string | null | un
   const known = wait.resetAt && left
   const title = known ? t('quota.resume.title', { time: clockTime(wait.resetAt!) }) : t('quota.resume.titleUnknown')
   const tip = known ? t('quota.resume.eta', { left }) : t('quota.resume.etaUnknown')
-  const resumeNow = (): void => {
-    cancel()
+  const resumeNow = async (): Promise<void> => {
+    if (!await cancel(sessionId) || useStore.getState().session?.sessionId !== sessionId) return
     void useStore.getState().send(QUOTA_RESUME_PROMPT, undefined, undefined, undefined, [])
   }
 
@@ -57,7 +57,7 @@ export function QuotaResumeNotice({ sessionId }: { sessionId: string | null | un
       <CardActions
         className="v3-wrapup-actions"
         lead={
-          <Button variant="secondary" onPress={() => cancel()} data-testid="quota-resume-cancel">
+          <Button variant="secondary" onPress={() => void cancel(sessionId)} data-testid="quota-resume-cancel">
             {t('quota.resume.cancelAuto')}
           </Button>
         }
