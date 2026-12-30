@@ -158,7 +158,8 @@ private const val OUTSIDE = "写入项目之外的路径："
 @Serializable data class Diff(val files: Int = 0, val additions: Int = 0, val deletions: Int = 0)
 @Serializable data class Subagent(
     val id: String, val title: String? = null, val task: String? = null, val status: String = "", val review: String? = null, val diff: Diff? = null,
-    val latestActivity: String? = null, val summary: String? = null, val error: String? = null
+    val latestActivity: String? = null, val summary: String? = null, val error: String? = null,
+    val canMerge: Boolean = false, val canDiscard: Boolean = false
 )
 @Serializable data class Subagents(val runs: List<Subagent> = emptyList())
 @Serializable data class Patch(val patch: String = "", val truncated: Boolean = false)

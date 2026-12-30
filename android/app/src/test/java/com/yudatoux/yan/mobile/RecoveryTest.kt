@@ -7,6 +7,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RecoveryTest {
+    @Test fun `冲突子代理的放弃权限独立于合并和文件数`() {
+        val run = AppJson.decodeFromString<Subagent>("""{"id":"a","review":"conflict","canDiscard":true}""")
+        val json = AppJson.encodeToString(run)
+        assertTrue(json.contains(""""canDiscard":true"""))
+        assertFalse(json.contains(""""canMerge":true"""))
+        assertTrue(run.canDiscard)
+        assertFalse(run.canMerge)
+        assertFalse(Subagent("b", review = "pending", diff = Diff(1)).canMerge)
+    }
+
     @Test fun `纯图片队列不能出现空行且结构化条目优先`() {
         val current = AppJson.decodeFromString<Queue>("""{"followUp":["旧"],"items":{"followUp":[{"id":"i","text":"","images":2,"digest":"d"}]}}""")
         val item = current.items!!.followUp.single()
