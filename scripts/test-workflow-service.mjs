@@ -287,7 +287,14 @@ return { a, rest }
     const pending = { cwd: project, parentSessionId: 'pending:run-9', parentRunId: 'run-9', parentGeneration: 2 }
     const early = (await service.run('workflow.run', { file: 'quick.js' }, pending)).summary.id
     ok(join(root, 'pending_run-9', early) === (await service.list()).find((item) => item.id === early).dir, '会话 ID 未定时按运行实例归档')
-    await waitFor(async () => (await service.list()).find(item => item.id === early)?.status === 'done', '父会话未落盘时工作流结束')
+    const earlyRecord = join(root, 'pending_run-9', early, 'run.json')
+    await waitFor(async () => JSON.parse(await readFile(earlyRecord, 'utf8')).view.status === 'done', '父会话未落盘时工作流终态已保存')
+    const restarted = make()
+    const afterRestart = await restarted.run('workflow.list', {}, pending)
+    restarted.adoptSessions([{ runId: 'run-9', generation: 2, sessionId: 'unrelated' }])
+    const stale = (await restarted.list()).find(item => item.id === early)
+    ok(afterRestart.summary.count === 0 && stale?.sessionId === pending.parentSessionId,
+      '重启后即使 runner 与代次都重号，也不能访问或认领上次未落盘的工作流')
     const reused = { ...pending, parentGeneration: 3 }
     const hidden = await service.run('workflow.list', {}, reused)
     ok(hidden.summary.count === 0 && await fails(service.run('workflow.get', { id: early }, reused), /找不到当前会话的工作流/),
