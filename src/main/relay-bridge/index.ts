@@ -34,6 +34,7 @@ export class RelayBridge {
   readonly store: RelayBridgeStore
   private link: RelayLink | null = null
   private linkVersion = 0
+  private rotating?: Promise<void>
   private settings: RelayBridgeSettings = { enabled: false, url: '' }
   private detail: string | null = null
   private readonly sessions = new Set<TunnelSession>()
@@ -89,6 +90,7 @@ export class RelayBridge {
       return
     }
     const version = this.linkVersion
+    if (this.rotating) await this.rotating
     const hostKey = await this.store.hostKey()
     const secret = await this.store.secret()
     const roomId = await roomIdFor(secret)
@@ -174,7 +176,12 @@ export class RelayBridge {
     const version = this.linkVersion
     for (const s of [...this.sessions]) s.close()
     this.sessions.clear()
-    await this.store.resetIdentity()
+    const rotating = this.rotating = this.store.resetIdentity()
+    try {
+      await rotating
+    } finally {
+      if (this.rotating === rotating) this.rotating = undefined
+    }
     this.key = null
     if (wasEnabled && version === this.linkVersion) await this.apply(this.settings)
     else await this.prepare()
