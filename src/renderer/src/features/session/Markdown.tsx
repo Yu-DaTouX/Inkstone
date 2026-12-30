@@ -197,7 +197,7 @@ function UrlLinkIcon({ url }: { url: string }): JSX.Element {
 
 function LinkKindIcon({ target, folder, site }: { target: ReturnType<typeof classifyLink>; folder?: boolean; site?: boolean }): JSX.Element | null {
   if (folder) return <><Folder size={13} strokeWidth={1.75} className="v3-md-link-icon" aria-hidden />{'\u2060'}</>
-  if (target.kind === 'session') return <><BookOpen size={13} strokeWidth={1.75} className="v3-md-link-icon" aria-hidden />{'\u2060'}</>
+  if (target.kind === 'session') return <><BookOpen size={14} strokeWidth={1.75} className="v3-md-link-icon" aria-hidden />{'\u2060'}</>
   if (target.kind === 'file') return <><FileLinkIcon path={target.path} />{'\u2060'}</>
   if (target.kind === 'url' && site && /^https?:/i.test(target.url)) return <><SiteLinkIcon url={target.url} />{'\u2060'}</>
   if (target.kind === 'url') return <><UrlLinkIcon url={target.url} />{'\u2060'}</>
@@ -300,7 +300,7 @@ function SessionCitationAnchor({ sessionId, entryId, children, onContextMenu }: 
       onAuxClick={(e) => e.preventDefault()}
       onContextMenu={deleted ? undefined : onContextMenu}
     >
-      <BookOpen size={13} strokeWidth={1.75} className="v3-md-link-icon" aria-hidden />{'\u2060'}
+      <BookOpen size={14} strokeWidth={1.75} className="v3-md-link-icon" aria-hidden />{'\u2060'}
       {display}
     </a>
   )

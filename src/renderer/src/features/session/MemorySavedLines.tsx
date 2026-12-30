@@ -150,7 +150,7 @@ function MemorySavedLine({ item, sessionId, cwd, readOnly }: {
         className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-border/60 bg-muted/30 px-2.5 py-1.5 text-muted-foreground text-xs"
         data-testid="v3-memory-queued-line"
       >
-        <BookOpen size={13} className="shrink-0" aria-hidden />
+        <BookOpen size={14} className="shrink-0" aria-hidden />
         <span className="min-w-0 flex-1 truncate">
           {pick('已放入待确认：', 'Pending confirmation: ')}{item.text}
         </span>
@@ -172,7 +172,7 @@ function MemorySavedLine({ item, sessionId, cwd, readOnly }: {
       className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-border/60 bg-muted/30 px-2.5 py-1.5 text-muted-foreground text-xs"
       data-testid="v3-memory-saved-line"
     >
-      <BookOpen size={13} className="shrink-0" aria-hidden />
+      <BookOpen size={14} className="shrink-0" aria-hidden />
       <span className={`min-w-0 flex-1 truncate ${state === 'undone' ? 'line-through opacity-70' : 'text-foreground'}`}>
         {pick('已记住：', 'Remembered: ')}{item.text}
       </span>

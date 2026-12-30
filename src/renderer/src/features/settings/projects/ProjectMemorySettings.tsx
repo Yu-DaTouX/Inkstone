@@ -280,7 +280,7 @@ export function MemorySettings(): ReactElement {
               disabled={disabled}
               onClick={() => setAdding((prev) => !prev)}
             >
-              <Plus size={13} aria-hidden />{text.addOne}
+              <Plus size={14} aria-hidden />{text.addOne}
             </Button>
             <Button
               variant="ghost"
@@ -654,7 +654,7 @@ function HabitLibrary({ view, text, disabled, change }: {
                                 {item.category === 'project' && <span>· {sourceName(item)}</span>}
                                 {item.pinned && (
                                   <span className="inline-flex items-center gap-0.5 text-foreground">
-                                    · <Lock size={11} aria-hidden />{text.locked}
+                                    · <Lock size={12} aria-hidden />{text.locked}
                                   </span>
                                 )}
                                 {item.stale && <Badge size="sm" variant="outline">{text.staleTag}</Badge>}
