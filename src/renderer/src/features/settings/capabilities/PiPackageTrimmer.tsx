@@ -10,10 +10,10 @@ const CATEGORIES: ReadonlyArray<PiPackageComponentItem['category']> = ['extensio
 
 function categoryLabel(cat: PiPackageComponentItem['category'], en: boolean): string {
   switch (cat) {
-    case 'extensions': return en ? 'Extensions' : '扩展 (extensions)'
-    case 'skills': return en ? 'Skills' : 'Skill (skills)'
-    case 'prompts': return en ? 'Prompt Templates' : '提示词模板 (prompts)'
-    case 'themes': return en ? 'Themes' : '主题 (themes)'
+    case 'extensions': return en ? 'Extensions' : '扩展'
+    case 'skills': return en ? 'Skills' : '技能'
+    case 'prompts': return en ? 'Prompt Templates' : '提示词模板'
+    case 'themes': return en ? 'Themes' : '主题'
   }
 }
 
@@ -125,7 +125,7 @@ export function PiPackageTrimmer({
     return <div className="pi-trimmer"><Warn>{error || (en ? 'Could not inspect package.' : '无法读取该包目录。')}</Warn></div>
   }
   if (grouped.length === 0) {
-    return <div className="pi-trimmer"><span className="pi-custom-row-sub">{en ? 'No filterable extensions, skills, prompts, or themes discovered in this package.' : '该包内未扫描到可单独裁剪的扩展、Skill、模板或主题文件。'}</span></div>
+    return <div className="pi-trimmer"><span className="pi-custom-row-sub">{en ? 'No components to choose from' : '没有可单独选择的组件'}</span></div>
   }
 
   return (
@@ -170,11 +170,8 @@ export function PiPackageTrimmer({
       {error ? <Warn>{error}</Warn> : null}
 
       <div className="pi-trimmer-foot">
-        <span className="pi-custom-row-sub font-mono" title={view.settingsPath}>
-          {en ? 'Writes pi native packages filter to settings.json' : '写入 pi 原生 settings.json 的 packages 过滤数组'}
-        </span>
         <Button type="button" size="sm" loading={saving} disabled={saving} onClick={() => void save()} data-testid="pi-trimmer-save">
-          {en ? 'Save Component Filter' : '保存组件裁剪'}
+          {en ? 'Save' : '保存'}
         </Button>
       </div>
     </div>

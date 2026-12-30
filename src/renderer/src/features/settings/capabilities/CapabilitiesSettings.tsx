@@ -1,13 +1,8 @@
 import { useEffect, useSyncExternalStore, type ReactElement } from 'react'
 import { ConfirmProvider } from './confirm'
 import { McpSection } from './McpSection'
-import { SkillsSection } from './SkillsSection'
-import { ExtensionsSection } from './ExtensionsSection'
+import { SkillsPage } from './SkillsPage'
 import { MarketSection } from './MarketSection'
-import { EffectiveStackPanel } from './EffectiveStackPanel'
-import { AgentProfilesPanel } from './AgentProfilesPanel'
-import { GlobalInstructions } from './GlobalInstructions'
-import { PromptsSection } from './PromptsSection'
 import { VoiceSetupPanel, VoiceStatusPanel, useVoiceSetup } from './VoiceSection'
 import { ComputerUseSection } from './ComputerUseSection'
 import { AgentToolSwitches } from './AgentToolSwitches'
@@ -61,14 +56,7 @@ export function CapabilitiesSettings({ tab, onTabChange }: CapabilitiesSettingsP
     <ConfirmProvider>
       <div className="flex min-w-0 flex-col gap-6" data-testid="caps-settings" data-tab={tab}>
         {tab === 'skills' ? (
-          <>
-            <EffectiveStackPanel />
-            <AgentProfilesPanel />
-            <SkillsSection />
-            <ExtensionsSection />
-            <GlobalInstructions />
-            <PromptsSection />
-          </>
+          <SkillsPage />
         ) : tab === 'mcp' ? (
           <McpSection />
         ) : tab === 'tools' ? (

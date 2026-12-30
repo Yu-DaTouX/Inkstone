@@ -1,18 +1,17 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { useT } from '../../../i18n'
-import { useStore } from '../../../state/store'
 import type {
   PackageActionResultView,
   PackageEntryView,
   PackageListingView
 } from '../../../../../shared/ipc'
-import { ChevronDown, CloudDownload, Download, SlidersHorizontal, Trash2 } from '../../../ui/icons'
+import { ChevronDown, CloudDownload, Download, RefreshCw, SlidersHorizontal, Trash2 } from '../../../ui/icons'
 import { Button, Input, SettingsLine, SettingsSwitch } from '../coss/kit'
-import { useI18n } from '../../../i18n'
 import { PiPackageTrimmer } from './PiPackageTrimmer'
 import { useCapsText } from './text'
 import { useConfirm } from './confirm'
 import { createOperationTracker, runGuardedOperation, type OperationTracker } from './operation-state'
+import { useViewedProject } from './use-viewed-project'
 import { Done, Empty, Entry, Group, IconAction, ListSkeleton, Raw, Warn } from './rows'
 
 type PackageActionKind = 'install' | 'remove' | 'update'
@@ -24,18 +23,26 @@ interface PackagesPanelProps {
   selectionKey?: number
   mode: 'install' | 'installed'
   note?: ReactNode
+  /** installed：同一张卡片里、排在包后面的本地扩展 */
+  extra?: ReactNode
+  actions?: ReactNode
+  onReload?: () => Promise<void>
 }
 
 export function PackagesPanel({
   initialSource = '',
   selectionKey = 0,
   mode,
-  note
+  note,
+  extra,
+  actions,
+  onReload
 }: PackagesPanelProps): ReactElement {
   const t = useT()
   const text = useCapsText()
   const confirm = useConfirm()
-  const cwd = useStore((s) => s.session?.cwd ?? s.settings?.cwd ?? '')
+  const { cwd } = useViewedProject()
+  const [reloading, setReloading] = useState(false)
   const [listing, setListing] = useState<PackageListingView | null>(null)
   const [busy, setBusy] = useState('')
   const [result, setResult] = useState<PackageActionResultView | null>(null)
@@ -210,12 +217,29 @@ export function PackagesPanel({
     )
   }
 
+  const reload = async (): Promise<void> => {
+    setReloading(true)
+    await Promise.all([load(), onReload?.()])
+    if (mounted.current) setReloading(false)
+  }
+
   return (
-    <Group title={t('pkg.installed')} desc={note ?? t('pkg.location', { dir: listing?.agentDir ?? '—' })} settingId="caps-extensions">
+    <Group
+      title={text('extensions')}
+      settingId="caps-extensions"
+      actions={
+        <>
+          <IconAction label={text('sectionReload')} icon={RefreshCw} busy={reloading} disabled={reloading} onClick={() => void reload()} testId="caps-extensions-reload" />
+          {actions}
+        </>
+      }
+    >
       {!listing ? (
         <ListSkeleton rows={1} />
+      ) : listing.ok === false ? (
+        <div className="px-4 py-3"><Warn>{listing.error ?? t('pkg.listFailed')}</Warn></div>
       ) : listing.entries.length === 0 ? (
-        <Empty>{listing.ok === false ? (listing.error ?? t('pkg.listFailed')) : t('pkg.empty')}</Empty>
+        extra ? null : <Empty>{t('pkg.empty')}</Empty>
       ) : (
         <div className="flex flex-col divide-y divide-border" data-testid="caps-pkg-list">
           {listing.entries.map((entry) => (
@@ -230,6 +254,7 @@ export function PackagesPanel({
           ))}
         </div>
       )}
+      {extra}
       {resultBlock}
     </Group>
   )
@@ -249,7 +274,6 @@ function PackageItem({
   onRefresh: () => Promise<void>
 }): ReactElement {
   const t = useT()
-  const { lang } = useI18n()
   const text = useCapsText()
   const [trimming, setTrimming] = useState(false)
   const repo = entry.repository?.replace(/^git\+/, '').replace(/\.git$/, '')
@@ -260,7 +284,7 @@ function PackageItem({
       nameTitle={entry.name}
       href={repo && /^https?:\/\//.test(repo) ? repo : undefined}
       meta={[
-        entry.scope === 'project' ? t('pkg.scopeProject') : t('pkg.scopeUser'),
+        text(entry.scope === 'project' ? 'scopeProject' : 'scopeGlobal'),
         entry.version,
         entry.installed ? null : t('pkg.missing'),
         entry.description
@@ -269,16 +293,16 @@ function PackageItem({
         entry.description ?? t('pkg.noDesc'),
         t('pkg.sourceLine', { src: entry.source }),
         entry.repository ? t('pkg.repoLine', { url: entry.repository }) : null,
-        entry.license ? t('pkg.licenseLine', { license: entry.license }) : null,
-        text('installedNotLoaded')
+        entry.license ? t('pkg.licenseLine', { license: entry.license }) : null
       ].filter(Boolean).join('\n')}
       actions={
         <>
           {entry.installed ? (
             <IconAction
-              label={lang === 'en-US' ? 'Trim components' : '组件级裁剪'}
+              label={text('pkgComponents')}
               icon={SlidersHorizontal}
               disabled={busy}
+              expanded={trimming}
               onClick={() => setTrimming((v) => !v)}
               testId={`caps-pkg-trim-${entry.name}`}
             />

@@ -2,15 +2,17 @@ import { useCallback, useEffect, useRef, useState, type ReactElement } from 'rea
 import { useT } from '../../../i18n'
 import { useStore } from '../../../state/store'
 import type { CapabilitySettingsSnapshot, CapabilitySkillSettingView, ManagedSkillAction } from '../../../../../shared/ipc'
-import { FolderOpen, Pin, RefreshCw, Trash2 } from '../../../ui/icons'
+import { FolderOpen, Pin, Plus, RefreshCw, Trash2 } from '../../../ui/icons'
 import { SettingsSwitch } from '../coss/kit'
 import { fillCapsText, useCapsText } from './text'
 import { useConfirm } from './confirm'
 import { runConfirmedOperation } from './operation-state'
-import { Done, Empty, Entry, Group, IconAction, ListSkeleton, Panel, SubGroup, Warn } from './rows'
+import { CreateAssetDialog } from './CreateAssetDialog'
+import type { RunAction } from './InstructionsSection'
+import { Done, Empty, Entry, Group, IconAction, ListSkeleton, MainAction, Panel, SubGroup, Warn } from './rows'
 import { groupSkills } from './model'
 
-export function SkillsSection(): ReactElement {
+export function SkillsSection({ cwd, sessionId, run }: { cwd: string; sessionId: string | null; run: RunAction }): ReactElement {
   const t = useT()
   const text = useCapsText()
   const confirm = useConfirm()
@@ -19,18 +21,23 @@ export function SkillsSection(): ReactElement {
   const [error, setError] = useState<string | null>(null)
   const [busySkill, setBusySkill] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [problem, setProblem] = useState<string | null>(null)
+  const [creating, setCreating] = useState(false)
   const mounted = useRef(true)
+  const generation = useRef(0)
 
   const refresh = useCallback(async (): Promise<void> => {
+    const request = ++generation.current
+    setLoading(true)
     try {
       const next = await window.yan.capabilities.snapshot()
-      if (!mounted.current) return
+      if (!mounted.current || request !== generation.current) return
       setSnapshot(next)
       setError(null)
     } catch (cause) {
-      if (mounted.current) setError(cause instanceof Error ? cause.message : String(cause))
+      if (mounted.current && request === generation.current) setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
-      if (mounted.current) setLoading(false)
+      if (mounted.current && request === generation.current) setLoading(false)
     }
   }, [])
 
@@ -40,16 +47,17 @@ export function SkillsSection(): ReactElement {
     return () => {
       mounted.current = false
     }
-  }, [refresh])
+  }, [refresh, cwd, sessionId])
 
   const act = async (action: 'promote' | 'remove', skill: CapabilitySkillSettingView): Promise<void> => {
     setBusySkill(skill.id)
     setNotice(null)
+    setProblem(null)
     try {
       if (action === 'promote') {
         const result = await window.yan.capabilities.sessionSkill('promote', skill.title)
         if (!result.ok) {
-          setNotice(result.error ?? t('cap.skillActionFailed'))
+          setProblem(result.error ?? t('cap.skillActionFailed'))
         } else {
           setNotice(t('cap.skillPromoted'))
         }
@@ -69,15 +77,15 @@ export function SkillsSection(): ReactElement {
           }),
         run: async () => {
           const result = await window.yan.capabilities.sessionSkill('remove', skill.title)
-          if (!result.ok) setNotice(result.error ?? t('cap.skillActionFailed'))
+          if (!result.ok) setProblem(result.error ?? t('cap.skillActionFailed'))
         }
       })
       if (outcome.phase === 'scope-changed' && mounted.current) {
-        setNotice(text('skillRemoveScopeChanged'))
+        setProblem(text('skillRemoveScopeChanged'))
       }
       if (outcome.phase === 'done') await refresh()
     } catch (cause) {
-      if (mounted.current) setNotice(cause instanceof Error ? cause.message : t('cap.skillActionFailed'))
+      if (mounted.current) setProblem(cause instanceof Error ? cause.message : t('cap.skillActionFailed'))
     } finally {
       if (mounted.current) setBusySkill(null)
     }
@@ -97,12 +105,13 @@ export function SkillsSection(): ReactElement {
     }
     setBusySkill(skill.id)
     setNotice(null)
+    setProblem(null)
     try {
       const result = await window.yan.capabilities.manageSkill(action, skill.manage.scope, skill.manage.dir)
-      if (!result.ok && mounted.current) setNotice(result.error ?? t('cap.skillActionFailed'))
+      if (!result.ok && mounted.current) setProblem(result.error ?? t('cap.skillActionFailed'))
       await refresh()
     } catch (cause) {
-      if (mounted.current) setNotice(cause instanceof Error ? cause.message : t('cap.skillActionFailed'))
+      if (mounted.current) setProblem(cause instanceof Error ? cause.message : t('cap.skillActionFailed'))
     } finally {
       if (mounted.current) setBusySkill(null)
     }
@@ -112,9 +121,9 @@ export function SkillsSection(): ReactElement {
     if (!skill.location) return
     try {
       const result = await window.yan.capabilities.revealSkill(skill.location)
-      if (!result.ok && mounted.current) setNotice(result.error ?? t('cap.skillActionFailed'))
+      if (!result.ok && mounted.current) setProblem(result.error ?? t('cap.skillActionFailed'))
     } catch (cause) {
-      if (mounted.current) setNotice(cause instanceof Error ? cause.message : t('cap.skillActionFailed'))
+      if (mounted.current) setProblem(cause instanceof Error ? cause.message : t('cap.skillActionFailed'))
     }
   }
 
@@ -129,9 +138,13 @@ export function SkillsSection(): ReactElement {
         desc={t('cap.skillsDesc')}
         settingId="caps-skills"
         actions={
-          <IconAction label={text('sectionReload')} icon={RefreshCw} busy={loading} disabled={loading} onClick={() => void refresh()} testId="caps-skills-reload" />
+          <>
+            <IconAction label={text('sectionReload')} icon={RefreshCw} busy={loading} disabled={loading} onClick={() => void refresh()} testId="caps-skills-reload" />
+            <MainAction icon={Plus} onClick={() => setCreating(true)} testId="caps-skill-create">{text('createNew')}</MainAction>
+          </>
         }
       >
+        {problem ? <div className="px-4 py-2.5"><Warn testId="caps-skill-problem">{problem}</Warn></div> : null}
         {notice ? (
           <div className="px-4 py-2.5">
             <Done testId="caps-skill-notice">{notice}</Done>
@@ -195,6 +208,7 @@ export function SkillsSection(): ReactElement {
           ))
         )}
       </Group>
+      {creating ? <CreateAssetDialog kind="skill" cwd={cwd} run={run} onClose={() => setCreating(false)} onCreated={() => void refresh()} /> : null}
     </Panel>
   )
 }

@@ -2757,7 +2757,6 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
   registerPiCustomIpc(ipc, {
     currentAgent: () => ac() ?? undefined,
     registry: () => runners,
-    settings: () => getSettings(),
     isProjectTrusted: async (cwd) => (await trustStatus(cwd)).trusted
   })
 

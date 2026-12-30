@@ -1,113 +1,146 @@
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { mkdir, readFile, stat, unlink } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { atomicWriteFile } from '../atomic-write'
 import { PI_AGENT_DIR } from '../paths'
 import { pick } from '../../shared/ui-lang'
-import type { PiCustomActionResult, PiInstructionLayerView, PiInstructionSlotId } from '../../shared/pi-custom'
+import type { PiCustomActionResult, PiInheritedInstructionView, PiInstructionLayerView, PiInstructionSlotId } from '../../shared/pi-custom'
 
 const MAX_BYTES = 128 * 1024
+
+// 与 pi resource-loader 的候选顺序一致：同一目录只取第一个存在的文件
+const CONTEXT_FILES = ['AGENTS.override.md', 'AGENTS.md', 'AGENTS.MD', 'CLAUDE.md', 'CLAUDE.MD'] as const
 
 interface SlotDef {
   id: PiInstructionSlotId
   scope: 'global' | 'project'
   kind: 'system' | 'append' | 'agents'
-  fileName: string
-  overridesBase?: boolean
-  resolvePath: (agentDir: string, cwd: string) => string | null
 }
 
 const SLOTS: readonly SlotDef[] = [
-  {
-    id: 'global-system',
-    scope: 'global',
-    kind: 'system',
-    fileName: 'SYSTEM.md',
-    overridesBase: true,
-    resolvePath: (agentDir) => join(agentDir, 'SYSTEM.md')
-  },
-  {
-    id: 'project-system',
-    scope: 'project',
-    kind: 'system',
-    fileName: '.pi/SYSTEM.md',
-    overridesBase: true,
-    resolvePath: (_agentDir, cwd) => (cwd ? join(resolve(cwd), '.pi', 'SYSTEM.md') : null)
-  },
-  {
-    id: 'global-append',
-    scope: 'global',
-    kind: 'append',
-    fileName: 'APPEND_SYSTEM.md',
-    resolvePath: (agentDir) => join(agentDir, 'APPEND_SYSTEM.md')
-  },
-  {
-    id: 'project-append',
-    scope: 'project',
-    kind: 'append',
-    fileName: '.pi/APPEND_SYSTEM.md',
-    resolvePath: (_agentDir, cwd) => (cwd ? join(resolve(cwd), '.pi', 'APPEND_SYSTEM.md') : null)
-  },
-  {
-    id: 'global-agents',
-    scope: 'global',
-    kind: 'agents',
-    fileName: 'AGENTS.md',
-    resolvePath: (agentDir) => join(agentDir, 'AGENTS.md')
-  },
-  {
-    id: 'project-agents',
-    scope: 'project',
-    kind: 'agents',
-    fileName: 'AGENTS.md',
-    resolvePath: (_agentDir, cwd) => {
-      if (!cwd) return null
-      const root = resolve(cwd)
-      const primary = join(root, 'AGENTS.md')
-      if (existsSync(primary)) return primary
-      const claude = join(root, 'CLAUDE.md')
-      if (existsSync(claude)) return claude
-      return primary
-    }
-  }
+  { id: 'global-agents', scope: 'global', kind: 'agents' },
+  { id: 'project-agents', scope: 'project', kind: 'agents' },
+  { id: 'global-system', scope: 'global', kind: 'system' },
+  { id: 'project-system', scope: 'project', kind: 'system' },
+  { id: 'global-append', scope: 'global', kind: 'append' },
+  { id: 'project-append', scope: 'project', kind: 'append' }
 ]
 
-function slotDef(id: PiInstructionSlotId): SlotDef {
-  const hit = SLOTS.find((s) => s.id === id)
-  if (!hit) throw new Error(pick('未知的指令层标识', 'Unknown instruction layer slot'))
-  return hit
+function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile()
+  } catch {
+    return false
+  }
+}
+
+function contextFileIn(dir: string): string | null {
+  for (const name of CONTEXT_FILES) {
+    const path = join(dir, name)
+    if (isFile(path)) return path
+  }
+  return null
+}
+
+function realPath(path: string): string {
+  try {
+    return realpathSync.native(path)
+  } catch {
+    return resolve(path)
+  }
+}
+
+function pathKey(path: string): string {
+  const real = realPath(path)
+  return process.platform === 'win32' ? real.toLowerCase() : real
+}
+
+/** 嵌套在主仓库里的 linked worktree 自带一份指令时，pi 会跳过主仓库根目录的同名文件。 */
+function shadowedContextFile(cwd: string): string | null {
+  let root = cwd
+  while (!existsSync(join(root, '.git'))) {
+    const parent = dirname(root)
+    if (parent === root) return null
+    root = parent
+  }
+  try {
+    const marker = join(root, '.git')
+    if (!statSync(marker).isFile()) return null
+    const gitDir = /^gitdir:\s*(.+)$/m.exec(readFileSync(marker, 'utf8'))?.[1]?.trim()
+    if (!gitDir) return null
+    const absolute = resolve(root, gitDir)
+    const commonFile = join(absolute, 'commondir')
+    if (!existsSync(commonFile)) return null
+    const commonDir = resolve(absolute, readFileSync(commonFile, 'utf8').trim())
+    const mainRoot = dirname(commonDir)
+    if (pathKey(join(mainRoot, '.git')) !== pathKey(commonDir)) return null
+    const inside = relative(realPath(mainRoot), realPath(root))
+    if (!inside || inside.startsWith('..') || isAbsolute(inside)) return null
+    const own = contextFileIn(root)
+    return own ? join(mainRoot, basename(own)) : null
+  } catch {
+    return null
+  }
+}
+
+function inheritedContextFiles(cwd: string, agentDir: string): string[] {
+  if (!cwd) return []
+  const start = resolve(cwd)
+  const shadowed = shadowedContextFile(start)
+  const shadowedKey = shadowed ? pathKey(shadowed) : null
+  const seen = new Set<string>()
+  for (const own of [contextFileIn(agentDir), contextFileIn(start)]) if (own) seen.add(pathKey(own))
+  const out: string[] = []
+  for (let dir = dirname(start), previous = start; dir !== previous; previous = dir, dir = dirname(dir)) {
+    const path = contextFileIn(dir)
+    if (!path) continue
+    const key = pathKey(path)
+    if (key === shadowedKey || seen.has(key)) continue
+    seen.add(key)
+    out.unshift(path)
+  }
+  return out
 }
 
 export function resolveInstructionPath(id: PiInstructionSlotId, cwd = '', agentDir = PI_AGENT_DIR): string | null {
-  return slotDef(id).resolvePath(agentDir, cwd.trim())
+  const slot = SLOTS.find((s) => s.id === id)
+  if (!slot) throw new Error(pick('未知的指令层标识', 'Unknown instruction layer slot'))
+  const project = cwd.trim()
+  if (slot.scope === 'project' && !project) return null
+  const root = slot.scope === 'global' ? agentDir : resolve(project)
+  if (slot.kind === 'agents') return contextFileIn(root) ?? join(root, 'AGENTS.md')
+  const dir = slot.scope === 'global' ? root : join(root, '.pi')
+  return join(dir, slot.kind === 'system' ? 'SYSTEM.md' : 'APPEND_SYSTEM.md')
 }
 
-export async function listInstructionLayers(cwd = '', agentDir = PI_AGENT_DIR): Promise<PiInstructionLayerView[]> {
-  const cleanCwd = cwd.trim()
-  const out: PiInstructionLayerView[] = []
-  for (const def of SLOTS) {
-    const path = def.resolvePath(agentDir, cleanCwd)
-    if (!path) continue
-    const info = await stat(path).catch(() => null)
-    const exists = Boolean(info?.isFile())
-    let preview = ''
-    if (exists) {
-      const text = await readFile(path, 'utf8').catch(() => '')
-      preview = text.replace(/\r\n/g, '\n').trim().split('\n').slice(0, 2).join(' · ').slice(0, 140)
-    }
-    out.push({
-      id: def.id,
-      scope: def.scope,
-      kind: def.kind,
-      fileName: def.id === 'project-agents' && path.endsWith('CLAUDE.md') ? 'CLAUDE.md' : def.fileName,
-      path,
-      exists,
-      sizeBytes: exists ? (info?.size ?? 0) : 0,
-      preview,
-      ...(def.overridesBase ? { overridesBase: true } : {})
-    })
-  }
-  return out
+async function describe(path: string): Promise<{ exists: boolean; sizeBytes: number; preview: string }> {
+  const info = await stat(path).catch(() => null)
+  if (!info?.isFile()) return { exists: false, sizeBytes: 0, preview: '' }
+  const text = await readFile(path, 'utf8').catch(() => '')
+  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/)
+  const first = lines.map((line) => line.replace(/^#+\s*/, '').trim()).find(Boolean) ?? ''
+  return { exists: true, sizeBytes: info.size, preview: first.slice(0, 140) }
+}
+
+export async function listInstructionLayers(cwd = '', agentDir = PI_AGENT_DIR, projectTrusted = true): Promise<PiInstructionLayerView[]> {
+  const found = await Promise.all(SLOTS.map(async (slot) => {
+    const path = resolveInstructionPath(slot.id, cwd, agentDir)
+    return path ? { ...slot, path, fileName: basename(path), ...(await describe(path)) } : null
+  }))
+  const layers = found.filter((layer) => layer !== null)
+  return layers.map((layer) => {
+    if (layer.kind === 'agents') return { ...layer, effective: layer.exists }
+    // SYSTEM / APPEND_SYSTEM 只取一份：受信任项目里的文件取代全局文件，不叠加
+    const projectWins = projectTrusted && layers.some((other) => other.scope === 'project' && other.kind === layer.kind && other.exists)
+    return { ...layer, effective: layer.exists && (layer.scope === 'project' ? projectTrusted : !projectWins) }
+  })
+}
+
+export async function listInheritedInstructions(cwd = '', agentDir = PI_AGENT_DIR): Promise<PiInheritedInstructionView[]> {
+  return Promise.all(inheritedContextFiles(cwd.trim(), agentDir).map(async (path) => {
+    const { sizeBytes, preview } = await describe(path)
+    return { path, sizeBytes, preview }
+  }))
 }
 
 export async function readInstructionLayer(
@@ -150,15 +183,15 @@ export async function saveInstructionLayer(
     return { ok: false, error: pick('文件已被其他程序改动，请重新打开后再保存', 'The file changed on disk; reopen before saving') }
   }
 
-  const trimmed = content.trim()
-  if (!trimmed) {
-    if (current !== null) {
-      await unlink(path).catch(() => undefined)
+  try {
+    if (!content.trim()) {
+      if (current !== null) await unlink(path)
+      return { ok: true, path, message: pick('已删除，新会话或重载后生效', 'Deleted. Applies to new sessions or after reload') }
     }
-    return { ok: true, path, message: pick('已清空并移除该指令文件，新会话生效。', 'Cleared and removed the instruction file; takes effect in new sessions.') }
+    await mkdir(dirname(path), { recursive: true })
+    await atomicWriteFile(path, content.endsWith('\n') ? content : `${content}\n`)
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) }
   }
-
-  await mkdir(dirname(path), { recursive: true })
-  await atomicWriteFile(path, content.endsWith('\n') ? content : `${content}\n`)
-  return { ok: true, path, message: pick('已保存到 pi 原生指令文件，新会话生效（也可立即重载）。', 'Saved to pi-native instruction file; takes effect in new sessions or after reload.') }
+  return { ok: true, path, message: pick('已保存，新会话或重载后生效', 'Saved. Applies to new sessions or after reload') }
 }

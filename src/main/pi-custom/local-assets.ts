@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { mkdir, readdir, rename, stat } from 'node:fs/promises'
+import { mkdir, readdir, rename } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
 import { atomicWriteFile } from '../atomic-write'
 import { PI_AGENT_DIR } from '../paths'
@@ -10,9 +10,11 @@ import type {
   PiLocalExtensionView
 } from '../../shared/pi-custom'
 
-const EXT_FILE_RE = /\.(?:[cm]?ts|[cm]?js)$/i
-const DISABLED_EXT_RE = /\.(?:[cm]?ts|[cm]?js)\.disabled$/i
+// pi 自动发现只认 .ts / .js，.mts、.cjs 等不会加载
+const EXT_FILE_RE = /\.[tj]s$/
+const DISABLED_EXT_RE = /\.[tj]s\.disabled$/i
 const SAFE_SLUG = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/
+const SKILL_NAME = /^(?=.{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*$/
 
 function extDirOf(scope: 'global' | 'project', cwd: string, agentDir: string): string | null {
   if (scope === 'global') return join(agentDir, 'extensions')
@@ -24,17 +26,25 @@ function skillDirOf(scope: 'global' | 'project', cwd: string, agentDir: string):
   return cwd.trim() ? join(resolve(cwd), '.pi', 'skills') : null
 }
 
+const oneLine = (value: unknown): string => String(value ?? '').replace(/\s+/g, ' ').trim()
+
 async function scanExtensionDir(dir: string, scope: 'global' | 'project'): Promise<PiLocalExtensionView[]> {
   if (!existsSync(dir)) return []
   const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
   const out: PiLocalExtensionView[] = []
   for (const entry of entries) {
-    if (!entry.isFile() || entry.name.startsWith('.')) continue
+    if (entry.name.startsWith('.') || entry.name === 'node_modules') continue
+    if (entry.isDirectory()) {
+      const index = ['index.ts', 'index.js'].map((name) => join(dir, entry.name, name)).find((path) => existsSync(path))
+      // 目录名加后缀拦不住 pi 扫描，所以目录型扩展只展示、不提供开关
+      if (index) out.push({ id: `${scope}:${entry.name}/`, name: entry.name, scope, path: index, enabled: true, toggleable: false })
+      continue
+    }
+    if (!entry.isFile()) continue
     const enabled = EXT_FILE_RE.test(entry.name)
     const disabled = DISABLED_EXT_RE.test(entry.name)
     if (!enabled && !disabled) continue
     const full = join(dir, entry.name)
-    const info = await stat(full).catch(() => null)
     const baseName = disabled ? entry.name.replace(/\.disabled$/i, '') : entry.name
     out.push({
       id: `${scope}:${baseName}`,
@@ -42,7 +52,7 @@ async function scanExtensionDir(dir: string, scope: 'global' | 'project'): Promi
       scope,
       path: full,
       enabled,
-      sizeBytes: info?.size ?? 0
+      toggleable: true
     })
   }
   return out.sort((a, b) => a.name.localeCompare(b.name))
@@ -102,10 +112,10 @@ export async function createLocalExtension(
   if (existsSync(target) || existsSync(`${target}.disabled`)) {
     return { ok: false, error: pick(`本地扩展「${slug}.ts」已存在`, `Local extension "${slug}.ts" already exists`) }
   }
-  const desc = (request.description ?? '').trim() || `Custom pi extension: ${slug}`
+  const desc = oneLine(request.description) || `Custom pi extension: ${slug}`
   const template = `// ${desc}
 // ${pick('pi 原生单文件扩展：可注册自定义工具、斜杠命令或生命周期钩子', 'Native single-file pi extension: registers tools, slash commands or lifecycle hooks')}
-export default function ${slug.replace(/[^a-zA-Z0-9]/g, '_')}Extension(pi) {
+export default function (pi) {
   pi.registerCommand('${slug}', {
     description: ${JSON.stringify(desc)},
     handler: async (args, ctx) => {
@@ -131,8 +141,8 @@ export async function createLocalSkill(
   agentDir = PI_AGENT_DIR
 ): Promise<PiCustomActionResult> {
   const slug = String(request.name ?? '').trim().toLowerCase()
-  if (!SAFE_SLUG.test(slug)) {
-    return { ok: false, error: pick('Skill 名称仅支持字母、数字、_ 和 -（最长 64 字符）', 'Skill name may only contain letters, digits, _ and - (max 64 chars)') }
+  if (!SKILL_NAME.test(slug)) {
+    return { ok: false, error: pick('Skill 名称只能用小写字母、数字和单个 -（最长 64 字符）', 'Skill names may only use lowercase letters, digits and single hyphens (max 64 chars)') }
   }
   const dir = skillDirOf(request.scope, request.cwd ?? '', agentDir)
   if (!dir) return { ok: false, error: pick('当前没有打开项目目录', 'No active project folder') }
@@ -141,10 +151,10 @@ export async function createLocalSkill(
   if (existsSync(target)) {
     return { ok: false, error: pick(`Skill「${slug}」已存在`, `Skill "${slug}" already exists`) }
   }
-  const desc = (request.description ?? '').trim() || pick(`当用户需要 ${slug} 相关工作流时按此规范执行`, `Use when the user needs the ${slug} workflow`)
+  const desc = oneLine(request.description) || pick(`当用户需要 ${slug} 相关工作流时按此规范执行`, `Use when the user needs the ${slug} workflow`)
   const template = `---
 name: ${slug}
-description: ${desc}
+description: ${JSON.stringify(desc)}
 ---
 
 # ${slug}

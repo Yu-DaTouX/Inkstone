@@ -17,8 +17,15 @@ export interface PiInstructionLayerView {
   exists: boolean
   sizeBytes: number
   preview: string
-  /** 覆写系统提示词的风险提示位 */
-  overridesBase?: boolean
+  /** pi 新会话是否会读取这一份；未信任项目的 .pi 文件、被项目版取代的全局文件为 false */
+  effective: boolean
+}
+
+/** 项目上级目录里、pi 会一并读取的 AGENTS.md / CLAUDE.md，只读展示 */
+export interface PiInheritedInstructionView {
+  path: string
+  sizeBytes: number
+  preview: string
 }
 
 export interface PiPackageComponentItem {
@@ -45,33 +52,7 @@ export interface PiLocalExtensionView {
   scope: 'global' | 'project'
   path: string
   enabled: boolean
-  sizeBytes: number
-}
-
-export interface PiBundledExtensionView {
-  name: string
-  category: 'guard' | 'behavior' | 'provider'
-  protected: boolean
-}
-
-export interface PiEffectiveMcpItem {
-  name: string
-  scope: 'global' | 'project'
-  transport: 'stdio' | 'http'
-  enabled: boolean
-  exposure: string
-  toolExposureCount: number
-  overridden: boolean
-  hasOAuth: boolean
-  hasHeaders: boolean
-}
-
-export interface PiNativeFileEntry {
-  id: string
-  label: string
-  path: string
-  scope: 'global' | 'project'
-  exists: boolean
+  toggleable: boolean
 }
 
 export interface PiEffectiveStackSnapshot {
@@ -80,21 +61,9 @@ export interface PiEffectiveStackSnapshot {
   cwd: string
   projectTrusted: boolean
   instructions: PiInstructionLayerView[]
+  inheritedInstructions: PiInheritedInstructionView[]
   localExtensions: PiLocalExtensionView[]
-  bundledExtensions: PiBundledExtensionView[]
-  packages: Array<{
-    source: string
-    scope: 'user' | 'project'
-    name: string
-    version: string | null
-    installed: boolean
-    filtered: boolean
-  }>
-  mcps: PiEffectiveMcpItem[]
-  skillCounts: { user: number; project: number; session: number; total: number }
-  promptTemplateCount: number
   skippedExtensions: Array<{ path: string; reason: string }>
-  nativeFiles: PiNativeFileEntry[]
   error?: string
 }
 
@@ -207,6 +176,7 @@ export interface PiAgentProfile {
 export interface PiProfilesView {
   ok: boolean
   profiles: PiAgentProfile[]
+  active: { global?: { id: string; name: string }; project?: { id: string; name: string } }
   error?: string
 }
 

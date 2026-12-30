@@ -1,14 +1,10 @@
-import { existsSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { existsSync, statSync } from 'node:fs'
+import { dirname, extname, resolve } from 'node:path'
 import { shell } from 'electron'
 import type { IpcRegistrar } from './registrar'
 import type { AgentController } from '../agent'
 import type { RunnerRegistry } from '../runners'
-import type { AppSettings } from '../../shared/ipc'
-import { PI_AGENT_DIR, YAN_DIR } from '../paths'
-import { listMcpServiceSettings } from '../mcp/service-settings'
-import { createMcpSettingsHost } from '../mcp/settings-host'
-import { listSessionSkills } from '../capabilities/acquired-skills'
+import { PI_AGENT_DIR } from '../paths'
 import { pick } from '../../shared/ui-lang'
 import type {
   PiAgentProfile,
@@ -19,19 +15,20 @@ import type {
   PiSavePackageComponentsRequest
 } from '../../shared/pi-custom'
 import { buildEffectiveStackSnapshot } from '../pi-custom/effective-stack'
-import { readInstructionLayer, saveInstructionLayer } from '../pi-custom/instructions'
+import { listInheritedInstructions, readInstructionLayer, saveInstructionLayer } from '../pi-custom/instructions'
 import { listPiPackageComponents, savePiPackageComponents } from '../pi-custom/package-components'
 import { createLocalExtension, createLocalSkill, toggleLocalExtension } from '../pi-custom/local-assets'
 import { readProjectPiSettings, saveProjectPiSettings, saveProjectPiSettingsRaw } from '../pi-custom/project-settings'
 import { readPiModelsJson, removePiCustomProvider, savePiCustomProvider } from '../pi-custom/models-json'
-import { applyPiProfile, deletePiProfile, listPiProfiles, savePiProfile } from '../pi-custom/profiles'
+import { applyPiProfile, cancelPiProfile, deletePiProfile, listPiProfiles, savePiProfile } from '../pi-custom/profiles'
 
 export interface PiCustomIpcDeps {
   currentAgent(): AgentController | undefined
   registry(): RunnerRegistry | null
-  settings(): Promise<AppSettings>
   isProjectTrusted(cwd: string): Promise<boolean>
 }
+
+const OPENABLE = new Set(['.md', '.json', '.txt'])
 
 function isWithinAllowedRoots(target: string, roots: readonly string[]): boolean {
   const normTarget = resolve(target).toLowerCase()
@@ -44,7 +41,7 @@ function isWithinAllowedRoots(target: string, roots: readonly string[]): boolean
 
 export function registerPiCustomIpc(ipc: IpcRegistrar, deps: PiCustomIpcDeps): void {
   const { handle } = ipc
-  const { currentAgent, registry, settings, isProjectTrusted } = deps
+  const { currentAgent, registry, isProjectTrusted } = deps
 
   const activeCwd = (passed?: string): string => {
     const clean = typeof passed === 'string' ? passed.trim() : ''
@@ -59,25 +56,13 @@ export function registerPiCustomIpc(ipc: IpcRegistrar, deps: PiCustomIpcDeps): v
     return buildEffectiveStackSnapshot({
       cwd: effectiveCwd,
       projectTrusted: trusted,
-      mcpSnapshot: async () => {
-        const host = await createMcpSettingsHost(
-          { registry, settings, isProjectTrusted },
-          () => ({ agent: currentAgent(), runner: registry()?.activeRunner() ?? null })
-        )
-        return listMcpServiceSettings(host)
-      },
       skippedExtensions: () => {
         const skip = agent?.extensionSkip()
         if (!skip) return []
         return skip.extensions.map((ext) => ({
           path: ext.path || ext.name,
-          reason: ext.reason || (ext.conflict ? 'Extension conflict' : 'Skipped on startup')
+          reason: ext.reason || (ext.conflict ? pick('与其他扩展冲突', 'Conflicts with another extension') : pick('启动时未加载', 'Not loaded at startup'))
         }))
-      },
-      sessionSkillCount: async () => {
-        const sessionId = agent?.getState()?.sessionId
-        if (!sessionId) return 0
-        return (await listSessionSkills(YAN_DIR, sessionId).catch(() => [])).length
       }
     })
   })
@@ -115,11 +100,17 @@ export function registerPiCustomIpc(ipc: IpcRegistrar, deps: PiCustomIpcDeps): v
     if (!raw) return { ok: false, error: pick('路径为空', 'Path is empty') }
     const effectiveCwd = activeCwd(cwd)
     const roots = [PI_AGENT_DIR, ...(effectiveCwd ? [effectiveCwd] : [])]
-    if (!isWithinAllowedRoots(raw, roots)) {
+    const inherited = await listInheritedInstructions(effectiveCwd)
+    if (!isWithinAllowedRoots(raw, [...roots, ...inherited.map((item) => item.path)])) {
       return { ok: false, error: pick('只能打开 pi 原生目录或当前项目内的文件', 'Can only open files inside pi-agent dir or the active project') }
     }
     const target = existsSync(raw) ? raw : dirname(raw)
     if (!existsSync(target)) return { ok: false, error: pick('目标文件或目录尚不存在', 'File or folder does not exist yet') }
+    // Windows 会用脚本宿主直接执行 .js；只有文本类文件和目录交给系统打开，其余在文件夹里选中
+    if (!statSync(target).isDirectory() && !OPENABLE.has(extname(target).toLowerCase())) {
+      shell.showItemInFolder(resolve(target))
+      return { ok: true, path: target }
+    }
     const err = await shell.openPath(target)
     return err ? { ok: false, error: err } : { ok: true, path: target }
   })
@@ -130,7 +121,7 @@ export function registerPiCustomIpc(ipc: IpcRegistrar, deps: PiCustomIpcDeps): v
     try {
       await agent.nativeReload()
       await agent.listCommands()
-      return { ok: true, message: pick('已热重载当前会话的 pi 原生配置与指令。', 'Hot-reloaded pi-native config and instructions for this session.') }
+      return { ok: true, message: pick('已重载当前会话', 'Reloaded the current session') }
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) }
     }
@@ -157,12 +148,15 @@ export function registerPiCustomIpc(ipc: IpcRegistrar, deps: PiCustomIpcDeps): v
   )
 
   // ── P3: 身份与工作流预设（落盘标准 pi 原生文件） ──
-  handle('yan:piCustom:listProfiles', async () => listPiProfiles())
+  handle('yan:piCustom:listProfiles', async (cwd?: string) => listPiProfiles(activeCwd(cwd)))
   handle('yan:piCustom:saveProfile', async (profile: Omit<PiAgentProfile, 'builtin'>) =>
     savePiProfile(profile)
   )
   handle('yan:piCustom:deleteProfile', async (id: string) => deletePiProfile(String(id ?? '')))
   handle('yan:piCustom:applyProfile', async (id: string, scope: 'global' | 'project', cwd?: string) =>
     applyPiProfile(String(id ?? ''), scope === 'project' ? 'project' : 'global', activeCwd(cwd))
+  )
+  handle('yan:piCustom:cancelProfile', async (scope: 'global' | 'project', cwd?: string) =>
+    cancelPiProfile(scope === 'project' ? 'project' : 'global', activeCwd(cwd))
   )
 }

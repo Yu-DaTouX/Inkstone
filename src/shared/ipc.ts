@@ -1584,10 +1584,11 @@ export interface PiCustomBridge {
   readModelsJson(): Promise<import('./pi-custom').PiModelsJsonView>
   saveCustomProvider(request: import('./pi-custom').PiSaveCustomProviderRequest): Promise<import('./pi-custom').PiCustomActionResult>
   removeCustomProvider(id: string): Promise<import('./pi-custom').PiCustomActionResult>
-  listProfiles(): Promise<import('./pi-custom').PiProfilesView>
+  listProfiles(cwd?: string): Promise<import('./pi-custom').PiProfilesView>
   saveProfile(profile: Omit<import('./pi-custom').PiAgentProfile, 'builtin'>): Promise<import('./pi-custom').PiCustomActionResult>
   deleteProfile(id: string): Promise<import('./pi-custom').PiCustomActionResult>
   applyProfile(id: string, scope: 'global' | 'project', cwd?: string): Promise<import('./pi-custom').PiCustomActionResult>
+  cancelProfile(scope: 'global' | 'project', cwd?: string): Promise<import('./pi-custom').PiCustomActionResult>
 }
 
 export interface YanBridge {

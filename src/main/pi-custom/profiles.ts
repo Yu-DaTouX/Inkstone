@@ -1,17 +1,15 @@
 import { existsSync } from 'node:fs'
-import { mkdir, readFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { readFile, rm, rmdir } from 'node:fs/promises'
+import { dirname, join, resolve } from 'node:path'
 import { atomicWriteFile } from '../atomic-write'
+import { modifyPiSettings, readJson, withPiSettingsLock } from '../native-compaction-line'
 import { PI_AGENT_DIR, YAN_DIR } from '../paths'
+import { readPersistedJson } from '../persisted-document'
 import { pick } from '../../shared/ui-lang'
 import { THINKING_LEVELS } from '../../shared/thinking-levels'
-import type {
-  PiAgentProfile,
-  PiCustomActionResult,
-  PiProfilesView
-} from '../../shared/pi-custom'
-import { readInstructionLayer, saveInstructionLayer } from './instructions'
-import { saveProjectPiSettings } from './project-settings'
+import type { PiAgentProfile, PiCustomActionResult, PiProfilesView } from '../../shared/pi-custom'
+import { resolveInstructionPath } from './instructions'
+import { projectPiSettingsPath } from './project-settings'
 
 // 每次读取时生成：写成常量会把文案固定在启动时的界面语言
 const builtinProfiles = (): PiAgentProfile[] => [
@@ -56,135 +54,309 @@ const builtinProfiles = (): PiAgentProfile[] => [
   }
 ]
 
+interface AppliedSetting {
+  value: string
+  before?: unknown
+}
+
+/** 套用前的状态；取消时按它恢复，套用后被用户改过的部分不动。 */
+interface AppliedProfile {
+  id: string
+  name: string
+  appendBefore: string | null
+  block: string | null
+  settingsExisted: boolean
+  settings: Record<string, AppliedSetting>
+}
+
+interface ProfilesDoc {
+  profiles: PiAgentProfile[]
+  applied: Record<string, AppliedProfile>
+}
+
+type ProfileScope = 'global' | 'project'
+interface ProfileDirs {
+  agentDir?: string
+  dataDir?: string
+}
+
+const isObj = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
+const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error)
+
 function profilesFile(dataDir = YAN_DIR): string {
   return join(dataDir, 'agent-profiles.json')
 }
 
-async function readUserProfiles(dataDir = YAN_DIR): Promise<PiAgentProfile[]> {
-  const path = profilesFile(dataDir)
-  if (!existsSync(path)) return []
-  try {
-    const parsed = JSON.parse(await readFile(path, 'utf8')) as { profiles?: unknown[] }
-    if (!Array.isArray(parsed?.profiles)) return []
-    return parsed.profiles
-      .filter((item): item is PiAgentProfile =>
-        !!item && typeof item === 'object' &&
-        typeof (item as PiAgentProfile).id === 'string' &&
-        typeof (item as PiAgentProfile).name === 'string'
-      )
-      .map((item) => ({
-        id: item.id.trim(),
-        name: item.name.trim(),
-        description: String(item.description ?? '').trim(),
-        ...(typeof item.defaultProvider === 'string' && item.defaultProvider.trim() ? { defaultProvider: item.defaultProvider.trim() } : {}),
-        ...(typeof item.defaultModel === 'string' && item.defaultModel.trim() ? { defaultModel: item.defaultModel.trim() } : {}),
-        ...(typeof item.defaultThinkingLevel === 'string' && THINKING_LEVELS.includes(item.defaultThinkingLevel) ? { defaultThinkingLevel: item.defaultThinkingLevel } : {}),
-        ...(typeof item.appendSystem === 'string' && item.appendSystem.trim() ? { appendSystem: item.appendSystem } : {})
-      }))
-  } catch {
-    return []
-  }
+function parseProfile(item: unknown): PiAgentProfile[] {
+  if (!isObj(item) || typeof item.id !== 'string' || typeof item.name !== 'string') return []
+  const text = (key: string): string => typeof item[key] === 'string' ? (item[key] as string).trim() : ''
+  const level = text('defaultThinkingLevel')
+  return [{
+    id: item.id.trim(),
+    name: item.name.trim(),
+    description: text('description'),
+    ...(text('defaultProvider') ? { defaultProvider: text('defaultProvider') } : {}),
+    ...(text('defaultModel') ? { defaultModel: text('defaultModel') } : {}),
+    ...(THINKING_LEVELS.includes(level) ? { defaultThinkingLevel: level } : {}),
+    ...(text('appendSystem') ? { appendSystem: text('appendSystem') } : {})
+  }]
 }
 
-export async function listPiProfiles(dataDir = YAN_DIR): Promise<PiProfilesView> {
-  const user = await readUserProfiles(dataDir)
-  return { ok: true, profiles: [...builtinProfiles(), ...user] }
+function parseApplied(value: unknown): Record<string, AppliedProfile> {
+  if (!isObj(value)) return {}
+  return Object.fromEntries(Object.entries(value).flatMap(([key, item]) => {
+    if (!isObj(item) || typeof item.id !== 'string' || typeof item.name !== 'string' || !isObj(item.settings)) return []
+    const settings = Object.fromEntries(Object.entries(item.settings).filter((entry): entry is [string, AppliedSetting] =>
+      isObj(entry[1]) && typeof entry[1].value === 'string'))
+    return [[key, {
+      id: item.id,
+      name: item.name,
+      appendBefore: typeof item.appendBefore === 'string' ? item.appendBefore : null,
+      block: typeof item.block === 'string' && item.block ? item.block : null,
+      settingsExisted: item.settingsExisted !== false,
+      settings
+    }]]
+  }))
 }
 
-export async function savePiProfile(profile: Omit<PiAgentProfile, 'builtin'>, dataDir = YAN_DIR): Promise<PiCustomActionResult> {
-  const name = String(profile.name ?? '').trim()
-  if (!name) return { ok: false, error: pick('预设名称不能为空', 'Profile name cannot be empty') }
-  const rawId = String(profile.id ?? '').trim() || `user:${name.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').slice(0, 32)}-${Date.now().toString(36)}`
-  if (rawId.startsWith('builtin:')) return { ok: false, error: pick('内置预设不可覆盖，请另存为自定义预设', 'Built-in profiles are read-only; save as a custom profile') }
-
-  const clean: PiAgentProfile = {
-    id: rawId,
-    name: name.slice(0, 60),
-    description: String(profile.description ?? '').trim().slice(0, 200),
-    ...(profile.defaultProvider?.trim() ? { defaultProvider: profile.defaultProvider.trim() } : {}),
-    ...(profile.defaultModel?.trim() ? { defaultModel: profile.defaultModel.trim() } : {}),
-    ...(profile.defaultThinkingLevel && THINKING_LEVELS.includes(profile.defaultThinkingLevel) ? { defaultThinkingLevel: profile.defaultThinkingLevel } : {}),
-    ...(profile.appendSystem?.trim() ? { appendSystem: profile.appendSystem.trim() } : {})
-  }
-
-  const list = await readUserProfiles(dataDir)
-  const idx = list.findIndex((p) => p.id === clean.id)
-  if (idx >= 0) list[idx] = clean
-  else list.push(clean)
-
-  const path = profilesFile(dataDir)
-  await mkdir(dirname(path), { recursive: true })
-  await atomicWriteFile(path, `${JSON.stringify({ version: 1, profiles: list }, null, 2)}\n`)
-  return { ok: true, path, message: pick(`已保存身份预设「${clean.name}」。`, `Saved profile "${clean.name}".`) }
-}
-
-export async function deletePiProfile(id: string, dataDir = YAN_DIR): Promise<PiCustomActionResult> {
-  const cleanId = String(id ?? '').trim()
-  if (!cleanId || cleanId.startsWith('builtin:')) {
-    return { ok: false, error: pick('内置预设不可删除', 'Built-in profiles cannot be deleted') }
-  }
-  const list = await readUserProfiles(dataDir)
-  const next = list.filter((p) => p.id !== cleanId)
-  if (next.length === list.length) return { ok: false, error: pick('未找到该自定义预设', 'Custom profile not found') }
-  const path = profilesFile(dataDir)
-  await atomicWriteFile(path, `${JSON.stringify({ version: 1, profiles: next }, null, 2)}\n`)
-  return { ok: true, path, message: pick('已删除自定义预设。', 'Deleted custom profile.') }
-}
-
-/** 将预设落盘为纯 pi 原生文件（APPEND_SYSTEM.md + settings.json），不引入黑盒运行时层 */
-export async function applyPiProfile(
-  profileId: string,
-  scope: 'global' | 'project',
-  cwd = '',
-  opts: { agentDir?: string; dataDir?: string } = {}
-): Promise<PiCustomActionResult> {
-  const agentDir = opts.agentDir ?? PI_AGENT_DIR
-  const dataDir = opts.dataDir ?? YAN_DIR
-  const { profiles } = await listPiProfiles(dataDir)
-  const hit = profiles.find((p) => p.id === profileId)
-  if (!hit) return { ok: false, error: pick('未找到指定预设', 'Profile not found') }
-  if (scope === 'project' && !cwd.trim()) {
-    return { ok: false, error: pick('请先打开一个项目再套用到项目作用域', 'Open a project first to apply a profile to project scope') }
-  }
-
-  // 1. 写入 APPEND_SYSTEM.md（若预设含追加指令）
-  if (hit.appendSystem !== undefined) {
-    const slot = scope === 'project' ? 'project-append' : 'global-append'
-    const current = await readInstructionLayer(slot, cwd, agentDir)
-    if (!current.ok) return { ok: false, error: current.error }
-    const saved = await saveInstructionLayer(slot, hit.appendSystem, current.content, cwd, agentDir)
-    if (!saved.ok) return saved
-  }
-
-  // 2. 写入 settings.json（模型与思考等级）
-  if (scope === 'project') {
-    const res = await saveProjectPiSettings(cwd, {
-      ...(hit.defaultProvider ? { defaultProvider: hit.defaultProvider } : {}),
-      ...(hit.defaultModel ? { defaultModel: hit.defaultModel } : {}),
-      ...(hit.defaultThinkingLevel ? { defaultThinkingLevel: hit.defaultThinkingLevel } : {})
-    })
-    if (!res.ok) return res
-  } else {
-    const settingsPath = join(agentDir, 'settings.json')
-    let doc: Record<string, unknown> = {}
-    if (existsSync(settingsPath)) {
-      try {
-        const parsed = JSON.parse((await readFile(settingsPath, 'utf8')).replace(/^\uFEFF/, ''))
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) doc = { ...(parsed as Record<string, unknown>) }
-      } catch {}
+function readDoc(dataDir = YAN_DIR): Promise<ProfilesDoc> {
+  return readPersistedJson<ProfilesDoc>(
+    profilesFile(dataDir),
+    (value) => {
+      if (!isObj(value)) throw new Error(pick('预设文件格式无效，已拒绝覆盖', 'The profiles file is invalid. Refusing to overwrite'))
+      return {
+        profiles: Array.isArray(value.profiles) ? value.profiles.flatMap(parseProfile) : [],
+        applied: parseApplied(value.applied)
+      }
+    },
+    () => ({ profiles: [], applied: {} }),
+    (backup) => {
+      console.warn(`[pi-profiles] the profiles file was corrupt and was backed up to ${backup}`)
+      return writeDoc({ profiles: [], applied: {} }, dataDir)
     }
-    if (hit.defaultProvider) doc.defaultProvider = hit.defaultProvider
-    if (hit.defaultModel) doc.defaultModel = hit.defaultModel
-    if (hit.defaultThinkingLevel) doc.defaultThinkingLevel = hit.defaultThinkingLevel
-    await mkdir(dirname(settingsPath), { recursive: true })
-    await atomicWriteFile(settingsPath, `${JSON.stringify(doc, null, 2)}\n`)
+  )
+}
+
+function writeDoc(doc: ProfilesDoc, dataDir = YAN_DIR): Promise<void> {
+  return atomicWriteFile(profilesFile(dataDir), `${JSON.stringify({ version: 1, ...doc }, null, 2)}\n`)
+}
+
+let queue: Promise<unknown> = Promise.resolve()
+
+/** 预设文件与它写出的配置要一起变，几步操作不能交错。 */
+function serialized(run: () => Promise<PiCustomActionResult>): Promise<PiCustomActionResult> {
+  const next = queue.then(run, run).catch((error): PiCustomActionResult => ({ ok: false, error: messageOf(error) }))
+  queue = next
+  return next
+}
+
+function scopeKey(scope: ProfileScope, cwd: string): string {
+  if (scope === 'global') return 'global'
+  const root = resolve(cwd.trim())
+  return `project:${process.platform === 'win32' ? root.toLowerCase() : root}`
+}
+
+function targets(scope: ProfileScope, cwd: string, agentDir: string): { append: string; settings: string } {
+  return {
+    append: resolveInstructionPath(scope === 'global' ? 'global-append' : 'project-append', cwd, agentDir)!,
+    settings: scope === 'global' ? join(agentDir, 'settings.json') : projectPiSettingsPath(cwd)
+  }
+}
+
+async function readText(path: string): Promise<string | null> {
+  try {
+    return await readFile(path, 'utf8')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw error
+  }
+}
+
+function badSettings(path: string): Error {
+  return new Error(pick(`${path} 不是有效的 JSON 对象，未改动任何文件`, `${path} is not a valid JSON object. Nothing was changed`))
+}
+
+const withLf = (text: string): string => text.replace(/\r\n/g, '\n')
+
+function appended(before: string | null, block: string): string {
+  const own = before?.trimEnd() ?? ''
+  return own ? `${own}\n\n${block}\n` : `${block}\n`
+}
+
+/** 返回去掉预设后的内容；null 表示应删除文件，undefined 表示找不到预设原文。 */
+function withoutBlock(current: string, record: AppliedProfile): string | null | undefined {
+  if (!record.block) return undefined
+  if (current === appended(record.appendBefore, record.block)) return record.appendBefore
+  const text = withLf(current)
+  const at = text.lastIndexOf(withLf(record.block))
+  if (at < 0) return undefined
+  const rest = [text.slice(0, at).trimEnd(), text.slice(at + withLf(record.block).length).trim()].filter(Boolean).join('\n\n')
+  if (!rest) return null
+  return current.includes('\r\n') ? `${rest}\n`.replace(/\n/g, '\r\n') : `${rest}\n`
+}
+
+async function stillApplied(record: AppliedProfile, scope: ProfileScope, cwd: string, agentDir: string): Promise<boolean> {
+  const path = targets(scope, cwd, agentDir)
+  const text = await readText(path.append).catch(() => null)
+  if (record.block && text && withLf(text).includes(withLf(record.block))) return true
+  const settings = await readJson(path.settings)
+  return Object.entries(record.settings).some(([key, { value, before }]) => value !== before && settings?.[key] === value)
+}
+
+async function restore(record: AppliedProfile, scope: ProfileScope, cwd: string, agentDir: string): Promise<{ edited: boolean }> {
+  const path = targets(scope, cwd, agentDir)
+  const settings = await readJson(path.settings)
+  if (!settings) throw badSettings(path.settings)
+
+  const changed = Object.entries(record.settings).filter(([key, item]) => settings[key] === item.value && item.before !== item.value)
+  if (changed.length > 0) {
+    const empty = await withPiSettingsLock(() => modifyPiSettings<boolean>(path.settings, (doc) => {
+      if (!doc) throw badSettings(path.settings)
+      const next = { ...doc }
+      for (const [key, item] of changed) {
+        if (next[key] !== item.value) continue
+        if (item.before === undefined) delete next[key]
+        else next[key] = item.before
+      }
+      return { next, result: Object.keys(next).length === 0 }
+    }))
+    if (empty && !record.settingsExisted) await rm(path.settings, { force: true })
   }
 
-  return {
-    ok: true,
-    message: pick(
-      `已将预设「${hit.name}」写入${scope === 'project' ? '当前项目 .pi/' : '全局 pi 原生'}配置（APPEND_SYSTEM.md 与 settings.json），新会话或重载后生效。`,
-      `Applied profile "${hit.name}" to ${scope === 'project' ? 'project .pi/' : 'global pi-native'} files (APPEND_SYSTEM.md & settings.json).`
-    )
+  let edited = false
+  const current = await readText(path.append)
+  if (record.block && current !== null) {
+    const rest = withoutBlock(current, record)
+    if (rest === undefined) edited = true
+    else if (rest === null) await rm(path.append)
+    else await atomicWriteFile(path.append, rest)
   }
+  // 套用时新建的 .pi 若已空就一并收走；非空时 rmdir 会失败，正好保留
+  if (scope === 'project') await rmdir(dirname(path.append)).catch(() => undefined)
+  return { edited }
+}
+
+export async function listPiProfiles(cwd = '', opts: ProfileDirs = {}): Promise<PiProfilesView> {
+  const agentDir = opts.agentDir ?? PI_AGENT_DIR
+  try {
+    const doc = await readDoc(opts.dataDir)
+    const active: PiProfilesView['active'] = {}
+    for (const scope of ['global', 'project'] as const) {
+      if (scope === 'project' && !cwd.trim()) continue
+      const record = doc.applied[scopeKey(scope, cwd)]
+      if (record && await stillApplied(record, scope, cwd, agentDir)) active[scope] = { id: record.id, name: record.name }
+    }
+    return { ok: true, profiles: [...builtinProfiles(), ...doc.profiles], active }
+  } catch (error) {
+    return { ok: false, profiles: builtinProfiles(), active: {}, error: messageOf(error) }
+  }
+}
+
+export function savePiProfile(profile: Omit<PiAgentProfile, 'builtin'>, dataDir = YAN_DIR): Promise<PiCustomActionResult> {
+  return serialized(async () => {
+    const name = String(profile?.name ?? '').trim()
+    if (!name) return { ok: false, error: pick('预设名称不能为空', 'Profile name cannot be empty') }
+    const id = String(profile.id ?? '').trim() || `user:${name.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').slice(0, 32)}-${Date.now().toString(36)}`
+    if (id.startsWith('builtin:')) return { ok: false, error: pick('内置预设不可覆盖，请另存为自定义预设', 'Built-in profiles are read-only; save as a custom profile') }
+    const [clean] = parseProfile({ ...profile, id, name: name.slice(0, 60), description: String(profile.description ?? '').trim().slice(0, 200) })
+    if (!clean.appendSystem && !clean.defaultThinkingLevel && !clean.defaultModel) {
+      return { ok: false, error: pick('请至少填写追加指令或思考等级', 'Enter appended instructions or a thinking level') }
+    }
+
+    const doc = await readDoc(dataDir)
+    const at = doc.profiles.findIndex((item) => item.id === clean.id)
+    if (at >= 0) doc.profiles[at] = clean
+    else doc.profiles.push(clean)
+    await writeDoc(doc, dataDir)
+    return { ok: true, path: profilesFile(dataDir), message: pick(`已保存预设「${clean.name}」`, `Saved profile "${clean.name}"`) }
+  })
+}
+
+export function deletePiProfile(id: string, dataDir = YAN_DIR): Promise<PiCustomActionResult> {
+  return serialized(async () => {
+    const target = String(id ?? '').trim()
+    if (!target || target.startsWith('builtin:')) {
+      return { ok: false, error: pick('内置预设不可删除', 'Built-in profiles cannot be deleted') }
+    }
+    const doc = await readDoc(dataDir)
+    const profiles = doc.profiles.filter((item) => item.id !== target)
+    if (profiles.length === doc.profiles.length) return { ok: false, error: pick('未找到该自定义预设', 'Custom profile not found') }
+    await writeDoc({ ...doc, profiles }, dataDir)
+    return { ok: true, path: profilesFile(dataDir), message: pick('已删除预设', 'Deleted profile') }
+  })
+}
+
+/** 预设只写 pi 原生文件（APPEND_SYSTEM.md 末尾一段 + settings.json 的几个键），不引入运行时层。 */
+export function applyPiProfile(profileId: string, scope: ProfileScope, cwd = '', opts: ProfileDirs = {}): Promise<PiCustomActionResult> {
+  return serialized(async () => {
+    const agentDir = opts.agentDir ?? PI_AGENT_DIR
+    if (scope === 'project' && !cwd.trim()) return { ok: false, error: pick('请先打开一个项目', 'Open a project first') }
+    const doc = await readDoc(opts.dataDir)
+    const profile = [...builtinProfiles(), ...doc.profiles].find((item) => item.id === profileId)
+    if (!profile) return { ok: false, error: pick('未找到指定预设', 'Profile not found') }
+
+    const key = scopeKey(scope, cwd)
+    const path = targets(scope, cwd, agentDir)
+    if (!await readJson(path.settings)) throw badSettings(path.settings)
+    if (doc.applied[key]) {
+      await restore(doc.applied[key], scope, cwd, agentDir)
+      delete doc.applied[key]
+      await writeDoc(doc, opts.dataDir)
+    }
+
+    const settingsExisted = existsSync(path.settings)
+    const settings = await readJson(path.settings)
+    if (!settings) throw badSettings(path.settings)
+    const appendBefore = await readText(path.append)
+    const block = profile.appendSystem ?? null
+    const wanted = Object.entries({
+      defaultProvider: profile.defaultProvider,
+      defaultModel: profile.defaultModel,
+      defaultThinkingLevel: profile.defaultThinkingLevel
+    }).filter((entry): entry is [string, string] => !!entry[1])
+    const record: AppliedProfile = {
+      id: profile.id,
+      name: profile.name,
+      appendBefore,
+      block,
+      settingsExisted,
+      settings: Object.fromEntries(wanted.map(([name, value]) => [name, { value, ...(settings[name] === undefined ? {} : { before: settings[name] }) }]))
+    }
+    // 先记录再动文件：中途退出时仍能按记录恢复
+    doc.applied[key] = record
+    await writeDoc(doc, opts.dataDir)
+    try {
+      if (block) await atomicWriteFile(path.append, appended(appendBefore, block))
+      if (wanted.length > 0) {
+        await withPiSettingsLock(() => modifyPiSettings<void>(path.settings, (current) => {
+          if (!current) throw badSettings(path.settings)
+          return { next: { ...current, ...Object.fromEntries(wanted) }, result: undefined }
+        }))
+      }
+    } catch (error) {
+      await restore(record, scope, cwd, agentDir)
+      delete doc.applied[key]
+      await writeDoc(doc, opts.dataDir)
+      return { ok: false, error: messageOf(error) }
+    }
+    return { ok: true, message: pick(`已使用预设「${profile.name}」，新会话或重载后生效`, `Using profile "${profile.name}". Applies to new sessions or after reload`) }
+  })
+}
+
+export function cancelPiProfile(scope: ProfileScope, cwd = '', opts: ProfileDirs = {}): Promise<PiCustomActionResult> {
+  return serialized(async () => {
+    const doc = await readDoc(opts.dataDir)
+    const key = scope === 'project' && !cwd.trim() ? '' : scopeKey(scope, cwd)
+    const record = doc.applied[key]
+    if (!record) return { ok: false, error: pick('这里没有正在使用的预设', 'No profile is in use here') }
+    const { edited } = await restore(record, scope, cwd, opts.agentDir ?? PI_AGENT_DIR)
+    delete doc.applied[key]
+    await writeDoc(doc, opts.dataDir)
+    return {
+      ok: true,
+      message: edited
+        ? pick('已取消预设；其中的指令被手动改过，仍保留在 APPEND_SYSTEM.md', 'Profile cancelled. Its instructions were edited by hand and remain in APPEND_SYSTEM.md')
+        : pick('已取消预设并恢复原内容，新会话或重载后生效', 'Profile cancelled and previous content restored. Applies to new sessions or after reload')
+    }
+  })
 }

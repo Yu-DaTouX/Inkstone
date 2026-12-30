@@ -13,17 +13,17 @@ export const CAPABILITIES_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     id: 'caps-extensions',
     section: 'capabilities',
     tab: 'skills',
-    zh: '已装插件',
-    en: 'Installed plugins',
-    keywords: ['扩展', '插件', 'extension', 'plugin', 'pi 包', 'package', '更新扩展', '移除扩展', 'uninstall']
+    zh: '扩展与包',
+    en: 'Extensions & packages',
+    keywords: ['已装插件', '本地扩展', '扩展', '插件', 'extension', 'plugin', 'pi 包', 'package', '更新扩展', '移除扩展', 'uninstall']
   },
   {
     id: 'caps-global-instructions',
     section: 'capabilities',
     tab: 'skills',
-    zh: '全局指令',
-    en: 'Global instructions',
-    keywords: ['AGENTS.md', 'agent.md', '全局规则', '偏好', 'global rules']
+    zh: '指令',
+    en: 'Instructions',
+    keywords: ['全局指令', '项目指令', 'global instructions', 'AGENTS.md', 'agent.md', 'CLAUDE.md', 'SYSTEM.md', 'APPEND_SYSTEM.md', '系统提示词', '预设', 'profile', '全局规则', '偏好', 'global rules']
   },
   {
     id: 'caps-prompts',

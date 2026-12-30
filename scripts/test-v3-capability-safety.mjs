@@ -219,7 +219,7 @@ const { capsText } = await loadTs('../src/renderer/src/features/settings/capabil
     const hint = capsText(language, 'promptsHiddenHint')
     assert.ok(hint.includes('.md'), '说明模板文件格式')
     assert.ok(hint.length <= 60, '目录说明保持一句话，不再堆调用命令与重载解释')
-    for (const key of ['promptsRefresh', 'promptUserDirectory', 'promptProjectDirectory', 'promptOpenDirectory', 'promptOpenFailed', 'promptCreate', 'promptName', 'promptNameHint', 'promptContent', 'promptContentPlaceholder', 'promptCreateHint', 'promptSave', 'promptSaveFailed', 'promptRetryReload', 'promptSavedReloadFailed', 'promptSavedNoSession', 'promptSavedLocation', 'promptCreated', 'promptNotLoaded']) {
+    for (const key of ['promptsRefresh', 'promptDirectories', 'promptOpenFailed', 'promptCreate', 'promptName', 'promptNameHint', 'promptContent', 'promptContentPlaceholder', 'promptCreateHint', 'promptSave', 'promptSaveFailed', 'promptRetryReload', 'promptSavedReloadFailed', 'promptSavedNoSession', 'promptSavedLocation', 'promptCreated', 'promptNotLoaded']) {
       assert.ok(capsText(language, key).length > 0, `目录入口有 ${language} 文案`)
     }
   }

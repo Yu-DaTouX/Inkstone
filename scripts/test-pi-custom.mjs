@@ -2,14 +2,16 @@ import './lib/test-isolate.mjs'
 import { withTestDir } from './lib/test-env.mjs'
 import { build } from 'esbuild'
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
+import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { runSuite } from './lib/test-suite.mjs'
 
+const assertEqual = (ok, actual, expected, label) => ok(JSON.stringify(actual) === JSON.stringify(expected), label)
+
 await runSuite(import.meta.url, async (ok) => {
   await build({ entryPoints: ['src/main/pi-custom/instructions.ts'], outfile: 'out/test/pi-custom-instructions.mjs', bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
-  await build({ entryPoints: ['src/main/pi-custom/package-components.ts'], outfile: 'out/test/pi-custom-pkg-comp.mjs', bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
+  await build({ entryPoints: ['src/main/pi-custom/package-components.ts'], outfile: 'out/test/pi-custom-pkg-comp.mjs', bundle: true, platform: 'node', format: 'esm', external: ['proper-lockfile'], logLevel: 'silent' })
   await build({ entryPoints: ['src/main/pi-custom/local-assets.ts'], outfile: 'out/test/pi-custom-local.mjs', bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
   await build({ entryPoints: ['src/main/pi-custom/effective-stack.ts'], outfile: 'out/test/pi-custom-stack.mjs', bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
 
@@ -39,12 +41,36 @@ await runSuite(import.meta.url, async (ok) => {
     const saveProjSys = await instr.saveInstructionLayer('project-system', 'Custom base prompt', null, projectDir, agentDir)
     ok(saveProjSys.ok && existsSync(join(projectDir, '.pi', 'SYSTEM.md')), '项目 .pi/SYSTEM.md 创建成功')
 
-    const layers = await instr.listInstructionLayers(projectDir, agentDir)
-    ok(
-      layers.some((l) => l.id === 'global-append' && l.exists) &&
-      layers.some((l) => l.id === 'project-system' && l.exists && l.overridesBase === true),
-      'listInstructionLayers 准确报告各层存在状态与 SYSTEM 覆写标记'
-    )
+    const layerOf = async (id, trusted = true) => (await instr.listInstructionLayers(projectDir, agentDir, trusted)).find((l) => l.id === id)
+    ok((await layerOf('project-system')).effective && !(await layerOf('project-system', false)).effective, '未受信任项目的 .pi/SYSTEM.md 标为未生效')
+    await writeFile(join(projectDir, '.pi', 'APPEND_SYSTEM.md'), 'project append\n')
+    ok(!(await layerOf('global-append')).effective && (await layerOf('global-append', false)).effective, '受信任项目的 APPEND_SYSTEM.md 取代全局文件，未受信任时全局仍生效')
+    await instr.saveInstructionLayer('project-append', '', 'project append\n', projectDir, agentDir)
+
+    // 1b. AGENTS.md：与 pi 相同的候选顺序、上级目录与 worktree 遮蔽
+    const nested = join(projectDir, 'packages', 'app')
+    await mkdir(nested, { recursive: true })
+    await writeFile(join(nested, 'CLAUDE.md'), 'claude rules')
+    ok(basename(instr.resolveInstructionPath('project-agents', nested, agentDir)) === 'CLAUDE.md', '没有 AGENTS.md 时读取 CLAUDE.md')
+    await writeFile(join(nested, 'AGENTS.md'), '\n# 项目约定\n\n正文')
+    await writeFile(join(projectDir, 'AGENTS.md'), '# 上级约定')
+    const nestedLayer = (await instr.listInstructionLayers(nested, agentDir)).find((l) => l.id === 'project-agents')
+    ok(nestedLayer.exists && nestedLayer.fileName === 'AGENTS.md' && nestedLayer.preview === '项目约定' && nestedLayer.effective, '读到项目 AGENTS.md，首个非空行作为预览')
+    ok((await instr.listInheritedInstructions(nested, agentDir)).some((l) => l.path === join(projectDir, 'AGENTS.md')), '列出 pi 会一并读取的上级目录 AGENTS.md')
+    await writeFile(join(nested, 'AGENTS.override.md'), 'override')
+    ok(basename(instr.resolveInstructionPath('project-agents', nested, agentDir)) === 'AGENTS.override.md', 'AGENTS.override.md 优先')
+    ok(basename(instr.resolveInstructionPath('project-agents', join(dir, 'none'), agentDir)) === 'AGENTS.md', '都不存在时新建 AGENTS.md')
+
+    const mainGit = join(projectDir, '.git')
+    const tree = join(projectDir, '.trees', 'feat')
+    await mkdir(join(mainGit, 'worktrees', 'feat'), { recursive: true })
+    await mkdir(tree, { recursive: true })
+    await writeFile(join(mainGit, 'worktrees', 'feat', 'commondir'), '../..\n')
+    await writeFile(join(tree, '.git'), `gitdir: ${join(mainGit, 'worktrees', 'feat')}\n`)
+    const inheritsMain = async () => (await instr.listInheritedInstructions(tree, agentDir)).some((l) => l.path === join(projectDir, 'AGENTS.md'))
+    ok(await inheritsMain(), 'worktree 自己没有指令文件时继承主仓库的')
+    await writeFile(join(tree, 'AGENTS.md'), 'worktree rules')
+    ok(!await inheritsMain(), 'worktree 自带 AGENTS.md 时不再重复读取主仓库的同名文件')
 
     const cleared = await instr.saveInstructionLayer('project-system', '   ', 'Custom base prompt\n', projectDir, agentDir)
     ok(cleared.ok && !existsSync(join(projectDir, '.pi', 'SYSTEM.md')), '清空指令内容后自动移除文件')
@@ -100,6 +126,20 @@ await runSuite(import.meta.url, async (ok) => {
     const rawSettings = JSON.parse(await readFile(join(agentDir, 'settings.json'), 'utf8'))
     ok(collapsed.ok && rawSettings.packages[0] === 'npm:pi-sample-kit', '全选恢复时折叠回原生字符串简写')
 
+    // 清单声明过资源时只列清单内的；+ / - / ! 与未知字段
+    const strictDir = join(agentDir, 'npm', 'node_modules', 'pi-strict')
+    await mkdir(join(strictDir, 'src'), { recursive: true })
+    await mkdir(join(strictDir, 'skills', 'unlisted'), { recursive: true })
+    await writeFile(join(strictDir, 'package.json'), JSON.stringify({ name: 'pi-strict', pi: { extensions: ['./src', '!src/dev.ts'] } }))
+    for (const name of ['a.ts', 'b.ts', 'dev.ts']) await writeFile(join(strictDir, 'src', name), '')
+    await writeFile(join(strictDir, 'skills', 'unlisted', 'SKILL.md'), '')
+    await writeFile(join(agentDir, 'settings.json'), JSON.stringify({ theme: 'x', packages: ['npm:pi-sample-kit', { source: 'npm:pi-strict', note: 'keep', extensions: ['-src/b.ts'] }] }))
+    const strict = await pkgComp.listPiPackageComponents('npm:pi-strict', 'user', projectDir, agentDir)
+    ok(strict.items.map((i) => `${i.path}:${i.enabled}`).join() === 'src/a.ts:true,src/b.ts:false', '只列清单声明的组件，并识别 - 停用')
+    await pkgComp.savePiPackageComponents({ source: 'npm:pi-strict', scope: 'user', cwd: projectDir, filter: { source: 'npm:pi-strict', extensions: ['src/b.ts'] } }, agentDir)
+    const strictRaw = JSON.parse(await readFile(join(agentDir, 'settings.json'), 'utf8'))
+    ok(strictRaw.theme === 'x' && strictRaw.packages[1].note === 'keep' && strictRaw.packages[1].extensions.join() === 'src/b.ts', '保存组件选择时保留其他设置与未知字段')
+
     // 3. 本地单文件扩展与 Skill 脚手架 + 启停切换 + 路径逃逸拦截
     const extRes = await local.createLocalExtension({ scope: 'global', cwd: projectDir, name: 'quick-note', description: 'Quick note cmd' }, agentDir)
     ok(extRes.ok && existsSync(join(agentDir, 'extensions', 'quick-note.ts')), '成功生成本地 .ts 扩展模板')
@@ -116,40 +156,38 @@ await runSuite(import.meta.url, async (ok) => {
     const skillRes = await local.createLocalSkill({ scope: 'project', cwd: projectDir, name: 'release-check', description: 'Release check' }, agentDir)
     ok(skillRes.ok && existsSync(join(projectDir, '.pi', 'skills', 'release-check', 'SKILL.md')), '成功在项目 .pi/skills 生成本地 Skill 模板')
 
+    const digit = await local.createLocalExtension({ scope: 'global', name: '2fa', description: '第一行\nthrow new Error()' }, agentDir)
+    const digitText = await readFile(digit.path, 'utf8')
+    ok(!/^throw/m.test(digitText) && await build({ stdin: { contents: digitText, loader: 'ts' }, write: false, logLevel: 'silent' }).then(() => true, () => false), '数字开头的名称和多行说明也能生成合法代码')
+    const yaml = await local.createLocalSkill({ scope: 'global', name: 'colon', description: '用于: "发版"' }, agentDir)
+    ok((await readFile(yaml.path, 'utf8')).includes('description: "用于: \\"发版\\""'), 'Skill 说明按 YAML 转义')
+    ok(!(await local.createLocalSkill({ scope: 'global', name: 'bad_name' }, agentDir)).ok, '拒绝 pi 不认可的 Skill 名称')
+    await writeFile(join(agentDir, 'extensions', 'ignored.mts'), '')
+    await mkdir(join(agentDir, 'extensions', 'folder-ext'), { recursive: true })
+    await writeFile(join(agentDir, 'extensions', 'folder-ext', 'index.ts'), '')
+    const listed = await local.listLocalExtensions('', agentDir)
+    ok(!listed.some((e) => e.name === 'ignored.mts') && listed.some((e) => e.name === 'folder-ext' && !e.toggleable), '只列 pi 会加载的扩展，目录型扩展不提供开关')
+
     // 4. 生效栈聚合检查器
     const snap = await stack.buildEffectiveStackSnapshot({
       agentDir,
-      dataDir,
-      cwd: projectDir,
-      projectTrusted: true,
-      mcpSnapshot: async () => ({
-        context: 'c', revision: 'r', project: { id: 'p', name: 'proj', cwd: projectDir }, projectTrusted: true,
-        global: [],
-        projectServices: [
-          { key: 'native:global:deepwiki', name: 'deepwiki', title: 'deepwiki', backend: 'native', owner: 'pi', scope: 'global', enabled: true, inherited: true, overridden: false, transport: 'http', source: '', connection: 'https://mcp.deepwiki.com', exposure: 'codemode', toolExposureCount: 1 }
-        ],
-        errors: [], busy: false, nativeConfigChanged: false
-      }),
-      skippedExtensions: () => [{ path: 'broken.ts', reason: 'SyntaxError' }],
-      sessionSkillCount: async () => 1
+      cwd: nested,
+      projectTrusted: false,
+      skippedExtensions: () => [{ path: 'broken.ts', reason: 'SyntaxError' }]
     })
     ok(
-      snap.ok &&
-      snap.instructions.some((i) => i.id === 'global-append' && i.exists) &&
+      snap.ok && snap.cwd === nested && snap.projectTrusted === false &&
+      snap.instructions.some((i) => i.id === 'project-agents' && i.exists && i.effective) &&
+      snap.inheritedInstructions.length > 0 &&
       snap.localExtensions.some((e) => e.name === 'quick-note.ts' && e.enabled) &&
-      snap.packages.some((p) => p.name === 'pi-sample-kit') &&
-      snap.mcps.some((m) => m.name === 'deepwiki' && m.toolExposureCount === 1) &&
-      snap.skillCounts.project === 1 &&
-      snap.skillCounts.session === 1 &&
-      snap.skippedExtensions.length === 1 &&
-      snap.nativeFiles.some((f) => f.id === 'global-settings' && f.exists),
-      'EffectiveStackSnapshot 完整聚合指令层、本地扩展、pi 包、MCP 策略、Skill 计数、跳过故障诊断与原生文件清单'
+      snap.skippedExtensions.length === 1,
+      '页面快照包含指令层、上级指令、本地扩展与启动时跳过的扩展；未受信任时 AGENTS.md 仍生效'
     )
 
     // 5. P3: 项目级 .pi/settings.json 覆写（保留既有 packages 字段 + 支持源码直写）
     await build({ entryPoints: ['src/main/pi-custom/project-settings.ts'], outfile: 'out/test/pi-custom-proj-settings.mjs', bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
     await build({ entryPoints: ['src/main/pi-custom/models-json.ts'], outfile: 'out/test/pi-custom-models.mjs', bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
-    await build({ entryPoints: ['src/main/pi-custom/profiles.ts'], outfile: 'out/test/pi-custom-profiles.mjs', bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
+    await build({ entryPoints: ['src/main/pi-custom/profiles.ts'], outfile: 'out/test/pi-custom-profiles.mjs', bundle: true, platform: 'node', format: 'esm', external: ['proper-lockfile'], logLevel: 'silent' })
     const projSettings = await import(pathToFileURL('out/test/pi-custom-proj-settings.mjs').href)
     const modelsJson = await import(pathToFileURL('out/test/pi-custom-models.mjs').href)
     const profiles = await import(pathToFileURL('out/test/pi-custom-profiles.mjs').href)
@@ -229,19 +267,54 @@ await runSuite(import.meta.url, async (ok) => {
       appendSystem: '## 安全审计\n- 重点核查路径遍历、命令注入与凭据隔离。'
     }, dataDir)
     ok(pSave.ok, 'savePiProfile 保存自定义身份预设')
-    const pList = await profiles.listPiProfiles(dataDir)
-    ok(pList.profiles.length >= 4 && pList.profiles.some((p) => p.id === 'user:sec-audit'), 'listPiProfiles 合并内置预设与用户自定义预设')
+    const dirs = { agentDir, dataDir }
+    const pList = await profiles.listPiProfiles('', dirs)
+    ok(pList.profiles.length >= 4 && pList.profiles.some((p) => p.id === 'user:sec-audit') && !pList.active.global, 'listPiProfiles 合并内置预设与用户自定义预设')
+    ok(!(await profiles.savePiProfile({ id: '', name: '空预设', description: '' }, dataDir)).ok, '拒绝什么都不改的预设')
 
-    const pApply = await profiles.applyPiProfile('user:sec-audit', 'project', projectDir, { agentDir, dataDir })
-    const appliedAppend = await readFile(join(projectDir, '.pi', 'APPEND_SYSTEM.md'), 'utf8')
-    const appliedProjSettings = JSON.parse(await readFile(join(projectDir, '.pi', 'settings.json'), 'utf8'))
-    ok(
-      pApply.ok &&
-      appliedAppend.includes('安全审计') &&
-      appliedProjSettings.defaultThinkingLevel === 'high',
-      'applyPiProfile 将预设直接落盘为标准 pi 原生 .pi/APPEND_SYSTEM.md 与 .pi/settings.json'
-    )
-    const pDel = await profiles.deletePiProfile('user:sec-audit', dataDir)
-    ok(pDel.ok, 'deletePiProfile 删除自定义预设')
+    const appendFile = join(projectDir, '.pi', 'APPEND_SYSTEM.md')
+    const settingsFile = join(projectDir, '.pi', 'settings.json')
+    const own = '# 我自己的约定\r\n- 保留\r\n'
+    const settingsBefore = { packages: ['npm:demo-pkg'], defaultModel: 'mine', defaultThinkingLevel: 'low', steeringMode: 'all', retry: { maxRetries: 5 } }
+    const reset = async () => {
+      await writeFile(appendFile, own)
+      await writeFile(settingsFile, JSON.stringify(settingsBefore))
+    }
+    const readSettings = async () => JSON.parse(await readFile(settingsFile, 'utf8'))
+    const active = async (cwd = projectDir) => (await profiles.listPiProfiles(cwd, dirs)).active
+    await reset()
+    const pApply = await profiles.applyPiProfile('user:sec-audit', 'project', projectDir, dirs)
+    const applied = await readFile(appendFile, 'utf8')
+    ok(pApply.ok && applied.startsWith('# 我自己的约定') && applied.includes('## 安全审计'), '套用预设接在已有内容之后，不覆盖')
+    assertEqual(ok, await readSettings(), { ...settingsBefore, defaultThinkingLevel: 'high' }, '只改预设自己的键，其他设置不动')
+    ok((await active()).project?.id === 'user:sec-audit' && !(await active()).global, '列表标出正在使用的预设')
+
+    await profiles.applyPiProfile('builtin:writing', 'project', projectDir, dirs)
+    const switched = await readFile(appendFile, 'utf8')
+    ok(!switched.includes('安全审计') && switched.startsWith('# 我自己的约定') && (await readSettings()).defaultThinkingLevel === 'medium', '换预设时先移除上一个，不会叠加')
+    ok((await profiles.cancelPiProfile('project', projectDir, dirs)).ok && await readFile(appendFile, 'utf8') === own, '取消后 APPEND_SYSTEM.md 逐字恢复')
+    assertEqual(ok, await readSettings(), settingsBefore, '取消后设置恢复')
+    ok(!(await active()).project && !(await profiles.cancelPiProfile('project', projectDir, dirs)).ok, '取消后不再标为使用中，重复取消给出错误')
+
+    await profiles.applyPiProfile('user:sec-audit', 'project', projectDir, dirs)
+    await writeFile(appendFile, `${await readFile(appendFile, 'utf8')}\n- 套用后新加的\n`)
+    await writeFile(settingsFile, JSON.stringify({ ...await readSettings(), defaultThinkingLevel: 'max' }))
+    await profiles.cancelPiProfile('project', projectDir, dirs)
+    const kept = await readFile(appendFile, 'utf8')
+    ok(kept.includes('- 保留') && kept.includes('套用后新加的') && !kept.includes('安全审计') && (await readSettings()).defaultThinkingLevel === 'max', '套用后用户自己改的内容与设置在取消时保留')
+
+    const fresh = join(dir, 'fresh')
+    await mkdir(fresh)
+    await profiles.applyPiProfile('builtin:deep-dev', 'project', fresh, dirs)
+    ok(existsSync(join(fresh, '.pi', 'APPEND_SYSTEM.md')) && existsSync(join(fresh, '.pi', 'settings.json')), '空项目套用后写出两个文件')
+    await profiles.cancelPiProfile('project', fresh, dirs)
+    ok((await readdir(fresh)).length === 0, '取消后不留下空文件或空目录')
+
+    await writeFile(join(agentDir, 'settings.json'), '{ broken')
+    const globalAppend = await readFile(join(agentDir, 'APPEND_SYSTEM.md'), 'utf8')
+    const refused = await profiles.applyPiProfile('builtin:deep-dev', 'global', '', dirs)
+    ok(!refused.ok && await readFile(join(agentDir, 'settings.json'), 'utf8') === '{ broken' && await readFile(join(agentDir, 'APPEND_SYSTEM.md'), 'utf8') === globalAppend && !(await active()).global, '全局 settings.json 损坏时拒绝套用，两个文件都不动')
+
+    ok((await profiles.deletePiProfile('user:sec-audit', dataDir)).ok, 'deletePiProfile 删除自定义预设')
   })
 })

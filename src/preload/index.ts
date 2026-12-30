@@ -157,7 +157,7 @@ const api: YanBridge = {
     'toggleLocalExtension', 'createLocalExtension', 'createLocalSkill', 'openPath', 'reloadSession',
     'readProjectSettings', 'saveProjectSettings', 'saveProjectSettingsRaw',
     'readModelsJson', 'saveCustomProvider', 'removeCustomProvider',
-    'listProfiles', 'saveProfile', 'deleteProfile', 'applyProfile'
+    'listProfiles', 'saveProfile', 'deleteProfile', 'applyProfile', 'cancelProfile'
   ]),
   image: bind('yan:image', ['config', 'update', 'setKey', 'clearKey']),
   search: bind('yan:search', ['apiConfig', 'setApiKey', 'clearApiKey', 'setApiHintDismissed']),
