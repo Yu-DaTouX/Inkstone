@@ -126,6 +126,16 @@ await runSuite(import.meta.url, async (ok, compile) => {
     model.sigResponse = { ok: false, status: 404, text: async () => '' }
     const missing = await launch({ publicKeys })
     ok(missing.status.phase === 'error' && missing.status.signature === 'missing' && /还没发布/.test(missing.status.error) && /404/.test(missing.status.errorDetail), '发布页没有 .sig 时拒绝安装，说明是校验文件还没发布', JSON.stringify(missing.status))
+    for (const { call, control, status } of [forged, missing]) {
+      const version = '0.3.3'
+      const retry = await call('download', version)
+      const later = await call('installLater', version, true)
+      const manual = await call('install', version)
+      const quit = await control.prepareInstallOnQuit()
+      ok(retry.phase === 'error' && retry.signature === status.signature && !later.scheduled && !manual.ok &&
+        !quit.install && !control.pendingVersion() && !control.installAfterShutdown() && !exits.length && !model.installs.length,
+        `签名 ${status.signature}：指定正确版本也不能直接重试、预约、手动安装或退出安装`)
+    }
     delete model.sigResponse
     model.sig = await readFile(join(release, `${name}.sig`), 'utf8')
 

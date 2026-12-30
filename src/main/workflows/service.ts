@@ -421,8 +421,9 @@ export class WorkflowService {
 
   private ownedBy(record: WorkflowRecord, context: WorkflowContext): boolean {
     const session = record.context.parentSessionId
-    if (session && context.parentSessionId && session === context.parentSessionId) return true
-    return !!record.context.parentRunId && record.context.parentRunId === context.parentRunId && (session?.startsWith('pending:') ?? true)
+    if (session && !session.startsWith('pending:')) return session === context.parentSessionId
+    return !!record.context.parentRunId && record.context.parentRunId === context.parentRunId &&
+      record.context.parentGeneration !== undefined && record.context.parentGeneration === context.parentGeneration
   }
 
   private dirOf(record: Pick<WorkflowRecord, 'context'>, id: string): string {
@@ -675,6 +676,11 @@ export class WorkflowService {
           const raw = JSON.parse(await readFile(join(dir, RECORD_FILE), 'utf8')) as unknown
           if (!isRecord(raw) || raw.view.id !== id) continue
           raw.view.dir = dir
+          // runner 编号和代次在每次启动时重排，不能用来认领上次未绑定正式会话的记录。
+          if (!raw.context.parentSessionId || raw.context.parentSessionId.startsWith('pending:')) {
+            delete raw.context.parentGeneration
+            delete raw.view.parentGeneration
+          }
           if (isLiveWorkflow(raw.view.status)) {
             const saved = await this.readResult(raw)
             if (saved?.attempt === raw.view.attempt && saved.resumeError) {

@@ -295,6 +295,67 @@ await runSuite(import.meta.url, async (ok, _compile, { tempDir, withEnv, compile
       await runHost.dispose()
     }
 
+    for (const duringSwitch of ['重复结算', '切会话', '手动发送']) {
+      const switched = deferred(), switching = deferred()
+      const prompts = []
+      const { ctl, pushed } = makeCtl({ commands: { prompt: payload => {
+        prompts.push({ session: ctl.state.sessionId, ...payload })
+        return { success: true, data: { disposition: 'started' } }
+      } } })
+      ctl.refreshState = ctl.refreshStats = ctl.attachLiveEntryIds = async () => {}
+      ctl.state.model = { provider: 'fixture', id: 'quota' }
+      let switches = 0
+      ctl.switchSpareAccount = async provider => {
+        switches++
+        switching.resolve(provider)
+        return switched.promise
+      }
+      const exhaust = () => {
+        ctl.handleEvent({ type: 'agent_start' })
+        ctl.pendingModelError = { text: "You've used all 100 free requests for today", retried: false }
+        ctl.handleEvent({ type: 'agent_settled' })
+        return ctl.loopGuard.continueTask
+      }
+      const first = exhaust()
+      assert.ok(first)
+      assert.equal(await Promise.race([switching.promise, first]), 'fixture')
+      if (duringSwitch === '切会话') ctl.state = stateData({ sessionId: 'next', sessionFile: join(root, 'next.jsonl') })
+      if (duringSwitch === '手动发送') assert.ok((await ctl.send('接手')).ok)
+      if (duringSwitch === '重复结算') ctl.handleEvent({ type: 'agent_settled' })
+      switched.resolve({ key: 'fixture:spare', label: 'spare', switched: true })
+      await first
+      if (duringSwitch === '重复结算') {
+        await exhaust()
+        ok(switches === 1 && prompts.length === 1 && prompts[0].automated && prompts[0].session === 's' &&
+          channels(pushed, 'turn-settled').length === 1, '切号中重复结算、续跑后再次耗尽，仍只续跑一次并最终结算')
+      } else {
+        const expected = duringSwitch === '手动发送' ? ['接手'] : []
+        assert.deepEqual(prompts.map(p => p.message), expected)
+        ok(!channels(pushed, 'quota-wait').length && !channels(pushed, 'notify').length, `切号期间${duringSwitch}：过期结果不发续跑请求，也不打扰新任务`)
+      }
+      await ctl.stop()
+    }
+
+    {
+      const aborting = deferred(), ack = deferred()
+      const { ctl, pushed } = makeCtl({ commands: { abort: () => { aborting.resolve(); return ack.promise } } })
+      ctl.refreshState = ctl.refreshStats = ctl.attachLiveEntryIds = async () => {}
+      ctl.handleEvent({ type: 'agent_start' })
+      const taskId = ctl.state.taskId
+      const stopping = ctl.abort(1, taskId)
+      await aborting.promise
+      ctl.handleEvent({ type: 'agent_end', willRetry: false })
+      ctl.handleEvent({ type: 'agent_settled', aborted: false })
+      const blocked = await ctl.send('回执前')
+      ack.resolve({ success: true })
+      const result = await stopping
+      const settled = channels(pushed, 'turn-settled')
+      ok(!blocked.ok && !result.error && settled.length === 1 && settled[0].payload.taskId === taskId &&
+        settled[0].payload.outcome === 'stopped' && (await ctl.send('回执后')).ok,
+        '停止与自然完成交错：仅结算一次停止，收到停止回执后才能发下一条')
+      await ctl.stop()
+    }
+
     // 2. agent-compact-admission
     {
       const armed = (c) => c.executionAdmissionTimer !== undefined
