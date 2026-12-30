@@ -1027,6 +1027,7 @@ export async function executeRemoteCommand(command: RemoteCommand): Promise<Remo
 
   if (command.action === 'send') {
     if (command.images?.some((image) => nativeImage.createFromBuffer(Buffer.from(image.data, 'base64')).isEmpty())) return { ok: false, status: 400, error: pick('图片无法解码，请重新选择', 'Cannot decode the image. Choose another') }
+    if (!command.taskId) quotaResumes?.cancel(command.sessionId)
     return withRemoteSession(command.sessionId, async (agent, runId, summary, generation) => {
       if (command.taskId && agent.getState()?.taskId !== command.taskId) return { ok: false, status: 409, error: pick('目标任务已变化', 'Target task changed') }
       const model = agent.getState()?.model

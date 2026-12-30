@@ -36,6 +36,9 @@ try {
   assert.equal(waits.size, 2, '旧页面不能取消新一轮等待')
   await host.remoteSetSessionFlag('a', { cancelQuotaResume: 11 })
   assert.deepEqual([...waits.keys()], ['b'], '只取消目标会话')
+  const sending = host.executeRemoteCommand({ action: 'send', sessionId: 'b', text: 'new' })
+  assert.equal(waits.size, 0, '远程发送在等待后台实例前先取消额度等待')
+  await sending.catch(() => undefined)
   const runner = { id: 'run-1', runId: 'r1', sessionId: 's-branch', projectId: 'p1', generation: 1, cwd: 'C:\\Users\\someone\\private-project', running: true, waiting: false, failed: false, conn: 'connected', createdAt: 1, lastActiveAt: 2, isActive: true, sessionFile: 'C:\\Users\\someone\\sessions\\s-branch.jsonl' }
   let agent = null
   const state = { sessionId: 's-branch', cwd: 'C:\\Users\\someone\\private-project', sessionFile: 'C:\\Users\\someone\\sessions\\s-branch.jsonl', thinkingLevel: 'off', availableThinkingLevels: ['off'], isStreaming: false, isCompacting: false, messageCount: 2, pendingMessageCount: 0 }

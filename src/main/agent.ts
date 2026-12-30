@@ -3033,7 +3033,7 @@ export class AgentController extends EventEmitter {
   }
 
   private async continueAfterQuota(scope: AutoContinueScope, provider: string, failedAccount?: Promise<string | undefined>): Promise<boolean> {
-    if (!this.canAutoContinue(scope)) return false
+    if (!this.canAutoContinue(scope) || (this.stoppedQuotaTask && this.stoppedQuotaTask === this.turn.taskId)) return false
     scope = { ...scope, reason: 'account-switch' }
     const failedKey = await failedAccount
     if (!this.canAutoContinue(scope)) return false
@@ -3045,7 +3045,7 @@ export class AgentController extends EventEmitter {
     }
     if (!this.autoContinue.spent) logModelEvent('account-switch', { provider, reason: 'quota', outcome: account ? (account.switched ? 'switched' : 'recent') : 'none', to: accountLogId(account?.key), session: scope.sessionId })
     if (!account || !this.canAutoContinue(scope)) {
-      if (this.canAutoContinue(scope) && this.state?.model?.provider === provider && (!this.stoppedQuotaTask || this.stoppedQuotaTask !== this.turn.taskId)) {
+      if (this.canAutoContinue(scope) && this.state?.model?.provider === provider) {
         const errorAt = this.messages.findLast(m => m.role === 'assistant')?.timestamp
         this.quotaResume?.exhausted(scope.sessionId, provider, errorAt ?? Date.now())
         this.push({ ch: 'quota-wait', payload: { provider } })
@@ -3231,7 +3231,7 @@ export class AgentController extends EventEmitter {
         () => this.withExecutionAdmission(() => this.sendAdmitted(text, normalizedImages, mode, autoContinue, expectedTaskId, quotaClaim))))
     }
     if (this.acp.connection) {
-      if (autoContinue) return { ok: false, error: pick('Antigravity 不支持流式自动续跑。', 'Antigravity does not support automatic stream continuation.') }
+      if (autoContinue || quotaClaim) return { ok: false, error: pick('Antigravity 不支持流式自动续跑。', 'Antigravity does not support automatic stream continuation.') }
       return this.acp.route(mode === 'steer' ? 'steering' : 'followUp', text, normalizedImages, expectGeneration, sendToPi)
     }
     return sendToPi()
@@ -3412,6 +3412,7 @@ export class AgentController extends EventEmitter {
   async steer(text: string, images?: QueueItem['images'], expectGeneration?: number, expectedTaskId?: string): Promise<{ ok: boolean; error?: string }> {
     if (expectedTaskId && this.state?.taskId !== expectedTaskId) return { ok: false, error: GENERATION_MISMATCH_ERROR }
     if (isRestoredReadonly()) return { ok: false, error: restoredReadonlyMessage() }
+    if (this.state?.sessionId && generationMatches(expectGeneration, this.capabilityOpts?.runnerGeneration)) this.quotaResume?.cancel(this.state.sessionId)
     const steerPi = () => this.withOperation('send', expectGeneration, () => this.withExecutionAdmission(() => this.steerAdmitted(text, images, expectedTaskId)))
     if (this.acp.connection) return this.acp.route('steering', text, images, expectGeneration, steerPi)
     return steerPi()
@@ -3436,6 +3437,7 @@ export class AgentController extends EventEmitter {
   async followUp(text: string, images?: QueueItem['images'], expectedTaskId?: string): Promise<{ ok: boolean; error?: string }> {
     if (expectedTaskId && this.state?.taskId !== expectedTaskId) return { ok: false, error: GENERATION_MISMATCH_ERROR }
     if (isRestoredReadonly()) return { ok: false, error: restoredReadonlyMessage() }
+    if (this.state?.sessionId) this.quotaResume?.cancel(this.state.sessionId)
     if (this.acp.connection) return this.acp.turn ? this.acp.enqueue('followUp', text, images) : this.acp.admitSend(text, images)
     return this.withOperation('send', undefined, () => this.withExecutionAdmission(() => this.followUpAdmitted(text, images, expectedTaskId)))
   }

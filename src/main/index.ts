@@ -2473,6 +2473,7 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
     pinnedTargetMatches,
     warnSharedCwdOnce,
     stopRunner,
+    cancelQuotaWait: id => quotaHost.service.cancel(id),
     noteUserStop,
     applyToAllAgents,
     syncCompactionLines,

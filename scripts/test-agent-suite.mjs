@@ -338,6 +338,25 @@ await runSuite(import.meta.url, async (ok, _compile, { tempDir, withEnv, compile
       for (const { ctl } of [first, second, last]) await ctl.stop()
     }
 
+    for (const action of ['send', 'abort', 'steer', 'followUp', 'cancel']) {
+      const gate = deferred(), entered = deferred(), prompts = []
+      let waiting = true
+      const quotaResume = { cancel: id => { if (id === 's') waiting = false } }
+      const { ctl } = makeCtl({ quotaResume, commands: { prompt: payload => {
+        prompts.push(payload.message)
+        return { success: true, data: { disposition: 'started' } }
+      } } })
+      ctl.refreshState = ctl.refreshStats = async () => {}
+      ctl.terminalNotices.flushHeld = async () => { entered.release(); await gate.promise }
+      const pending = ctl.send('quota', undefined, undefined, undefined, 1, undefined, () => waiting)
+      await entered.promise
+      const manual = action === 'cancel' ? quotaResume.cancel('s') : action === 'abort' ? ctl.abort(1) : ctl[action]('new')
+      gate.release()
+      const [result] = await Promise.all([pending, manual])
+      ok(!result.ok && !prompts.includes('quota'), '续跑入队前 ' + action + ' 取消旧投递')
+      await ctl.stop()
+    }
+
     for (const duringSwitch of ['重复结算', '切会话', '手动发送']) {
       const switched = deferred(), switching = deferred()
       const prompts = []
