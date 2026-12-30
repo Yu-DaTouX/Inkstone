@@ -128,11 +128,13 @@ fun clampLevel(level: String, levels: List<String>): String {
         }
     }
 }
+@Serializable data class OptionDetail(val label: String, val description: String? = null)
 @Serializable data class Question(
     val id: String, val sessionId: String? = null, val runId: String = "", val method: String = "input", val title: String = "", val message: String = "",
-    val options: List<String>? = null, val form: List<Field>? = null, val placeholder: String? = null, val sensitive: Boolean = false,
+    val options: List<String>? = null, val optionDetails: List<OptionDetail>? = null, val form: List<Field>? = null, val placeholder: String? = null, val sensitive: Boolean = false,
     val approvalDigest: String? = null, val protectedKind: String? = null, val deadline: Double = 0.0, val silent: Boolean = false
 ) {
+    fun optionDescription(index: Int) = optionDetails?.getOrNull(index)?.takeIf { it.label == options?.getOrNull(index) }?.description
     val isApproval get() = sensitive && method == "confirm"
     /** 和电脑端一致：没给标题时，一行的说明或唯一一项的问题就是标题。审批的 message 是 JSON，不能拿来当标题 */
     val heading get() = title.ifBlank { if (isApproval) "确认操作" else message.takeIf { it.isNotBlank() && '\n' !in it } ?: form?.singleOrNull()?.label ?: "Agent 提问" }

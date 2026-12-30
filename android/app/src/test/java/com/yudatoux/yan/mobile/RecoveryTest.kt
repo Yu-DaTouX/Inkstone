@@ -7,6 +7,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RecoveryTest {
+    @Test fun `普通选择题保留与选项匹配的说明`() {
+        val q = AppJson.decodeFromString<Question>("""{"id":"q","method":"select","options":["甲","乙"],"optionDetails":[{"label":"甲","description":"保留原稿"},{"label":"丙","description":"错位"}]}""")
+        assertTrue(AppJson.encodeToString(q).contains("保留原稿"))
+        assertEquals("保留原稿", q.optionDescription(0))
+        assertNull(q.optionDescription(1))
+        assertNull(q.optionDescription(2))
+    }
+
     @Test fun `脱敏标题只带会话标识时应刷新目录`() {
         val refresh = Refresh()
         var reads = 0
