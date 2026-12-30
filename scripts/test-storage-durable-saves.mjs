@@ -14,6 +14,9 @@ await withTestDir('inkstone-sync-', async root => {
   const stores = await importTestOutput({
     stdin: {
       contents: `
+        export { SubagentHistory } from './src/main/subagent-history'
+        export { RemoteDeviceStore } from './src/main/remote-devices'
+        export { ArtifactStore } from './src/main/artifacts'
         export { saveQueue } from './src/main/queue-persistence'
         export { ProjectMemory } from './src/main/memory/project-memory'
         export { registerIncompleteRestore, writeIncompleteMarker } from './src/main/restore-incomplete'
@@ -37,6 +40,19 @@ await withTestDir('inkstone-sync-', async root => {
   try {
     const refuses = (label, save) => check(label, () => assert.rejects(save, { code: 'EIO' }))
     await refuses('排队快照刷盘失败不可确认', () => stores.saveQueue({ sessionId: 's', steering: ['test'] }))
+    const history = new stores.SubagentHistory(join(root, 'history'))
+    await refuses('子代理记录刷盘失败不可确认', () => history.save({ id: 'sub-test', status: 'done', task: 'test', startedAt: 1, transcript: [] }, root))
+    await check('子代理未提交状态不入缓存', () => assert.equal(history.get('sub-test'), undefined))
+    const devices = new stores.RemoteDeviceStore(root)
+    await refuses('远程配对刷盘失败不可确认', () => devices.pair(devices.startPairing().code, 'fixture'))
+    await check('未持久化的配对不能生效', async () => assert.deepEqual(await devices.list(), []))
+    const artifacts = new stores.ArtifactStore(join(root, 'artifacts'))
+    const input = { sessionFile: join(root, 's.jsonl'), messageId: 'm', filename: 'test.txt', bytes: Buffer.from('data') }
+    await refuses('成果文件刷盘失败不可确认', () => artifacts.save(input))
+    fs.writeFile = writeFile
+    syncBuiltinESMExports()
+    await refuses('成果清单刷盘失败不可确认', () => artifacts.save(input))
+    await check('未持久化的成果不进入清单', async () => assert.deepEqual(await artifacts.list(input.sessionFile), []))
     const memory = new stores.ProjectMemory({ root: join(root, 'memory'), sessions: root, readonly: false })
     await refuses('正式记忆刷盘失败不可确认', () => memory.manage({ action: 'configure', enabled: true }))
     await refuses('候选记忆刷盘失败不可确认', () => memory.candidates.recordRun({ ran: true }))

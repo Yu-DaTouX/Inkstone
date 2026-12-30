@@ -1,6 +1,6 @@
 import { pick } from '../shared/ui-lang'
-import { randomBytes } from 'node:crypto'
-import { mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises'
+import { readFile, readdir, stat } from 'node:fs/promises'
+import { atomicWriteFile } from './atomic-write'
 import { join } from 'node:path'
 import type { SubagentRun, UIMessage } from '../shared/ipc'
 import { readSessionMessages } from './session-reader'
@@ -181,15 +181,13 @@ export class SubagentHistory {
         snapshot.transcript = await this.storedTranscript(run.id)
         delete snapshot.transcriptOmitted
       }
-      await mkdir(this.dir, { recursive: true })
-      const temp = join(this.dir, `${run.id}.${randomBytes(6).toString('hex')}.tmp`)
       const dismissedAt = this.records.get(run.id)?.run.dismissedAt
       const saved = snapshot.status === 'error' && typeof dismissedAt === 'number' && Number.isFinite(dismissedAt)
         ? { ...snapshot, dismissedAt }
         : snapshot
       const resume = (extra.resume as ResumeMeta | undefined) ?? this.records.get(run.id)?.resume
-      await writeFile(temp, JSON.stringify({ ...extra, ...(resume ? { resume } : {}), ...saved, rootCwd, schemaVersion: 1, hidden: this.hidden.has(run.id) }, null, 2), 'utf8')
-      await rename(temp, join(this.dir, `${run.id}.json`))
+      const record = { ...extra, ...(resume ? { resume } : {}), ...saved, rootCwd, schemaVersion: 1, hidden: this.hidden.has(run.id) }
+      await atomicWriteFile(join(this.dir, `${run.id}.json`), JSON.stringify(record, null, 2), { durable: true, strictReplace: true })
       this.records.set(run.id, { run: withoutTranscript(saved), rootCwd, resume })
     })
     this.writes.set(run.id, next)

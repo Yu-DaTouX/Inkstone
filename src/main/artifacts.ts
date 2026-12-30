@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, open, readFile, readdir, realpath, rename, rm, stat, writeFile, copyFile, unlink } from 'node:fs/promises'
 import { extname, join, relative, resolve, sep } from 'node:path'
 import type { AssistantArtifact, UIMessage } from '../shared/ipc'
+import { atomicWriteFile } from './atomic-write'
 import { withBundledLibs } from './artifact-libs'
 import { usesArtifactLibs } from '../shared/html-artifact-libs'
 import { HTML_ARTIFACT_MAX_BYTES } from '../shared/html-artifact-preview'
@@ -167,15 +168,7 @@ async function readManifestFile(file: string): Promise<ArtifactManifestItem[]> {
 }
 
 async function writeManifestFile(dir: string, items: ArtifactManifestItem[]): Promise<void> {
-  const target = join(dir, MANIFEST)
-  const temp = `${target}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`
-  try {
-    await writeFile(temp, JSON.stringify(items, null, 2), { encoding: 'utf8', flag: 'wx' })
-    await rename(temp, target)
-  } catch (error) {
-    await unlink(temp).catch(() => undefined)
-    throw error
-  }
+  await atomicWriteFile(join(dir, MANIFEST), JSON.stringify(items, null, 2), { durable: true, strictReplace: true })
 }
 
 function rebind(dir: string, item: ArtifactManifestItem): ArtifactManifestItem {
@@ -315,7 +308,7 @@ export class ArtifactStore {
       }
       if (!path) {
         path = join(root, `${id}-${filename}`)
-        await writeFile(path, bytes, { flag: 'wx' })
+        await writeFile(path, bytes, { flag: 'wx', flush: true })
       }
       if (repeat) {
         if (repeat.artifact.path !== path || (input.inline && !repeat.artifact.inline)) {
