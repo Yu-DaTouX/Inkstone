@@ -2,6 +2,7 @@ package com.yudatoux.yan.mobile
 
 import com.yudatoux.yan.mobile.core.*
 import com.yudatoux.yan.mobile.ui.numberAnswer
+import com.yudatoux.yan.mobile.ui.providerDisplayName
 import com.yudatoux.yan.mobile.ui.invalidAnswers
 import com.yudatoux.yan.mobile.ui.addsNewline
 import com.yudatoux.yan.mobile.ui.displayVersion
@@ -24,6 +25,21 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 class CoreTest {
+    @Test fun numberedChatGptLabels() {
+        val first = "openai-codex-1-" + "a".repeat(24)
+        val second = "openai-codex-2-" + "b".repeat(24)
+        assertEquals("ChatGPT 1", providerDisplayName(first))
+        val old = AppJson.decodeFromString<ModelsInfo>("{}")
+        assertEquals("ChatGPT 2", providerDisplayName(second, old.accountBadges))
+        val info = AppJson.decodeFromString<ModelsInfo>("""{"accountBadges":{"$first":{"text":"工","color":"blue"},"$second":{"text":"家"}}}""")
+        assertEquals("ChatGPT 工", providerDisplayName(first, info.accountBadges))
+        assertEquals("ChatGPT 家", providerDisplayName(second, info.accountBadges))
+        assertEquals("ChatGPT 2", providerDisplayName(second, mapOf(second to AccountBadge())))
+        assertEquals("ChatGPT 1", providerDisplayName(first, mapOf(first to AccountBadge("工"), second to AccountBadge("工"))))
+        assertEquals("ChatGPT 1", providerDisplayName(first, mapOf(first to AccountBadge("2"))))
+        assertEquals("Codex", providerDisplayName("openai-codex"))
+    }
+
     @Test fun outlineCrossesToolOnlyPagesAndLocatesTheRightQuestion() = runBlocking {
         val messages = listOf(Message("a", "user", "同名问题"), Message("b", "assistant", "回复"),
             Message("c", "user", "宿主", hostNotice = true), Message("d", "assistant", "过程", thinking = "思考"),

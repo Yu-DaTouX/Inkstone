@@ -56,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yudatoux.yan.mobile.AppModel
 import com.yudatoux.yan.mobile.Draft
+import com.yudatoux.yan.mobile.core.AccountBadge
 import com.yudatoux.yan.mobile.core.ImageInput
 import com.yudatoux.yan.mobile.core.QueueItem
 import com.yudatoux.yan.mobile.core.b64
@@ -301,7 +302,9 @@ private fun <V> Options(options: List<Pair<V, String>>, value: V?, enabled: Bool
     }
 }
 
-internal fun providerDisplayName(id: String): String = when (id) {
+private val codexInstance = Regex("openai-codex-([1-9][0-9]{0,5})-[a-f0-9]{24}")
+
+internal fun providerDisplayName(id: String, badges: Map<String, AccountBadge> = emptyMap()): String = when (id) {
     "openai-codex" -> "Codex"
     "openai" -> "OpenAI"
     "azure-openai-responses" -> "Azure OpenAI"
@@ -326,7 +329,13 @@ internal fun providerDisplayName(id: String): String = when (id) {
     "zhipu" -> "智谱"
     "qwen" -> "Qwen"
     "volcengine" -> "火山引擎"
-    else -> id
+    else -> codexInstance.matchEntire(id)?.let {
+        val number = it.groupValues[1]
+        val text = badges[id]?.text.orEmpty().trim()
+        val duplicate = badges.any { (other, badge) -> other != id && badge.text.trim() == text }
+        // 纯数字角标可能和另一账号的默认编号相同。
+        "ChatGPT " + if (text.isBlank() || duplicate || text.all { ch -> ch.isDigit() }) number else text
+    } ?: id
 }
 
 @Composable
@@ -335,7 +344,7 @@ fun ModelSheet(model: AppModel, onClose: () -> Unit) {
     val info = model.models
     val current = info.current ?: model.sessionState?.model
     val stars = remember(info.favorites) { info.favorites.map { "${it.provider}/${it.id}" }.toSet() }
-    val shown = info.models.filter { query.isBlank() || it.label.contains(query.trim(), true) || it.key.contains(query.trim(), true) || providerDisplayName(it.provider).contains(query.trim(), true) }
+    val shown = info.models.filter { query.isBlank() || it.label.contains(query.trim(), true) || it.key.contains(query.trim(), true) || providerDisplayName(it.provider, info.accountBadges).contains(query.trim(), true) }
     val order = info.providerOrder.withIndex().associate { it.value to it.index }
     val groups = listOf("收藏" to shown.filter { it.key in stars }) + shown.filter { it.key !in stars }.groupBy { it.provider }.toList().sortedBy { order[it.first] ?: Int.MAX_VALUE }
     Sheet(null, onClose, scroll = false) {
@@ -353,10 +362,10 @@ fun ModelSheet(model: AppModel, onClose: () -> Unit) {
                 }
             }
             groups.forEach { (name, list) ->
-                val title = if (name == "收藏") name else providerDisplayName(name)
+                val title = if (name == "收藏") name else providerDisplayName(name, info.accountBadges)
                 if (list.isNotEmpty()) item(key = "g:$name") { Note(title, Modifier.padding(start = 14.dp, top = 14.dp, bottom = 2.dp)) }
                 items(list, key = { it.key }) { m ->
-                    Row2(m.label, listOfNotNull(providerDisplayName(m.provider).takeIf { name == "收藏" }, m.contextWindow?.let { "${count(it)} 上下文" }).joinToString(" · "), enabled = !model.changing, trailing = { if (m.key == current?.key) Ic(Icons.Check, 18.dp, c.accentText) }) {
+                    Row2(m.label, listOfNotNull(providerDisplayName(m.provider, info.accountBadges).takeIf { name == "收藏" }, m.contextWindow?.let { "${count(it)} 上下文" }).joinToString(" · "), enabled = !model.changing, trailing = { if (m.key == current?.key) Ic(Icons.Check, 18.dp, c.accentText) }) {
                         onClose(); if (m.key != current?.key) model.chooseModel(m)
                     }
                 }

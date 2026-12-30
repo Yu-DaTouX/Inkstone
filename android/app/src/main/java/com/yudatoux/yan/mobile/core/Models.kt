@@ -44,9 +44,11 @@ fun clampLevel(level: String, levels: List<String>): String {
 }
 
 @Serializable data class Speed(val value: String = "standard", val ultrafastSupported: Boolean = false)
+@Serializable data class AccountBadge(val text: String = "")
 @Serializable data class ModelsInfo(
     val models: List<Model> = emptyList(), val current: Model? = null, val thinking: Thinking? = null, val pending: Boolean = false,
-    val speed: Speed? = null, val favorites: List<ModelRef> = emptyList(), val providerOrder: List<String> = emptyList()
+    val speed: Speed? = null, val favorites: List<ModelRef> = emptyList(), val providerOrder: List<String> = emptyList(),
+    val accountBadges: Map<String, AccountBadge> = emptyMap()
 )
 
 @Serializable data class QuotaResume(val armedAt: Long, val resetAt: Long? = null)
