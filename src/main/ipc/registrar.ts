@@ -1,5 +1,6 @@
 import { pick } from '../../shared/ui-lang'
 import { ipcMain } from 'electron'
+import { redactSecretText } from '../../shared/redact-diagnostic'
 import { humanizeSystemError } from '../../shared/system-error'
 import type { IpcArgs, IpcChannel, IpcResult } from '../../shared/ipc-channels'
 
@@ -13,9 +14,10 @@ export interface IpcRegistrar {
 }
 
 function humanized(error: unknown): unknown {
+  if (typeof error === 'string') return redactSecretText(error)
   if (!(error instanceof Error)) return error
-  const text = humanizeSystemError(error.message)
-  return text ? new Error(text) : error
+  const text = redactSecretText(humanizeSystemError(error.message) ?? error.message)
+  return text === error.message ? error : new Error(text)
 }
 
 export function createIpcRegistrar(
