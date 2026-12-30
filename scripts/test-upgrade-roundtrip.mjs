@@ -19,7 +19,9 @@ const modules = {
   settings: 'main/settings', layout: 'main/session-layout', queue: 'main/queue-persistence',
   profiles: 'main/pi-custom/profiles', restore: 'main/restore-incomplete', memory: 'main/memory/memory-candidates',
   history: 'main/subagent-history', native: 'main/native-session-io', reader: 'main/session-reader',
-  checkpoints: 'main/checkpoints', drafts: 'renderer/src/features/composer/draft-store'
+  checkpoints: 'main/checkpoints', drafts: 'renderer/src/features/composer/draft-store',
+  devices: 'main/remote-devices', server: 'main/remote-server', prefs: 'shared/remote-preferences',
+  web: 'web-remote/src/api/client', tunnel: 'web-remote/src/api/tunnel'
 }
 
 // 连同相对依赖一起从旧提交取源码，不用新版实现去猜旧数据。每次重启用新的模块实例，避免命中写入方缓存。
@@ -176,4 +178,85 @@ resumed.start(waitFile, false)
 assert.equal(resumed.snapshot().length, 1)
 assert.deepEqual(resumed.view(sid), waits.view(sid))
 resumed.stop()
+
+// 只替换传输，保留两版 Web 的请求序列化、桌面的版本门禁、路由、配对及回执存储。
+const paired = new old.devices.RemoteDeviceStore(root)
+const pair = await paired.pair(paired.startPairing().code, 'synthetic phone')
+assert.ok(pair.ok)
+const connection = { deviceId: pair.device.id, token: pair.token, relay: { hostKey: 'synthetic-host', clientKey: 'synthetic-client' } }
+const intent = { key: 'roundtrip-message-001', at: Date.now(), sessionId: sid, text: '待确认' }
+const web = new old.web.RemoteClient(connection)
+web.outbox.put(intent)
+web.reading.saveDraft(sid, '网页旧草稿')
+const upgradedWeb = new next.web.RemoteClient(connection)
+assert.deepEqual(upgradedWeb.outbox.latest(sid), intent)
+assert.equal(upgradedWeb.savedDraft(sid), '网页旧草稿')
+upgradedWeb.reading.saveDraft(sid, '网页新草稿')
+assert.equal(new back.web.RemoteClient(connection).savedDraft(sid), '网页新草稿')
+let sends = 0
+async function cross(desktop, client, modernHost) {
+  const devices = new desktop.devices.RemoteDeviceStore(root)
+  assert.equal((await devices.authenticate(pair.token)).id, pair.device.id)
+  const flags = []
+  const server = new desktop.server.RemoteServer({
+    host: '127.0.0.1', port: 0, devices,
+    handlers: {
+      history: async (id, limit, before, sequence, liveOnly, planOnly) => ({
+        ok: true, data: { messages: planOnly ? [] : [{ id: 'msg', role: 'user', text: id }], limit, extra: 11 }
+      }),
+      command: async cmd => { assert.equal(cmd.action, 'send'); sends++; return { ok: true, data: { accepted: true } } },
+      sessionFlags: async (id, value) => { flags.push(value); return { ok: true, data: {} } }
+    }
+  })
+  const { port } = await server.start()
+  const url = 'http://127.0.0.1:' + port
+  const post = (action, body, version = '3', key) => fetch(url + '/remote/v1/call/' + action, {
+    method: 'POST', body: JSON.stringify(body), headers: {
+      'content-type': 'application/json', authorization: 'Bearer ' + pair.token,
+      ...(version ? { 'x-yan-remote-version': version } : {}), ...(key ? { 'idempotency-key': key } : {})
+    }
+  })
+  try {
+    client.tunnel.RelayTunnel.for = () => ({
+      async request(method, path, init) {
+        assert.ok(path.startsWith('/remote/v1/'))
+        const res = await fetch(url + path, { method, headers: init.headers, body: init.body })
+        return { status: res.status, text: await res.text() }
+      }
+    })
+    const c = new client.web.RemoteClient(connection)
+    assert.equal((await c.info()).apiVersion, 3)
+    assert.equal((await c.history(sid)).messages[0].text, sid)
+    await c.setSessionFlags(sid, { pinned: true })
+    assert.deepEqual(flags, [{ pinned: true }])
+    for (const v of ['', '2', '4']) assert.equal((await post('info', {}, v)).status, 426)
+    assert.equal((await post('session.history', {})).status, 400)
+    assert.equal((await post('session.unavailable', {})).status, 404)
+    // Android Client.kt 的旧 history 和新增 plan 请求；不运行设备或连接中继。
+    const page = await (await post('session.history', { sessionId: sid, future: true })).json()
+    assert.equal(page.data.limit, 200)
+    const plan = await (await post('session.history', { sessionId: sid, limit: 1, planOnly: true })).json()
+    assert.equal(plan.data.limit, 1)
+    assert.equal(plan.data.messages.length, modernHost ? 0 : 1)
+    assert.equal((await post('session.flags', { sessionId: sid, cancelQuotaResume: 42 })).status, modernHost ? 200 : 400)
+    assert.equal(flags.length, modernHost ? 2 : 1)
+    const prefs = desktop.prefs.projectPreferences({})
+    assert.equal(Object.hasOwn(prefs, 'keepAwake'), modernHost)
+    assert.equal(desktop.prefs.isPreferenceChange({ key: 'keepAwake', value: true, expected: false }), modernHost)
+    const sent = await post('session.send', { sessionId: sid, text: intent.text }, '3', intent.key)
+    assert.equal(sent.status, 200)
+    if (modernHost) {
+      assert.deepEqual(c.outbox.latest(sid), intent)
+      assert.equal(await c.recoverSend(sid), undefined)
+      assert.equal(c.outbox.latest(sid), undefined)
+    } else assert.equal(await c.confirmSend(intent), 'accepted')
+    assert.equal(await devices.receipts.lookup(pair.device.id, intent.key), 'accepted')
+    assert.equal(sends, 1)
+    console.log(modernHost ? '新桌面 × 旧 Web + Android 请求替身' : '旧桌面 × 新 Web + Android 请求替身', 'v3，回执跨版本去重')
+  } finally {
+    await server.stop()
+  }
+}
+await cross(next, old, true)
+await cross(back, again, false)
 console.log('新→旧→新：旧版读回、设置重写、账号顺序变化、手动等待恢复（不发送）')
