@@ -1,0 +1,224 @@
+import './lib/test-isolate.mjs'
+import assert from 'node:assert/strict'
+import fs from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
+import { join } from 'node:path'
+import { runSuite } from './lib/test-suite.mjs'
+
+await runSuite(import.meta.url, async (ok, _compile, { compileInline, tempDir }) => {
+  const S = await compileInline(`
+    export { prepareFiles } from './src/main/inkstone-mcp/files'
+    export { remoteHistoryPage } from './src/shared/remote-history-page'
+    export { createTools, chooseModel } from './src/main/inkstone-mcp/tools'
+    export { InkstoneError } from './src/main/inkstone-mcp/connection'
+  `)
+  const dir = await tempDir()
+  const file = { filename: '../报告 #1.txt', mediaType: 'text/plain', bytes: Buffer.alloc(0) }
+  let interrupted = false
+  const download = S.createTools({
+    call: async () => ({}),
+    file: async () => {
+      if (interrupted) throw new S.InkstoneError('interrupted', 'offline')
+      return file
+    }
+  })
+  const get = async () => JSON.parse((await download('inkstone_get_file', { session_id: 's', file_id: 'art', save_dir: dir }, { agent: 'fixture' })).content[0].text)
+  const first = await get()
+  assert.equal(first.saved_to, join(dir, '报告 #1.txt'))
+  assert.equal((await fs.stat(first.saved_to)).size, 0)
+  file.bytes = Buffer.from('test')
+  interrupted = true
+  assert.equal((await get()).code, 'offline')
+  interrupted = false
+  assert.deepEqual(await fs.readdir(dir), ['报告 #1.txt'])
+  const originalWrite = fs.writeFile
+  const originalUnlink = fs.unlink
+  try {
+    fs.writeFile = async (target, data, options) => {
+      await originalWrite(target, data.subarray(0, 1), options)
+      throw new Error('fixture ENOSPC')
+    }
+    syncBuiltinESMExports()
+    assert.match((await get()).error, /ENOSPC/)
+    fs.unlink = async target => {
+      await originalUnlink(target)
+      throw new Error('fixture cleanup failed')
+    }
+    syncBuiltinESMExports()
+    assert.match((await get()).error, /ENOSPC/, '清理失败不能盖掉最初的写入错误')
+  } finally {
+    fs.unlink = originalUnlink
+    fs.writeFile = originalWrite
+    syncBuiltinESMExports()
+  }
+  assert.deepEqual(await fs.readdir(dir), ['报告 #1.txt'], '写一半失败只清掉本次创建的副本')
+  assert.equal((await fs.stat(first.saved_to)).size, 0)
+  const saved = await Promise.all([get(), get()])
+  assert.equal(new Set(saved.map(r => r.saved_to)).size, 2)
+  for (const r of saved) assert.deepEqual(await fs.readFile(r.saved_to), file.bytes)
+  ok(true, '空文件、路径穿越、同名并发、中断与部分写失败')
+
+  const pairedDir = join(dir, '.inkstone-mcp')
+  await fs.mkdir(pairedDir)
+  const fake = join(pairedDir, 'example.json')
+  await fs.writeFile(fake, '{}')
+  for (const local of [true, false]) await assert.rejects(S.prepareFiles('看', [fake], local), { code: 'secret_file' })
+  const big = join(dir, '大文件.txt')
+  await fs.writeFile(big, Buffer.alloc(100000, 65))
+  await assert.rejects(S.prepareFiles('看', [big], false), { code: 'bad_file' })
+  assert.equal((await S.prepareFiles('看', [big], true)).sent[0].as, 'path')
+  ok(true, '程序配对目录不转发，大文件只在本机给路径')
+
+  const session = { session_id: 's' }
+  const useClient = (handlers, timing) => {
+    const tools = S.createTools({ call: async (name, ...args) => handlers[name]?.(...args) ?? (name === 'session.approvals' ? { receipts: [], reviewing: [] } : {}) }, timing)
+    return async (name, args = {}) => {
+      const result = await tools('inkstone_' + name, { ...session, ...args }, { agent: 'fixture' })
+      return JSON.parse(result.content[0].text)
+    }
+  }
+
+  const messages = Array.from({ length: 10_037 }, (_, i) => ({ id: 'm' + i, role: 'assistant', text: '消息' + i }))
+  const history = useClient({
+    'session.history': ({ limit, before }) => S.remoteHistoryPage(messages, limit, before)
+  })
+  const collect = async () => {
+    const result = []
+    let before
+    do {
+      const page = await history('history', { limit: 100, before })
+      const size = JSON.stringify(page).length
+      assert.ok(size <= 30_000, '序列化结果超限：' + size)
+      assert.ok(page.messages.length && result.length < messages.length)
+      result.unshift(...page.messages.map(m => m.text))
+      before = page.next_before
+    } while (before)
+    return result
+  }
+  assert.deepEqual(await collect(), messages.map(m => m.text))
+  ok(true, '10037 条消息经实际游标分页不重不漏')
+  messages.splice(0, messages.length - 100)
+  for (const m of messages) m.qa = [{ question: '问', answer: '"'.repeat(1024) }]
+  assert.deepEqual(await collect(), messages.map(m => m.text))
+  const huge = useClient({ 'session.history': () => ({
+    truncated: true, truncatedBytes: 123, messages: [{ role: 'assistant', id: 'a', text: '中'.repeat(2999) + '🌍尾', qa: [{ question: '问', answer: '答'.repeat(50000) }] }]
+  }) })
+  const clipped = await huge('history')
+  assert.ok(clipped.messages[0].text.isWellFormed() && clipped.messages[0].text.includes('…'))
+  ok(clipped.truncated && clipped.truncated_bytes === 123 && JSON.stringify(clipped).length <= 30_000, '超长单条消息有截断标记，保留电脑端截断字节数，字符不切半')
+
+  const edge = useClient({ 'session.history': () => ({ messages: [{ id: 'a', role: 'assistant', text: '中'.repeat(2999) + '🌍尾' }] }) })
+  const boundary = await edge('history')
+  ok(boundary.messages[0].text.isWellFormed() && boundary.truncated, '正文截断不能留下半个表情')
+
+  const longProgress = useClient({ 'session.history': () => ({ messages: messages.slice(-20) }) })
+  const progress = await longProgress('progress', { messages: 20 })
+  assert.ok(JSON.stringify(progress).length <= 30_000 && progress.truncated, '进度中超长问答不能挤掉状态')
+  assert.equal(progress.messages.at(-1).text, messages.at(-1).text)
+  const sameName = [{ provider: 'a', id: 'x', name: '同名' }, { provider: 'b', id: 'y', name: '同名' }]
+  assert.throws(() => S.chooseModel(sameName, '同名'), /a\/x.*b\/y/)
+  assert.equal(S.chooseModel(sameName, 'b/y'), sameName[1])
+  ok(true, '重名模型列出候选，完整标识可消歧')
+
+  const receipts = new Map()
+  let sends = 0
+  const retry = useClient({
+    'session.receipt': ({ key }) => ({ state: receipts.has(key) ? 'accepted' : 'missing' }),
+    'session.send': (args, { key }) => {
+      if (receipts.has(key)) {
+        if (JSON.stringify(args) !== receipts.get(key)) throw new S.InkstoneError('changed', 'idempotency_key_reused')
+        return { accepted: true }
+      }
+      sends++
+      receipts.set(key, JSON.stringify(args))
+      throw new S.InkstoneError('timeout', 'timed_out')
+    }
+  })
+  const text = '任务'
+  const { request_id } = await retry('send', { text })
+  assert.ok(request_id)
+  assert.equal((await retry('send', { text, request_id })).accepted, true)
+  for (const changed of [{ text: '改' }, { delivery: 'steer' }, { session_id: 'other' }]) {
+    assert.equal((await retry('send', { text, request_id, ...changed })).code, 'idempotency_key_reused')
+  }
+  receipts.clear()
+  const expired = await retry('send', { text, request_id })
+  assert.equal(sends, 1, '过期或丢失回执后不能把重试当作新消息')
+  ok(expired.sent === 'unknown' && !expired.accepted, '超时重试复用原键、拒绝参数变化，回执失效时不猜测结果')
+
+  const running = { runId: 'r1', sessionId: 's', running: true }
+  const quiet = { ...running, running: false }
+  const old = { id: 'a', role: 'assistant', text: '上一轮', timestamp: 100 }
+  const snapshot = runner => ({ generatedAt: 200, agent: { runners: runner ? [runner] : [] } })
+  const handlers = {
+    status: () => snapshot(quiet),
+    'session.send': () => ({ delivered: 'started' }),
+    'session.history': () => ({ messages: [old] })
+  }
+  const overdue = useClient(handlers, { graceMs: 0 })
+  await overdue('send', { text })
+  assert.equal((await overdue('progress')).state, 'running', '启动宽限期已过，但只有早于接收的旧回复')
+  const queued = useClient({
+    status: () => snapshot(quiet),
+    'session.history': () => ({ messages: [old], queue: { items: { followUp: [{ id: 'q', text }] } } })
+  })
+  assert.equal((await queued('progress')).state, 'running', '两轮间仍有待执行消息，不是已完成')
+
+  const use = useClient(handlers, { pollMs: 2500 })
+  const sent = await use('send', { text, wait_seconds: 1 })
+  assert.equal(sent.progress.state, 'running', '接收后尚无新活动，不能把上轮回复当成本轮完成')
+  assert.equal((await use('progress')).state, 'running')
+  handlers.status = () => snapshot(running)
+  assert.equal((await use('progress')).state, 'running')
+  handlers.status = () => snapshot(quiet)
+  handlers['session.history'] = () => ({ messages: [{ ...old, timestamp: 300, text: '本轮' }] })
+  assert.equal((await use('progress')).state, 'done')
+  ok(true, '短等待和后续查询跨过接收空窗，真正完成才报 done')
+
+  for (const [state, runner, messages] of [
+    ['idle', null, []], ['done', null, [old]], ['stopped', quiet, [{ ...old, turnTiming: { terminalReason: 'stopped' } }]],
+    ['failed', quiet, [{ ...old, error: 'fixture' }]], ['failed', { ...quiet, failed: true }, [old]],
+    ['compacting', { ...quiet, compacting: true }, [old]], ['retrying', { ...quiet, retry: { attempt: 1, maxAttempts: 3 } }, [old]]
+  ]) {
+    const read = useClient({ status: () => snapshot(runner), 'session.history': () => ({ messages }) })
+    assert.equal((await read('progress')).state, state)
+  }
+  ok(true, '空会话、停止、失败、压缩、重试与正常完成可区分')
+
+  for (const outcome of ['asking', 'needs_user', 'failed', 'done', 'offline', 'deleted', 'archived']) {
+    let polls = 0
+    const read = useClient({
+      status: () => {
+        polls++
+        if (polls === 1) return snapshot(running)
+        if (outcome === 'offline') throw new S.InkstoneError('offline', 'offline')
+        return snapshot(outcome === 'failed' ? { ...quiet, failed: true } : quiet)
+      },
+      questions: () => ({ questions: polls > 1 && ['asking', 'needs_user'].includes(outcome)
+        ? [{ id: 'q', sessionId: 's', message: '', sensitive: outcome === 'needs_user' }] : [] }),
+      'session.history': () => {
+        if (outcome === 'deleted') throw new S.InkstoneError('gone', 'not_found', 404)
+        return { session: { archivedAt: outcome === 'archived' ? 123 : undefined }, messages: [old] }
+      }
+    }, { pollMs: 1 })
+    const result = await read('progress', { wait_seconds: 1 })
+    assert.equal(polls, 2)
+    if (outcome === 'archived') assert.equal(result.archived, true)
+    else assert.equal(result.code ?? result.state, outcome === 'deleted' ? 'not_found' : outcome)
+  }
+  ok(true, '等待遇到问题、完成、失败、断线、删除或归档时返回对应结果')
+
+  const others = Array.from({ length: 14 }, (_, i) => ({ id: 'q' + i, sessionId: 'other' + i, sensitive: i === 13 }))
+  const waiting = await useClient({ questions: () => ({ questions: others }), 'session.history': () => ({ messages: [] }) })('progress')
+  assert.deepEqual(waiting.also_waiting.map(q => q.question_id), others.map(q => q.id))
+  ok(waiting.also_waiting.at(-1).needs_user, '其他会话待办超过十条也不能漏掉最后的审批')
+
+  for (const delivered of ['queued', 'steered', 'started']) {
+    const read = useClient({
+      status: () => snapshot(delivered === 'started' ? running : quiet),
+      'session.send': () => ({ delivered })
+    })
+    assert.equal((await read('send', { text, delivery: delivered === 'steered' ? 'steer' : 'queue' })).delivered, delivered)
+  }
+  ok(true, '回合边界以电脑端回执为准，不按发送前的快照猜是否入队')
+})

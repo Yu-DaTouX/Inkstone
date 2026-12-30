@@ -1,12 +1,10 @@
 import { runSuite } from './lib/test-suite.mjs'
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
-import ts from 'typescript'
 
 await runSuite(import.meta.url, async (ok, compile, { compileInline }) => {
+  const { remoteSubagentRun, withDesktopTitles, remoteQueueOf } = await compile('src/main/remote-host.ts', { electron: true, external: ['@modelcontextprotocol/*'] })
   // 1. remoteSubagentRun interrupted/resumable projection
   {
-    const { remoteSubagentRun } = await compile('src/main/remote-host.ts', { electron: true, external: ['@modelcontextprotocol/*'] })
     const base = { id: 'sub-1', task: '整理', status: 'cancelled', isolation: 'worktree', startedAt: 1, endedAt: 2, transcript: [], toolCalls: 0, review: 'pending' }
     const resumable = remoteSubagentRun({ ...base, endReason: 'interrupted', resumable: { ok: true } })
     const blocked = remoteSubagentRun({ ...base, endReason: 'interrupted', resumable: { ok: false, reason: '工作树已不在' } })
@@ -16,17 +14,8 @@ await runSuite(import.meta.url, async (ok, compile, { compileInline }) => {
     ok(stopped.endReason === 'stopped' && !('resumable' in stopped), '无续接判定不凭空加标记')
   }
 
-  // 2. withDesktopTitles & remoteQueueOf (AST-extracted helpers from remote-host.ts)
+  // 2. withDesktopTitles & remoteQueueOf
   {
-    const source = await readFile('src/main/remote-host.ts', 'utf8')
-    const ast = ts.createSourceFile('remote-host.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
-    let fn = '', consts = 'const parseAgentMessage = () => null\n'
-    ts.forEachChild(ast, (node) => {
-      if (ts.isFunctionDeclaration(node) && ['withDesktopTitles', 'remoteQueueOf'].includes(node.name?.text)) fn += node.getText(ast).replace(/^export /, '') + '\n'
-      if (ts.isVariableStatement(node) && /QUEUE_(ITEMS|TEXT)_MAX/.test(node.getText(ast))) consts += node.getText(ast) + '\n'
-    })
-    const js = ts.transpileModule(`${consts}${fn}\nexport { withDesktopTitles, remoteQueueOf }`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText
-    const { withDesktopTitles, remoteQueueOf } = await import(`data:text/javascript,${encodeURIComponent(js)}`)
     const list = [
       { id: 'a', title: '第一句原话', named: false },
       { id: 'b', title: 'pi 会话名', named: true },

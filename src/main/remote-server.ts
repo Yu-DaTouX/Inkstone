@@ -90,12 +90,12 @@ export interface RemoteServerHandlers {
   approvals?(sessionId: string): Promise<RemoteOperationResult>
   image?(sessionId: string, messageId: string, index: number): Promise<RemoteArtifactFile | RemoteOperationResult>
   command(command: RemoteCommand): Promise<RemoteOperationResult>
-  questions?(): Promise<RemotePendingQuestion[]>
-  answer?(questionId: string, answer: RemoteAnswer): Promise<RemoteOperationResult>
+  questions?(program?: boolean): Promise<RemotePendingQuestion[]>
+  answer?(questionId: string, answer: RemoteAnswer, program?: boolean): Promise<RemoteOperationResult>
   preferences?(change?: PreferenceChange): Promise<RemoteOperationResult>
   protectedAnswer?(answer: import('../shared/remote-protocol').RemoteProtectedAnswer): Promise<RemoteOperationResult>
   humanApproval?(questionId: string, answer: RemoteHumanApproval): Promise<RemoteOperationResult>
-  artifact?(sessionId: string, artifactId: string): Promise<RemoteArtifactFile | RemoteOperationResult>
+  artifact?(sessionId: string, artifactId: string, program: boolean): Promise<RemoteArtifactFile | RemoteOperationResult>
   transcribe?(wav: Uint8Array): Promise<RemoteOperationResult>
   pushVapidKey?(deviceId?: string): Promise<RemoteOperationResult>
   pushSubscribe?(deviceId: string, subscription: RemoteWebPushSubscription): Promise<RemoteOperationResult>
@@ -861,7 +861,7 @@ export class RemoteServer {
     }
 
     if (req.method === 'GET' && parts.length === 6 && parts[2] === 'sessions' && parts[4] === 'artifacts') {
-      await this.artifact(res, decodeURIComponent(parts[3]), decodeURIComponent(parts[5]))
+      await this.artifact(res, decodeURIComponent(parts[3]), decodeURIComponent(parts[5]), caller.device?.agent === true)
       return
     }
 
@@ -1014,7 +1014,7 @@ export class RemoteServer {
     await this.idempotent(req, res, caller, required, run, spec.idempotency.fingerprint?.(args), name === 'session.send')
   }
 
-  private async artifact(res: ServerResponse, sessionId: string, artifactId: string): Promise<void> {
+  private async artifact(res: ServerResponse, sessionId: string, artifactId: string, program: boolean): Promise<void> {
     if (!this.options.handlers.artifact) {
       writeError(res, 404, pick('这台电脑不支持远程读取成果', 'This computer does not support reading artifacts remotely'))
       return
@@ -1023,7 +1023,7 @@ export class RemoteServer {
       writeError(res, 400, pick('成果 id 无效', 'Invalid artifact id'))
       return
     }
-    const found = await this.options.handlers.artifact(sessionId, artifactId)
+    const found = await this.options.handlers.artifact(sessionId, artifactId, program)
     if ('ok' in found) {
       this.writeOperation(res, found)
       return

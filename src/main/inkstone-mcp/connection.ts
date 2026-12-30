@@ -186,17 +186,19 @@ export function createClient(file: string, env: RelayTunnelEnv = nodeTunnelEnv()
   const request = async (method: 'GET' | 'POST', path: string, init: { body?: string; key?: string; timeoutMs?: number }): Promise<TunnelResponse> => {
     const { connection, tunnel } = await open()
     const send = () => tunnel.request(method, path, { headers: headers(connection.token, init.key), body: init.body, timeoutMs: init.timeoutMs ?? 30_000 })
-    try {
-      return await send()
-    } catch (error) {
-      if (!(error instanceof RelayError)) throw error
-      if (error.denied) throw new InkstoneError(error.message, 'unauthorized', 401)
-      if (error.timedOut) throw new InkstoneError(error.message, 'timed_out')
-      // 空闲时断开的隧道要到下次请求才发现；写操作带着同一个幂等键重试，砚不会执行两次
+    for (let attempt = 0; ; attempt++) {
       try {
         return await send()
-      } catch (again) {
-        throw new InkstoneError(again instanceof Error ? again.message : String(again), 'offline')
+      } catch (error) {
+        if (error instanceof RelayError) {
+          if (error.denied) throw new InkstoneError(error.message, 'unauthorized', 401)
+          if (error.timedOut) throw new InkstoneError(error.message, 'timed_out')
+        } else if (error instanceof Error && error.message === 'socket closed') {
+          // Node 写失败可能比 close 通知先到；旧通道仍标为已连接，不能直接复用。
+          if (tunnel.connected) tunnel.reset()
+        } else throw error
+        // 仅重试一次，沿用原幂等键；重连时明确拒绝也必须提示重新配对。
+        if (attempt || current?.tunnel !== tunnel) throw new InkstoneError(error.message, 'offline')
       }
     }
   }

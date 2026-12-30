@@ -1,5 +1,7 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
+import { mock } from 'node:test'
+import { makeRunnerAgent } from './lib/runner-test-fixture.mjs'
 import { execFileSync } from 'node:child_process'
 import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
@@ -75,6 +77,127 @@ try {
   await writeFile(bundlePath, built.outputFiles[0].text, 'utf8')
   const mod = await import(pathToFileURL(bundlePath).href)
   mod.configureRemoteHost(fakeHost)
+
+  {
+    const opened = []
+    const remembered = []
+    const limit = 2
+    let used = 0
+    const registry = {
+      limit,
+      async select({ preview, cwd }) {
+        if (preview) return { ok: true, deferred: true, deferredReason: used >= limit ? 'limit' : 'preview' }
+        if (used >= limit) return { ok: false, error: 'Concurrent session limit reached (2)' }
+        used++
+        return { ok: true, id: cwd, sessionId: 'session-' + used }
+      }
+    }
+    mod.configureRemoteHost({
+      ...fakeHost, runners: () => registry, pushRunnerSnapshot: async () => {},
+      openSessionWorktree: async () => {
+        const cwd = join(scratch, 'tree-' + opened.length)
+        opened.push(cwd)
+        await Promise.resolve()
+        return { ok: true, cwd }
+      },
+      rememberRunnerSession: async (result) => remembered.push(result.id)
+    })
+    const results = await Promise.all(Array.from({ length: 4 }, () => mod.remoteNewSession('p', true)))
+    assert.equal(new Set(results.filter(r => r.ok).map(r => r.data.sessionId)).size, 2)
+    assert.equal(results.filter(r => r.status === 409 && /上限|limit/i.test(r.error) && r.error.includes('2')).length, 2)
+    assert.equal(opened.length, 2, '并发超限不能留下无人使用的工作树')
+    assert.deepEqual(remembered, opened)
+    mod.configureRemoteHost(fakeHost)
+  }
+
+  {
+    const fixture = await build({
+      stdin: { contents: `
+        export { RunnerRegistry } from './src/main/runners'
+        export { createTools } from './src/main/inkstone-mcp/tools'
+        export { InkstoneError } from './src/main/inkstone-mcp/connection'
+      `, resolveDir: ROOT, loader: 'ts' },
+      bundle: true, write: false, platform: 'node', format: 'esm', target: 'node20', logLevel: 'silent', plugins: [stubPlugin]
+    })
+    const file = join(scratch, 'full-registry.mjs')
+    await writeFile(file, fixture.outputFiles[0].text)
+    const { RunnerRegistry, createTools, InkstoneError } = await import(pathToFileURL(file).href)
+    const registry = new RunnerRegistry({
+      limit: 5,
+      createAgent: (id, cwd) => makeRunnerAgent({ state: { sessionId: 'session-' + id, cwd, isAgentRunning: true } })
+    })
+    for (let i = 0; i < 5; i++) assert.ok((await registry.select({ cwd: repo })).ok)
+    const before = registry.statuses().map(r => r.sessionId)
+    assert.equal(before.length, 5)
+    let opened = 0
+    mod.configureRemoteHost({
+      ...fakeHost, runners: () => registry, rememberRunnerSession: async () => {},
+      openSessionWorktree: async () => { opened++; return { ok: true, cwd: join(scratch, 'unused') } }
+    })
+    const tools = createTools({ call: async (action, args) => {
+      if (action === 'info') return {}
+      assert.equal(action, 'session.new')
+      const result = await mod.executeRemoteCommand({ action: 'new', ...args })
+      if (!result.ok) throw new InkstoneError(result.error, result.code, result.status)
+      return result.data
+    } })
+    const response = await tools('inkstone_send', { text: '任务', project_id: 'p', worktree: true }, { agent: 'fixture' })
+    const denied = JSON.parse(response.content[0].text)
+    assert.equal(denied.code, 'session_limit')
+    assert.match(denied.error, /5/)
+    assert.equal(opened, 0, '五个会话全忙时不能先创建工作树')
+    assert.deepEqual(registry.statuses().map(r => r.sessionId), before)
+    mod.configureRemoteHost(fakeHost)
+  }
+
+  for (const stalled of ['preview', 'worktree', 'select']) {
+    const gate = Promise.withResolvers()
+    const performed = []
+    let blocked = true
+    const step = (name, result) => {
+      performed.push(name)
+      if (blocked && name === stalled) {
+        blocked = false
+        return gate.promise.then(() => result)
+      }
+      return result
+    }
+    const registry = {
+      select: async ({ preview }) => preview ? step('preview', { ok: true, deferredReason: 'preview' }) : step('select', { ok: true, id: 'r' })
+    }
+    mod.configureRemoteHost({
+      ...fakeHost, runners: () => registry, pushRunnerSnapshot: async () => {},
+      openSessionWorktree: async () => step('worktree', { ok: true, cwd: repo }),
+      rememberRunnerSession: async () => { performed.push('remember') }
+    })
+    const flush = () => new Promise(resolve => setImmediate(resolve))
+    mock.timers.enable({ apis: ['setTimeout'] })
+    try {
+      let expired
+      const first = mod.remoteNewSession('p', true).then(r => { expired = r })
+      await flush()
+      assert.equal(performed.at(-1), stalled)
+      mock.timers.tick(30_000)
+      let later
+      const second = mod.remoteNewSession('p').then(r => { later = r })
+      await flush()
+      assert.equal(later, undefined)
+      mock.timers.tick(59_000)
+      await flush()
+      assert.equal(expired?.status, 504, stalled + ' 挂起时须在 MCP 的 90 秒之前返回')
+      assert.equal(later?.ok, true, '下一个请求不能被永久阻塞')
+      const done = performed.slice()
+      gate.resolve()
+      await Promise.all([first, second])
+      await flush()
+      assert.deepEqual(performed, done, '超时的旧请求迟到后不能继续建树、选实例或登记')
+    } finally {
+      mock.timers.reset()
+      gate.resolve()
+      await flush()
+      mod.configureRemoteHost(fakeHost)
+    }
+  }
 
   const running = await mod.remoteDeleteSession('s-running')
   assert.equal(running.ok, false)
@@ -158,6 +281,8 @@ try {
   await mkdir(join(repo, 'pkg'))
   await writeFile(join(repo, 'pkg', 'own.txt'), 'own\n')
   for (const name of ['.env', 'server.pem', 'auth.json.bak']) await writeFile(join(repo, name), 'plain-looking-value\n')
+  await mkdir(join(repo, '.inkstone-mcp'))
+  await writeFile(join(repo, '.inkstone-mcp', 'fixture.json'), 'fixture-private')
   await writeFile(join(repo, '.env.example'), 'PORT=3000\n')
   await writeFile(join(repo, 'blob.bin'), Buffer.from([0, 1, 2, 3, 0]))
   await writeFile(join(repo, 'hex.txt'), 'ab'.repeat(50_000) + '\ntail\n')
@@ -166,6 +291,7 @@ try {
   const spent = performance.now() - began
   const kinds = Object.fromEntries(more.data.files.map((file) => [file.path, file]))
   for (const name of ['.env', 'server.pem', 'auth.json.bak']) assert.deepEqual([kinds[name].omitted, kinds[name].patch], ['sensitive', undefined], `${name} 整份不给手机`)
+  assert.equal(kinds['.inkstone-mcp/fixture.json'].omitted, 'sensitive', '配对目录不可经会话改动转发')
   assert.match(kinds['.env.example'].patch, /^\+PORT=3000$/m, '示例配置照常能看')
   assert.equal(kinds['blob.bin'].omitted, 'binary')
   assert.match(kinds['hex.txt'].patch, /^\+tail$/m, '超长的一行只给字数，同文件其他行照常')
@@ -200,6 +326,29 @@ try {
   assert.equal((await mod.remoteStopSubagent('s-running', 'sub-three', subs, stop)).status, 409)
   assert.equal((await mod.remoteStopSubagent('s-running', 'sub-one', subs, stop)).ok, true)
   assert.deepEqual(stopped, ['sub-one'])
+
+  {
+    const artifact = { id: 'test', filename: '报告 #1.txt', mediaType: 'text/plain', path: join(scratch, 'empty.txt') }
+    fakeHost.readHistoryWithArtifacts = async () => ({ messages: [{ artifacts: [artifact] }] })
+    const fetchArtifact = (program = true) => mod.remoteArtifact('s-running', artifact.id, program)
+    await writeFile(artifact.path, '')
+    assert.equal((await fetchArtifact()).bytes, 0)
+    await writeFile(artifact.path, Buffer.alloc(10 * 1024 * 1024 + 1))
+    assert.equal((await fetchArtifact()).status, 413)
+    artifact.filename = '.env'
+    assert.equal((await fetchArtifact()).status, 403, '凭据成果不能下载，不能用大小错误探测')
+    artifact.filename = '普通.txt'
+    artifact.path = join(scratch, '.env')
+    await writeFile(artifact.path, 'fixture')
+    assert.equal((await fetchArtifact()).status, 403, '显示名普通，实际路径是凭据')
+    assert.equal((await fetchArtifact(false)).path, artifact.path, '用户本人可以通过手机下载自己的成果')
+    assert.equal((await mod.remoteArtifact('s-running', artifact.id)).path, artifact.path, '网页默认调用与原行为一致')
+    const alias = join(scratch, 'alias.txt')
+    if (await symlink(artifact.path, alias).then(() => true, () => false)) {
+      artifact.path = alias
+      assert.equal((await fetchArtifact()).status, 403)
+    }
+  }
 
   const attachmentBuilt = await build({ entryPoints: [join(ROOT, 'src/main/attachment-file.ts')], bundle: true, write: false, platform: 'node', format: 'esm', target: 'node20', logLevel: 'silent', plugins: [stubPlugin] })
   const attachmentPath = join(scratch, 'attachment-file.bundle.mjs')

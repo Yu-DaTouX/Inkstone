@@ -30,9 +30,9 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
     export { RemoteAccess } from './src/main/remote-access'
     export { AGENT_ACTIONS, REMOTE_ACTIONS } from './src/main/remote-actions'
     export { remoteApprovalQuestion } from './src/main/remote-approval'
-    export { chooseModel, TOOLS } from './src/main/inkstone-mcp/tools'
+    export { chooseModel, createTools, TOOLS } from './src/main/inkstone-mcp/tools'
     export { prepareFiles, sameComputer } from './src/main/inkstone-mcp/files'
-    export { createClient } from './src/main/inkstone-mcp/connection'
+    export { createClient, nodeTunnelEnv } from './src/main/inkstone-mcp/connection'
     export { agentNameOf } from './src/main/inkstone-mcp/agent-name'
   `, { electron: true })
 
@@ -67,6 +67,7 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
     const old = Array.from({ length: 900 }, (_, i) => ({ id: `old-${i}`, title: `旧会话 ${i}`, projectId: 'p-2', cwdName: 'old', updatedAt: 1_700_000_000_000 - i, messageCount: 4, ...(i % 2 ? { archivedAt: 1_700_000_000_000 } : {}) }))
     let reviewing = []
     let receipts = []
+    const roles = []
     const artifact = join(dir, 'artifact.png')
     await writeFile(artifact, PNG)
     const handlers = {
@@ -93,7 +94,7 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
       async humanApproval() { answered.push('APPROVED'); return { ok: true, data: {} } },
       async deleteSession() { calls.push({ action: 'delete' }); return { ok: true, data: {} } },
       async queue(sessionId, op) { calls.push({ action: 'queue', op }); return { ok: true, data: {} } },
-      async artifact(sessionId, id) { return id === 'art-1' ? { path: artifact, mediaType: 'image/png', bytes: PNG.length, filename: '..\\..\\图 <1>.png' } : { ok: false, status: 404, error: '找不到成果' } },
+      async artifact(sessionId, id, program) { roles.push(program); return id === 'art-1' ? { path: artifact, mediaType: 'image/png', bytes: PNG.length, filename: '..\\..\\图 <1>.png' } : { ok: false, status: 404, error: '找不到成果' } },
       async command(command) {
         calls.push(command)
         if (command.action === 'new') { sessions.push({ id: 's-new', title: '', projectId: command.projectId }); return { ok: true, data: { ok: true, sessionId: 's-new', runId: 'r2' } } }
@@ -204,6 +205,17 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
       assert.deepEqual(answered, [{ questionId: 'q-ask', answer: { value: 'B' } }])
       ok(true, '普通提问可以回答')
       answered.length = 0
+      const confirm = { id: 'q-confirm', sessionId: 's-1', runId: 'r1', method: 'confirm', title: '排序', message: '按名称排序？', sensitive: false, deadline: 0 }
+      const native = { ...confirm, id: 'q-native', title: '信任项目', message: '是否信任这个项目？', sensitive: true, approvalDigest: digest }
+      questions = [native]
+      const protectedCard = (await use('inkstone_progress', { session_id: 's-1' })).data.questions[0]
+      ok(protectedCard.needs_user && protectedCard.title === native.title && protectedCard.message === native.message, '非秘密授权保留标题和正文，只有用户能决定')
+      ok((await use('inkstone_answer', { question_id: native.id, confirmed: true })).data.code === 'human_only' && !answered.length, '原生确认不能代答')
+      questions = [confirm]
+      ok((await use('inkstone_progress', { session_id: 's-1' })).data.state === 'asking', '普通扩展确认可答')
+      await use('inkstone_answer', { question_id: confirm.id, confirmed: true })
+      assert.deepEqual(answered, [{ questionId: confirm.id, answer: { confirmed: true } }])
+      answered.length = 0
       questions = [approval]
       const waiting = (await use('inkstone_progress', { session_id: 's-1' })).data
       ok(waiting.state === 'needs_user' && waiting.questions[0].needs_user && !JSON.stringify(waiting).includes(approval.approvalDigest), '危险操作标成要用户处理，不给批准用的摘要')
@@ -216,7 +228,14 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
       // 绕开 MCP 直接拿令牌调接口也批不了
       const raw = S.createClient(connection)
       const refused = async (action, args) => raw.call(action, args).then(() => 'ok', (e) => `${e.status} ${e.code}`)
+      const secretQuestion = { id: 'q-secret', runId: 'r1', sessionId: 's-1', method: 'input', title: 'fixture-private', message: 'fixture-private', sensitive: true, placeholder: 'fixture-private', form: [{ kind: 'secret', name: 'fixture-private' }], deadline: 0, approvalDigest: digest }
+      questions = [approval, secretQuestion]
+      const cards = (await raw.call('questions', {})).questions
+      const hidden = JSON.stringify([cards, (await use('inkstone_overview')).data, (await use('inkstone_progress', { session_id: 's-1' })).data])
+      ok(cards.length === 2 && cards[1].sensitive && !hidden.includes('fixture-private') && cards.every(q => !q.approvalDigest), '程序设备连原始接口也只取敏感提问的待办标记，不取内容或批准摘要')
       const attempts = await Promise.all([
+        refused('question.answer', { questionId: approval.id, answer: { confirmed: true } }),
+        refused('question.answer', { questionId: secretQuestion.id, answer: { cancelled: true } }),
         refused('question.approval', { questionId: approval.id, sessionId: 's-1', runId: 'r1', digest: approval.approvalDigest, confirmed: true }),
         refused('question.protected', { questionId: 'q', sessionId: 's-1', runId: 'r1', digest, kind: 'input', value: 'x' }),
         refused('session.delete', { sessionId: 's-1', confirm: true }),
@@ -304,12 +323,18 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
       const viaHttp = await fetch(`http://127.0.0.1:${port}/remote/v1/call/question.approval`, { method: 'POST', headers: { authorization: `Bearer ${phonePair.token}`, 'content-type': 'application/json', 'x-yan-remote-version': '3', 'idempotency-key': 'phone-approval-1' }, body: JSON.stringify({ questionId: approval.id, sessionId: 's-1', runId: 'r1', digest: approval.approvalDigest, confirmed: true }) })
       ok(viaHttp.status === 200 && answered.join() === 'APPROVED' && phonePair.device.agent === undefined, '普通配对的手机照常批准')
 
+      const endpoint = `http://127.0.0.1:${port}/remote/v1/sessions/s-1/artifacts/art-1`
+      const response = await fetch(endpoint, { headers: { authorization: 'Bearer ' + phonePair.token, 'x-yan-remote-version': '3' } })
+      assert.equal(response.status, 200)
+      await response.arrayBuffer()
+
       // 读改动、历史、取文件
       ok((await use('inkstone_changes', { session_id: 's-1' })).data.files[0].patch.includes('甲'), '看会话改了什么')
       const page = (await use('inkstone_history', { session_id: 's-1', limit: 2 })).data
       ok(page.next_before === 'u' && page.messages.length === 2 && !(await use('inkstone_history', { session_id: 's-1', before: 'u' })).data.next_before, '历史可以往前翻页')
       const saveDir = join(dir, '取回')
       const first = await use('inkstone_get_file', { session_id: 's-1', file_id: 'art-1', save_dir: saveDir })
+      assert.deepEqual(roles, [false, true], '成果路由以认证设备区分手机和程序')
       const second = await use('inkstone_get_file', { session_id: 's-1', file_id: 'art-1', save_dir: saveDir })
       ok(first.data.saved_to === join(saveDir, '图 _1_.png') && second.data.saved_to === join(saveDir, '图 _1_ (1).png') && first.content[1].type === 'image' && (await readFile(first.data.saved_to)).equals(PNG), '取回文件只落在指定目录、不覆盖，图片直接能看', JSON.stringify([first.data, second.data]))
       ok((await use('inkstone_get_file', { session_id: 's-1', file_id: 'nope', save_dir: saveDir })).data.error === '找不到成果', '取不到文件时带回砚的原话')
@@ -332,9 +357,24 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
       ok((await use('inkstone_overview')).data.code === 'offline', '砚关了手机接入时报连不上')
       await access.apply({ enabled: true, bind: 'loopback', port, directUrl: `http://127.0.0.1:${port}` })
       ok(await waitFor(async () => !(await use('inkstone_overview')).error, 8000, 200), '恢复后自动重连')
-      await access.revoke(device.id)
-      const revoked = await use('inkstone_overview')
-      ok(revoked.error && revoked.data.code === 'unauthorized' && revoked.data.hint, '在砚里撤销后马上失效，并提示重新配对', JSON.stringify(revoked.data))
+      // 底层 socket 已关，但 close 事件尚未抵达 RelayTunnel；下一次写会先抛 socket closed。
+      const tunnelEnv = S.nodeTunnelEnv()
+      let socket
+      const delayed = S.createClient(connection, { ...tunnelEnv, openSocket: url => (socket = tunnelEnv.openSocket(url)) })
+      const delayedTools = S.createTools(delayed)
+      try {
+        await delayed.call('info', { agent: true })
+        socket.onclose = socket.onerror = () => {}
+        socket.close()
+        await access.revoke(device.id)
+        const revoked = await use('inkstone_overview')
+        ok(revoked.error && revoked.data.code === 'unauthorized' && revoked.data.hint, '在砚里撤销后马上失效，并提示重新配对', JSON.stringify(revoked.data))
+        const result = await delayedTools('inkstone_overview', {}, { agent: 'test' })
+        const data = JSON.parse(result.content[0].text)
+        ok(result.isError && data.code === 'unauthorized' && data.hint, '关闭通知落后于写失败，重连被拒也要提示重新配对', JSON.stringify(data))
+      } finally {
+        delayed.close()
+      }
 
       // 另一台电脑：文本贴进消息，二进制不发
       const remote = await S.prepareFiles('看', [note], false)

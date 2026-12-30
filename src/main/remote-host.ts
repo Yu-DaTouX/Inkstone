@@ -4,7 +4,8 @@ import type { BrowserWindow } from 'electron'
 import { nativeImage } from 'electron'
 import { join, basename } from 'node:path'
 import type { BigIntStats } from 'node:fs'
-import { stat } from 'node:fs/promises'
+import { realpath, stat } from 'node:fs/promises'
+import { privateTransferFile } from './inkstone-mcp/file-privacy'
 import { pick } from '../shared/ui-lang'
 import { remoteHistoryPage, remoteToolCall } from '../shared/remote-history-page'
 import { PROMPT_SUGGESTION_STATUS_KEY } from '../shared/prompt-suggestion'
@@ -43,10 +44,10 @@ import { createHash, randomUUID } from 'node:crypto'
 import { isSubagentNotice } from '../shared/subagent-notice'
 import { isHostTextNotice } from '../shared/host-notice-text'
 import { buildAgentMessage, isMailedMessage, parseAgentMessage } from '../shared/session-message'
-import { isSecretFile, redactPatch } from '../shared/redact-patch'
+import { redactPatch } from '../shared/redact-patch'
 import { planQueueEditOp } from './queue-edit'
 import type { GitChangeEntry } from '../shared/git'
-import type { AssistantArtifact, ModelInfo, QueueItem, QueueState, RunnerStatus, SessionStats, SessionState, SessionSummary, SessionTodo, SubagentRun, UIToolCall } from '../shared/ipc'
+import type { AssistantArtifact, ExtensionUiRequest, ModelInfo, QueueItem, QueueState, RunnerStatus, SessionStats, SessionState, SessionSummary, SessionTodo, SubagentRun, UIToolCall } from '../shared/ipc'
 import type { RunSnapshot } from '../shared/runs'
 import { SessionEntriesLite } from './session-entries-lite'
 import { readTaskPlanLog, taskPlanLogPath } from './task-plan-store'
@@ -220,7 +221,7 @@ function remoteModelError(payload: unknown): Record<string, unknown> {
 }
 
 const clip = (text: string | undefined, max: number): string | undefined =>
-  text === undefined ? undefined : text.length > max ? `${text.slice(0, max)}…` : text
+  text === undefined ? undefined : text.length > max ? `${text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '')}…` : text
 
 const REMOTE_SUBAGENT_DIFF_PATHS = 20
 
@@ -351,7 +352,7 @@ export async function remoteSessionDiff(sessionId: string): Promise<RemoteOperat
   let left = REMOTE_DIFF_MAX_CHARS
   const files = changes.files.map((file, index): RemoteDiffFile => {
     const { path, origPath } = result.files[index]
-    if (isSecretFile(path) || (origPath && isSecretFile(origPath))) return { ...file, omitted: 'sensitive' }
+    if (privateTransferFile(path) || (origPath && privateTransferFile(origPath))) return { ...file, omitted: 'sensitive' }
     const found = result.patches?.[path]
     if (found?.state === 'binary') return { ...file, omitted: 'binary' }
     if (found?.state === 'too-large') return { ...file, omitted: 'large' }
@@ -623,7 +624,7 @@ export function remoteQueueOf(
   hidden?: (text: string) => boolean,
   digest?: (text: string) => string
 ): RemoteQueue | undefined {
-  const clipText = (text: string) => text.length > QUEUE_TEXT_MAX ? `${text.slice(0, QUEUE_TEXT_MAX)}…` : text
+  const clipText = (text: string) => clip(text, QUEUE_TEXT_MAX)!
   const notice = hidden ?? ((text: string) => text.trimStart().startsWith('<subagent-notification'))
   if (state) {
     const visible = (list: QueueItem[]) => list.filter((item) => (item.text.trim() || item.images?.length) && !notice(item.text))
@@ -639,8 +640,8 @@ export function remoteQueueOf(
   if (!snapshot) return undefined
   const steering = snapshot.steering.filter((text) => text.trim() && !notice(text))
   const followUp = snapshot.followUp.filter((text) => text.trim() && !notice(text))
-  const clip = (list: string[]) => list.slice(0, QUEUE_ITEMS_MAX).map(clipText)
-  const queue = { steering: clip(steering), followUp: clip(followUp), total: steering.length + followUp.length }
+  const preview = (list: string[]) => list.slice(0, QUEUE_ITEMS_MAX).map(clipText)
+  const queue = { steering: preview(steering), followUp: preview(followUp), total: steering.length + followUp.length }
   return queue.steering.length || queue.followUp.length ? queue : undefined
 }
 
@@ -844,26 +845,54 @@ export async function remoteSelectSession(sessionId: string): Promise<RemoteOper
   return result.ok ? { ok: true, data: result } : { ok: false, status: 409, error: result.error }
 }
 
-export async function remoteNewSession(requestedProjectId?: string, worktree = false): Promise<RemoteOperationResult> {
-  const settings = await getSettings()
+let creatingSession = Promise.resolve()
+
+export function remoteNewSession(requestedProjectId?: string, worktree = false): Promise<RemoteOperationResult> {
+  // 预览不占名额，串行检查。排队也计入 MCP 的 90 秒预算，不能等调用方超时后再开工。
+  const expired = new Error('session_create_timeout')
+  let timer: ReturnType<typeof setTimeout>
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(expired), 80_000)
+  })
+  const wait = <T>(step: Promise<T>): Promise<T> => Promise.race([step, deadline])
+  const result = wait(creatingSession)
+    .then(() => createRemoteSession(requestedProjectId, worktree, wait))
+    .catch((error: unknown): RemoteOperationResult => {
+      if (error !== expired) throw error
+      return { ok: false, status: 504, code: expired.message, error: pick('新建会话超时，请核对会话和工作树后再试', 'Session creation timed out. Check sessions and worktrees before retrying.') }
+    })
+    .finally(() => clearTimeout(timer))
+  creatingSession = result.then(() => undefined, () => undefined)
+  return result
+}
+
+async function createRemoteSession(requestedProjectId: string | undefined, worktree: boolean, wait: <T>(step: Promise<T>) => Promise<T>): Promise<RemoteOperationResult> {
+  const settings = await wait(getSettings())
   const project = requestedProjectId ? settings.projects.find((item) => item.id === requestedProjectId && !item.archived) : undefined
   if (requestedProjectId && !project) return { ok: false, status: 404, error: pick('找不到这个项目', 'Project not found') }
   if (!host.runners()) {
-    const started = await host.startAgent()
+    const started = await wait(host.startAgent())
     if (!started.ok) return { ok: false, status: 503, error: started.error ?? pick('pi 未运行', 'pi is not running') }
   }
-  const cwdResult = await host.validateCwd(project?.cwd ?? settings.cwd)
+  const cwdResult = await wait(host.validateCwd(project?.cwd ?? settings.cwd))
   if (!cwdResult.ok) return { ok: false, status: 409, error: cwdResult.error }
   const projectId = project?.id ?? host.projectIdForCwd(settings, cwdResult.cwd)
   const scope = projectId ? 'project' as const : 'global' as const
   let cwd = cwdResult.cwd
+  const registry = host.runners()!
   if (worktree) {
-    const opened = await host.openSessionWorktree(cwd)
+    const preview = await wait(registry.select({ cwd, projectId, scope, activate: false, preview: true }))
+    if (!preview.ok) return { ok: false, status: 409, error: preview.error }
+    if (preview.deferredReason === 'limit') return {
+      ok: false, status: 409, code: 'session_limit',
+      error: pick(`同时运行的会话已达上限（${registry.limit} 个）。请等一个会话完成或停止后再试。`, `Concurrent session limit reached (${registry.limit}). Wait for one to finish or stop it, then retry.`)
+    }
+    const opened = await wait(host.openSessionWorktree(cwd))
     if (!opened.ok) return { ok: false, status: 409, code: 'worktree_failed', error: opened.error }
     cwd = opened.cwd
   }
-  const result = await host.runners()!.select({ cwd, projectId, scope, activate: false })
-  await host.rememberRunnerSession(result, { cwd, projectId, scope })
+  const result = await wait(host.runners()!.select({ cwd, projectId, scope, activate: false }))
+  if (result.ok) await wait(host.rememberRunnerSession(result, { cwd, projectId, scope }))
   if (result.ok && result.id) void host.pushRunnerSnapshot(result.id)
   host.pushRunners()
   return result.ok ? { ok: true, data: result } : { ok: false, status: 409, error: result.error }
@@ -981,7 +1010,12 @@ export async function executeRemoteCommand(command: RemoteCommand): Promise<Remo
       userMessageSent(agent.getState()?.sessionId)
       const text = command.agent ? buildAgentMessage(command.agent, command.text, randomUUID()) : command.text
       const result = await sendProjectMessage(agent, command.text, () => agent.send(text, command.images, command.mode, undefined, generation, command.taskId))
-      return result.ok ? { ok: true, data: { ...result, runId, sessionId: summary.id } } : { ok: false, status: 409, error: result.error ?? pick('目标会话未能接收消息', 'The session could not accept the message') }
+      if (!result.ok) return { ok: false, status: 409, error: result.error ?? pick('目标会话未能接收消息', 'The session could not accept the message') }
+      // MCP 包装内有本次投递的 UUID；并发发送相同正文也不会认成别人的队列项。
+      const queue = command.agent ? agent.queueItems() : undefined
+      const delivered = queue?.steering.some(item => item.text === text) ? 'steered'
+        : queue?.followUp.some(item => item.text === text) ? 'queued' : 'started'
+      return { ok: true, data: { ...result, runId, sessionId: summary.id, ...(queue ? { delivered } : {}) } }
     })
   }
   if (command.action === 'model') {
@@ -1037,7 +1071,7 @@ export async function executeRemoteCommand(command: RemoteCommand): Promise<Remo
     const agent = host.runners()?.agentOf(command.runId)
     if (!agent) return { ok: false, status: 404, error: pick('找不到目标运行实例', 'Target runtime not found') }
     const state = agent.getState()
-    if (!state?.isAgentRunning && !state?.isStreaming && !state?.isCompacting && !agent.hasRunningBash()) {
+    if (!state?.isAgentRunning && !state?.isStreaming && !state?.isCompacting && !state?.retry && !agent.hasRunningBash() && !agent.getPendingUiCount()) {
       return { ok: false, status: 409, error: pick('目标 runId 当前没有正在运行的任务', 'The target runId has no running task') }
     }
     if (command.taskId && state?.taskId !== command.taskId) return { ok: false, status: 409, error: pick('目标任务已变化', 'Target task changed') }
@@ -1075,14 +1109,22 @@ export function remoteArtifactOf(artifact: AssistantArtifact): RemoteArtifact {
   }
 }
 
-function pendingRemoteQuestions(): RemotePendingQuestion[] {
+// 手机能处理的原生授权也可能只是普通 select，不能只看 remoteUiQuestion 的 sensitive。
+function humanOnly(request: ExtensionUiRequest): boolean {
+  return !!(request.purpose || request.nativeConfirmation || request.packageConsentIds ||
+    request.sensitive || request.form?.some(field => field.kind === 'secret'))
+}
+
+function pendingRemoteQuestions(program = false): RemotePendingQuestion[] {
   const questions: RemotePendingQuestion[] = []
   for (const status of host.runners()?.statuses() ?? []) {
     const agent = host.runners()?.agentOf(status.runId)
     if (!agent) continue
     for (const request of agent.pendingUiRequests()) {
       if (!['select', 'input', 'confirm', 'editor'].includes(request.method)) continue
-      questions.push(remoteUiQuestion(request, status.sessionId ?? null, status.runId))
+      const question = remoteUiQuestion(request, status.sessionId ?? null, status.runId)
+      if (program && humanOnly(request)) question.sensitive = true
+      questions.push(question)
     }
   }
   questions.push(...(host.approvals?.list() ?? []).map(remoteApprovalQuestion))
@@ -1091,8 +1133,8 @@ function pendingRemoteQuestions(): RemotePendingQuestion[] {
     : question)
 }
 
-export async function remoteQuestions(): Promise<RemotePendingQuestion[]> {
-  const questions = pendingRemoteQuestions()
+export async function remoteQuestions(program = false): Promise<RemotePendingQuestion[]> {
+  const questions = pendingRemoteQuestions(program)
   return questions.length && desktopInUse() ? questions.map(q => ({ ...q, silent: true })) : questions
 }
 
@@ -1122,8 +1164,9 @@ export async function remoteHumanApproval(questionId: string, answer: RemoteHuma
   return result.ok ? accepted : { ok: false, status: 409, code: 'question_not_pending', error: pick('该审批已处理或已过期', 'This approval was already handled or has expired') }
 }
 
-export async function remoteAnswer(questionId: string, answer: RemoteAnswer): Promise<RemoteOperationResult> {
+export async function remoteAnswer(questionId: string, answer: RemoteAnswer, program = false): Promise<RemoteOperationResult> {
   if (questionId.startsWith('approval:')) {
+    if (program) return { ok: false, status: 403, code: 'human_only' }
     const approvalId = questionId.slice('approval:'.length)
     const request = host.approvals?.list().find(item => item.id === approvalId)
     if (!request) return { ok: false, status: 404, code: 'question_not_pending', error: pick('该审批已处理或已过期', 'This approval was already handled or has expired') }
@@ -1136,7 +1179,9 @@ export async function remoteAnswer(questionId: string, answer: RemoteAnswer): Pr
   }
   for (const status of host.runners()?.statuses() ?? []) {
     const agent = host.runners()?.agentOf(status.runId)
-    if (!agent?.pendingUiRequests().some((request) => request.id === questionId)) continue
+    const request = agent?.pendingUiRequests().find(item => item.id === questionId)
+    if (!agent || !request) continue
+    if (program && humanOnly(request)) return { ok: false, status: 403, code: 'human_only' }
     const result = await agent.answerUiRemotely(questionId, answer)
     if (result.ok) return { ok: true, data: { questionId, runId: status.runId } }
     if (result.code === 'sensitive_confirmation_requires_desktop') {
@@ -1150,7 +1195,7 @@ export async function remoteAnswer(questionId: string, answer: RemoteAnswer): Pr
   return { ok: false, status: 404, code: 'question_not_pending', error: pick('这个问题已经答复或已过期', 'This question was already answered or has expired') }
 }
 
-export async function remoteArtifact(sessionId: string, artifactId: string): Promise<RemoteArtifactFile | RemoteOperationResult> {
+export async function remoteArtifact(sessionId: string, artifactId: string, program = false): Promise<RemoteArtifactFile | RemoteOperationResult> {
   const summary = (await remoteSessionsWith(sessionId)).find((item) => item.id === sessionId)
   if (!summary) return { ok: false, status: 404, error: pick('找不到目标会话，可能已被删除', 'Session not found. It may have been deleted') }
   const result = await host.readHistoryWithArtifacts(summary.path)
@@ -1158,12 +1203,19 @@ export async function remoteArtifact(sessionId: string, artifactId: string): Pro
   if (!artifact) return { ok: false, status: 404, error: pick('这个会话里没有这份成果', 'This artifact is not in the session') }
   if (artifact.unavailable) return { ok: false, status: 410, error: pick('这份成果的文件已被移动或删除', 'The artifact\'s file was moved or deleted') }
   try {
-    const info = await stat(artifact.path)
+    let path = artifact.path
+    if (program) {
+      const denied = { ok: false, status: 403, code: 'secret_file', error: pick('这个文件像是密钥或凭据，没有转发', 'This file looks like a key or credential and was not forwarded') }
+      if (privateTransferFile(artifact.filename) || privateTransferFile(path)) return denied
+      path = await realpath(path)
+      if (privateTransferFile(path)) return denied
+    }
+    const info = await stat(path)
     if (!info.isFile()) return { ok: false, status: 410, error: pick('这份成果的文件已不可用', 'The artifact\'s file is unavailable') }
     if (info.size > REMOTE_ARTIFACT_MAX_BYTES) {
       return { ok: false, status: 413, error: pick('成果文件超过 10MB，请在电脑上查看', 'Artifact is over 10MB. View it on the computer') }
     }
-    return { path: artifact.path, mediaType: artifact.mediaType, bytes: info.size, filename: artifact.filename }
+    return { path, mediaType: artifact.mediaType, bytes: info.size, filename: artifact.filename }
   } catch {
     return { ok: false, status: 410, error: pick('这份成果的文件已不可用', 'The artifact\'s file is unavailable') }
   }

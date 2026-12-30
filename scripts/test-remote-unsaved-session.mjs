@@ -66,6 +66,7 @@ try {
     blocksConcurrentRun: () => false,
     statuses: () => [unsaved],
     select: async (target) => {
+      if (target.preview) return { ok: true, deferred: true, deferredReason: 'preview' }
       selections.push(target)
       return { ok: true, id: 'r1', runId: 'r1', sessionId: 'pending-2', generation: 1, via: 'hit' }
     },
@@ -99,6 +100,75 @@ try {
   assert.equal(selections[0].sessionId, 'pending-2', '选择目标带上会话 id')
   assert.equal(selections[0].sessionFile, undefined, '没有落盘时不要传空的会话文件路径')
   assert.equal(sentResult.data.sessionId, 'pending-2', '回执带上会话 id')
+
+  {
+    const delivered = []
+    const protectedRequests = [
+      { id: 'native', method: 'select', purpose: 'approval', nativeConfirmation: 'trust', sensitive: true, options: ['允许', '取消'] },
+      { id: 'confirm', method: 'confirm', purpose: 'approval' },
+      { id: 'secret', method: 'input', form: [{ kind: 'secret', name: 'example' }] },
+      { id: 'package', method: 'select', packageConsentIds: ['fixture'] }
+    ]
+    agent.pendingUiRequests = () => protectedRequests
+    agent.answerUiRemotely = async id => { delivered.push(id); return { ok: true } }
+    const cards = await host.remoteQuestions(true)
+    const attempts = await Promise.all(protectedRequests.map(q => host.remoteAnswer(q.id, { value: '允许' }, true)))
+    assert.deepEqual(attempts.map(r => r.status), [403, 403, 403, 403], '程序设备普通回答通道不能处理原生审批、确认、秘密或安装')
+    assert.ok(cards.every(q => q.sensitive))
+    assert.deepEqual(delivered, [])
+    assert.ok(!(await host.remoteQuestions())[0].sensitive, '手机仍能处理原生选择题')
+    assert.ok((await host.remoteAnswer('native', { value: '允许' })).ok)
+    assert.deepEqual(delivered, ['native'])
+    agent.pendingUiRequests = () => [{ id: 'extension', method: 'confirm', title: '排序', message: '按名称排序？' }]
+    assert.equal((await host.remoteQuestions(true))[0].sensitive, false, '普通扩展确认不属于砚的审批')
+    assert.ok((await host.remoteAnswer('extension', { confirmed: false }, true)).ok)
+    assert.deepEqual(delivered, ['native', 'extension'])
+    agent.pendingUiRequests = () => []
+  }
+
+  {
+    const state = agent.getState
+    const stop = taskId => host.executeRemoteCommand({ action: 'abort', runId: 'r1', taskId })
+    let active
+    let stops = 0
+    agent.getState = () => ({ ...state(), ...active })
+    agent.hasRunningBash = () => false
+    agent.getPendingUiCount = () => active.questions ?? 0
+    agent.abort = async () => { stops++; active = {}; return {} }
+    for (const phase of [{ isAgentRunning: true }, { isCompacting: true }, { retry: { attempt: 1 } }, { questions: 1 }]) {
+      active = { ...phase, taskId: 'current' }
+      assert.equal((await stop('previous')).status, 409)
+      assert.equal((await stop('current')).ok, true, JSON.stringify(phase))
+      assert.equal((await stop()).status, 409, '重复停止不再调用 abort')
+      assert.equal((await host.executeRemoteCommand({ action: 'send', sessionId: 'pending-2', text: '再发' })).ok, true)
+    }
+    assert.equal(stops, 4)
+    assert.deepEqual(sent.slice(-4), Array(4).fill('再发'))
+    agent.getState = state
+    assert.equal((await host.executeRemoteCommand({ action: 'thinking', sessionId: 'pending-2', level: 'high' })).status, 400, '不支持的思考档位不写入')
+  }
+
+  {
+    const send = agent.send
+    let items
+    agent.queueItems = () => items
+    for (const [mode, lane, delivered] of [['followUp', 'followUp', 'queued'], ['steer', 'steering', 'steered']]) {
+      for (const enqueued of [true, false]) {
+        unsaved.running = !enqueued
+        items = { steering: [], followUp: [] }
+        agent.send = async (text, _images, requested) => {
+          assert.equal(requested, mode)
+          if (enqueued) items[lane].push({ id: 'q', text })
+          return { ok: true }
+        }
+        const result = await host.executeRemoteCommand({ action: 'send', agent: 'fixture', sessionId: 'pending-2', mode, text: '相同内容' })
+        assert.equal(result.data.delivered, enqueued ? delivered : 'started', '回合切换时以本次消息是否仍在队列为准')
+      }
+    }
+    unsaved.running = false
+    agent.send = send
+    delete agent.queueItems
+  }
 
   const missing = await host.executeRemoteCommand({ action: 'send', sessionId: 'nowhere', text: 'hi' })
   assert.equal(missing.status, 404, '既不落盘也没有运行实例时仍然 404')

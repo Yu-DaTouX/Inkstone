@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, open, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { extname, isAbsolute, join } from 'node:path'
 import type { CallToolResult, Tool } from '@modelcontextprotocol/server'
@@ -23,9 +23,9 @@ const INLINE_IMAGE_BYTES = 3 * 1024 * 1024
 interface Runner { runId: string; taskId?: string; sessionId?: string; running?: boolean; waiting?: boolean; compacting?: boolean; failed?: boolean; retry?: { attempt: number; maxAttempts: number; error?: string }; conn?: string; model?: RemoteModel; thinkingLevel?: string }
 interface Session { id: string; title?: string; pinned?: boolean; createdAt?: number; messageCount?: number; lastReply?: string; projectId?: string; cwdName?: string; updatedAt?: number; lastActivityAt?: number; model?: string; archivedAt?: number }
 interface Project { id: string; name: string; cwd?: string }
-interface Snapshot { projects?: Project[]; currentProjectId?: string | null; agent?: { runners?: Runner[] }; sessions?: Session[] }
+interface Snapshot { generatedAt?: number; projects?: Project[]; currentProjectId?: string | null; agent?: { runners?: Runner[] }; sessions?: Session[] }
 interface Message { id: string; role: string; agent?: string; text?: string; error?: string; timestamp?: number; hostNotice?: boolean; toolCalls?: Array<{ name: string; status?: string; output?: string; denied?: boolean; cancelled?: boolean }>; qa?: Array<{ question: string; answer?: string }>; turnTiming?: { terminalReason: string }; artifacts?: Array<{ id: string; filename: string; mediaType: string; bytes: number; unavailable?: boolean }> }
-interface History { session?: Session; messages: Message[]; state?: { model?: RemoteModel; thinkingLevel?: string; pendingModelChange?: boolean } | null; plan?: { todos: Array<{ text: string; done: boolean; status?: string }>; stale: boolean }; queue?: RemoteQueue; hasMore?: boolean; nextBefore?: string }
+interface History { session?: Session; messages: Message[]; state?: { model?: RemoteModel; thinkingLevel?: string; pendingModelChange?: boolean } | null; plan?: { todos: Array<{ text: string; done: boolean; status?: string }>; stale: boolean }; queue?: RemoteQueue; hasMore?: boolean; nextBefore?: string; truncated?: boolean; truncatedBytes?: number }
 interface Models { models: RemoteModel[]; current: RemoteModel | null; pending?: boolean; favorites?: Array<{ provider: string; id: string }>; providerOrder?: string[]; thinking?: { level: string; levels: string[] } | null }
 interface SubagentRun { id: string; title?: string; status: string; latestActivity?: string; summary?: string; error?: string }
 
@@ -128,7 +128,11 @@ function oneOf<T extends string>(args: Args, name: string, options: readonly T[]
   return value as T
 }
 
-const clip = (value: string, max: number): string => value.length > max ? `${value.slice(0, max)}… [${value.length - max} more characters]` : value
+function clip(value: string, max: number): string {
+  if (value.length <= max) return value
+  const head = value.slice(0, max).replace(/[\uD800-\uDBFF]$/, '')
+  return `${head}… [${value.length - head.length} more characters]`
+}
 const iso = (at: number | undefined): string | undefined => at ? new Date(at).toISOString() : undefined
 const modelName = (value: { provider: string; id: string }): string => `${value.provider}/${value.id}`
 
@@ -145,7 +149,8 @@ function runState(runner: Runner | undefined, questions: RemotePendingQuestion[]
   if (questions.length) return 'asking'
   if (!runner) return 'idle'
   if (runner.compacting) return 'compacting'
-  if (runner.running) return runner.retry ? 'retrying' : 'running'
+  if (runner.retry) return 'retrying'
+  if (runner.running || runner.waiting) return 'running'
   return runner.failed ? 'failed' : 'idle'
 }
 
@@ -201,6 +206,40 @@ function messageView(message: Message, max = MESSAGE_CHARS): object {
   }
 }
 
+function historyView(page: History): object {
+  const messages = page.messages.filter(message => !message.hostNotice)
+  const each = Math.min(3000, Math.floor(RESULT_CHARS / Math.max(messages.length, 1)))
+  const header = {
+    title: page.session?.title && clip(page.session.title, 500),
+    ...(page.truncated ? { truncated: true, truncated_bytes: page.truncatedBytes } : {})
+  }
+  const views: object[] = []
+  let before = page.hasMore ? page.nextBefore : undefined
+  let truncated = page.truncated
+  let used = 0
+  // JSON 转义、问答、工具与文件也占预算。缩小页时从第一条实际返回的消息继续，不能跳过中间一段。
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i]
+    const cursor = i ? message.id : before
+    const overhead = JSON.stringify({ ...header, messages: [], next_before: cursor, truncated: true }).length
+    let view = messageView(message, each)
+    let size = JSON.stringify(view).length + 1
+    if (used + size + overhead > RESULT_CHARS) {
+      if (views.length) {
+        before = messages[i + 1].id
+        break
+      }
+      view = messageView({ id: message.id, role: message.role, text: message.text, error: message.error, timestamp: message.timestamp }, 1500)
+      size = JSON.stringify(view).length + 1
+      truncated = true
+    }
+    if ((message.text?.length ?? 0) > each) truncated = true
+    views.push(view)
+    used += size
+  }
+  return { ...header, messages: views.reverse(), ...(before ? { next_before: before } : {}), ...(truncated ? { truncated: true } : {}) }
+}
+
 function receiptView(receipt: RemoteApprovals['receipts'][number]): object {
   return {
     title: receipt.title, tool: receipt.tool, result: receipt.choice === 'deny' ? 'denied' : 'allowed', decided_by: receipt.reviewer === 'model' ? 'model_review' : 'user',
@@ -247,25 +286,27 @@ export function createTools(client: InkstoneClient, timing: { pollMs?: number; g
   const questionsOf = async (): Promise<RemotePendingQuestion[]> => (await client.call<{ questions?: RemotePendingQuestion[] }>('questions', {})).questions ?? []
   const runnerOf = (snap: Snapshot, id: string): Runner | undefined => snap.agent?.runners?.find((runner) => runner.sessionId === id)
 
-  const settle = async (id: string, seconds: number, started: boolean, signal?: AbortSignal): Promise<{ runner?: Runner; questions: RemotePendingQuestion[]; others: RemotePendingQuestion[]; state: string }> => {
+  // send 与紧接着的 progress 可能都早于首个运行快照。时间戳只和电脑端自己的时钟比。
+  const starting = new Map<string, { at: number; since?: number }>()
+  const settle = async (id: string, seconds: number, signal?: AbortSignal): Promise<{ runner?: Runner; questions: RemotePendingQuestion[]; others: RemotePendingQuestion[]; state: string }> => {
     const from = Date.now()
-    let seen = !started
+    const pending = starting.get(id)
     for (;;) {
       const [snap, all] = await Promise.all([snapshot(), questionsOf()])
       const runner = runnerOf(snap, id)
       const questions = all.filter((question) => question.sessionId === id)
       const state = runState(runner, questions)
       const busy = state === 'running' || state === 'retrying' || state === 'compacting'
-      if (busy) seen = true
+      if (state !== 'idle' && pending && starting.get(id) === pending) starting.delete(id)
       const waited = Date.now() - from
-      const done = !busy && (seen || questions.length > 0 || state === 'failed' || waited >= graceMs)
+      const done = !busy && (state !== 'idle' || !starting.has(id) || !pending || Date.now() - pending.at >= graceMs)
       if (done || waited + pollMs > seconds * 1000 || signal?.aborted) return { runner, questions, others: all.filter((question) => question.sessionId !== id), state }
       await delay(pollMs)
     }
   }
 
-  const progress = async (id: string, options: { messages: number; seconds: number; started?: boolean; signal?: AbortSignal }): Promise<object> => {
-    const { runner, questions, others, state } = await settle(id, options.seconds, options.started === true, options.signal)
+  const progress = async (id: string, options: { messages: number; seconds: number; signal?: AbortSignal }): Promise<object> => {
+    const { runner, questions, others, state } = await settle(id, options.seconds, options.signal)
     const quiet = <T>(read: Promise<T>): Promise<T | null> => read.catch(() => null)
     const [history, subagents, jobs, insight, approvals] = await Promise.all([
       client.call<History>('session.history', { sessionId: id, limit: Math.max(options.messages, 10) }),
@@ -275,15 +316,26 @@ export function createTools(client: InkstoneClient, timing: { pollMs?: number; g
       quiet(client.call<RemoteApprovals>('session.approvals', { sessionId: id }))
     ])
     const messages = history.messages.filter((message) => !message.hostNotice).slice(-options.messages)
+    const pending = starting.get(id)
+    const last = messages.at(-1)
+    if (pending) {
+      const age = pending.since !== undefined && last?.timestamp !== undefined ? last.timestamp - pending.since : undefined
+      const previous = age !== undefined && age < 0
+      const finished = age !== undefined && age >= 0 && last?.role === 'assistant'
+      if (history.session?.archivedAt || finished || (!previous && Date.now() - pending.at >= graceMs)) starting.delete(id)
+    }
     const queued = (items: RemoteQueueItem[] | undefined, delivery: string): object[] => (items ?? []).map((item) => ({ item_id: item.id, delivery, text: clip(item.text, 500) }))
     const queue = [...queued(history.queue?.items?.steering, 'steer'), ...queued(history.queue?.items?.followUp, 'queue')]
+    const ended = endedAs(messages)
+    const betweenTurns = ended === 'done' && queue.length > 0 && !history.session?.archivedAt
     const current = runner?.model ?? history.state?.model
     const changes = insight?.changes
     // 只报这一轮的审批结果，旧的翻历史看
     const since = history.messages.findLast((message) => message.role === 'user' && !message.hostNotice)?.timestamp ?? 0
     const decided = approvals?.receipts.filter((receipt) => receipt.at >= since).slice(-10) ?? []
-    return {
-      session_id: id, title: history.session?.title, state: state === 'idle' ? endedAs(history.messages.filter((message) => !message.hostNotice)) : state,
+    const report = {
+      session_id: id, title: history.session?.title, state: state !== 'idle' ? state : starting.has(id) || betweenTurns ? 'running' : ended,
+      ...(history.session?.archivedAt ? { archived: true } : {}),
       ...(state === 'failed' ? { error: pick('这个会话的运行进程已经退出，再发一条消息会重新启动它', 'The process running this session exited; sending another message restarts it') } : {}),
       ...(runner?.retry ? { retry: runner.retry } : {}),
       ...(current ? { model: modelName(current) } : {}),
@@ -293,13 +345,28 @@ export function createTools(client: InkstoneClient, timing: { pollMs?: number; g
       ...(questions.length ? { questions: questions.map(questionView) } : {}),
       ...(approvals?.reviewing.length ? { model_reviewing: approvals.reviewing } : {}),
       ...(decided.length ? { approvals_decided: decided.map(receiptView) } : {}),
-      ...(others.length ? { also_waiting: others.slice(0, 10).map((question) => ({ question_id: question.id, session_id: question.sessionId, title: question.title, ...(question.sensitive ? { needs_user: true } : {}) })) } : {}),
+      ...(others.length ? { also_waiting: others.map((question) => ({ question_id: question.id, session_id: question.sessionId, title: question.title, ...(question.sensitive ? { needs_user: true } : {}) })) } : {}),
       ...(queue.length ? { queue } : {}),
-      messages: messages.map((message, index) => messageView(message, index === messages.length - 1 ? MESSAGE_CHARS : 1500)),
+      messages: [] as object[],
       ...(subagents?.runs?.length ? { subagents: subagents.runs.slice(-10).map((run) => ({ title: run.title, status: run.status, latest: run.latestActivity, summary: run.summary, error: run.error })) } : {}),
-      ...(jobs?.jobs?.some((job) => job.live) ? { background_jobs: jobs.jobs.filter((job) => job.live).map((job) => ({ command: job.command, state: job.state, output: job.output ? job.output.slice(-1000) : undefined })) } : {}),
+      ...(jobs?.jobs?.some((job) => job.live) ? { background_jobs: jobs.jobs.filter((job) => job.live).map((job) => ({ command: job.command, state: job.state, output: job.output ? job.output.slice(-1000).replace(/^[\uDC00-\uDFFF]/, '') : undefined })) } : {}),
       ...(changes?.total ? { changes: { branch: changes.branch, files: changes.total, added: changes.added, removed: changes.removed } } : {})
     }
+    let left = RESULT_CHARS - JSON.stringify(report).length - 20
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const message = messages[i]
+      const view = messageView(message, message === last ? MESSAGE_CHARS : 1500)
+      left -= JSON.stringify(view).length + 1
+      if (left < 0) {
+        if (!report.messages.length) {
+          const brief = messageView({ id: message.id, role: message.role, text: message.text, error: message.error }, 1500)
+          if (JSON.stringify({ ...report, messages: [brief], truncated: true }).length <= RESULT_CHARS) report.messages.push(brief)
+        }
+        return { ...report, truncated: true }
+      }
+      report.messages.unshift(view)
+    }
+    return report
   }
 
   const applyModel = async (id: string, wanted: string | undefined, level: string | undefined): Promise<object> => {
@@ -332,6 +399,15 @@ export function createTools(client: InkstoneClient, timing: { pollMs?: number; g
     if (retry && (!REMOTE_IDEMPOTENCY_KEY_RE.test(retry) || !given)) throw bad('request_id needs the session_id and request_id of the send being retried')
     if (given && (projectId || args.worktree === true)) throw bad('project_id and worktree are only for a new session; leave out session_id')
     const body = need(args, 'text', MAX_TEXT)
+    if (retry) {
+      // 回执过期后，服务器会把旧键当作新请求。不能再用发送来探测结果。
+      const receipt = await client.call<{ state: string }>('session.receipt', { key: retry })
+      if (!['accepted', 'pending', 'rejected'].includes(receipt.state)) {
+        throw Object.assign(new InkstoneError(pick('发送回执已过期或不存在，请核对会话，未重复发送', 'Send receipt expired or missing. Check the conversation; nothing was resent.'), 'send_uncertain'), {
+          extra: { session_id: given, sent: 'unknown' }
+        })
+      }
+    }
     // 文件有问题就什么都不做，别先建出一个空会话
     const local = files.length > 0 && sameComputer((await client.call<RemoteInfo>('info', { agent: true })).computer?.name)
     const outgoing = await prepareFiles(body, files as string[], local)
@@ -342,11 +418,17 @@ export function createTools(client: InkstoneClient, timing: { pollMs?: number; g
     let stage: 'model' | 'send' = 'model'
     try {
       const applied = retry ? {} : await applyModel(id, wanted, level)
-      const busy = given ? runnerOf(await snapshot(), id)?.running === true : false
+      const prior = given ? await snapshot() : undefined
+      const busy = prior && runnerOf(prior, id)?.running === true
       stage = 'send'
-      await client.call('session.send', { sessionId: id, text: outgoing.text, agent, mode: delivery === 'steer' ? 'steer' : 'followUp', ...(outgoing.images.length ? { images: outgoing.images } : {}) }, { key, timeoutMs: 90_000 })
-      const result = { accepted: true, session_id: id, ...(given ? {} : { new_session: true }), delivered: !busy ? 'started' : delivery === 'steer' ? 'steered' : 'queued', ...applied, ...(outgoing.sent.length ? { files: outgoing.sent } : {}) }
-      return seconds ? { ...result, progress: await progress(id, { messages: 4, seconds, started: true, signal }).catch((error: unknown) => ({ error: error instanceof Error ? error.message : String(error) })) } : result
+      const receipt = await client.call<{ delivered?: string }>('session.send', { sessionId: id, text: outgoing.text, agent, mode: delivery === 'steer' ? 'steer' : 'followUp', ...(outgoing.images.length ? { images: outgoing.images } : {}) }, { key, timeoutMs: 90_000 })
+      const delivered = receipt?.delivered ?? (!busy ? 'started' : delivery === 'steer' ? 'steered' : 'queued')
+      if (!retry && delivered === 'started') {
+        starting.set(id, { at: Date.now(), since: prior?.generatedAt })
+        if (starting.size > 128) starting.delete(starting.keys().next().value!)
+      }
+      const result = { accepted: true, session_id: id, ...(given ? {} : { new_session: true }), delivered, ...applied, ...(outgoing.sent.length ? { files: outgoing.sent } : {}) }
+      return seconds ? { ...result, progress: await progress(id, { messages: 4, seconds, signal }).catch((error: unknown) => ({ error: error instanceof Error ? error.message : String(error) })) } : result
     } catch (error) {
       const failure = error instanceof InkstoneError ? error : new InkstoneError(error instanceof Error ? error.message : String(error), 'failed')
       const unknown = stage === 'send' && (failure.code === 'timed_out' || failure.code === 'offline' || failure.code === 'send_uncertain')
@@ -371,11 +453,21 @@ export function createTools(client: InkstoneClient, timing: { pollMs?: number; g
     let path = ''
     for (let index = 0; !path; index += 1) {
       const candidate = join(dir, index ? `${stem} (${index})${ext}` : name)
+      let handle
       try {
-        await writeFile(candidate, file.bytes, { flag: 'wx' })
-        path = candidate
+        handle = await open(candidate, 'wx', 0o600)
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || index >= 99) throw error
+        continue
+      }
+      try {
+        await writeFile(handle, file.bytes)
+        await handle.close()
+        path = candidate
+      } catch (error) {
+        await handle.close().catch(() => undefined)
+        await unlink(candidate).catch(() => undefined)
+        throw error
       }
     }
     const mimeType = file.mediaType.split(';')[0].trim()
@@ -397,7 +489,7 @@ export function createTools(client: InkstoneClient, timing: { pollMs?: number; g
           computer: info.computer?.name, same_computer: sameComputer(info.computer?.name),
           ...(info.permissionMode ? { approvals: APPROVALS[info.permissionMode] } : {}),
           projects: (snap.projects ?? []).map((project) => ({ project_id: project.id, name: project.name, folder: project.cwd, ...(project.id === snap.currentProjectId ? { current: true } : {}) })),
-          running: (snap.agent?.runners ?? []).filter((runner) => runner.running || runner.waiting).map((runner) => ({
+          running: (snap.agent?.runners ?? []).filter((runner) => runner.running || runner.waiting || runner.retry || runner.compacting).map((runner) => ({
             session_id: runner.sessionId, title: title(runner.sessionId), state: runState(runner, questions.filter((question) => question.sessionId === runner.sessionId)),
             ...(runner.model ? { model: modelName(runner.model) } : {}), thinking_level: runner.thinkingLevel
           })),
@@ -460,9 +552,7 @@ export function createTools(client: InkstoneClient, timing: { pollMs?: number; g
       case 'inkstone_history': {
         const before = text(args, 'before', 2000)
         const page = await client.call<History>('session.history', { sessionId: need(args, 'session_id'), limit: integer(args, 'limit', 1, 100, 30), ...(before ? { before } : {}) })
-        const messages = page.messages.filter((message) => !message.hostNotice)
-        const each = Math.min(3000, Math.floor(RESULT_CHARS / Math.max(messages.length, 1)))
-        return { title: page.session?.title, messages: messages.map((message) => messageView(message, each)), ...(page.hasMore ? { next_before: page.nextBefore } : {}) }
+        return historyView(page)
       }
       case 'inkstone_set_model': {
         const id = need(args, 'session_id')
@@ -488,6 +578,7 @@ export function createTools(client: InkstoneClient, timing: { pollMs?: number; g
         const runner = runnerOf(await snapshot(), id)
         if (!runner) throw new InkstoneError(pick('这个会话现在没有在运行', 'This session is not running'), 'not_running')
         await client.call('run.abort', { runId: runner.runId, ...(runner.taskId ? { taskId: runner.taskId } : {}) })
+        starting.delete(id)
         return { session_id: id, stopped: true }
       }
       case 'inkstone_answer': {
