@@ -1,3 +1,4 @@
+export { ModelCallError } from './model-call'
 import { callModel, type ModelCallRuntime } from './model-call'
 import { PI_AGENT_DIR, YAN_DIR } from './paths'
 import { getSettings } from './settings'

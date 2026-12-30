@@ -21,14 +21,15 @@ state.ping = async (...args) => {
   const dir = args[4]
   const read = async (name) => dir && existsSync(join(dir, name)) ? readFile(join(dir, name), 'utf8') : undefined
   state.pings.push({ model: args[0], dir, auth: await read('auth.json'), models: await read('models.json'), store: await read('models-store.json') })
+  if (state.legacy && !dir) throw state.legacy
   if (state.fail) throw new Error('model failed')
 }
 const stubs = {
   './auth-blip': 'export const providerUsesOAuth = async () => true',
   './claude-usage': 'export const claudeUsage = async (access) => ({ five_hour: { utilization: 7, resets_at: null }, access })',
-  './codex-accounts': 'const s = globalThis.__subscriptionFixture; export const codexInstances = async () => new Map([["openai-codex-2-aaaaaaaaaaaaaaaaaaaaaaaa","spare"]]); export const codexAccountTargets = async () => s.accounts; export const listCodexAccounts = async () => s.accounts',
+  './codex-accounts': 'const s = globalThis.__subscriptionFixture; export const codexAccess = async () => ({access:"spare-access",accountId:"spare-id"}); export const codexInstances = async () => new Map([["openai-codex-2-aaaaaaaaaaaaaaaaaaaaaaaa","spare"]]); export const codexAccountTargets = async () => s.accounts; export const listCodexAccounts = async () => s.accounts',
   './oauth-accounts': 'const s = globalThis.__subscriptionFixture; export const freshClaudeAccount = async (key) => s.accounts.find((a) => key ? a.key === key : a.active); export const listOAuthAccounts = async () => ({ anthropic: s.accounts })',
-  './plugin-completion': 'export const completePluginText = (...args) => globalThis.__subscriptionFixture.ping(...args)',
+  './plugin-completion': 'export class ModelCallError extends Error { kind = "legacy-codex" }; globalThis.__subscriptionFixture.Legacy = ModelCallError; export const completePluginText = (...args) => globalThis.__subscriptionFixture.ping(...args)',
   './quota': 'export const providerQuota = async () => ({ windows: ["current"] }); export const fetchCodexUsage = async (access, id) => ({ windows: [access, id] })'
 }
 await build({
@@ -65,6 +66,13 @@ assert.equal(pings.at(-1).model, 'openai-codex-2-aaaaaaaaaaaaaaaaaaaaaaaa/m')
 assert.equal(pings.at(-1).dir, undefined, '指定 ChatGPT 账号的定时请求通过宿主授权，不把凭据写进临时目录')
 await assert.rejects(api.sendSubscriptionPing('openai-codex', 'openai-codex/m', signal, 'gone'), /account unavailable/)
 state.fail = false
+state.legacy = new state.Legacy()
+await api.sendSubscriptionPing('openai-codex', 'openai-codex/m', signal, 'spare')
+const oldPi = pings.at(-1)
+assert.equal(oldPi.model, 'openai-codex/m')
+assert.equal(JSON.parse(oldPi.auth)['openai-codex'].access, 'spare-access')
+assert(!oldPi.auth.includes('spare-refresh') && !existsSync(oldPi.dir))
+delete state.legacy
 const count = pings.length
 await assert.rejects(api.sendSubscriptionPing('anthropic', 'anthropic/m', signal, 'gone'))
 assert.equal(pings.length, count, '已移除的账号不会改用当前账号发送')

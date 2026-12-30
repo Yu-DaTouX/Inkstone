@@ -14,7 +14,7 @@ function fakeRpcFactory(plan) {
     rpc.close = async () => { record.closed = true }
     rpc.command = async (type, payload = {}) => {
       record.commands.push({ type, ...payload })
-      if (type === 'get_state') return { success: plan.ready !== false }
+      if (type === 'get_state') return { success: plan.ready !== false, data: { sessionId: 'fixture', model: { provider: 'openai-codex' } } }
       if (type === 'set_thinking_level') return { success: true }
       if (type === 'prompt') {
         if (plan.promptError) return { success: false, error: plan.promptError }
@@ -44,6 +44,11 @@ await runSuite(import.meta.url, async (ok, compile) => {
     return { factory, runtime: { cwd: 'C:/data', env: { PI_CODING_AGENT_DIR: 'C:/pi' }, createRpc: factory.create, readyPollMs: 1 } }
   }
 
+  {
+    const { factory, runtime: rt } = runtime({ events: [delta('wrong'), settled] })
+    const err = await callModel({ model: 'openai-codex-2-aaaaaaaaaaaaaaaaaaaaaaaa/gpt', prompt: 'ping' }, rt).catch(e => e)
+    ok(err instanceof ModelCallError && err.kind === 'legacy-codex' && !factory.made[0].commands.some(c => c.type === 'prompt'), '旧 pi 没有宿主账号通道，在发送前返回可区分的能力错误')
+  }
   ok(MODEL_CALL_DEFAULT_TIMEOUT_MS === 300_000 && MODEL_CALL_MAX_TIMEOUT_MS === 1_800_000, '默认超时 5 分钟、上限 30 分钟')
   ok(modelCallTimeout(undefined) === 300_000 && modelCallTimeout(10_000_000) === 1_800_000 && modelCallTimeout(500) === 1000, '超时按上下限收拢')
   const args = modelCallArgs({ model: 'fake/m1', system: '你是译者', prompt: 'x' })

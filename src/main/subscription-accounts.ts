@@ -8,10 +8,10 @@ import { pick } from '../shared/ui-lang'
 import { providerUsesOAuth } from './auth-blip'
 import { claudeUsage } from './claude-usage'
 import { CODEX } from '../shared/codex-provider'
-import { codexAccountTargets, codexInstances, listCodexAccounts } from './codex-accounts'
+import { codexAccess, codexAccountTargets, codexInstances, listCodexAccounts } from './codex-accounts'
 import { freshClaudeAccount, listOAuthAccounts } from './oauth-accounts'
 import { PI_AGENT_DIR } from './paths'
-import { completePluginText } from './plugin-completion'
+import { completePluginText, ModelCallError } from './plugin-completion'
 import { fetchCodexUsage, providerQuota } from './quota'
 import { parseModelsJson } from './quota-credentials'
 
@@ -54,14 +54,23 @@ export async function subscriptionAccountLabel(provider: Subscription, key?: str
 }
 
 export async function sendSubscriptionPing(provider: Subscription, model: string, signal: AbortSignal, key?: string): Promise<void> {
+  let legacy: Credential | undefined
   if (provider === CODEX && key !== undefined) {
     const slot = [...await codexInstances()].find(([, id]) => id === key)?.[0]
     if (!slot || !model.startsWith(`${CODEX}/`)) throw new Error('account unavailable')
-    await completePluginText(slot + model.slice(CODEX.length), 'Reply only with OK.', 'ping', signal)
-    return
+    try {
+      await completePluginText(slot + model.slice(CODEX.length), 'Reply only with OK.', 'ping', signal)
+      return
+    } catch (error) {
+      // Only the pre-prompt handshake can select the old, isolated ping path.
+      if (!(error instanceof ModelCallError) || error.kind !== 'legacy-codex' || signal.aborted) throw error
+      const grant = await codexAccess(slot)
+      if (!grant) throw new Error('account unavailable')
+      legacy = { type: 'oauth', ...grant }
+    }
   }
   const ping = (agentDir?: string): Promise<string> => completePluginText(model, 'Reply only with OK.', 'ping', signal, agentDir)
-  const account = key === undefined ? undefined : await resolve(provider, key)
+  const account = legacy ? { active: false, credential: legacy } : key === undefined ? undefined : await resolve(provider, key)
   if (key === undefined || account?.active) {
     await ping()
     return
@@ -72,7 +81,7 @@ export async function sendSubscriptionPing(provider: Subscription, model: string
     // 只交出访问令牌：刷新令牌用一次就作废，子进程若自行轮换，备用账号会掉线
     const credential = { ...account.credential, refresh: '', expires: Date.now() + 60 * 60_000 }
     await writeFile(join(dir, 'auth.json'), JSON.stringify({ [provider]: credential }), { mode: 0o600 })
-    await copyModels(provider, dir)
+    if (!legacy) await copyModels(provider, dir)
     await ping(dir)
   } finally {
     await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })

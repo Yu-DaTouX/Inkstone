@@ -1,6 +1,7 @@
 import { pick } from '../shared/ui-lang'
 import { THINKING_LEVELS } from '../shared/thinking-levels'
 import { modelErrorText } from '../shared/model-errors'
+import { codexNumber } from '../shared/codex-provider'
 import { PiRpc } from './protocol'
 
 export const MODEL_CALL_DEFAULT_TIMEOUT_MS = 5 * 60_000
@@ -10,7 +11,7 @@ const DEFAULT_MAX_OUTPUT_CHARS = 1_000_000
 const READY_ATTEMPTS = 40
 const STDERR_TAIL = 6
 
-export type ModelCallErrorKind = 'invalid' | 'cancelled' | 'timeout' | 'startup' | 'model' | 'empty' | 'too-long'
+export type ModelCallErrorKind = 'invalid' | 'cancelled' | 'timeout' | 'startup' | 'legacy-codex' | 'model' | 'empty' | 'too-long'
 
 export class ModelCallError extends Error {
   constructor(readonly kind: ModelCallErrorKind, message: string) {
@@ -52,7 +53,7 @@ export interface ModelCallRpc {
   on(event: 'spawn-error', listener: (error: Error) => void): unknown
   on(event: 'stderr', listener: (line: string) => void): unknown
   spawn(): void
-  command(type: string, payload?: Record<string, unknown>): Promise<{ success: boolean; error?: string }>
+  command(type: string, payload?: Record<string, unknown>): Promise<{ success: boolean; error?: string; data?: unknown }>
   close(): Promise<void>
 }
 
@@ -184,7 +185,13 @@ export async function callModel(req: ModelCallRequest, runtime: ModelCallRuntime
             await new Promise((wait) => setTimeout(wait, runtime.readyPollMs ?? 250))
             if (settled) return
             try {
-              if ((await rpc.command('get_state')).success) {
+              const state = await rpc.command('get_state')
+              if (state.success) {
+                const data = state.data as { sessionId?: string; hostCodex?: boolean } | undefined
+                if (codexNumber(model.split('/')[0]) && data?.sessionId && data.hostCodex === undefined) {
+                  finish(new ModelCallError('legacy-codex', 'ChatGPT account unavailable'))
+                  return
+                }
                 ready = true
                 break
               }
