@@ -313,7 +313,8 @@ export async function sessionResumeError(path: string): Promise<string | undefin
     if (known && sameVersion(info, known.version)) blocked = known.blocked
     else {
       const read = await readStable(path, undefined, true)
-      if (!read || !sameVersion(info, read.version)) return failed
+      // readStable 已重试并核对完整的新版本；同一文件在核对期间写完末行不能阻止激活。
+      if (!read || !sameFile(info, read.version)) return failed
       blocked = read.result.damaged === 'header'
     }
     return blocked ? pick('会话记录已损坏，只能查看。请新建会话继续。', 'Session history is damaged and read-only. Start a new session to continue.') : undefined

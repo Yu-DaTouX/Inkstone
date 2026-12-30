@@ -147,6 +147,14 @@ try {
   await writeFile(damaged, header + a)
   assert.equal(await mod.sessionResumeError(damaged), undefined, '修复后的版本可以重新打开')
 
+  await writeFile(damaged, header + a + b.slice(0, -6))
+  afterRead = async () => { afterRead = null; await appendFile(damaged, b.slice(-6)) }
+  assert.equal(await mod.sessionResumeError(damaged), undefined, '激活复核期间末行写完，复核新版本后放行')
+  assert.equal(await readFile(damaged, 'utf8'), header + a + b)
+  await writeFile(damaged, header + a)
+  afterRead = async () => { afterRead = null; await writeFile(damaged, zeros) }
+  assert.ok(await mod.sessionResumeError(damaged), '复核中改成缺头文件仍禁止续写')
+
   const crossChunk = join(dir, 'type-across-chunk.jsonl')
   const crossHead = head('cross')
   const prefix = '{"padding":"'
