@@ -27,7 +27,15 @@ class FakeRelay {
     return class {
       readyState = 0
       listeners = {}
-      constructor(url) { this.url = url; relay.host = this; setTimeout(() => { this.readyState = 1; this.emit('open', {}) }, 0) }
+      constructor(url) {
+        this.url = url
+        if (url.includes('/v1/join/')) {
+          const client = relay.join()
+          this.send = client.send
+          this.close = client.leave
+        } else relay.host = this
+        setTimeout(() => { this.readyState = 1; this.emit('open', {}) }, 0)
+      }
       addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn) }
       emit(type, ev) { for (const fn of this.listeners[type] ?? []) fn(ev) }
       send(text) {

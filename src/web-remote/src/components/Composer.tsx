@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ReactElement, type ReactNode } from 'react'
 import type { RemoteImageInput, RemoteModel, RemoteSpeed, RemoteQueue, RemoteQueueOp } from '@shared/remote-protocol'
 import { changeDraft, draftKey, emptyDraft, finishSend, moveDraft, unsentTexts, type Draft } from '../api/composer-drafts'
-import { attachmentDigest } from '../api/send-outbox'
+import { attachmentDigest, type SendIntent } from '../api/send-outbox'
 import { useOverlayBack } from '../useOverlayBack'
 import type { ReplyPair } from '@shared/prompt-suggestion'
 import type { SuggestionInk } from '@shared/suggestion-ink'
@@ -25,7 +25,8 @@ export interface ComposerAnswerTarget {
 }
 
 interface ComposerProps {
-  recoverSend?: (sessionId: string) => Promise<{ text: string; attachments?: string } | undefined>
+  recoverSend?: (sessionId: string) => Promise<SendIntent | undefined>
+  confirmSend?: (intent: SendIntent) => Promise<string>
   savedDraft?: (sessionId: string | null) => string | undefined
   onSaveDraft?: (sessionId: string | null, text?: string) => void
   sessionId: string | null
@@ -48,7 +49,7 @@ interface ComposerProps {
   /** 猜的下一句，空输入框里显示成灰字 */
   suggestion?: string
   pair?: ReplyPair & { ink: SuggestionInk }
-  onSend: (text: string, images: RemoteImageInput[], mode: 'steer' | 'followUp' | undefined, onCreated: (id: string) => void) => Promise<boolean>
+  onSend: (text: string, images: RemoteImageInput[], mode: 'steer' | 'followUp' | undefined, onCreated: (id: string) => void) => Promise<boolean | SendIntent>
   onAbort: () => Promise<void>
   onSelectModel: (model: RemoteModel) => Promise<void>
   onSelectThinking: (level: string) => Promise<void>
@@ -146,6 +147,7 @@ function TextSelect({ className, title, onChange, value, children, options, disa
 
 export function Composer({
   recoverSend,
+  confirmSend,
   savedDraft,
   onSaveDraft,
   sessionId,
@@ -187,12 +189,32 @@ export function Composer({
       tried.current.add(key)
       if (!entry) return
       setDrafts(previous => previous.has(key) ? previous : changeDraft(previous, key, () => ({
-        text: entry.text, images: [], expectedImages: entry.attachments,
+        text: entry.text, images: [], expectedImages: entry.attachments, pending: entry,
         warning: '上次发送未确认，请核对会话后再发送'
       })))
     })
     return () => { active = false }
   }, [recoverSend, sessionId, answer, key, drafts])
+  const pending = draft.pending
+  useEffect(() => {
+    if (!pending || sending || !confirmSend) return
+    let active = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const check = async (delay: number): Promise<void> => {
+      const state = await confirmSend(pending)
+      if (!active) return
+      // 重连可能早于电脑写回执；只补查状态，不重放发送。崩溃遗留的 pending 不能无限轮询。
+      if (state === 'pending' && delay <= 16_000) timer = setTimeout(() => void check(delay * 2), delay)
+      if (state !== 'accepted') return
+      setDrafts(previous => {
+        const current = previous.get(key)
+        if (current?.pending !== pending || current.sending) return previous
+        return changeDraft(previous, key, () => emptyDraft)
+      })
+    }
+    void check(1000)
+    return () => { active = false; clearTimeout(timer) }
+  }, [pending, sending, confirmSend, key])
   const kept = useRef(new Map<string | null, string>())
   const answering = !!answer
   useEffect(() => {
@@ -308,7 +330,7 @@ export function Composer({
     if (!idle || changing) return
     const sent = { ...emptyDraft, text: value }
     setDrafts(previous => changeDraft(previous, key, () => ({ ...sent, sending: true })))
-    let accepted = false
+    let accepted: boolean | SendIntent = false
     try {
       accepted = await onSend(value, [], undefined, () => undefined)
     } finally {
@@ -319,7 +341,7 @@ export function Composer({
   const submit = async (): Promise<void> => {
     if (!canSend) return
     updateDraft(d => ({ ...d, sending: true }))
-    let accepted = false
+    let accepted: boolean | SendIntent = false
     let target = key
     try {
       accepted = answer ? await answer.onSubmit(text.trim()) : await onSend(text, images, running ? sendMode : undefined, id => {
@@ -335,7 +357,7 @@ export function Composer({
     const files = Array.from(e.target.files ?? []).slice(0, Math.max(0, 4 - images.length))
     e.target.value = ''
     if (!files.length) return
-    updateDraft(d => ({ ...d, converting: true, warning: undefined }))
+    updateDraft(d => ({ ...d, pending: undefined, converting: true, warning: undefined }))
     const next: RemoteImageInput[] = []
     for (const file of files) {
       const converted = await fileToRemoteImage(file).catch(() => null)
@@ -421,7 +443,7 @@ export function Composer({
                                   aria-label="移除图片"
                                   className="rw-thumb-remove"
                                   disabled={sending}
-                                  onClick={() => updateDraft(d => ({ ...d, images: d.images.filter(item => item !== img) }))}
+                                  onClick={() => updateDraft(d => ({ ...d, pending: undefined, images: d.images.filter(item => item !== img) }))}
                                 >
                                   <X size={10} />
                                 </button>
@@ -447,7 +469,7 @@ export function Composer({
                               value={text}
                               onChange={(e) => {
                                 const value = e.target.value
-                                updateDraft(d => ({ ...d, text: value, warning: undefined, expectedImages: undefined }))
+                                updateDraft(d => ({ ...d, text: value, warning: undefined, expectedImages: undefined, pending: undefined }))
                               }}
                               enterKeyHint="enter"
                               data-testid="remote-composer-input"

@@ -25,6 +25,7 @@ import {
   type SessionListItem,
   type StreamState
 } from './api/client'
+import { attachmentDigest, type SendIntent } from './api/send-outbox'
 import { mergeHistoryTail, readForSync, RemoteRefresh, settleQuestion, type LoadedHistory } from './api/refresh'
 import { disableWebPush, dismissRemoteNotices, registerServiceWorker } from './api/push'
 import {
@@ -630,6 +631,8 @@ export function App(): ReactElement {
       events.forEach(applyDataEvent)
       if (version === questionVersion.current) {
         if (snap.questions) {
+          // 断线前发出的列表请求可能在新快照之后才返回。
+          questionVersion.current++
           setQuestions(snap.questions)
           void dismissRemoteNotices(c.connection.deviceId, { questions: new Set(snap.questions.map(item => item.id)) })
         } else refreshQuestions(c)
@@ -652,6 +655,14 @@ export function App(): ReactElement {
       if (finish() && activeClient.current === c) setErrorBanner(err instanceof Error ? err.message : String(err))
     }
   }, [loadHistory, refresh, applyDataEvent, refreshQuestions])
+
+  const confirmSend = useMemo(() => !client || streamState !== 'open' ? undefined : async (intent: SendIntent) => {
+    const state = await client.confirmSend(intent)
+    if (state === 'accepted' && activeClient.current === client && activeSessionRef.current === intent.sessionId) {
+      void loadSnapshot(client)
+    }
+    return state
+  }, [client, streamState, loadSnapshot])
 
   useLayoutEffect(() => {
     setQuestions([])
@@ -792,6 +803,7 @@ export function App(): ReactElement {
       onUnauthorized: () => {
         if (activeClient.current !== client) return
         refresh.reset()
+        questionVersion.current++
         client.reading.clear()
         setHistory({ messages: [] })
         setSessions([])
@@ -800,18 +812,30 @@ export function App(): ReactElement {
       }
     })
     stream.start()
+    let lastWake = -Infinity
     const onVisible = (): void => {
-      if (document.visibilityState === 'visible') {
-        stream.wake()
-        void loadSnapshot(client)
+      if (document.visibilityState !== 'visible') {
+        lastWake = -Infinity
+        return
       }
+      // 从页面缓存回来时 resume、visibilitychange 和 pageshow 可能连着到。
+      const now = Date.now()
+      if (now >= lastWake && now - lastWake < 250) return
+      lastWake = now
+      stream.wake()
+      void loadSnapshot(client)
     }
+    const onPageShow = (event: PageTransitionEvent): void => { if (event.persisted) onVisible() }
     const network = (navigator as Navigator & { connection?: EventTarget }).connection
     const onNetwork = (): void => stream.networkChanged()
+    window.addEventListener('pageshow', onPageShow)
+    document.addEventListener('resume', onVisible)
     window.addEventListener('online', onNetwork)
     network?.addEventListener?.('change', onNetwork)
     document.addEventListener('visibilitychange', onVisible)
     return () => {
+      window.removeEventListener('pageshow', onPageShow)
+      document.removeEventListener('resume', onVisible)
       window.removeEventListener('online', onNetwork)
       network?.removeEventListener?.('change', onNetwork)
       document.removeEventListener('visibilitychange', onVisible)
@@ -1061,11 +1085,14 @@ export function App(): ReactElement {
     if (!client || !activeSessionId || !nextBefore || loadingMore) return
     setLoadingMore(true)
     try {
-      const page = await client.history(activeSessionId, 150, nextBefore)
+      const page = await readForSync(() => client.history(activeSessionId, 150, nextBefore),
+        () => activeClient.current === client && activeSessionRef.current === activeSessionId)
       if (activeClient.current !== client || activeSessionRef.current !== activeSessionId) return
       setHistory(previous => previous.nextBefore !== nextBefore ? previous : {
         ...previous, messages: [...page.messages, ...previous.messages], hasMore: page.hasMore, nextBefore: page.nextBefore
       })
+    } catch (err) {
+      if (activeSessionRef.current === activeSessionId) showError(err)
     } finally {
       setLoadingMore(false)
     }
@@ -1080,21 +1107,23 @@ export function App(): ReactElement {
     if (loadingMore) return false
     setLoadingMore(true)
     try {
-      let merged = messages
+      let earlier: HistoryMessage[] = []
       let more = hasMore
       let cursor = nextBefore
       const seen = new Set<string>()
-      while (more && !merged.some((m) => m.id === targetId)) {
+      while (more && !earlier.some((m) => m.id === targetId)) {
         if (!cursor || seen.has(cursor)) return false
         seen.add(cursor)
         const page = await client.history(activeSessionId, 150, cursor)
         if (activeClient.current !== client || activeSessionRef.current !== activeSessionId) return false
-        merged = [...page.messages, ...merged]
+        earlier = [...page.messages, ...earlier]
         more = Boolean(page.hasMore)
         cursor = page.nextBefore
       }
-      if (!merged.some((m) => m.id === targetId)) return false
-      setHistory((previous) => ({ ...previous, messages: merged, hasMore: more, nextBefore: cursor }))
+      if (!earlier.some((m) => m.id === targetId)) return false
+      setHistory(previous => previous.nextBefore !== nextBefore ? previous : {
+        ...previous, messages: [...earlier, ...previous.messages], hasMore: more, nextBefore: cursor
+      })
       setJumpTarget({ id: targetId, seq: Date.now() })
       return true
     } catch {
@@ -1121,10 +1150,10 @@ export function App(): ReactElement {
     mainRef.current?.querySelector('textarea')?.focus({ preventScroll: true })
   }
 
-  const onSend = async (text: string, images: RemoteImageInput[], mode: 'steer' | 'followUp' | undefined, onCreated: (id: string) => void): Promise<boolean> => {
+  const onSend = async (text: string, images: RemoteImageInput[], mode: 'steer' | 'followUp' | undefined, onCreated: (id: string) => void): Promise<boolean | SendIntent> => {
     if (!client || cached || unauthorized) return false
+    let targetId = activeSessionId
     try {
-      let targetId = activeSessionId
       if (!targetId) {
         const choice = draftChoice.current
         const created = await client.newSession(composing?.projectId)
@@ -1147,8 +1176,9 @@ export function App(): ReactElement {
       void loadSnapshot(client, activeSessionRef.current)
       return true
     } catch (err) {
-      if (activeClient.current === client) setErrorBanner(err instanceof Error ? err.message : String(err))
-      return false
+      if (activeClient.current !== client) return false
+      setErrorBanner(err instanceof Error ? err.message : String(err))
+      return targetId ? client.outbox.latest(targetId, text, attachmentDigest(images)) ?? false : false
     }
   }
 
@@ -1522,6 +1552,7 @@ export function App(): ReactElement {
         <Composer
           key={connection.id}
           recoverSend={recoverSend}
+          confirmSend={confirmSend}
           savedDraft={savedDraft}
           onSaveDraft={saveDraft}
           sessionId={activeSessionId}
@@ -1550,7 +1581,7 @@ export function App(): ReactElement {
           queue={queue}
           onSend={async (...args) => {
             const sent = await onSend(...args)
-            if (sent && activeSessionRef.current === activeSessionId) setSuggestion(undefined)
+            if (sent === true && activeSessionRef.current === activeSessionId) setSuggestion(undefined)
             return sent
           }}
           onAbort={onAbort}

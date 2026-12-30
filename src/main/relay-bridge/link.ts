@@ -1,4 +1,7 @@
+import { randomBytes } from 'node:crypto'
+import { RELAY_KEY_BYTES } from '../../shared/relay-crypto'
 import { pick } from '../../shared/ui-lang'
+import { nodeRelayPrimitives, RELAY_PROTOCOL_VERSION, toB64u } from './crypto'
 import { SEALED_FRAME_MAX, type Pipe } from './tunnel'
 
 const PING_MS = 25_000
@@ -46,6 +49,7 @@ class VirtualPipe implements Pipe {
 export interface RelayLinkOptions {
   url: string
   secret: string
+  roomId?: string
   onPipe(pipe: Pipe): void
   onState?(connected: boolean, detail?: string): void
   log?(text: string): void
@@ -58,6 +62,8 @@ export class RelayLink {
   private stopped = true
   private delayMs = 2_000
   private lastPong = 0
+  private verifiedAt = 0
+  private probe?: { socket: WsLike; hello: string; timer: ReturnType<typeof setTimeout> }
   private pinger: ReturnType<typeof setInterval> | undefined
   private retry: ReturnType<typeof setTimeout> | undefined
   private connectTimer: ReturnType<typeof setTimeout> | undefined
@@ -72,8 +78,6 @@ export class RelayLink {
 
   stop(): void {
     this.stopped = true
-    if (this.retry) clearTimeout(this.retry)
-    this.retry = undefined
     this.teardown()
   }
 
@@ -122,10 +126,7 @@ export class RelayLink {
     ws.addEventListener('open', () => {
       if (this.ws !== ws) return
       this.clearConnectTimer()
-      this.connected = true
-      this.delayMs = 2_000
       this.lastPong = Date.now()
-      this.opts.onState?.(true)
       this.pinger = setInterval(() => {
         if (Date.now() - this.lastPong > DEAD_MS) {
           this.opts.log?.('中继心跳超时，重连')
@@ -134,10 +135,15 @@ export class RelayLink {
           return
         }
         this.raw('ping')
+        if (!this.connected || Date.now() - this.verifiedAt >= DEAD_MS) this.checkRoom()
       }, PING_MS)
       this.pinger.unref?.()
+      this.checkRoom()
     })
-    ws.addEventListener('message', (ev) => this.onRelayMessage(typeof ev.data === 'string' ? ev.data : String(ev.data)))
+    ws.addEventListener('message', (ev) => {
+      // 中继重启后管道编号可能复用。
+      if (this.ws === ws) this.onRelayMessage(typeof ev.data === 'string' ? ev.data : String(ev.data))
+    })
     ws.addEventListener('close', (ev) => {
       if (this.ws !== ws) return
       const detail = ev.code === 4001 ? pick('另一个程序用同一个房间连上了中继，本机被顶替', 'Another program joined the relay with the same room and replaced this computer') : pick(`连接断开（${ev.code ?? '?'}）`, `Disconnected (${ev.code ?? '?'})`)
@@ -149,13 +155,63 @@ export class RelayLink {
     })
   }
 
-  private schedule(): void {
+  private verified(): void {
+    this.verifiedAt = Date.now()
+    if (this.connected) return
+    this.connected = true
+    this.opts.onState?.(true)
+  }
+
+  private clearProbe(): void {
+    const probe = this.probe
+    if (!probe) return
+    this.probe = undefined
+    clearTimeout(probe.timer)
+    try { probe.socket.close() } catch {}
+  }
+
+  // pong 只说明原 socket 还活着。用临时公钥走普通 join，只有这条 host 收到同一个 hi 才算房间可达。
+  private checkRoom(confirmOffline = false): void {
+    if (!this.opts.roomId) return this.verified()
+    if (!this.ws || this.probe || this.retry) return
+    const Ctor = this.opts.WebSocket ?? (globalThis.WebSocket as unknown as WsCtor)
+    const publicKey = (): string => toB64u(nodeRelayPrimitives.publicKey(randomBytes(RELAY_KEY_BYTES)))
+    const hello = JSON.stringify({ t: 'hi', v: RELAY_PROTOCOL_VERSION, c: publicKey(), e: publicKey() })
+    let socket: WsLike
+    const failed = (code?: number): void => {
+      if (socket && this.probe?.socket !== socket) return
+      this.clearProbe()
+      if (code === 4029) return
+      if (this.connected) {
+        this.connected = false
+        this.opts.onState?.(false)
+      }
+      // 临时网络故障或另一台 host 收到 hi 时不能抢房间。只有退避后仍明确 4004 才重登。
+      if (code !== 4004) return
+      if (!confirmOffline) return this.schedule(() => this.checkRoom(true))
+      this.opts.log?.('中继房间不可达，重连')
+      this.teardown()
+      this.connect()
+    }
+    try { socket = new Ctor(`${relayWsBase(this.opts.url)}/v1/join/${this.opts.roomId}`) } catch { failed(); return }
+    const timer = setTimeout(failed, CONNECT_TIMEOUT_MS)
+    timer.unref?.()
+    this.probe = { socket, hello, timer }
+    socket.addEventListener('open', () => {
+      if (this.probe?.socket !== socket) return
+      try { socket.send(hello) } catch { failed() }
+    })
+    socket.addEventListener('close', event => failed(event.code))
+    socket.addEventListener('error', () => {})
+  }
+
+  private schedule(next = (): void => this.connect()): void {
     if (this.stopped || this.retry) return
     const wait = this.delayMs
     this.delayMs = Math.min(this.delayMs * 2, 60_000)
     this.retry = setTimeout(() => {
       this.retry = undefined
-      this.connect()
+      next()
     }, wait)
     this.retry.unref?.()
   }
@@ -166,6 +222,9 @@ export class RelayLink {
   }
 
   private teardown(silent = false): void {
+    if (this.retry) clearTimeout(this.retry)
+    this.retry = undefined
+    this.clearProbe()
     const was = this.connected
     this.connected = false
     this.clearConnectTimer()
@@ -184,6 +243,7 @@ export class RelayLink {
 
   private onRelayMessage(text: string): void {
     if (text === 'pong') {
+      if (this.connected) this.delayMs = 2_000
       this.lastPong = Date.now()
       return
     }
@@ -210,7 +270,13 @@ export class RelayLink {
       this.pipes.set(id, pipe)
       this.opts.onPipe(pipe)
     } else if (msg.t === 'msg' && typeof msg.d === 'string') {
-      this.pipes.get(id)?.onmessage?.(msg.d)
+      const pipe = this.pipes.get(id)
+      if (pipe && msg.d === this.probe?.hello) {
+        this.clearProbe()
+        this.verified()
+        return
+      }
+      pipe?.onmessage?.(msg.d)
     } else if (msg.t === 'close') {
       const pipe = this.pipes.get(id)
       this.pipes.delete(id)

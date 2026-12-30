@@ -28,10 +28,15 @@ export class SendOutbox {
     const scope = crypto.utf8(JSON.stringify([connection.relay.hostKey, connection.deviceId]))
     this.prefix = `yan.send.v1.${crypto.toB64u(crypto.sha256(scope))}.`
     this.secret = crypto.hkdf(crypto.utf8(connection.relay.clientKey), scope, crypto.utf8('inkstone/remote-outbox/v1'), 32)
-    if (!persist) return
+    this.readNew()
+  }
+
+  // 其他标签可能刚写入待确认记录；另一页清掉记录不等于本页已核过回执。
+  private readNew(): void {
+    if (!this.persist) return
     try {
       for (const name of Object.keys(localStorage)) {
-        if (!name.startsWith(this.prefix)) continue
+        if (!name.startsWith(this.prefix) || this.intents.has(name.slice(this.prefix.length))) continue
         try {
           const bytes = crypto.fromB64u(localStorage.getItem(name) ?? '')
           const entry: SendIntent = JSON.parse(crypto.text(crypto.decrypt(this.secret, bytes.slice(0, 12), bytes.slice(12))))
@@ -48,6 +53,7 @@ export class SendOutbox {
   }
 
   latest(sessionId: string, text?: string, attachments?: string): SendIntent | undefined {
+    this.readNew()
     let latest: SendIntent | undefined
     for (const item of this.intents.values()) {
       if (!this.live(item)) { this.remove(item.key); continue }
@@ -78,6 +84,7 @@ export class SendOutbox {
   }
 
   clear(): void {
+    this.readNew()
     for (const key of this.intents.keys()) this.remove(key)
   }
 }

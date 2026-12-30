@@ -25,7 +25,11 @@ await runSuite(import.meta.url, async (ok) => {
   class HostSocket {
     readyState = 0
     listeners = {}
-    constructor(url) { this.url = url; relay.host = this; setTimeout(() => { this.readyState = 1; this.emit('open', {}) }, 0) }
+    constructor(url) {
+      if (url.includes('/v1/join/')) return new globalThis.WebSocket(url)
+      this.url = url; relay.host = this
+      setTimeout(() => { this.readyState = 1; this.emit('open', {}) }, 0)
+    }
     addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn) }
     emit(type, ev) { for (const fn of this.listeners[type] ?? []) fn(ev) }
     send(text) {
@@ -49,6 +53,7 @@ await runSuite(import.meta.url, async (ok) => {
         this.onopen?.({})
       }, 0)
     }
+    addEventListener(type, fn) { this['on' + type] = fn }
     send(text) { relay.host.emit('message', { data: JSON.stringify({ t: 'msg', c: this.id, d: text }) }) }
     close() { if (relay.clients.delete(this.id)) relay.host.emit('message', { data: JSON.stringify({ t: 'close', c: this.id }) }) }
   }

@@ -304,6 +304,12 @@ export class RemoteClient {
     }
   }
 
+  async confirmSend(intent: SendIntent): Promise<string> {
+    const state = await this.receipt(intent).catch(() => 'unknown')
+    if (state === 'accepted' || state === 'rejected') this.outbox.remove(intent.key)
+    return state
+  }
+
   async recoverSend(sessionId: string): Promise<SendIntent | undefined> {
     const intent = this.outbox.latest(sessionId)
     if (!intent) return
@@ -652,9 +658,10 @@ export class RemoteEventStream {
   ) {}
 
   start(): void {
+    if (this.watchdog) return
     this.stopped = false
     this.lastActivity = Date.now()
-    if (!this.watchdog) this.watchdog = setInterval(() => this.checkIdle(), EVENT_WATCH_MS)
+    this.watchdog = setInterval(() => this.checkIdle(), EVENT_WATCH_MS)
     this.open()
   }
 
@@ -712,6 +719,7 @@ export class RemoteEventStream {
     this.lastActivity = Date.now()
     const epoch = this.epoch
     this.buffer = ''
+    let openedAt: number | undefined
     let received = 0
     this.cancelRelay = RelayTunnel.for(this.connection.relay).stream(
       `/remote/v1/events?since=${this.lastSeq}`,
@@ -725,19 +733,20 @@ export class RemoteEventStream {
           if (this.stopped || this.epoch !== epoch) return
           this.lastActivity = Date.now()
           if (status === 401) {
-            this.stopped = true
-            this.cancelRelay?.()
+            this.stop()
             this.handlers.onUnauthorized()
             return
           }
           if (status === 200) {
-            this.retryMs = 1000
+            openedAt = this.lastActivity
             this.handlers.onState('open')
           }
         },
         onChunk: (text) => {
           if (this.stopped || this.epoch !== epoch) return
           this.lastActivity = Date.now()
+          // 仅收到响应头和 ready 就断开的连接仍要退避（例如多标签互相挤掉订阅）。
+          if (openedAt !== undefined && this.lastActivity - openedAt >= EVENT_WATCH_MS) this.retryMs = 1000
           received += text.length
           this.consumeText(text)
           if (!this.stopped && received >= 1_000_000) {
@@ -754,7 +763,7 @@ export class RemoteEventStream {
           if (this.epoch !== epoch) return
           this.cancelRelay = null
           if (error instanceof RelayError && error.denied && !this.stopped) {
-            this.stopped = true
+            this.stop()
             this.handlers.onUnauthorized()
             return
           }
@@ -813,7 +822,7 @@ export class RemoteEventStream {
     const envelope = parsed as RemoteEventEnvelope
     if (typeof envelope.seq === 'number') {
       if (envelope.seq <= this.lastSeq) return
-      const gap = this.lastSeq > 0 && envelope.seq > this.lastSeq + 1
+      const gap = envelope.seq > this.lastSeq + 1
       this.lastSeq = envelope.seq
       if (gap) {
         this.handlers.onResync({ reason: 'buffer_overflow', latestSeq: this.lastSeq })

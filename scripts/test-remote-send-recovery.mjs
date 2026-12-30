@@ -82,6 +82,7 @@ await runSuite(import.meta.url, async ok => {
     reopened.clear()
     assert.equal(Object.keys(storage).length, 0)
     ok(true, '阅读缓存、位置和标题加密保存，跨电脑隔离，解除配对清理')
+    const tab = connect()
     const offline = connect()
     const sent = []
     offline.call = async (_, args, opts) => { sent.push(opts.key); throw new RemoteHttpError(0, 'offline') }
@@ -91,6 +92,14 @@ await runSuite(import.meta.url, async ok => {
     assert.doesNotMatch(JSON.stringify(storage), /消息|image-body-not-stored/)
     assert.equal(connect('host2').outbox.latest('s1'), undefined)
     const restored = connect()
+    const tabCalls = []
+    tab.call = async (action, args) => {
+      tabCalls.push(action)
+      assert.equal(args.key, sent[1])
+      return { state: 'accepted' }
+    }
+    await tab.send('s2', '第二条消息', [{ mimeType: 'image/png', data: 'image-body-not-stored' }])
+    assert.deepEqual(tabCalls, ['session.receipt'], '另一个早已打开的标签重试前也要查原回执')
     const actions = []
     restored.call = async (action, args, opts) => {
       actions.push(action)
