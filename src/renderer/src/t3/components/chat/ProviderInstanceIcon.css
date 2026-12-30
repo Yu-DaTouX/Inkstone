@@ -59,7 +59,7 @@
     bottom: -0.1875rem;
     width: max-content;
   }
-  :is(.t3-model-sidebar__item, .v3-sa-bot) .t3-provider-icon .t3-provider-icon__badge--account[data-custom] {
+  :is(.t3-model-sidebar__item, .v3-sa-bot, .sa-pane-bot) .t3-provider-icon .t3-provider-icon__badge--account[data-custom] {
     position: absolute;
     right: -0.1875rem;
     bottom: -0.375rem;
