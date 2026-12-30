@@ -16,6 +16,8 @@ if (spawnSync('git', ['cat-file', '-e', `${base}^{commit}`], git).status !== 0) 
 const root = process.env.YAN_DATA_DIR
 const agentDir = process.env.YAN_PI_DIR
 const modules = {
+  index: 'main/session-index', backup: 'main/data-backup', update: 'main/app-update',
+  book: 'main/memory/project-memory', components: 'main/pi-custom/package-components', project: 'main/pi-custom/project-settings',
   settings: 'main/settings', layout: 'main/session-layout', queue: 'main/queue-persistence',
   profiles: 'main/pi-custom/profiles', restore: 'main/restore-incomplete', memory: 'main/memory/memory-candidates',
   history: 'main/subagent-history', native: 'main/native-session-io', reader: 'main/session-reader',
@@ -25,15 +27,24 @@ const modules = {
 }
 
 // 连同相对依赖一起从旧提交取源码，不用新版实现去猜旧数据。每次重启用新的模块实例，避免命中写入方缓存。
-async function bundle(name, revision) {
-  const entries = revision ? modules : { ...modules, bindings: 'main/codex-bindings', quota: 'main/quota-resume' }
+async function bundle(name, revision, entries = modules) {
   const outfile = join(root, `${name}.mjs`)
   await bundleTest({
     stdin: { contents: Object.entries(entries).map(([id, path]) => `export * as ${id} from './src/${path}.ts'`).join('\n'), resolveDir: process.cwd() },
+    banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url)" },
     outfile, logLevel: 'silent', alias: { '@shared': resolve('src/shared') },
     plugins: [{ name: 'isolated-desktop', setup(build) {
       build.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'mock' }))
-      build.onLoad({ filter: /.*/, namespace: 'mock' }, () => ({ contents: `export const app = { getLocale: () => 'zh-CN', getPath: () => process.env.YAN_DATA_DIR }` }))
+      build.onResolve({ filter: /^electron-updater$/ }, () => ({ path: 'updater', namespace: 'mock' }))
+      build.onResolve({ filter: /^\.\/sessions$/ }, ({ importer }) => importer.endsWith('app-update.ts') ? { path: 'sessions', namespace: 'mock' } : undefined)
+      build.onLoad({ filter: /.*/, namespace: 'mock' }, ({ path }) => ({ contents: {
+        electron: `export const app = { getLocale: () => 'zh-CN', getPath: () => process.env.YAN_DATA_DIR, getVersion: () => '0.0.1', isPackaged: false }
+          export const BrowserWindow = { getAllWindows: () => [] }, dialog = {}, net = {}`,
+        updater: `import { EventEmitter } from 'node:events'; export const autoUpdater = Object.assign(new EventEmitter(), { setFeedURL() {} })`,
+        sessions: 'export const SESSIONS_DIR = process.env.YAN_SESSIONS_DIR'
+      }[path] }))
+      // 最近发布版索引仍依赖后来删除的模块。
+      if (revision) build.onResolve({ filter: /\/time-clues$/ }, () => ({ path: resolve('src/shared/time-clues.ts') }))
       if (revision) build.onLoad({ filter: /[/\\]src[/\\].*\.ts$/ }, ({ path }) => {
         const file = relative(process.cwd(), path).replaceAll('\\', '/')
         if (!file.startsWith('src/')) return
@@ -45,7 +56,7 @@ async function bundle(name, revision) {
   return () => import(`${pathToFileURL(outfile).href}?restart=${++instance}`)
 }
 const legacy = await bundle('legacy', base)
-const current = await bundle('current')
+const current = await bundle('current', null, { ...modules, bindings: 'main/codex-bindings', quota: 'main/quota-resume' })
 const old = await legacy()
 const sid = 'roundtrip'
 const dirs = { dataDir: root, agentDir }
@@ -57,7 +68,8 @@ const entries = Array.from({ length: 2500 }, (_, i) => ({
   type: 'message', id: `m${i}`, parentId: i ? `m${i - 1}` : null, timestamp: new Date().toISOString(),
   message: { role: 'user', content: `第 ${i} 条`, timestamp: Date.now() }
 }))
-await writeFile(file, old.native.serializeSessionBranch({ sessionId: sid, cwd: root, entries }))
+const serialized = old.native.serializeSessionBranch({ sessionId: sid, cwd: root, entries })
+await writeFile(file, serialized)
 await old.settings.patchSettings({ cwd: root, lang: 'en-US', keepAwakeWhileWorking: false, quotaAutoResume: true, modelFavorites: [{ provider: 'openai-codex', id: 'demo' }] })
 await old.queue.saveQueue({ sessionId: sid, steering: ['插话'], followUp: ['排队'] })
 await old.queue.saveQueue({ sessionId: 'broken', steering: ['残片'], followUp: [] })
@@ -93,7 +105,53 @@ class Storage {
 Object.defineProperty(globalThis, 'localStorage', { value: new Storage(), configurable: true })
 old.drafts.saveDraft(sid, { text: '未发送' })
 
+const memoryText = '合成项目的变更说明使用中文'
+const book = new old.book.ProjectMemory(opts)
+await book.manage({ action: 'add', category: 'project', scope: 'project', projectId: 'owned', text: memoryText, pinned: true })
+const src = './local-test'
+const config = { packages: [src], defaultProvider: 'old-provider' }
+assert.ok((await old.project.saveProjectPiSettingsRaw(project, JSON.stringify(config))).ok)
+const request = { source: src, scope: 'project', cwd: project, filter: { skills: ['skills/one/SKILL.md'], extensions: [] } }
+assert.ok((await old.components.savePiPackageComponents(request)).ok)
+const projectSettings = old.project.projectPiSettingsPath(project)
+const updateIpc = mod => {
+  const handlers = new Map()
+  mod.update.registerAppUpdate({ handle: (name, fn) => handlers.set(name, fn) }, () => true, assert.fail, assert.fail)
+  return (action, ...args) => handlers.get('yan:update:' + action)(...args)
+}
+await updateIpc(old)('automatic', false)
 const next = await current()
+const update = updateIpc(next)
+assert.equal((await update('status')).automatic, false)
+await update('automatic', true)
+const upgradedBook = new next.book.ProjectMemory(opts)
+assert.deepEqual(await upgradedBook.existingTexts(), [memoryText])
+await upgradedBook.manage({ action: 'configure', enabled: true })
+const pkg = (await next.components.readPiPackageSettingsEntry(projectSettings, src)).entry
+assert.deepEqual(pkg.skills, request.filter.skills)
+assert.deepEqual(pkg.extensions, [])
+assert.ok((await next.components.savePiPackageComponents({ ...request, filter: { skills: [], prompts: ['p.md'] } })).ok)
+const readIndex = async mod => {
+  const idx = mod.index.createSessionIndex({ sessionsDir: root, indexFile: join(root, 'session-index.db') })
+  try {
+    const result = await idx.search('2499', 10)
+    assert.deepEqual(result.hits.map(hit => hit.path), [file])
+  } finally { idx.close() }
+}
+const tag = '02bff8c5fd5ea6b0d57d537dcec1e62a51e3bd39'
+const released = spawnSync('git', ['cat-file', '-e', tag + '^{commit}'], git).status === 0
+  ? await bundle('release', tag, { index: 'main/session-index' }) : null
+if (released) await readIndex(await released())
+else reportSkip('缺少 v2026.1228.1840 对象，跳过发布版索引重建')
+await readIndex(old)
+await readIndex(next)
+if (released) await readIndex(await released())
+await readIndex(next)
+assert.equal(await readFile(file, 'utf8'), serialized)
+const backupOf = mod => mod.backup.createDataBackup(process.env.YAN_DOWNLOADS_DIR, opts.sessions, root, { piAgent: agentDir })
+const oldBackup = await backupOf(old)
+assert.equal((await next.backup.readDataBackup(oldBackup.path)).manifest.version, 3)
+console.log('项目记忆、原生包筛选、更新偏好、会话索引重建和备份校验')
 assert.equal((await next.restore.listIncompleteRestores(reg))[0].path, dest)
 await next.restore.registerIncompleteRestore(reg, dest)
 assert.equal((await next.queue.loadQueue(sid)).steering[0], '插话')
@@ -152,6 +210,13 @@ waits.start('', false)
 assert.ok(waits.arm({ sessionId: sid, provider, errorAt: Date.now() }, true))
 waits.stop()
 const back = await legacy()
+assert.equal((await updateIpc(back)('status')).automatic, true)
+assert.deepEqual(await new back.book.ProjectMemory(opts).existingTexts(), [memoryText])
+const pkgBack = (await back.components.readPiPackageSettingsEntry(projectSettings, src)).entry
+assert.deepEqual(pkgBack.skills, [])
+assert.deepEqual(pkgBack.prompts, ['p.md'])
+const newBackup = await backupOf(restarted)
+assert.ok((await back.backup.readDataBackup(newBackup.path)).manifest.files.some(f => f.path === 'yan/memory/candidates.json'))
 assert.equal((await back.restore.listIncompleteRestores(reg)).length, 1)
 assert.equal((await back.queue.loadQueue(sid)).followUp[0], '退回时保留')
 assert.equal((await back.layout.getSessionLayout()).entries.find(e => e.sessionId === sid).archivedAt, upgraded.archivedAt)
