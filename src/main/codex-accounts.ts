@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { YAN_DIR } from './paths'
 import { codexSlots, existingCodexKey, promoteCodexKey, type CodexSelection } from './codex-bindings'
 import { CODEX as PROVIDER, codexNumber } from '../shared/codex-provider'
-import { updateAuthFile } from './credentials'
+import { saveRotatedCredential, updateAuthFile } from './credentials'
 import { readCredentialFile, writeCredentialFile } from './credential-vault'
 import { NODE_USER_AGENT } from './net-identity'
 import { isCodexCredential, refreshCodexCredential, type CodexOAuthCredential } from './codex-token'
@@ -118,7 +118,7 @@ function withPool<T>(run: (store: Store, active: StoredAccount | undefined, auth
     if (saved?.changed) await writeStore(store, true)
     const result = await run(store, active, auth)
     return { write: auth[PROVIDER] !== current, result }
-  }))
+  }, { retryRotationWrite: true }))
 }
 
 export function captureActiveCodexAccount(): Promise<string | undefined> {
@@ -243,7 +243,7 @@ async function fresh(account: StoredAccount, active: StoredAccount | undefined, 
     account.credential = next
     account.key = identityOf(next).key ?? previous
     account.savedAt = Date.now()
-    await writeStore(store)
+    await saveRotatedCredential(() => writeStore(store))
     await promoteCodexKey(previous, account.key)
   }
   return next

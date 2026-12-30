@@ -1,5 +1,7 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
+import fs from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtemp, writeFile, readFile, rm, mkdir } from 'node:fs/promises'
@@ -70,6 +72,25 @@ try {
   delete globalThis.slowRefresh
   assert.equal(winner, 'A', 'pending refresh must not stall an independent valid account')
   assert.equal((await other).access, credential('A', 2).access)
+  // Lose exactly the first local write after a successful remote rotation.
+  const open = fs.open
+  let failures = 0
+  await writeFile(auth, JSON.stringify({ [base]: credential('B', 4, 1) }))
+  const beforeRetry = await readFile(counter, 'utf8')
+  try {
+    fs.open = async (path, ...args) => {
+      if (String(path).startsWith(auth + '.') && !failures++) throw Object.assign(new Error('fixture IO'), { code: 'EIO' })
+      return open(path, ...args)
+    }
+    syncBuiltinESMExports()
+    assert.equal((await m.codexAccess(b)).access, credential('B', 2).access)
+    assert.equal(await readFile(counter, 'utf8'), beforeRetry + 'B')
+    assert.equal(JSON.parse(await readFile(auth, 'utf8'))[base].refresh, credential('B', 2).refresh)
+    assert.equal(failures, 2)
+  } finally {
+    fs.open = open
+    syncBuiltinESMExports()
+  }
   const rpc = (id, args = [], hostCodex = true) => {
     const bridge = new m.CodexRpc(args, !args.length)
     let sessionId = id

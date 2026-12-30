@@ -210,15 +210,28 @@ async function acquireAuthLock(): Promise<() => Promise<void>> {
   }
 }
 
+// Retry the exact payload under the same lock, never the callback that spent the refresh token.
+export async function saveRotatedCredential(write: () => Promise<void>): Promise<void> {
+  try {
+    await write()
+  } catch (error) {
+    if (!['EIO', 'EBUSY', 'EPERM', 'EACCES', 'EMFILE', 'ENFILE'].includes((error as NodeJS.ErrnoException)?.code ?? '')) throw error
+    await new Promise(resolve => setTimeout(resolve, 100))
+    await write()
+  }
+}
+
 export async function updateAuthFile<T>(
-  fn: (data: Record<string, unknown>) => { write: boolean; result: T } | Promise<{ write: boolean; result: T }>
+  fn: (data: Record<string, unknown>) => { write: boolean; result: T } | Promise<{ write: boolean; result: T }>,
+  options?: { retryRotationWrite: boolean }
 ): Promise<T> {
   await mkdir(PI_DIR, { recursive: true })
   const release = await acquireAuthLock()
   try {
     const data = await readAuth()
     const { write, result } = await fn(data)
-    if (write) await writeAuthAtomic(data)
+    if (write && options?.retryRotationWrite) await saveRotatedCredential(() => writeAuthAtomic(data))
+    else if (write) await writeAuthAtomic(data)
     return result
   } finally {
     await release()
