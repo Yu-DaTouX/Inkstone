@@ -52,6 +52,12 @@ try {
     },
     outfile, bundle: true, platform: 'node', format: 'esm', packages: 'external', logLevel: 'silent',
     plugins: [{ name: 'electron-fixture', setup(builder) {
+      builder.onResolve({ filter: /^\.\.\/protocol$/ }, args => args.importer.endsWith('agent-ipc.ts')
+        ? { path: 'protocol', namespace: 'fixture-version' } : undefined)
+      builder.onLoad({ filter: /.*/, namespace: 'fixture-version' }, () => ({ contents: `
+        export const piInfo = async () => ({ bin: 'fixture-bin', version: '1.2.3', source: 'bundled', bundled: true, bundledAvailable: true })
+        export function resetPiVersionCache() {}
+      ` }))
       builder.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'restored-fixture' }))
       builder.onResolve({ filter: /^@sentry\/electron(?:\/.*)?$/ }, () => ({ path: 'sentry', namespace: 'restored-sentry' }))
       builder.onLoad({ filter: /.*/, namespace: 'restored-sentry' }, () => ({ loader: 'js', contents: 'export const IPCMode = { Classic: 1, Protocol: 2 }; export function init() {}; export function captureException() {}; export function captureMessage() {}; export function addBreadcrumb() {}; export function setTag() {}; export function setUser() {}; export function withScope(fn) { fn?.({ setTag() {}, setContext() {}, setExtras() {}, addAttachment() {} }) }; export function getCurrentScope() { return { addAttachment() {} } }' }))
@@ -111,6 +117,27 @@ try {
     process.env[RESTORED_READONLY_ENV] = '0'
     assert.deepEqual(await handlers.get('yan:runBash')('fixture-command'), { ok: true })
     assert.equal(calls.admission, 1)
+    // 只加载主进程的偏好分发逻辑，不运行 Electron 启动过程。
+    const dispatch = tree.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'applyToAllAgents')
+    const { outputText } = ts.transpileModule(dispatch.getText(tree), { compilerOptions: { target: ts.ScriptTarget.ES2022 } })
+    const setRetry = async (background) => {
+      const notices = []
+      const active = { enabled: false, async setAutoRetry(on) { this.enabled = on; return { ok: true } } }
+      const ac = () => active
+      const runners = { agents: () => [active, background] }
+      const push = event => notices.push(event)
+      const applyToAllAgents = new Function('ac', 'runners', 'push', outputText + '\nreturn applyToAllAgents')(ac, runners, push)
+      const ipc = new Map()
+      registerAgentIpc({ handle: (key, fn) => ipc.set(key, fn) }, { ac, runners: () => runners, applyToAllAgents, push })
+      const response = await ipc.get('yan:setAutoRetry')(true)
+      return { response, notices, foreground: active.enabled }
+    }
+    const healthy = { enabled: false, async setAutoRetry(on) { this.enabled = on; return { ok: true } } }
+    const success = await setRetry(healthy)
+    assert.ok(success.foreground && healthy.enabled && success.response.ok, '正常窗口的前后台会话都启用自动重试')
+    const info = await handlers.get('yan:piInfo')()
+    assert.equal(info.version, '1.2.3')
+    assert.equal(info.bin, 'fixture-bin')
   } finally {
     if (previous === undefined) delete process.env[RESTORED_READONLY_ENV]
     else process.env[RESTORED_READONLY_ENV] = previous

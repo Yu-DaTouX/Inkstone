@@ -462,6 +462,36 @@ await runSuite(import.meta.url, async (ok) => {
     const refused = await profiles.applyPiProfile('builtin:deep-dev', 'global', '', dirs)
     ok(!refused.ok && await readFile(join(agentDir, 'settings.json'), 'utf8') === '{ broken' && await readFile(join(agentDir, 'APPEND_SYSTEM.md'), 'utf8') === globalAppend && !(await active()).global, '全局 settings.json 损坏时拒绝套用，两个文件都不动')
 
+    await reset()
+    const appendOnly = { id: 'user:append-only', name: '补充', description: '', appendSystem: '只补充指令' }
+    ok((await profiles.savePiProfile(appendOnly, dataDir)).ok, '保存纯追加预设')
+    ok((await profiles.applyPiProfile(appendOnly.id, 'project', projectDir, dirs)).ok, '先启用纯追加预设')
+    ok((await profiles.applyPiProfile('user:sec-audit', 'project', projectDir, dirs)).ok, '成功切换至同时更改设置的预设')
+    ok((await active()).project?.id === 'user:sec-audit' && !(await readFile(appendFile, 'utf8')).includes(appendOnly.appendSystem),
+      '只保留新预设的激活状态和追加内容')
+    await profiles.cancelPiProfile('project', projectDir, dirs)
+    ok(await readFile(appendFile, 'utf8') === own && !(await active()).project, '取消切换后的预设不复活前一个预设')
+    assertEqual(ok, await readSettings(), settingsBefore, '取消后回到最初设置')
+
+    const concise = { id: 'user:concise', name: '精简', description: '', appendSystem: '简洁' }
+    const original = '要求：简洁\r\n'
+    await writeFile(appendFile, original)
+    ok((await profiles.savePiProfile(concise, dataDir)).ok, '保存与原句部分重合的预设')
+    await profiles.applyPiProfile(concise.id, 'project', projectDir, dirs)
+    ok((await readFile(appendFile, 'utf8')).split('简洁').length === 3, '原句与追加段同时存在')
+    await profiles.cancelPiProfile('project', projectDir, dirs)
+    ok(await readFile(appendFile, 'utf8') === original, '未手工编辑时精确移除追加段，保留同文原句和换行')
+
+    await reset()
+    const latest = { ...settingsBefore, defaultThinkingLevel: 'medium' }
+    await writeFile(settingsFile, JSON.stringify(latest))
+    await profiles.applyPiProfile('user:sec-audit', 'project', projectDir, dirs)
+    const updated = { ...await readSettings(), defaultModel: 'updated-during-use' }
+    await writeFile(settingsFile, JSON.stringify(updated))
+    await profiles.cancelPiProfile('project', projectDir, dirs)
+    assertEqual(ok, await readSettings(), { ...latest, defaultModel: 'updated-during-use' },
+      '取消恢复套用前最近的思考等级，不回滚使用期间更新的模型')
+
     ok((await profiles.deletePiProfile('user:sec-audit', dataDir)).ok, 'deletePiProfile 删除自定义预设')
   })
 })

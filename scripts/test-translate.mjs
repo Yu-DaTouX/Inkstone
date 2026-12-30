@@ -104,6 +104,13 @@ try {
   const retried = await modelRun('Model retried text', [{ type: 'message_start', message: { role: 'assistant' } }, delta('半截'), asst('error', 'x'), { type: 'message_start', message: { role: 'assistant' } }, delta('重试后'), asst('stop'), { type: 'agent_settled' }])
   ok(retried.ok && retried.text === '重试后', 'a retried assistant message discards the earlier partial output')
 
+  const busy = await modelRun('Service temporarily unavailable', [
+    { type: 'message_start', message: { role: 'assistant' } },
+    asst('error', 'HTTP 503: temporarily unavailable'),
+    { type: 'agent_settled' }
+  ])
+  ok(!busy.ok && busy.error.includes('503'), '普通翻译错误保留非敏感的服务状态码')
+
   const failing = await m.translateText('Will fail', { service: 'bing', target: 'zh-Hans' }, { bing: async () => { throw new Error('boom') }, google: async () => ['should not run'] })
   ok(!failing.ok && failing.error === 'boom', 'a failure is reported and never falls back to another service')
   const failedAgain = await m.translateText('Will fail', { service: 'bing', target: 'zh-Hans' }, remotes)

@@ -328,6 +328,21 @@ await check('没有会话文件的新会话选择仍按渲染端目标处理', a
   assert.equal(last.projectId, 'project-a')
 })
 
+await check('不带文件的预览按请求项目打开', async () => {
+  const result = await selectSession({ preview: true, sessionId: 'preview-session', cwd: dirB, projectId: 'project-b' })
+  assert.equal(result.ok, true, result.error)
+  assert.equal(norm(selections.at(-1).cwd), norm(dirB))
+  assert.equal(selections.at(-1).sessionFile, undefined)
+})
+
+await check('从合法续接段查询只列出整条链关联的独占记忆', async () => {
+  const segments = [files.global, files.noEntry].map(sessionFile => ({ sessionFile }))
+  host.sessionChains.chainOf = () => ({ segments })
+  host.exclusiveMemoriesForSessions = async ids => [...ids].sort().map(id => ({ id, text: 'memory-' + id }))
+  const notes = await handlers.get('yan:sessionExclusiveMemories')(files.noEntry)
+  assert.deepEqual(notes.map(note => note.id), ['sess-free', 'sess-global'])
+})
+
 for (const key of keys) {
   if (previous[key] === undefined) delete process.env[key]
   else process.env[key] = previous[key]

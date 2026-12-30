@@ -181,6 +181,8 @@ await runSuite(import.meta.url, async (ok, compile) => {
     now += 2 * 24 * 3600 * 1000 // 两天后再跑一次
     const afterDismiss = await organizer.run({ manual: true, model: selectedModel })
     ok(afterDismiss.added === 0 && (await memory.manage()).pending === 0, '点过忽略的习惯再次整理也不会重新出现')
+    const nextManual = await organizer.run({ manual: true, model: selectedModel })
+    ok(nextManual.ran && (await memory.manage()).pending === 0, '上次已结束时仍允许同日手动整理，已忽略的建议不复活')
 
     // 7. 最多同时显示 5 条 + 30 天未处理自动过期
     const distinctTexts = [
