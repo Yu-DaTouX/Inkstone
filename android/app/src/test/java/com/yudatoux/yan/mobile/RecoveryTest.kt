@@ -7,6 +7,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RecoveryTest {
+    @Test fun `脱敏的计划通知必须补读而不能当空清单`() {
+        val refresh = Refresh()
+        var reads = 0
+        val changed = Envelope(3, "todos", AppJson.parseToJsonElement("{}"))
+        assertFalse(refresh.accept(changed, "s") { reads++ })
+        assertEquals(1, reads)
+        assertTrue(refresh.accept(changed.copy(seq = 4, payload = AppJson.parseToJsonElement("[]")), "s") { fail() })
+    }
+
     @Test fun `空流首次断线后补发的完成事件仍应提醒`() {
         val cursor = EventCursor()
         cursor.ready("a", 0)

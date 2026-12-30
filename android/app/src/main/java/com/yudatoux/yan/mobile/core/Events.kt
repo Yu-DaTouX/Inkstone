@@ -9,6 +9,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.longOrNull
@@ -209,6 +210,7 @@ class Refresh {
         val p = e.body
         return when (e.channel) {
             "queue" -> p?.get("items") == null
+            "todos" -> e.payload !is JsonArray
             "msg-add" -> p?.get("id") == null || p["role"] == null
             "msg-update" -> p?.get("id") == null || p["patch"] == null
             "tool" -> p?.get("msgId") == null || p["call"] == null
