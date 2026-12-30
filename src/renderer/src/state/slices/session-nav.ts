@@ -363,9 +363,11 @@ export function createSessionNavSlice({ set, get }: SliceContext): SessionNavSli
     })
     let text = res.text ?? ''
     if (images.length) {
-      const loaded = await loadMessageImages(images)
       const key = composerDraftKey(get())
-      if (branchState?.sessionId !== get().session?.sessionId || !key) {
+      const loaded = await loadMessageImages(images)
+      const current = get()
+      if (!branchState || branchState.sessionId !== current.session?.sessionId || current.activeRunnerId !== sourceRunner ||
+          !key || key !== composerDraftKey(current)) {
         await get().refreshSessions()
         return true
       }

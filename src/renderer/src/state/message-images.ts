@@ -31,7 +31,8 @@ export function parseMessageClipboard(html: string): MessageImages | null {
     if (!head || !CLIPBOARD_IMAGE_MIME.test(head[1]) || !Number.isInteger(n) || n < 1 || n > count) continue
     images[n - 1] = { mimeType: head[1], data: src.slice(comma + 1) }
   }
-  return images.some(Boolean) ? images : null
+  // 附件全丢时仍有编号和文字，不能把引用指向目标草稿原有的图片。
+  return images.some(Boolean) || !root.querySelector('img') ? images : null
 }
 
 /** 把图片放进当前输入框，返回编号换算好的文字 */
@@ -39,9 +40,15 @@ export function attachMessageImages(images: MessageImages, text: string): string
   const attached = (): string[] => useStore.getState().attachments.filter((item) => item.kind !== 'file').map((item) => item.data)
   const before = attached()
   const incoming = images.filter((image) => image !== null && !before.includes(image.data)) as ClipboardImage[]
-  // addAttachments 按名字加大小去重，名字带上序号才不会吞掉大小相同的另一张
+  // addAttachments 按名字加大小去重，删图后剩下的附件仍保留旧序号。
+  const names = new Set(useStore.getState().attachments.map((item) => item.name))
+  let serial = before.length
   const fresh = queueImagesToAttachments(incoming, { maxCount: MAX_ATTACHMENTS, maxImageBytes: MAX_IMAGE_BYTES }, 'message')
-    .map((item, i) => ({ ...item, name: `${uiText('state.message.imageName')} ${before.length + i + 1}` }))
+    .map((item) => {
+      let name: string
+      do { name = `${uiText('state.message.imageName')} ${++serial}` } while (names.has(name))
+      return { ...item, name }
+    })
   if (fresh.length) useStore.getState().addAttachments(fresh)
   const after = attached()
   return remapImageRefs(text, (n) => {

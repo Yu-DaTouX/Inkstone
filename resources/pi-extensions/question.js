@@ -95,7 +95,7 @@ export function prepareQuestionArguments(args) {
 const QUESTION_TOOL = {
   name: 'question',
   label: 'Question',
-  description: 'Ask the user and wait: options (<=6), fields (1-5), or free text. Use secret fields for private values.',
+  description: 'Ask the user and wait: options (<=6), fields (1-5), or free text. Use only secret fields for private values.',
   parameters: {
     type: 'object',
     properties: {

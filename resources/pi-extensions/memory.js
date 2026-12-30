@@ -11,6 +11,7 @@ export function createMemoryTool(request) {
     promptGuidelines: [
       'Save a habit only when the user explicitly states a standing preference, workflow rule, boundary, or personal background ("from now on", "always", "never", "remember", "以后", "每次", "总是", "别再", "记住").',
       'Always include `quote` copied directly from the user\'s message in this turn. Requests about the current task or product behavior (e.g. "make this button rounded") are task requirements—never save them.',
+      'Do not save self-noticed mistakes, bug causes, UI/CSS tweaks, API/OS quirks, or code/doc details. When in doubt, skip.',
       'Use one concise actionable sentence (<=200 chars) in the user\'s language. Choose category: `workflow` (global habits), `profile` (background & interests, recalled on demand), or `project` (current project conventions). Skip duplicates already in <inkstone_memory>; update changed rules via id + version.'
     ],
     parameters: {

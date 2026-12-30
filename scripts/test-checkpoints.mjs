@@ -1,6 +1,7 @@
 import './lib/test-isolate.mjs'
 import { mkdtemp, mkdir, readFile, readdir, rm, stat, utimes, writeFile, access } from 'node:fs/promises'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { createInterface } from 'node:readline'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -99,6 +100,26 @@ try {
 
   const again = await cp.captureCheckpoint(proj, 'sess-1', '第三轮：没有改动')
   ok(!!again, '没有改动的回合也有检查点')
+  {
+    const { dir, index } = await indexDirOf(proj)
+    const repo = join(dir, 'repo.git')
+    const ref = 'refs/cp/' + index.lastSha
+    const git = (...args) => spawnSync('git', ['--git-dir', repo, ...args], { encoding: 'utf8', windowsHide: true })
+    const writer = spawn('git', ['--git-dir', repo, 'update-ref', '--stdin'], { windowsHide: true })
+    const lines = createInterface({ input: writer.stdout })[Symbol.asyncIterator]()
+    const exited = new Promise(resolve => writer.on('close', resolve))
+    try {
+      writer.stdin.write(`start\ndelete ${ref}\nprepare\n`)
+      if ((await lines.next()).value !== 'start: ok' || (await lines.next()).value !== 'prepare: ok') throw new Error('外部 Git 未锁住检查点引用')
+      const blocked = await cp.captureCheckpoint(proj, 'sess-1', '外部正删除引用')
+      ok(!blocked && (await cp.listCheckpoints(proj, 'sess-1')).length === index.records.length, '外部 Git 持有删除事务时不发布未受保护的检查点')
+    } finally {
+      writer.stdin.end('commit\n')
+      if (await exited !== 0) throw new Error('外部 Git 未完成删除')
+    }
+    const repaired = await cp.captureCheckpoint(proj, 'sess-1', '外部删除后重用')
+    ok(repaired && git('rev-parse', '--verify', ref).stdout.trim() === index.lastSha, '复用快照时恢复被外部 Git 删除的引用')
+  }
   const gone = await cp.restoreCheckpoint(proj, 'no-such-id', 'sess-1')
   ok(!gone.ok && /找不到/.test(gone.error ?? ''), '不存在的检查点：明确报错、不动文件')
 
@@ -168,6 +189,9 @@ try {
     const conc = await mkdtemp(join(tmpdir(), 'yan-cp-conc-'))
     try {
       await writeFile(join(conc, 'a.txt'), 'A\n')
+      await cp.assessCheckpointFit(conc)
+      const [initial] = await Promise.all([cp.captureCheckpoint(conc, 'sess-init', '首次写入'), cp.pruneCheckpoints()])
+      ok(!!initial && (await cp.listCheckpoints(conc, 'sess-init')).length === 1, '首次写入尚无索引时，清理也必须等项目锁')
       const [first, second] = await Promise.all([
         cp.captureCheckpoint(conc, 'sess-a', '并发一'),
         cp.captureCheckpoint(conc, 'sess-b', '并发二')
@@ -199,12 +223,18 @@ try {
         ok(first.records.length === 2, '过期检查点被清理', String(first.records.length))
         ok(typeof first.lastGcAt === 'number' && Math.abs(first.lastGcAt - now) < 1000, '距上次 gc 超过 7 天后执行 gc 并记录时间')
 
-        first.records[0].at = now - 31 * day
+        // 时钟回拨时最后写入的不一定是时间最新的一条。
+        first.records.at(-1).at = now - 31 * day
         await writeIndex(found.dir, first)
         await cp.pruneCheckpoints(now + 60_000)
         const second = JSON.parse(await read(join(found.dir, 'index.json')))
         ok(second.records.length === 1, '第二次过期检查点也被清理', String(second.records.length))
         ok(second.lastGcAt === first.lastGcAt, '同一天内不再重复 gc')
+        const again = await cp.captureCheckpoint(gcProj, 'gc', '清理后未改文件')
+        const next = await indexDirOf(gcProj)
+        const sha = next.index.records.at(-1).sha
+        const ref = spawnSync('git', ['--git-dir', join(found.dir, 'repo.git'), 'rev-parse', '--verify', 'refs/cp/' + sha], { encoding: 'utf8', windowsHide: true })
+        ok(again && ref.stdout.trim() === sha, '时钟回拨后即使最后一次快照先过期，新检查点也有有效引用')
       }
     } finally {
       await rm(gcProj, { recursive: true, force: true }).catch(() => undefined)

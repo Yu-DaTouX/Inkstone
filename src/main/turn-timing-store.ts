@@ -206,8 +206,10 @@ export function correlateToolCall(
       const obs = segment.observations?.find((entry) => entry.callId === callId)
       if (!obs) continue
       const taskId = segment.taskId ?? record.taskId
-      const receipt = (obs.approvalId ? receipts.find((r) => r.id === obs.approvalId) : undefined)
-        ?? receipts.find((r) => r.toolCallId === callId && (!taskId || !r.taskId || r.taskId === taskId))
+      const candidates = receipts.filter((r) => r.toolCallId === callId && (!taskId || !r.taskId || r.taskId === taskId))
+      const receipt = obs.approvalId
+        ? candidates.find((r) => r.id === obs.approvalId)
+        : candidates.find((r) => taskId && r.taskId === taskId) ?? (candidates.length === 1 ? candidates[0] : undefined)
       const hasApproval = obs.approval !== undefined || obs.approvalId !== undefined || obs.approvalMs !== undefined || receipt !== undefined
       return {
         callId,

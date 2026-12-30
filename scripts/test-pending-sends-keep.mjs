@@ -85,6 +85,22 @@ await test('fork keeps pending sends of the source session', async () => {
   await assertReleaseAndDiscardInA()
 })
 
+await test('fork does not inject text or images into a different preview opened during image loading', async () => {
+  window.yan = {
+    fork: async () => ({ ok: true, text: '看 @图1' }),
+    getState: async () => session('B'),
+    getMessages: async () => [],
+    sources: { addImage: async () => ({ ok: true }) },
+    attachments: { read: async () => {
+      useStore.setState({ peekedSessionId: 'C', peekedPath: session('C').sessionFile })
+      return { ok: true, ...image }
+    } }
+  }
+  assert.equal(await get().fork('entry-1', [{ data: '', mimeType: 'image/png', url: 'file:///a.png' }]), true)
+  assert.equal(get().attachments.length, 0)
+  assert.equal(get().editorInject, null)
+})
+
 await test('fork carries the images of that message, not the unsent ones of the source session', async () => {
   const other = { data: 'QUJD', mimeType: 'image/png' }
   window.yan = {

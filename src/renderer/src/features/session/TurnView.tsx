@@ -134,7 +134,7 @@ function UserTurnView({ turn, readOnly, rewindOwner, branchPager }: { turn: User
     openRewind({ recordId, entryId: msg.entryId ?? null, preview: msg.text ?? '', composerText: displayText, composerImages: msg.images })
   }
   const copyMessage = async (): Promise<void> => {
-    if (!imageGallery.length) return navigator.clipboard.writeText(displayText)
+    if (!msg.images?.length) return navigator.clipboard.writeText(displayText)
     const result = await window.yan.attachments.copyMessage(displayText, msg.images ?? [])
     if (!result.ok) throw new Error(result.error)
   }

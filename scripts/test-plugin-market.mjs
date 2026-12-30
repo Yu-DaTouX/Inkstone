@@ -111,6 +111,18 @@ async function runDownloadRankTests(ok) {
   ok(all.length === total && new Set(all.map(e => e.name)).size === total, '按下载量翻页：跨千条块不漏不重')
   ok(all.every((e, i) => i === 0 || all[i - 1].downloads >= e.downloads), '按下载量翻页：整体从高到低')
   ok(calls === 8, `按下载量翻页：同一批结果只取一次（请求 ${calls} 次）`)
+  const filtered = async url => {
+    const page = await (await registry(url)).json()
+    if (Number(url.searchParams.get('from')) === 0) {
+      for (const item of page.objects.slice(0, 20)) item.package.keywords = []
+      for (const item of page.objects.slice(20, 40)) item.package.name = 'pi-n40'
+    }
+    return Response.json(page)
+  }
+  const tail = await searchPiPackagesByDownloads('', 960, filtered)
+  const last = await searchPiPackagesByDownloads('', 984, filtered)
+  const namesAtEnd = [...tail.entries, ...last.entries].map(e => e.name)
+  ok(tail.entries.length === 24 && last.total === 990 && namesAtEnd.length === 30 && namesAtEnd.every((n, i) => n === 'pi-n' + (1000 + i)), '首块含无效包或重复包：跨块按有效条数补齐，不跳过下一块开头', JSON.stringify(namesAtEnd))
   failFrom = 500
   const flaky = async url => registry(url)
   const partial = await searchPiPackagesByDownloads('', 0, flaky)
