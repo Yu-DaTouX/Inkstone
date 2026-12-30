@@ -23,6 +23,7 @@ const stubModules = {
   './settings': 'export const getSettings = (...args) => globalThis.__rh.getSettings(...args); export const updateSettings = async () => { throw new Error("unexpected settings write") }',
   './sessions': 'export const listSessions = (...args) => globalThis.__rh.listSessions(...args); export const deleteSession = async (file) => { globalThis.__rh.deleted.push(file); return "tok" }; export const restoreSession = async () => undefined; export const sessionsToDelete = async () => []; export const SESSIONS_DIR = ""',
   './session-search': 'export const searchSessionText = (...args) => globalThis.__rh.search(...args)',
+  './codex-accounts': 'export const codexInstances = async () => new Map(); export const listCodexAccounts = async () => []',
   './paths': `export const YAN_DIR = ${JSON.stringify(join(scratch, 'yan'))}; export const PI_AGENT_DIR = ${JSON.stringify(join(scratch, 'pi'))}`
 }
 const stubPlugin = {

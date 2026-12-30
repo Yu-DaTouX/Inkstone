@@ -417,7 +417,11 @@ export function App(): ReactElement {
       if (read !== modelsRead.current || activeClient.current !== c || activeSessionRef.current !== sid) return
       setSpeed(res.speed ?? null)
       setPendingModel(!!res.pending)
-      setModels(sortByProviderThenNewest(res.models ?? [], res.providerOrder ?? []))
+      const entries = (res.models ?? []).map(model => {
+        const accountHint = res.accountHints?.[model.provider]
+        return typeof accountHint === 'string' ? { ...model, accountHint } : model
+      })
+      setModels(sortByProviderThenNewest(entries, res.providerOrder ?? []))
       setFavorites(res.favorites ?? [])
       lastModel.current = res.current ?? null
       setCurrentModel(lastModel.current)

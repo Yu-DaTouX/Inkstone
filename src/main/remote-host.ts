@@ -22,7 +22,8 @@ import { setSessionSpeed } from './session-speed'
 import { activeSpeed, fastModeSupported, sessionSpeed } from '../shared/fast-mode'
 import { autoCompactAt, DEFAULT_AUTO_COMPACT_TOKENS } from '../shared/context-limits'
 import { modelKey } from '../shared/model-selection'
-import { nativeProvider, resolveLegacyChoice } from '../shared/codex-provider'
+import { codexInstances, listCodexAccounts } from './codex-accounts'
+import { codexNumber, nativeProvider, resolveLegacyChoice } from '../shared/codex-provider'
 import { boundCodex } from './codex-bindings'
 import { clampThinkingLevel } from '../shared/model-capabilities'
 import { readInitialThinkingLevel } from './pi-runtime-prefs'
@@ -949,7 +950,7 @@ export async function withRemoteSession(sessionId: string, operation: (agent: Ag
   }
 }
 
-export async function remoteModels(sessionId?: string): Promise<RemoteOperationResult> {
+export async function remoteModels(sessionId?: string, accountHints = false): Promise<RemoteOperationResult> {
   const resolved = sessionId === undefined ? null : await resolveChainSession(sessionId, { allowUnsaved: true })
   if (resolved && !resolved.ok) return resolved
   const summary = resolved?.summary
@@ -974,6 +975,15 @@ export async function remoteModels(sessionId?: string): Promise<RemoteOperationR
   const hidden = new Set((settings.modelHidden ?? []).map(modelKey))
   const models = all.filter((model) => !hidden.has(modelKey(model)) || (current && modelKey(current) === modelKey(model)))
   const providers = new Set(models.map(model => model.provider))
+  const hints = new Map<string, string>()
+  if (accountHints && [...providers].filter(codexNumber).length > 1) {
+    const slots = await codexInstances()
+    for (const account of await listCodexAccounts()) {
+      const slot = [...slots].find(([, key]) => key === account.key)?.[0]
+      const hint = account.label || account.email
+      if (slot && hint) hints.set(slot, hint)
+    }
+  }
   const providerOrder = (settings.modelProviderOrder ?? []).filter(id => providers.has(id))
   const offered = new Set(models.map(modelKey))
   const favorites = (settings.modelFavorites ?? []).map(choice => resolveLegacyChoice(choice, all)).filter((choice) => offered.has(modelKey(choice))).map(({ provider, id }) => ({ provider, id }))
@@ -983,6 +993,7 @@ export async function remoteModels(sessionId?: string): Promise<RemoteOperationR
     ok: true,
     data: {
       pending, speed, favorites, providerOrder, thinking,
+      ...(hints.size ? { accountHints: Object.fromEntries(hints) } : {}),
       models: models.map((model) => ({ model, draft: draftThinking(model) })).map(({ model: { id, provider, name, input, contextWindow, contextWindowAssumed, reasoning, ultrafastSupported }, draft }) => ({
         id, provider, name, input,
         ...(draft ? { draftThinking: draft } : {}),
