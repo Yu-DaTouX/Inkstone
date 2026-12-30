@@ -9,6 +9,19 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.CoroutineContext
 
 class TunnelLifecycleTest {
+    @Test fun droppedTunnelCannotReconnect() = runBlocking {
+        val config = RelayConfig(hostKey = "old", clientKey = "fixture")
+        val old = Tunnel.of(config, "old")
+        Tunnel.drop(config)
+        val failure = runCatching { old.connect() }.exceptionOrNull()
+        assertTrue(failure is RelayException)
+        assertEquals("与电脑的连接断开了", failure?.message)
+        val next = Tunnel.of(config, "new")
+        assertNotSame(old, next)
+        assertEquals("没有可用的电脑地址", runCatching { next.connect() }.exceptionOrNull()?.message)
+        Tunnel.drop(config)
+    }
+
     @Test fun binaryChunks() {
         val chunks = BinaryChunks()
         assertNull(chunks.finish())

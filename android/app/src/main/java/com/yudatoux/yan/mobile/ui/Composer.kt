@@ -277,7 +277,7 @@ fun Chip(text: String, enabled: Boolean, icon: ImageVector? = null, onClick: () 
 @Composable
 private fun QueueRow(model: AppModel, item: QueueItem, later: Boolean) = Row(Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(R.pill).background(c.muted).solid().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
     Text(if (later) "排队" else "插话", color = c.accentText, style = T.tiny)
-    Text(item.text, Modifier.weight(1f).padding(horizontal = 10.dp), c.fg2, style = T.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(item.label, Modifier.weight(1f).padding(horizontal = 10.dp), c.fg2, style = T.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
     if (item.digest != null) { if (later) IconBtn(Icons.Send, "改成插话", size = 16.dp) { model.queueOp("steer", item) }; IconBtn(Icons.Close, "撤回", size = 16.dp) { model.queueOp("remove", item) } } else Spacer(Modifier.height(44.dp))
 }
 

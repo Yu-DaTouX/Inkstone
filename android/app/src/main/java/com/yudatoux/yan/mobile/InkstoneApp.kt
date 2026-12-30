@@ -30,7 +30,7 @@ class InkstoneApp : Application() {
         model.scope.launch { snapshotFlow { model.live }.collect { if (!model.booting) KeepAliveService.sync(this@InkstoneApp, model) } }
         model.scope.launch { snapshotFlow { Widgets.look(this@InkstoneApp, model) }.collectLatest { delay(500); if (!model.booting) Widgets.render(this@InkstoneApp, model) } }
         // 连上时、每批任务跑完时额度才会明显变化
-        model.scope.launch { snapshotFlow { model.link == Link.Open && model.liveIndex && model.runners.none { it.running } }.collect { if (it && Widgets.showsQuota(this@InkstoneApp)) model.loadQuota() } }
+        model.scope.launch { snapshotFlow { model.link == Link.Open && model.liveIndex && model.runners.none { it.busy } }.collect { if (it && Widgets.showsQuota(this@InkstoneApp)) model.loadQuota() } }
         model.scope.launch { snapshotFlow { model.booting to Shortcuts.entries(model) }.collectLatest { (booting, next) -> delay(1_000); if (!booting) Shortcuts.show(this@InkstoneApp, next) } }
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) = model.onForeground(true)

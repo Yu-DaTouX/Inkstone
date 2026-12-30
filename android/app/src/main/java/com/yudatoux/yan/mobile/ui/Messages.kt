@@ -233,10 +233,11 @@ fun MessageList(model: AppModel, scroll: ChatScroll, modifier: Modifier, space: 
     }
 
     val empty = rows.isEmpty() && !model.history.hasMore
+    val phase = if (model.sessionState?.isCompacting == true) "正在压缩上下文…" else model.runner?.phase
     Box(modifier) {
         when {
             empty && (model.loadingHistory || !model.pointReady) -> Loading()
-            empty && model.running -> Row(Modifier.fillMaxSize().padding(space).padding(24.dp), Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) { Spinner(14.dp); Note("正在处理…") }
+            empty && model.running -> Row(Modifier.fillMaxSize().padding(space).padding(24.dp), Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) { Spinner(14.dp); Note(phase ?: "正在处理…") }
             empty && !model.livePage -> Box(Modifier.fillMaxSize().padding(space), Alignment.Center) { Btn("重新读取") { model.retry() } }
             empty -> Column(Modifier.fillMaxSize().padding(space).padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
                 Logo(40.dp, c.fg3); Text("还没有内容", Modifier.padding(top = 16.dp), c.fg2)
@@ -266,7 +267,7 @@ fun MessageList(model: AppModel, scroll: ChatScroll, modifier: Modifier, space: 
                         }
                     }
                 }
-                if (model.running && rows.lastOrNull().let { it !is Item.Work || !it.live }) item(key = "live") { Row(Modifier.widthIn(max = 764.dp).fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { Spinner(14.dp); Note(if (model.sessionState?.isCompacting == true) "正在压缩上下文…" else "正在处理…") } }
+                if (model.running && (phase != null || rows.lastOrNull().let { it !is Item.Work || !it.live })) item(key = "live") { Row(Modifier.widthIn(max = 764.dp).fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { Spinner(14.dp); Note(phase ?: "正在处理…") } }
             }
         }
         if (!scroll.follow && list.canScrollForward) Surface(

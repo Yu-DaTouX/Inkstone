@@ -27,11 +27,12 @@ fun liveTask(runners: List<Runner>, questions: List<Question>, sessions: List<Se
     val plan = plans[sid].orEmpty()
     return LiveTask(
         sid, byId[sid]?.label ?: "未命名会话", asked != null, running.size - 1, plan.count { it.state == "done" }, plan.size,
-        plan.firstOrNull { it.state != "done" && it.state != "pending" }?.text?.ifBlank { null }, since[sid]
+        runners.firstOrNull { it.sessionId == sid && it.busy }?.phase
+            ?: plan.firstOrNull { it.state != "done" && it.state != "pending" }?.text?.ifBlank { null }, since[sid]
     )
 }
 
-fun runningIds(runners: List<Runner>): Set<String> = runners.filter { it.running }.mapNotNull { it.sessionId }.toSet()
+fun runningIds(runners: List<Runner>): Set<String> = runners.filter { it.busy }.mapNotNull { it.sessionId }.toSet()
 
 /** 小组件里的一行 */
 data class GlanceRow(val sid: String, val title: String, val mark: Mark, val project: String)

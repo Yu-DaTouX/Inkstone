@@ -195,8 +195,12 @@ class Tunnel(val config: RelayConfig, private val deviceName: String) {
         }
     }
 
+    // reset 仍可重连；切电脑后旧请求持有的实例不能再建立连接。
+    @Volatile private var dropped = false
+
     suspend fun connect(pairCode: String? = null) {
         val attempt = withContext(ctx) {
+            if (dropped) throw RelayException(DISCONNECTED)
             ready ?: run {
                 val mine = ++generation
                 scope.async { open(pairCode, mine) }.also { ready = it }
@@ -405,6 +409,6 @@ class Tunnel(val config: RelayConfig, private val deviceName: String) {
         private val shared = HashMap<RelayConfig, Tunnel>()
 
         @Synchronized fun of(config: RelayConfig, deviceName: String): Tunnel = shared.getOrPut(config) { Tunnel(config, deviceName) }
-        @Synchronized fun drop(config: RelayConfig) { shared.remove(config)?.reset() }
+        @Synchronized fun drop(config: RelayConfig) { shared.remove(config)?.let { it.dropped = true; it.reset() } }
     }
 }

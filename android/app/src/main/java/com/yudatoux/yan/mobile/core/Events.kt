@@ -9,6 +9,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.longOrNull
@@ -20,25 +21,25 @@ private fun elapsed() = TimeUnit.NANOSECONDS.toMillis(System.nanoTime())
 internal class EventCursor {
     var last = 0L; private set
     private var stream: String? = null
-    private var replayThrough = 0L
+    private var replayThrough: Long? = null
     var replaying = false; private set
 
     fun ready(id: String?, latest: Long): Boolean {
         // 只有冷启动补来的是旧事件；断线重连补来的手机从没收到过，照常提醒
-        replayThrough = if (last == 0L) latest else 0
         val changed = stream != null && id != null && stream != id
+        if (changed) replayThrough = 0L else if (replayThrough == null) replayThrough = latest
         stream = id
         // 旧游标超出服务器范围时，由紧跟的 resync 帧统一补读。
         if (changed && last <= latest) { last = latest; return true }
         return false
     }
 
-    fun reset(seq: Long) { last = seq }
+    fun reset(seq: Long) { last = seq; replayThrough = 0L; replaying = false }
     fun accept(seq: Long, resync: () -> Unit): Boolean {
         if (seq <= last) return false
-        val gap = last > 0 && seq > last + 1
+        val gap = (last > 0 || replayThrough == 0L) && seq > last + 1
         last = seq
-        replaying = seq <= replayThrough
+        replaying = seq <= (replayThrough ?: 0L)
         if (gap) { resync(); return false }
         return true
     }
@@ -179,12 +180,13 @@ private val PAGED_CHANNELS = MESSAGE_CHANNELS + "status"
 /** 电脑端 api/refresh.ts 的对应：读历史期间到的实时事件先存着，历史回来后只补它没包含的那几条 */
 class Refresh {
     private var snapshot: MutableList<Envelope>? = null
-    private var history: Pair<String, MutableList<Envelope>>? = null
+    private var history: HistoryRead? = null
+    private var liveCursor: Pair<String, Long>? = null
     private var cursor: Pair<String, Long>? = null
     val ledger = ThreadLedger()
 
-    fun reading(sid: String) = history?.first == sid
-    fun reset() { snapshot = null; history = null; cursor = null; ledger.reset() }
+    fun reading(sid: String) = history?.sid == sid
+    fun reset() { snapshot = null; history = null; cursor = null; liveCursor = null; ledger.reset() }
 
     fun beginSnapshot(): () -> List<Envelope>? {
         val events = mutableListOf<Envelope>()
@@ -192,16 +194,26 @@ class Refresh {
         return { if (snapshot !== events) null else { snapshot = null; events } }
     }
 
-    fun beginHistory(sid: String): (Long?) -> List<Envelope>? {
-        val mine = sid to mutableListOf<Envelope>()
-        history = mine
-        return { seq ->
-            if (history !== mine) null else {
-                history = null
-                if (seq != null) cursor = sid to seq
-                mine.second.filter { seq == null || it.channel !in PAGED_CHANNELS || it.seq > seq }
-            }
+    fun beginHistory(sid: String) = HistoryRead(sid).also { history = it }
+
+    inner class HistoryRead(val sid: String) {
+        internal val events = mutableListOf<Envelope>()
+
+        operator fun invoke(seq: Long?, liveOnly: Boolean = false): List<Envelope>? {
+            if (history !== this) return null
+            history = null
+            if (seq == null) return events
+            // 流式页只有助手正文，不能用它的序号吞掉尚未收到的新增消息、工具或建议。
+            if (!liveOnly) cursor = sid to seq
+            liveCursor = sid to seq
+            return events.filterNot { covered(it, sid) }
         }
+    }
+
+    private fun covered(e: Envelope, sid: String?): Boolean {
+        if (e.channel !in PAGED_CHANNELS) return false
+        val page = (if (e.channel == "msg-update") liveCursor else cursor) ?: return false
+        return page.first == sid && e.seq <= page.second
     }
 
     // 电脑端对私密内容只广播「有变化」，不带正文，这时要重读历史而不是当数据用
@@ -209,6 +221,9 @@ class Refresh {
         val p = e.body
         return when (e.channel) {
             "queue" -> p?.get("items") == null
+            "todos" -> e.payload !is JsonArray
+            "ui-deadline" -> true
+            "session-title" -> p?.str("title").isNullOrBlank()
             "msg-add" -> p?.get("id") == null || p["role"] == null
             "msg-update" -> p?.get("id") == null || p["patch"] == null
             "tool" -> p?.get("msgId") == null || p["call"] == null
@@ -217,15 +232,17 @@ class Refresh {
     }
 
     fun accept(e: Envelope, sid: String?, invalidate: () -> Unit): Boolean {
+        if (covered(e, sid)) return false
         if (needsRead(e)) { invalidate(); return false }
-        if (e.channel == "session-title" || e.channel == "runners") snapshot?.add(e)
+        when (e.channel) {
+            "session-title", "runners", "turn-settled", "session-seen" -> snapshot?.add(e)
+        }
         val message = e.channel in MESSAGE_CHANNELS
-        cursor?.let { (id, seq) -> if (e.channel in PAGED_CHANNELS && id == sid && e.seq <= seq) return false }
         if (message) {
             val id = e.body?.str("id") ?: e.body?.str("msgId")
             if (!id.isNullOrBlank()) ledger.markLiveWrite(id)
         }
-        history?.let { (id, events) -> if (id == sid && (e.channel in PAGED_CHANNELS || e.channel == "state" || e.channel == "queue" || e.channel == "todos")) events += e }
+        history?.let { read -> if (read.sid == sid && (e.channel in PAGED_CHANNELS || e.channel == "state" || e.channel == "queue" || e.channel == "todos" || e.channel == "session-seen")) read.events += e }
         return true
     }
 }
@@ -245,14 +262,18 @@ fun mergeTail(previous: HistoryPage, page: HistoryPage, ledger: ThreadLedger? = 
     if (page.liveOnly) {
         val live = page.messages.singleOrNull()?.takeIf { it.role == "assistant" } ?: return previous
         val at = previous.messages.indexOfLast { it.id == live.id }
-        val messages = if (at < 0) previous.messages + live else previous.messages.toMutableList().also {
-            val old = it[at]
-            it[at] = old.copy(text = live.text, thinking = live.thinking, model = live.model ?: old.model, provider = live.provider ?: old.provider)
+        val messages = if (at < 0) previous.messages + live else {
+            val old = previous.messages[at]
+            val next = old.copy(text = live.text, thinking = live.thinking, model = live.model ?: old.model, provider = live.provider ?: old.provider)
+            if (next == old) previous.messages else previous.messages.toMutableList().also { it[at] = next }
         }
         return previous.copy(messages = messages, messageSeq = page.messageSeq)
     }
     val first = page.messages.firstOrNull()
-    val overlap = if (page.hasMore && first != null) previous.messages.indexOfFirst { it.id == first.id } else -1
+    // 位置 id 可被新分支复用；首条已换时，连它前面的旧分页也不能沿用。
+    val overlap = if (page.hasMore && first != null) previous.messages.indexOfFirst {
+        it.id == first.id && (it.entryId.isNullOrEmpty() || first.entryId.isNullOrEmpty() || it.entryId == first.entryId)
+    } else -1
     val combined = if (overlap >= 0) previous.copy(messages = previous.messages.subList(0, overlap) + page.messages) else page
     if (ledger == null) return combined
     val reconciled = ledger.reconcileSnapshot(previous.messages, combined.messages, ledger.now())

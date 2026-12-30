@@ -7,6 +7,163 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RecoveryTest {
+    @Test fun `刚连空流时首个事件跳号仍须补读`() {
+        val cursor = EventCursor()
+        cursor.ready("s", 0)
+        var gaps = 0
+        assertFalse(cursor.accept(2) { gaps++ })
+        assertEquals(1, gaps)
+        assertFalse(cursor.accept(2) { fail() })
+        assertTrue(cursor.accept(3) { fail() })
+    }
+
+    @Test fun `长会话重复流式正文不复制整张消息表`() {
+        val last = Message("tail", "assistant", text = "生成中", model = "m")
+        val previous = HistoryPage(List(5000) { Message(it.toString()) } + last, messageSeq = 12)
+        val frame = HistoryPage(listOf(last.copy(model = null)), messageSeq = 13, liveOnly = true)
+        val same = mergeTail(previous, frame)
+        assertTrue(previous.messages === same.messages)
+        assertEquals(13L, same.messageSeq)
+        assertEquals("更新", mergeTail(same, frame.copy(messages = listOf(last.copy(text = "更新")))).messages.last().text)
+    }
+
+    @Test fun `一千条已覆盖的脱敏消息回放不重复安排尾页读取`() {
+        val refresh = Refresh()
+        refresh.beginHistory("s")(1000)
+        var reads = 0
+        for (seq in 1L..1000L) {
+            val ch = listOf("msg-add", "msg-update", "tool")[(seq % 3).toInt()]
+            refresh.accept(Envelope(seq, ch), "s") { reads++ }
+        }
+        assertEquals(0, reads)
+        refresh.accept(Envelope(999, "msg-add"), "other") { reads++ }
+        refresh.accept(Envelope(1001, "tool"), "s") { reads++ }
+        assertEquals(2, reads)
+        val live = refresh.beginHistory("s")
+        refresh.accept(Envelope(1002, "status"), "s") { fail() }
+        assertEquals(listOf("status"), live(1004, liveOnly = true)!!.map { it.channel })
+        refresh.accept(Envelope(1003, "msg-update"), "s") { fail() }
+        refresh.accept(Envelope(1003, "tool"), "s") { reads++ }
+        assertEquals(3, reads)
+    }
+
+    @Test fun `首条位置相同但条目标识已换不能拼上旧分支前缀`() {
+        val previous = HistoryPage(listOf(Message("1", text = "旧分支"), Message("2", entryId = "old")))
+        val next = HistoryPage(listOf(Message("2", entryId = "new")), hasMore = true, nextBefore = "2")
+        val result = mergeTail(previous, next, ThreadLedger())
+        assertEquals(next.messages, result.messages)
+        assertEquals("2", result.nextBefore)
+        assertTrue(result.hasMore)
+    }
+
+    @Test fun `普通选择题保留与选项匹配的说明`() {
+        val q = AppJson.decodeFromString<Question>("""{"id":"q","method":"select","options":["甲","乙"],"optionDetails":[{"label":"甲","description":"保留原稿"},{"label":"丙","description":"错位"}]}""")
+        assertTrue(AppJson.encodeToString(q).contains("保留原稿"))
+        assertEquals("保留原稿", q.optionDescription(0))
+        assertNull(q.optionDescription(1))
+        assertNull(q.optionDescription(2))
+    }
+
+    @Test fun `脱敏标题只带会话标识时应刷新目录`() {
+        val refresh = Refresh()
+        var reads = 0
+        val changed = Envelope(4, "session-title", AppJson.parseToJsonElement("""{"sessionId":"other"}"""))
+        assertFalse(refresh.accept(changed, "other") { reads++ })
+        assertEquals(1, reads)
+        val full = changed.copy(seq = 5, payload = AppJson.parseToJsonElement("""{"sessionId":"other","title":"新标题"}"""))
+        assertTrue(refresh.accept(full, "other") { fail() })
+    }
+
+    @Test fun `正在停止的命令仍计入活动但不能再次停止`() {
+        val stopping = Job("j", state = "stopping", live = true)
+        assertTrue(stopping.live)
+        assertFalse(stopping.canStop)
+        assertTrue(stopping.copy(state = "running").canStop)
+        assertTrue(stopping.copy(state = "timeout").canStop)
+        assertFalse(stopping.copy(state = "timeout", live = false).canStop)
+    }
+
+    @Test fun `单独压缩与重试也属于活动任务并随快照结束`() {
+        val active = AppJson.decodeFromString<List<Runner>>("""[{"sessionId":"a","running":false,"compacting":true},{"sessionId":"b","retry":{"attempt":1,"maxAttempts":3}},{"sessionId":"c","running":false}]""")
+        assertEquals(setOf("a", "b"), runningIds(active))
+        assertEquals("重试 1/3", active[1].phase)
+        assertEquals("正在压缩上下文…", liveTask(active, emptyList(), emptyList(), emptyMap(), emptyMap())?.step)
+        assertEquals(1, liveTask(active, emptyList(), emptyList(), emptyMap(), emptyMap())?.more)
+        assertNull(liveTask(active.takeLast(1), emptyList(), emptyList(), emptyMap(), emptyMap()))
+    }
+
+    @Test fun `冲突子代理的放弃权限独立于合并和文件数`() {
+        val run = AppJson.decodeFromString<Subagent>("""{"id":"a","review":"conflict","canDiscard":true}""")
+        val json = AppJson.encodeToString(run)
+        assertTrue(json.contains(""""canDiscard":true"""))
+        assertFalse(json.contains(""""canMerge":true"""))
+        assertTrue(run.canDiscard)
+        assertFalse(run.canMerge)
+        assertFalse(Subagent("b", review = "pending", diff = Diff(1)).canMerge)
+    }
+
+    @Test fun `纯图片队列不能出现空行且结构化条目优先`() {
+        val current = AppJson.decodeFromString<Queue>("""{"followUp":["旧"],"items":{"followUp":[{"id":"i","text":"","images":2,"digest":"d"}]}}""")
+        val item = current.items!!.followUp.single()
+        assertEquals("i", item.id)
+        assertTrue(AppJson.encodeToString(item).contains(""""images":2"""))
+        assertEquals("图片 × 2", item.label)
+        assertEquals("图片 × 2  说明", item.copy(text = "说明").label)
+    }
+
+    @Test fun `旧队列文本可见但不可操作`() {
+        val old = AppJson.decodeFromString<Queue>("""{"steering":["引导"],"followUp":["排队"]}""")
+        assertEquals("引导", old.items?.steering?.single()?.text)
+        assertNull(old.items?.followUp?.single()?.digest)
+    }
+
+    @Test fun `问题开始计时或续时需要重读全局提问列表`() {
+        var reads = 0
+        val signal = Envelope(12, "ui-deadline", AppJson.parseToJsonElement("{}"))
+        assertFalse(Refresh().accept(signal, null) { reads++ })
+        assertEquals(1, reads)
+    }
+
+    @Test fun `快照请求期间完成和已读按顺序重放且中间报错不算结束`() {
+        val refresh = Refresh()
+        val finish = refresh.beginSnapshot()
+        val history = refresh.beginHistory("s")
+        val channels = listOf("agent-error", "turn-settled", "session-seen")
+        channels.forEachIndexed { i, ch ->
+            refresh.accept(Envelope(i.toLong() + 1, ch, AppJson.parseToJsonElement("""{"sessionId":"s"}""")), "s") {}
+        }
+        assertEquals(channels.drop(1), finish()!!.map { it.channel })
+        assertEquals(listOf("session-seen"), history(4)!!.map { it.channel })
+    }
+
+    @Test fun `脱敏的计划通知必须补读而不能当空清单`() {
+        val refresh = Refresh()
+        var reads = 0
+        val changed = Envelope(3, "todos", AppJson.parseToJsonElement("{}"))
+        assertFalse(refresh.accept(changed, "s") { reads++ })
+        assertEquals(1, reads)
+        assertTrue(refresh.accept(changed.copy(seq = 4, payload = AppJson.parseToJsonElement("[]")), "s") { fail() })
+    }
+
+    @Test fun `空流首次断线后补发的完成事件仍应提醒`() {
+        val cursor = EventCursor()
+        cursor.ready("a", 0)
+        cursor.ready("a", 1)
+        assertTrue(cursor.accept(1) {})
+        assertFalse(cursor.replaying)
+    }
+
+    @Test fun `重连不把剩余冷启动回放当成新提醒`() {
+        val cursor = EventCursor()
+        cursor.ready("a", 3)
+        cursor.accept(1) {}
+        cursor.ready("a", 4)
+        cursor.accept(2) {}
+        assertTrue(cursor.replaying)
+        cursor.accept(4) {}
+        assertFalse(cursor.replaying)
+    }
+
     @Test fun `选图返回仍归发起草稿，换电脑后丢弃`() {
         assertEquals("a|s1|", imageTarget("a|s1|", "a|s1|question"))
         assertEquals("a|s1|", imageTarget("a|s1|", "a|s2|"))
