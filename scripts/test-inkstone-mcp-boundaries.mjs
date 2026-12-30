@@ -11,6 +11,7 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline, tempDir })
     export { remoteHistoryPage } from './src/shared/remote-history-page'
     export { createTools, chooseModel } from './src/main/inkstone-mcp/tools'
     export { InkstoneError } from './src/main/inkstone-mcp/connection'
+    export { RemoteSendReceipts } from './src/main/remote-send-receipts'
   `)
   const dir = await tempDir()
   const file = { filename: '../报告 #1.txt', mediaType: 'text/plain', bytes: Buffer.alloc(0) }
@@ -221,4 +222,20 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline, tempDir })
     assert.equal((await read('send', { text, delivery: delivered === 'steered' ? 'steer' : 'queue' })).delivered, delivered)
   }
   ok(true, '回合边界以电脑端回执为准，不按发送前的快照猜是否入队')
+
+  const receiptsDir = await tempDir()
+  for (const delivered of ['queued', 'steered', 'started']) {
+    const key = `retry-mcp-${delivered}`
+    const before = new S.RemoteSendReceipts(receiptsDir)
+    await before.execute('fixture', key, 'fp', async () => ({ ok: true, data: { delivered, text: '不应落盘' } }))
+    const after = new S.RemoteSendReceipts(receiptsDir)
+    const retry = useClient({
+      status: () => snapshot(delivered === 'started' ? running : quiet),
+      'session.receipt': async ({ key }) => ({ state: await after.lookup('fixture', key) }),
+      'session.send': async (_, { key }) => (await after.execute('fixture', key, 'fp', () => assert.fail('重复投递'))).data
+    })
+    const replay = await retry('send', { text, request_id: key, delivery: delivered === 'steered' ? 'steer' : 'queue' })
+    assert.equal(replay.delivered, delivered, '重启后重试仍回报原投递方式')
+  }
+  ok(!(await fs.readFile(join(receiptsDir, 'remote-send-receipts.json'), 'utf8')).includes('不应落盘'), '投递方式随回执保留，不存正文')
 })

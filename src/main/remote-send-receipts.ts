@@ -6,7 +6,14 @@ import { pick } from '../shared/ui-lang'
 import { atomicWriteFile } from './atomic-write'
 import type { RemoteOperationResult } from './remote-server'
 
-type Receipt = { id: string; fingerprint: string; at: number; state: 'pending' | 'accepted' | 'rejected' }
+type Receipt = { id: string; fingerprint: string; at: number; state: 'pending' | 'accepted' | 'rejected'; delivered?: 'started' | 'steered' | 'queued' }
+
+// 重启后任务的忙闲状态可能已经改变；只保留投递枚举，不持久化响应正文。
+function deliveryOf(data: unknown): Pick<Receipt, 'delivered'> {
+  const delivered = (data as { delivered?: unknown } | null)?.delivered
+  return delivered === 'started' || delivered === 'steered' || delivered === 'queued' ? { delivered } : {}
+}
+
 const digest = (device: string, key: string): string => createHash('sha256').update(JSON.stringify([device, key])).digest('hex')
 const valid = (r: Receipt | null): boolean => !!r && /^[a-f0-9]{64}$/.test(r.id) && Number.isFinite(r.at) && ['accepted', 'pending', 'rejected'].includes(r.state)
 const unknown = (): RemoteOperationResult => ({ ok: false, status: 409, code: 'send_uncertain', error: pick('上次发送结果未确认，请核对会话，未重复发送', 'Previous send unconfirmed. Check the conversation; nothing was resent.') })
@@ -77,7 +84,7 @@ export class RemoteSendReceipts {
     })
     if (prior) {
       if (prior.fingerprint !== fingerprint) return { ok: false, status: 409, code: 'idempotency_key_reused', error: pick('请求标识已被使用', 'Request key already used') }
-      if (prior.state === 'accepted') return { ok: true, data: { accepted: true } }
+      if (prior.state === 'accepted') return { ok: true, data: { accepted: true, ...deliveryOf(prior) } }
       if (prior.state === 'rejected') return { ok: false, status: 409, code: 'send_rejected', error: pick('上次发送被拒绝，请重新发送', 'The previous send was rejected') }
       return unknown()
     }
@@ -85,7 +92,7 @@ export class RemoteSendReceipts {
     if (!result.ok && (result.status ?? 400) >= 500) return unknown()
     await this.transact(rows => {
       if (rows.get(id) !== entry) return { value: undefined }
-      rows.set(id, { ...entry, state: result.ok ? 'accepted' : 'rejected' })
+      rows.set(id, { ...entry, state: result.ok ? 'accepted' : 'rejected', ...(result.ok ? deliveryOf(result.data) : {}) })
       return { value: undefined, save: true }
     })
     return result
