@@ -40,6 +40,17 @@ await runSuite(import.meta.url, async (ok, _compile, { tempDir, withEnv, compile
       softForgetMemories: async (ids) => { forgotten.push(...ids); return ids.map(id => 'arch-' + id) },
       restoreSoftForgottenMemories: async (ids) => { restored.push(...ids) }
     }
+    await host.sessionChains.load()
+    const removed = await deleteSessionChain(host, files[0], { forgetMemoryIds: ['linked'] })
+    ok(removed.ok, '删除关联记忆的整条链', removed.error)
+    const parts = removed.undoToken.split('|')
+    await restoreSession(parts[0])
+    assert.deepEqual(restored, [], '不提前恢复前一段的记忆')
+    await restoreSession(parts[1])
+    assert.deepEqual(host.sessionChains.chainOf(files[1]), chain)
+    assert.deepEqual(restored, ['arch-linked'], '链和独占记忆一起恢复')
+    forgotten.length = restored.length = 0
+
     const missing = await deleteSessionChain(host, join(sessions, 'missing.jsonl'), { forgetMemoryIds: ['m1'] })
     ok(!missing.ok && !forgotten.length, '会话没删成时，勾选连带忘掉的习惯保持不变')
     const single = join(sessions, 'single.jsonl')
