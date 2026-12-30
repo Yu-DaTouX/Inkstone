@@ -172,6 +172,15 @@ fun Composer(model: AppModel, fresh: Boolean = false, asked: Boolean = false, to
     }
 
     Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = bottomGap())) {
+        if (!fresh) model.session?.let { session ->
+            session.quotaResume?.let { wait ->
+                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(R.pill).background(c.muted).solid().padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val time = wait.resetAt?.let { java.text.SimpleDateFormat("HH:mm", java.util.Locale.CHINA).format(java.util.Date(it)) }
+                    Note("额度用尽 · " + (time?.let { "$it 自动续跑" } ?: "恢复后自动续跑"), Modifier.weight(1f))
+                    Btn("取消自动续跑", enabled = !model.cached && !model.unauthorized) { model.cancelQuotaResume(session.id, wait.armedAt) }
+                }
+            }
+        }
         if (draft.unconfirmed != null && !draft.sending) Row(Modifier.padding(bottom = 8.dp).clip(R.pill).background(c.muted).solid().padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Note(if (draft.needsImage && draft.images.isEmpty()) "上次发送未确认，请核对会话并重新添加图片" else "上次发送未确认，请先核对会话", Modifier.weight(1f))
             Btn("清空草稿") { model.clearRecovered() }

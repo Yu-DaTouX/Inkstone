@@ -1,3 +1,4 @@
+import { quotaResumes } from './quota-resume-link'
 import { pick, setUiLang } from '../shared/ui-lang'
 import { cleanSessionSpeeds, savedSpeed } from '../shared/fast-mode'
 import { readFile, mkdir, copyFile, rename, stat } from 'node:fs/promises'
@@ -594,6 +595,7 @@ async function applyPatch(patch: Partial<AppSettings>, preloaded?: AppSettings):
   }
   cacheGeneration++
   cached = next
+  if (cur.quotaAutoResume !== next.quotaAutoResume) quotaResumes?.setEnabled(next.quotaAutoResume === true)
   setUiLang(next.lang)
   setThinkingDisplayMode(next.thinkingDisplay)
   return structuredClone(next)

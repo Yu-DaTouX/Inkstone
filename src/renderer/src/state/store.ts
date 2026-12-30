@@ -142,7 +142,7 @@ export interface Store {
   queue: QueueState
   pendingSends: PendingSend[]
   compactCommand: { sessionId: string; text: string } | null
-  quotaResume: QuotaResumeWait | null
+  quotaResume: Record<string, import('../../../shared/quota-resume').QuotaResumeWait> | null
   runTail: { sessionId: string; id: string } | null
   messages: UIMessage[]
   sessions: SessionSummary[]
@@ -262,8 +262,8 @@ export interface Store {
   }) => void
   applyQueueOrder: (next: QueueState) => Promise<void>
   applyQueueOp: (op: QueueOp) => Promise<boolean>
-  armQuotaResume: (ifWindowFull?: boolean) => Promise<boolean>
-  cancelQuotaResume: (sessionId?: string) => void
+  armQuotaResume: () => Promise<boolean>
+  cancelQuotaResume: (sessionId?: string) => Promise<boolean>
   abort: (peerSessionId?: string) => Promise<void>
   abortTurn: (identity?: ComposerSubmitIdentity) => Promise<void>
   runBash: (command: string, options?: { excludeFromContext?: boolean }) => Promise<{ ok: boolean; error?: string }>
@@ -358,14 +358,6 @@ export interface Store {
   dismissRequest: (id: string) => void
 }
 
-export type QuotaResumeWait = {
-  sessionId: string
-  sessionFile?: string
-  provider: string
-  armedAt: number
-  resetAt?: number
-  holdUntil?: number
-}
 
 const NO_LEVELS: string[] = []
 
@@ -664,6 +656,7 @@ export const useStore = create<Store>((rawSet, get) => {
     approvalsBootstrapped = false
     const timedBoot = <T,>(name: string, p: Promise<T>): Promise<T> => p.finally(() => { try { performance.measure('yan:boot:' + name, 'yan:bootstrap-start') } catch { } })
     const api = window.yan
+    void api.quotaResume?.('sync').catch(() => undefined)
     performance.mark('yan:bootstrap-start')
     const pushed: BootPushes = { state: false, messages: false }
     bootPushes = pushed
@@ -815,6 +808,10 @@ export const useStore = create<Store>((rawSet, get) => {
   },
 
   applyPush: (m) => {
+    if (m.ch === 'quota-resumes') {
+      set({ quotaResume: m.payload.length ? Object.fromEntries(m.payload.map(w => [w.sessionId, w])) : null })
+      return
+    }
     if (bootPushes) {
       if (m.ch === 'state') bootPushes.state = true
       else if (m.ch.startsWith('msg')) bootPushes.messages = true
@@ -931,8 +928,7 @@ export const useStore = create<Store>((rawSet, get) => {
     }
     if (m.ch === 'quota-wait') {
       flushRoutePatch()
-      if (m.payload?.cancel === true) get().cancelQuotaResume(m.runtime?.sessionId)
-      else if (route.project && m.payload?.ifWindowFull === true) void stopRetryWhenQuotaWindowFull()
+      if (route.project && m.payload?.ifWindowFull === true) void stopRetryWhenQuotaWindowFull()
       return
     }
     if (!route.project) {

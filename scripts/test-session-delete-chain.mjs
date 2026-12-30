@@ -8,7 +8,8 @@ await runSuite(import.meta.url, async (ok, _compile, { tempDir, withEnv, compile
   const sessions = join(root, 'sessions')
   await mkdir(sessions)
   await withEnv({ YAN_DATA_DIR: root, YAN_SESSIONS_DIR: sessions }, async () => {
-    const { SessionChainStore, deleteSessionChain, restoreSession } = await compileInline(`
+    const { SessionChainStore, deleteSessionChain, restoreSession, bindQuotaResumes } = await compileInline(`
+      export { bindQuotaResumes } from './src/main/quota-resume-link'
       export { SessionChainStore } from './src/main/session-chain-service'
       export { deleteSessionChain } from './src/main/session-delete'
       export { restoreSession } from './src/main/sessions'
@@ -19,8 +20,11 @@ await runSuite(import.meta.url, async (ok, _compile, { tempDir, withEnv, compile
     }
     const store = new SessionChainStore({ root })
     const chain = await store.link(...files, 'handoff-1')
+    const waiting = new Set(['fixture-0', 'fixture-1', 'unrelated'])
+    bindQuotaResumes({ cancel: id => waiting.delete(id) })
     const result = await deleteSessionChain({ sessionChains: store, ac: () => null, runners: () => null, pushRunners() {} }, files[1])
     ok(result.ok && chain && !store.chainOf(files[0]), '删除清除链：' + result.error)
+    assert.deepEqual([...waiting], ['unrelated'], '删除整条链取消所有受影响会话的额度等待')
     const tokens = result.undoToken.split('|')
     assert.equal(tokens.length, 2)
     await restoreSession(tokens[0])

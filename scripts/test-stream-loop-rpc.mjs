@@ -63,11 +63,11 @@ try {
   await writeFile(join(pi, 'settings.json'), JSON.stringify({ packages: [], defaultProvider: 'fixture', defaultModel: 'model', defaultThinkingLevel: 'off', retry: { enabled: false }, compaction: { enabled: false } }))
   await writeFile(join(pi, 'models.json'), JSON.stringify({ providers: { fixture: { baseUrl: `http://127.0.0.1:${server.address().port}/v1`, api: 'openai-completions', apiKey: 'local', models: [{ id: 'model', name: 'model', reasoning: true, input: ['text', 'image'], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 32000, maxTokens: 4096 }] } } }))
   const outfile = join(compiled, 'agent.mjs')
-  await build({ entryPoints: ['src/main/agent.ts'], outfile, bundle: true, packages: 'external', platform: 'node', format: 'esm', logLevel: 'silent', plugins: [{ name: 'unused-electron', setup(b) {
+  await build({ stdin: { contents: "export { AgentController } from './src/main/agent'; export { readSessionMessages } from './src/main/session-reader'", resolveDir: process.cwd() }, outfile, bundle: true, packages: 'external', platform: 'node', format: 'esm', logLevel: 'silent', plugins: [{ name: 'unused-electron', setup(b) {
     b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'fixture' }))
     b.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: `export const app={getLocale:()=> 'zh-CN',getPath:()=> ${JSON.stringify(root)}};export class BrowserWindow{};export const session={};`, loader: 'js' }))
   } }] })
-  const { AgentController } = await import(pathToFileURL(outfile).href)
+  const { AgentController, readSessionMessages } = await import(pathToFileURL(outfile).href)
   agent = new AgentController({ cwd: root, piBin: join(selectedPiRuntime(resolve('resources/pi-runtime')), 'dist/bundle/cli.js'), push: event => pushes.push(event) })
   agent.maybeGenerateTitle = async () => null
   check(await agent.readStreamLoopAutoContinue(), 'missing setting defaults to auto-continue enabled')
@@ -162,6 +162,11 @@ try {
   equal(outcomes(errorOffset), 'failed', 'disabled continuation reports the failure')
 
   const quotaPushes = offset => pushes.slice(offset).filter(e => e.ch === 'quota-wait').map(e => e.payload?.cancel === true ? 'cancel' : 'wait')
+  const quotaWaits = new Map()
+  agent.quotaResume = {
+    exhausted: (id, provider, at) => quotaWaits.set(id, { provider, at }),
+    cancel: id => quotaWaits.delete(id)
+  }
   let switchCalls = []
   agent.switchSpareAccount = async provider => { switchCalls.push(provider); return null }
   errorOffset = pushes.length
@@ -175,6 +180,11 @@ try {
   equal(quotaPushes(errorOffset), ['wait'], 'no spare account: starts waiting for the quota reset')
   equal(requests.length, errorRequests + 1, 'no spare account: no extra model request')
   check(agent.holdsNotices(), 'host notices are held while waiting for quota')
+  const quotaState = agent.getState()
+  const registered = quotaWaits.get(quotaState.sessionId)
+  const persisted = await readSessionMessages(quotaState.sessionFile)
+  const quotaTail = persisted?.messages.findLast(m => m.role === 'assistant' || m.role === 'user')
+  check(registered?.provider === 'fixture' && quotaTail?.error && quotaTail.timestamp === registered.at, '后台登记与实际 pi 落盘错误使用同一条时间戳')
   equal(outcomes(errorOffset), 'failed', 'waiting turn reports the failure once')
 
   switchCalls = []
@@ -186,6 +196,7 @@ try {
   await wait(() => requests.length === errorRequests + 2, 'switched account continues once')
   await settled('switched continuation settles')
   equal(switchCalls, ['fixture'], 'spare account looked up once')
+  check(!quotaWaits.size, '用户接手后切号成功，不遗留额外等待')
   equal(quotaPushes(errorOffset), ['cancel'], 'switched account: no quota wait, any pending wait cancelled')
   check(JSON.stringify(requests.at(-1)).includes('额度换号'), 'continuation prompt says the account was switched')
   check(pushes.slice(errorOffset).some(e => e.ch === 'notify' && /已换到 备用号/.test(e.payload?.message ?? '')), 'user told which account is now in use')

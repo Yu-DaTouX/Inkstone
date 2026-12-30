@@ -862,6 +862,7 @@ class AppModel(private val app: Application) {
         scope.launch { try { run(c); if (current(c)) then?.invoke() } catch (cause: Exception) { fail(c, cause) } }
     }
 
+    fun cancelQuotaResume(id: String, at: Long) = act(::loadSnapshot0) { it.cancelQuotaResume(id, at) }
     fun pin(id: String, on: Boolean) = act(::loadSnapshot0) { it.pin(id, on) }
     fun archive(id: String, on: Boolean) = act(::loadSnapshot0) { it.archive(id, on) }
     fun delete(id: String) = act({ if (sessionId == id) setSession(null); loadSnapshot() }) {

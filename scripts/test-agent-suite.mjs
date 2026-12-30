@@ -19,9 +19,9 @@ await runSuite(import.meta.url, async (ok, _compile, { tempDir, withEnv, compile
     const stateData = (extra = {}) => ({ sessionId: 's', sessionFile: file, cwd: process.cwd(), isStreaming: false, isCompacting: false, ...extra })
     const channels = (pushed, ch) => pushed.filter((e) => e.ch === ch)
 
-    function makeCtl({ commands, observeRun, activeAccountKey, onCompact } = {}) {
+    function makeCtl({ commands, observeRun, activeAccountKey, onCompact, quotaResume } = {}) {
       const pushed = [], releases = []
-      const ctl = new AgentController({ push: (e) => pushed.push(e), cwd: process.cwd(), ...(observeRun ? { observeRun } : {}), ...(activeAccountKey ? { activeAccountKey } : {}) })
+      const ctl = new AgentController({ quotaResume, push: (e) => pushed.push(e), cwd: process.cwd(), ...(observeRun ? { observeRun } : {}), ...(activeAccountKey ? { activeAccountKey } : {}) })
       ctl.state = stateData()
       ctl.capabilityOpts = {
         runnerGeneration: 1,
@@ -296,10 +296,12 @@ await runSuite(import.meta.url, async (ok, _compile, { tempDir, withEnv, compile
     }
 
     {
+      const waits = new Map()
+      const quotaResume = { exhausted: (id, provider) => waits.set(id, provider), cancel: id => waits.delete(id) }
       let active = 'A', moves = 0
       const sent = []
       const make = () => {
-        const { ctl, pushed } = makeCtl({ activeAccountKey: async () => active })
+        const { ctl, pushed } = makeCtl({ quotaResume, activeAccountKey: async () => active })
         ctl.refreshState = ctl.refreshStats = ctl.attachLiveEntryIds = async () => {}
         ctl.state.model = { provider: 'openai-codex', id: 'quota' }
         ctl.send = async () => { sent.push(active); return { ok: true } }
@@ -326,11 +328,33 @@ await runSuite(import.meta.url, async (ok, _compile, { tempDir, withEnv, compile
       await exhaust(first)
       await exhaust(second)
       ok(sent.join() === 'B,B' && moves === 1, '额度滞后 99%：两个请求同在 A 撞限，只切一次，第二个直接沿用 B')
+      ok(waits.size === 0, '换号成功不登记等待')
       const last = make()
+      last.ctl.state.sessionId = 'background'
       last.ctl.switchSpareAccount = async (_, opts) => opts?.quotaExhausted && opts.failedKey === 'B' ? null : { label: 'B', switched: false }
       await exhaust(last)
       ok(sent.length === 2 && channels(last.pushed, 'quota-wait').some(e => !e.payload.cancel), '无可用账号进入等待，不消耗自动续跑次数')
+      ok(waits.get('background') === 'openai-codex', '后台会话无错误卡也向主进程登记等待')
       for (const { ctl } of [first, second, last]) await ctl.stop()
+    }
+
+    for (const action of ['send', 'abort', 'steer', 'followUp', 'cancel']) {
+      const gate = deferred(), entered = deferred(), prompts = []
+      let waiting = true
+      const quotaResume = { cancel: id => { if (id === 's') waiting = false } }
+      const { ctl } = makeCtl({ quotaResume, commands: { prompt: payload => {
+        prompts.push(payload.message)
+        return { success: true, data: { disposition: 'started' } }
+      } } })
+      ctl.refreshState = ctl.refreshStats = async () => {}
+      ctl.terminalNotices.flushHeld = async () => { entered.release(); await gate.promise }
+      const pending = ctl.send('quota', undefined, undefined, undefined, 1, undefined, () => waiting)
+      await entered.promise
+      const manual = action === 'cancel' ? quotaResume.cancel('s') : action === 'abort' ? ctl.abort(1) : ctl[action]('new')
+      gate.release()
+      const [result] = await Promise.all([pending, manual])
+      ok(!result.ok && !prompts.includes('quota'), '续跑入队前 ' + action + ' 取消旧投递')
+      await ctl.stop()
     }
 
     for (const duringSwitch of ['重复结算', '切会话', '手动发送']) {

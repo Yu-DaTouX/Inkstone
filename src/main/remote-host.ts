@@ -1,5 +1,6 @@
 import { userMessageSent } from './browser/user-handoff'
 import { sendProjectMessage } from './remote-project'
+import { quotaResumes } from './quota-resume-link'
 import type { BrowserWindow } from 'electron'
 import { nativeImage } from 'electron'
 import { join, basename } from 'node:path'
@@ -130,7 +131,9 @@ export function configureRemoteHost(next: RemoteHost): void {
 }
 
 export function remoteSessionSummary(summary: SessionSummary): Record<string, unknown> {
+  const wait = quotaResumes?.view(summary.id)
   return {
+    ...(wait ? { quotaResume: { armedAt: wait.armedAt, resetAt: wait.resetAt } } : {}),
     id: summary.id,
     title: summary.title,
     named: summary.named,
@@ -1039,6 +1042,7 @@ export async function executeRemoteCommand(command: RemoteCommand): Promise<Remo
 
   if (command.action === 'send') {
     if (command.images?.some((image) => nativeImage.createFromBuffer(Buffer.from(image.data, 'base64')).isEmpty())) return { ok: false, status: 400, error: pick('图片无法解码，请重新选择', 'Cannot decode the image. Choose another') }
+    if (!command.taskId) quotaResumes?.cancel(command.sessionId)
     return withRemoteSession(command.sessionId, async (agent, runId, summary, generation) => {
       if (command.taskId && agent.getState()?.taskId !== command.taskId) return { ok: false, status: 409, error: pick('目标任务已变化', 'Target task changed') }
       const model = agent.getState()?.model
@@ -1285,7 +1289,11 @@ export function projectDisplayName(project: { name?: string; cwd: string }, proj
   return project.name?.trim() || projectNames[project.cwd]?.trim() || basename(project.cwd) || project.cwd
 }
 
-export async function remoteSetSessionFlag(sessionId: string, flags: { pinned?: boolean; archived?: boolean }): Promise<RemoteOperationResult> {
+export async function remoteSetSessionFlag(sessionId: string, flags: { pinned?: boolean; archived?: boolean; cancelQuotaResume?: number }): Promise<RemoteOperationResult> {
+  if (flags.cancelQuotaResume !== undefined) {
+    if (quotaResumes?.view(sessionId)?.armedAt === flags.cancelQuotaResume) quotaResumes.cancel(sessionId)
+    return { ok: true, data: {} }
+  }
   const resolved = await resolveChainSession(sessionId)
   if (!resolved.ok) return resolved
   const summary = resolved.summary

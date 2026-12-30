@@ -57,6 +57,7 @@ export interface SessionListItem {
   model?: string
   pinned?: boolean
   archivedAt?: number
+  quotaResume?: { armedAt: number; resetAt?: number }
 }
 
 export interface ProjectItem {
@@ -440,7 +441,7 @@ export class RemoteClient {
     return this.call('session.rename', { sessionId, name })
   }
 
-  setSessionFlags(sessionId: string, flags: { pinned?: boolean; archived?: boolean }): Promise<unknown> {
+  setSessionFlags(sessionId: string, flags: { pinned?: boolean; archived?: boolean; cancelQuotaResume?: number }): Promise<unknown> {
     return this.call('session.flags', { sessionId, ...flags }, { key: idempotencyKey() })
   }
 

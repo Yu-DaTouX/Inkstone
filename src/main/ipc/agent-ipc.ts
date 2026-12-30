@@ -48,6 +48,7 @@ export interface AgentIpcDeps {
   pinnedTargetMatches(pin: PinnedSendTarget): boolean
   warnSharedCwdOnce(runnerId: string, cwd: string, registry: RunnerRegistry): void
   stopRunner(agent: AgentController | null): Promise<QueueSnapshot>
+  cancelQuotaWait?(id: string): void
   noteUserStop?(agent: AgentController | null): void
   applyToAllAgents(apply: (agent: AgentController) => Promise<{ ok: boolean; error?: string }>): Promise<{ ok: boolean; error?: string }>
   syncCompactionLines(): Promise<void>
@@ -120,7 +121,9 @@ export function registerAgentIpc(ipc: IpcRegistrar, deps: AgentIpcDeps): IpcHand
     const registry = deps.runners()
     const agent = id ? registry?.agentOf(id) : null
     if (!id || !registry || !agent) return { ok: false, error: piDown() }
-    await userMessageSent(agent.getState()?.sessionId)
+    const sendingSessionId = agent.getState()?.sessionId
+    if (sendingSessionId) deps.cancelQuotaWait?.(sendingSessionId)
+    await userMessageSent(sendingSessionId)
     let admissionToken: number | undefined
     let handedOff = false
     const idleForTurn = (): boolean => {
