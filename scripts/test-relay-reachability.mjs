@@ -119,7 +119,9 @@ await runSuite(import.meta.url, async (ok, compile) => {
     link.stop()
     link.start(); hosts.at(-1).open()
     const pending = probes.at(-1)
-    link.stop(); pending.emit('close', { code: 4004 }); tick(120000)
+    link.stop()
+    assert.equal(pending.readyState, 3, '停用时立刻关掉未完成的自检')
+    pending.emit('close', { code: 4004 }); tick(120000)
     ok(pending.readyState === 3 && !link.retry && hosts.length === count + 3, '关闭时取消未完成的自检及其重试')
   } finally { link.stop(); clock.reset() }
 })
