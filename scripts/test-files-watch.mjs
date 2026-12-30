@@ -1,5 +1,6 @@
-import { runSuite } from './lib/test-suite.mjs'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { deferred, initGitRepo, runSuite } from './lib/test-suite.mjs'
+import { EventEmitter } from 'node:events'
+import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -129,6 +130,58 @@ export async function runFilesWatchTests(ok, { FilesWatcher }) {
   }
 }
 
-await runSuite(import.meta.url, async (ok, compile) => {
+await runSuite(import.meta.url, async (ok, compile, { compileInline, tempDir }) => {
   await runFilesWatchTests(ok, await compile('src/main/files-watch.ts'))
+
+  const { registerFilesIpc, filesWatcher } = await compileInline(`
+    export { registerFilesIpc } from './src/main/ipc/files-ipc'
+    export { filesWatcher } from './src/main/files-watch'
+  `, { plugins: [{
+    name: 'watch-ipc',
+    setup(api) {
+      api.onResolve({ filter: /^\.\.\// }, ({ importer, path }) => {
+        if (importer.endsWith('files-ipc.ts') && path !== '../files-watch') return { path, namespace: 'fixture' }
+      })
+      api.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: 'module.exports = { getSettings: async () => ({}) }' }))
+    }
+  }] })
+  const root = await tempDir()
+  const tree = join(root, '中文 工作树')
+  const cwd = join(root, '项目 联接')
+  const { git } = await initGitRepo(join(root, 'repo'), { '子 目录/a.txt': 'ok' })
+  git(['worktree', 'add', '--detach', tree, 'HEAD'])
+  await symlink(tree, cwd, process.platform === 'win32' ? 'junction' : 'dir')
+  const sender = Object.assign(new EventEmitter(), { id: 1, isDestroyed: () => false, send() {} })
+  const handlers = new Map()
+  const context = { ok: true, context: { cwd } }
+  const pending = deferred()
+  registerFilesIpc({ handle() {}, rawHandle: (name, fn) => handlers.set(name, fn) }, {
+    resolveFileContext: (_, __, request) => request.slow ? pending.promise : context
+  })
+  const watch = (id, dirs, slow = false) => handlers.get('yan:files:watch')({ sender }, id, dirs, { cwd, slow })
+  try {
+    const active = await watch('tree', ['子 目录'])
+    const late = watch('tree', [''], true)
+    await watch('tree', [])
+    const afterUnmount = filesWatcher.targets.size
+    pending.resolve(context)
+    await late
+    const afterResolve = filesWatcher.targets.size
+    await watch('next', [''])
+    sender.emit('did-navigate-in-page')
+    const retained = filesWatcher.targets.has('next')
+    sender.emit('did-navigate')
+    const afterReload = filesWatcher.targets.size
+    await watch('again', [''])
+    sender.emit('render-process-gone')
+    const afterCrash = filesWatcher.targets.size
+    const closing = watch('closing', [''])
+    sender.emit('destroyed')
+    await closing
+    const counts = [afterUnmount, afterResolve, afterReload, afterCrash, filesWatcher.targets.size]
+    ok(active.dirs.includes('子 目录') && retained && counts.every((n) => n === 0),
+      '联接工作树可订阅，同页导航保留；卸载、迟到请求、重载、崩溃和销毁后均无残留', counts.join(','))
+  } finally {
+    filesWatcher.dispose()
+  }
 })
