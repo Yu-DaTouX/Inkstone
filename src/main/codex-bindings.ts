@@ -3,6 +3,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { CODEX, codexNumber } from '../shared/codex-provider'
 import { atomicWriteFile } from './atomic-write'
+import { updateAuthFile } from './credentials'
 import { YAN_DIR } from './paths'
 
 // All mutations share the auth lock. Slot order is append-only, including removed accounts.
@@ -60,6 +61,21 @@ export async function promoteCodexKey(previous: string, next: string): Promise<v
 export async function boundCodex(sessionId: string): Promise<string | undefined> {
   const { sessions } = await readIndex()
   return Object.hasOwn(sessions, sessionId) ? sessions[sessionId] : undefined
+}
+
+// Copy only a local binding, including a removed account's tombstone, before publishing the new file.
+export async function copyCodexBinding(source: string, destination: string): Promise<void> {
+  const provider = await boundCodex(source)
+  if (!provider) return
+  await updateAuthFile(async () => {
+    const data = await readIndex()
+    if (data.sessions[source] !== provider || destination === '__proto__' || Object.hasOwn(data.sessions, destination)) {
+      throw new Error('ChatGPT account selection changed')
+    }
+    data.sessions[destination] = provider
+    await atomicWriteFile(file, JSON.stringify(data) + '\n', { mode: 0o600, durable: true, strictReplace: true })
+    return { write: false, result: undefined }
+  })
 }
 
 export interface CodexSelection { sessionId: string; provider?: string; onlyIfUnbound?: boolean }

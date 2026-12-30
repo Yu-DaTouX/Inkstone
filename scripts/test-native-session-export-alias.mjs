@@ -12,7 +12,7 @@ import { build } from 'esbuild'
 await withTestDir('inkstone-export-alias-', async (work) => {
   const { ok: verify, count: checks } = createCountingAssertions()
   const output = join(work, 'io.mjs')
-  await build({ entryPoints: ['src/main/native-session-io.ts'], outfile: output, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent', plugins: [{ name: 'isolated-paths', setup(b) { b.onResolve({ filter: /^\.\/paths$/ }, () => ({ path: 'paths', namespace: 'fixture' })); b.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: `export const PI_AGENT_DIR = ${JSON.stringify(work)}`, loader: 'js' })) } }] })
+  await build({ entryPoints: ['src/main/native-session-io.ts'], outfile: output, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent', plugins: [{ name: 'isolated-paths', setup(b) { b.onResolve({ filter: /^\.\/paths$/ }, () => ({ path: 'paths', namespace: 'fixture' })); b.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: `export const PI_AGENT_DIR = ${JSON.stringify(work)}, YAN_DIR = PI_AGENT_DIR`, loader: 'js' })) } }] })
   const { exportSessionJsonl, importSessionJsonl } = await import(pathToFileURL(output).href)
   const dir = join(work, 'source')
   await mkdir(dir)

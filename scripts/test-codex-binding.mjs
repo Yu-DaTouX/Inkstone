@@ -30,7 +30,7 @@ try {
       const fresh = credential(name, 2)
       return Response.json({ access_token: fresh.access, refresh_token: fresh.refresh, expires_in: 3600 })
     } }`)
-  await build({ stdin: { contents: `export * from './src/main/codex-token'; export * from './src/main/codex-routing'; export * from './src/main/codex-accounts'; export * from './src/main/codex-rpc'; export * from './src/main/image-credentials';`, resolveDir: process.cwd() },
+  await build({ stdin: { contents: `export * from './src/main/native-session-io'; export * from './src/main/session-transfer'; export * from './src/main/codex-token'; export * from './src/main/codex-routing'; export * from './src/main/codex-accounts'; export * from './src/main/codex-rpc'; export * from './src/main/image-credentials';`, resolveDir: process.cwd() },
     outfile: bundle, platform: 'node', format: 'esm', bundle: true, alias: { electron } })
   const m = await import(pathToFileURL(bundle).href)
   await assert.rejects(m.refreshCodexCredential('fake-refresh', 'shared', async (_, init) => {
@@ -90,6 +90,21 @@ try {
   await restarted.command('fork'); await restarted.command('get_state')
   assert.equal(await restarted.grant(), credential('B', 2).access)
   assert.equal(await restarted.bridge.grant({ sessionId: 'left' }), undefined)
+  const source = join(root, 'history.jsonl')
+  await writeFile(source, [JSON.stringify({ type: 'session', id: 'left', version: 3, cwd: root, timestamp: new Date().toISOString() }),
+    JSON.stringify({ type: 'model_change', id: 'm1', parentId: null, provider: base, modelId: 'gpt-6-luna' })].join('\n') + '\n')
+  const exported = await m.exportSession(source, join(root, 'history.json'))
+  assert(exported.ok)
+  assert((await m.switchCodexAccount(slots.get(a))).ok)
+  const imports = [await m.importSession(exported.path, root), await m.importSessionJsonl({ sourcePath: source, sessionDir: root, freshSessionId: true })]
+  const providers = []
+  for (const item of imports) {
+    assert(item.ok)
+    assert.notEqual(item.sessionId, 'left')
+    providers.push((await rpc(item.sessionId).command('get_state')).data.model.provider)
+  }
+  assert.deepEqual(providers, [b, b])
+  assert((await m.switchCodexAccount(slots.get(b))).ok)
   const job = rpc('job', ['--model', `${a}/gpt-6-luna`])
   await job.command('get_state')
   assert.deepEqual(job.bridge.args, ['--model', `${base}/gpt-6-luna`])

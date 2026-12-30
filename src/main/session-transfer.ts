@@ -4,6 +4,7 @@ import { createReadStream, existsSync } from 'node:fs'
 import { mkdir, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { copyCodexBinding } from './codex-bindings'
 import { atomicWriteFile } from './atomic-write'
 
 export const SESSION_BUNDLE_KIND = 'inkstone-session'
@@ -323,6 +324,7 @@ export async function importSession(
   const updated = JSON.stringify({ ...header.data, id: sessionId, ...(options.cwd ? { cwd: options.cwd } : {}) })
   try {
     await mkdir(sessionsDir, { recursive: true })
+    await copyCodexBinding(originalId, sessionId)
     await atomicWriteFile(file, rewrittenContent(bundlePath, header, updated))
   } catch (error) {
     if (error instanceof TransferError) return { ok: false, error: importError(error) }

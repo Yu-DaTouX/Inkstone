@@ -3,6 +3,7 @@ import { constants as fsConstants, existsSync } from 'node:fs'
 import { access, copyFile, mkdir, open, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, parse, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { copyCodexBinding } from './codex-bindings'
 import { PI_AGENT_DIR } from './paths'
 import { pick } from '../shared/ui-lang'
 
@@ -525,6 +526,7 @@ export async function importSessionJsonl(
     for (let attempt = 0; ; attempt += 1) {
       try {
         if (request.freshSessionId) {
+          if (!attempt) await copyCodexBinding(read.value.header.id, importedId)
           const text = [{ ...read.value.header, id: importedId }, ...read.value.entries].map(entry => JSON.stringify(entry)).join('\n') + '\n'
           await writeFile(destinationPath, text, { encoding: 'utf8', flag: 'wx', mode: 0o600 })
         } else {
