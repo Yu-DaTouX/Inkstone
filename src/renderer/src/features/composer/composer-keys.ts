@@ -65,6 +65,36 @@ export function isComposingKey(event: ComposerKeyEvent): boolean {
   return !!event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229
 }
 
+export const POST_COMPOSITION_GUARD_MS = 500
+
+export interface CompositionGuard {
+  markCompositionStart(): void
+  markCompositionEnd(now: number): void
+  shouldBlockEnter(event: ComposerKeyEvent, now: number): boolean
+}
+
+/** 输入法确认候选词后，部分引擎会先派发 compositionend 再紧跟着派发普通 Enter keydown；在窗口期内拦截该虚假回车。 */
+export function createCompositionGuard(windowMs = POST_COMPOSITION_GUARD_MS): CompositionGuard {
+  let endedAt = -Infinity
+  return {
+    markCompositionStart(): void {
+      endedAt = -Infinity
+    },
+    markCompositionEnd(now: number): void {
+      endedAt = now
+    },
+    shouldBlockEnter(event: ComposerKeyEvent, now: number): boolean {
+      if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return false
+      if (isComposingKey(event)) return true
+      if (Number.isFinite(endedAt) && now >= endedAt && now - endedAt < windowMs) {
+        endedAt = -Infinity
+        return true
+      }
+      return false
+    }
+  }
+}
+
 export const STRAY_ENTER_MS = 500
 
 export function swallowsPendingCompletionKey(key: string): boolean {

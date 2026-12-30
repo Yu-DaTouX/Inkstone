@@ -1,6 +1,7 @@
 import type { SessionTodoSnapshot } from '../shared/ipc'
 import {
   isTaskPlanCustomType,
+  normalizePlanScope,
   normalizeTaskItems,
   TASK_PLAN_CUSTOM_TYPE,
   todoArrayOf
@@ -31,13 +32,14 @@ export function todoSnapshotsFromEntries(
     const cleared = host && raw.length === 0
     if (todos.length === 0 && !cleared) continue
 
+    const scope = e.data && typeof e.data === 'object' ? normalizePlanScope((e.data as { scope?: unknown }).scope) : undefined
     const round =
       host && typeof e.round === 'number' && Number.isInteger(e.round) && e.round >= 1
         ? e.round
         : Math.max(1, userMsgs)
     const prev = byRound.get(round)
     if (prev?.host && !host) continue
-    byRound.set(round, { snapshot: { id: String(e.id ?? `t${round}`), todos, round }, host })
+    byRound.set(round, { snapshot: { id: String(e.id ?? `t${round}`), todos, round, ...(scope ? { scope } : {}) }, host })
   }
 
   const groups = [...byRound.values()].map((v) => v.snapshot).sort((a, b) => a.round - b.round)

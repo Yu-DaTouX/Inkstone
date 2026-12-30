@@ -1,9 +1,10 @@
 @layer features {
   .v3-stream-plan {
     width: 100%;
-    margin: var(--s-6) 0 0;
-    padding: var(--s-8);
+    margin: var(--s-8) 0 0;
+    padding: var(--s-10) var(--s-8);
     border: var(--hair, 1px) solid var(--line2);
     border-radius: var(--r-box);
+    background: color-mix(in srgb, var(--surface) 45%, transparent);
   }
 }

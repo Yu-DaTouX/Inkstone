@@ -69,6 +69,81 @@
     display: flow-root;
   }
 
+  /* 15 点 linear() 弹簧按压物理：按下 60ms 干脆压扁到 97.5%，松手 450ms 弹簧回弹（零 JS 运行时） */
+  :root {
+    --ease-spring-press: linear(
+      0, 0.2459, 0.6526, 0.9468, 1.0764, 1.0915, 1.0585, 1.0219,
+      0.9993, 0.9914, 0.9921, 0.9957, 0.9988, 1.0004, 1
+    );
+    --ease-reveal-snap: cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  [data-slot='button']:not(:disabled):not([aria-disabled='true']) {
+    transform-origin: 50% 50%;
+    transition:
+      color var(--dur-1) var(--ease-linear),
+      background-color var(--dur-1) var(--ease-linear),
+      border-color var(--dur-1) var(--ease-linear),
+      box-shadow var(--dur-1) var(--ease-linear),
+      transform 450ms var(--ease-spring-press);
+  }
+
+  [data-slot='button']:not(:disabled):not([aria-disabled='true']):is(:active, [data-pressed]) {
+    transform: scale(0.975);
+    transition-duration: 60ms;
+    transition-timing-function: ease-out;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    [data-slot='button']:not(:disabled):not([aria-disabled='true']):is(:active, [data-pressed]) {
+      transform: none;
+    }
+  }
+
+  :root[data-reduce-motion='true'] [data-slot='button']:not(:disabled):not([aria-disabled='true']):is(:active, [data-pressed]) {
+    transform: none;
+  }
+
+  /* 滚动驱动 1px 贴边接缝线：用 3 个注册属性 + 乘法门控实现零 JS 监听，未支持引擎安全降级为透明 */
+  @property --ink-sticky-start {
+    syntax: '<number>';
+    inherits: true;
+    initial-value: 0;
+  }
+  @property --ink-sticky-active {
+    syntax: '<number>';
+    inherits: true;
+    initial-value: 0;
+  }
+
+  @keyframes ink-sticky-start {
+    0% { --ink-sticky-start: 0; }
+    100% { --ink-sticky-start: 1; }
+  }
+  @keyframes ink-sticky-active {
+    0%, 100% { --ink-sticky-active: 1; }
+  }
+
+  .ui-sticky-edge {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+  }
+
+  .ui-sticky-edge::after {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    inset-block-end: 0;
+    height: var(--hair, 1px);
+    background: var(--line2);
+    pointer-events: none;
+    opacity: calc(var(--ink-sticky-start) * var(--ink-sticky-active));
+    animation-name: ink-sticky-start, ink-sticky-active;
+    animation-timeline: scroll(nearest), scroll(nearest);
+    animation-range: 0px 24px, 0px 101%;
+  }
+
   :root[data-motion-hold] :is(.ui-expand, .ui-expand__clip, .ui-condense__clip, .ui-collapsible__panel, .ui-collapsible__panel > *, .ui-chevron > svg) {
     transition: none !important;
   }
