@@ -43,7 +43,9 @@ export async function boundCodex(sessionId: string): Promise<string | undefined>
   return Object.hasOwn(sessions, sessionId) ? sessions[sessionId] : undefined
 }
 
-export async function codexSlots(keys: readonly string[], selection?: { sessionId: string; provider?: string }): Promise<Map<string, string>> {
+export interface CodexSelection { sessionId: string; provider?: string; onlyIfUnbound?: boolean }
+
+export async function codexSlots(keys: readonly string[], selection?: CodexSelection): Promise<Map<string, string>> {
   const data = await readIndex()
   let dirty = false
   const providers = new Map<string, string>()
@@ -60,6 +62,9 @@ export async function codexSlots(keys: readonly string[], selection?: { sessionI
   if (selection) {
     const { sessionId, provider } = selection
     if (!sessionId || sessionId === '__proto__' || (provider && !providers.has(provider))) throw new Error('ChatGPT account unavailable')
+    if (selection.onlyIfUnbound && Object.hasOwn(data.sessions, sessionId) && data.sessions[sessionId] !== provider) {
+      throw new Error('ChatGPT account selection changed')
+    }
     if (provider) data.sessions[sessionId] = provider
     else delete data.sessions[sessionId]
     dirty = true

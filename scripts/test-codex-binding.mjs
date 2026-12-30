@@ -70,6 +70,15 @@ try {
     })
     return { bridge, command, events, grant: () => bridge.grant({ sessionId }) }
   }
+  const implicit = rpc('implicit')
+  assert.equal((await implicit.command('get_state')).data.model.provider, b)
+  assert.equal((await implicit.command('prompt')).success, true)
+  assert.equal(await implicit.grant(), credential('B', 2).access)
+  assert((await m.switchCodexAccount(slots.get(a))).ok)
+  await implicit.command('get_available_models')
+  assert.equal(await implicit.grant(), credential('B', 2).access, 'catalog changes must not switch an existing conversation')
+  assert.equal((await rpc('implicit').command('get_state')).data.model.provider, b)
+  assert((await m.switchCodexAccount(slots.get(b))).ok)
   const left = rpc('left'), right = rpc('right')
   await Promise.all([left, right].map(r => r.command('get_state')))
   assert.deepEqual((await left.command('get_available_models')).data.models.map(x => x.provider), [a, b])

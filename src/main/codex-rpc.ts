@@ -47,12 +47,12 @@ export class CodexRpc {
     const slots = await codexInstances()
     const active = (await listCodexAccounts()).find((a) => a.active)
     const instances = [...slots].map(([provider, key]) => ({ provider, accountDefault: active?.key === key }))
-    this.defaultSlot = slots.size > 1 ? instances.find((s) => s.accountDefault)?.provider : undefined
-    return { slots, active, instances }
+    return { slots, active, instances, primary: instances.find((s) => s.accountDefault)?.provider }
   }
 
   private async restore(state: Payload): Promise<void> {
     const id = typeof state.sessionId === 'string' ? state.sessionId : ''
+    const model = state.model as Payload | undefined
     this.supported = state.hostCodex === true
     if (id && this.session !== id) {
       this.epoch++
@@ -60,23 +60,25 @@ export class CodexRpc {
       if (this.persistent) {
         this.blocked = true
         try {
-          this.binding = await boundCodex(id) ?? this.inherit
-          if (this.supported) await this.catalog()
-          if (this.inherit && this.binding === this.inherit) await codexInstances({ sessionId: id, provider: this.binding })
+          const saved = await boundCodex(id)
+          this.defaultSlot = this.supported ? (await this.catalog()).primary : undefined
+          this.binding = saved ?? this.inherit ?? (model?.provider === CODEX ? this.defaultSlot : undefined)
+          if (!saved && this.binding) await codexInstances({ sessionId: id, provider: this.binding, onlyIfUnbound: true })
           this.blocked = false
         } catch { /* A damaged index must never be interpreted as an unbound session. */ }
         this.inherit = undefined
       }
     }
-    const model = state.model as Payload | undefined
     this.model = typeof model?.provider === 'string' ? model.provider : undefined
     if (model && this.model === CODEX) model.provider = this.binding ?? this.defaultSlot ?? CODEX
   }
 
   private async select(payload: Payload, send: Send): Promise<RpcResponse> {
     const provider = String(payload.provider)
-    const target = codexNumber(provider) ? provider : undefined
+    const target = codexNumber(provider) ? provider
+      : provider === CODEX && this.supported ? (await this.catalog()).primary : undefined
     const fail = (): RpcResponse => ({ type: 'response', command: 'set_model', success: false, error: missing() })
+    if (provider === CODEX && this.supported && !target) return fail()
     if (this.changing || (target && (!this.supported || !this.session))) return fail()
     if (!target && !this.binding && !this.blocked) {
       const result = await send(payload)

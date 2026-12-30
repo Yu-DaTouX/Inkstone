@@ -3,7 +3,7 @@ import { constants as fsConstants } from 'node:fs'
 import { copyFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { YAN_DIR } from './paths'
-import { codexSlots, promoteCodexKey } from './codex-bindings'
+import { codexSlots, promoteCodexKey, type CodexSelection } from './codex-bindings'
 import { CODEX as PROVIDER, codexNumber } from '../shared/codex-provider'
 import { updateAuthFile } from './credentials'
 import { readCredentialFile, writeCredentialFile } from './credential-vault'
@@ -135,7 +135,7 @@ export function listCodexAccounts(labels: Record<string, string> = {}): Promise<
   })))
 }
 
-export function codexInstances(selection?: { sessionId: string; provider?: string }): Promise<Map<string, string>> {
+export function codexInstances(selection?: CodexSelection): Promise<Map<string, string>> {
   return withPool(async (store) => codexSlots(store.accounts.map((a) => a.key), selection))
 }
 
