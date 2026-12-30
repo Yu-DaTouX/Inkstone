@@ -711,6 +711,34 @@ try {
         check(findNoticeTarget({ parentSessionId: 'pending:r3', parentRunId: 'r3', parentGeneration: 4 }, registry) === null, '路由：runner 代次变了就不投')
         check(findNoticeTarget({ parentSessionId: 'pending:r3', parentRunId: 'r3' }, registry) === null, '路由：缺代次不按 runner 兜底')
         check(findNoticeTarget({ parentSessionId: 'pending:r1', parentRunId: 'r3', parentGeneration: 5 }, registry) === null, '路由：pending 会话与父 runner 不一致不投')
+
+        sent.length = 0
+        const oldFailure = finish('sub-old-error', 'pending:r3', { parentRunId: 'r3', parentGeneration: 5, status: 'error' })
+        const newResult = finish('sub-new', 'pending:r3', { parentRunId: 'r3', parentGeneration: 6 })
+        notify(oldFailure)
+        await settle()
+        load('r3', undefined, 6)
+        notify(newResult)
+        notify(finish('sub-cancelled', 'pending:r3', { parentRunId: 'r3', parentGeneration: 6, status: 'cancelled' }))
+        check(notify.hasPending('pending:r3'), '合批前仍可按未落盘的父会话查询待投递状态')
+        await settle()
+        await clock.advance(NOTICE_COALESCE_WINDOW_MS)
+        notify.retry()
+        await settle()
+        check(sent.length === 1 && !sent[0].text.includes('sub-cancelled'), '路由：取消的同代子代理不随新结果投递')
+        check(sent.length === 1 && sent[0].text.includes('sub-new') && !sent[0].text.includes('sub-old-error'),
+          '路由：父会话关闭后复用同一 runner，新代次不能收到旧代次的失败结果', sent.map(s => s.text).join(' | '))
+
+        sent.length = 0
+        const restored = createSubagentNotifier({
+          enabled: () => true,
+          find: run => findNoticeTarget(run, registry),
+          store: { load: () => ({ 'pending:r3': [oldFailure, newResult] }), save: () => {} }
+        })
+        restored.retry()
+        await settle()
+        check(sent.length === 1 && sent[0].text.includes('sub-new') && !sent[0].text.includes('sub-old-error'),
+          '路由：从旧版混合批次补投也只发当前代次的结果')
       }
 
       {

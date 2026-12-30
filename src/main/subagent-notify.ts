@@ -81,6 +81,13 @@ export function findNoticeTarget<T>(
   return lookup.agentOf(runId) ?? null
 }
 
+// 未落盘的父会话会复用 runner ID；批次只按最后一条查找目标，不能混入其他代次。
+function noticeBatchKey(run: SubagentRun): string | undefined {
+  const key = run.parentSessionId || run.parentRunId
+  if (!key || (run.parentSessionId && !run.parentSessionId.startsWith('pending:'))) return key
+  return `${key}\0${run.parentGeneration ?? ''}`
+}
+
 function latestPerRun(runs: SubagentRun[]): SubagentRun[] {
   const latest = new Map<string, SubagentRun>()
   for (const run of runs) {
@@ -171,7 +178,16 @@ export function createSubagentNotifier(deps: SubagentNotifierDeps): SubagentNoti
       for (const [key, runs] of Object.entries(deps.store.load())) {
         if (!runs.length) continue
         if (!key.startsWith(SENT_KEY)) {
-          undelivered.set(key, runs)
+          if (key.startsWith(INTERRUPTED_KEY)) {
+            undelivered.set(key, runs)
+            continue
+          }
+          for (const run of runs) {
+            const batch = noticeBatchKey(run) ?? key
+            const held = undelivered.get(batch)
+            if (held) held.push(run)
+            else undelivered.set(batch, [run])
+          }
           continue
         }
         const rest = key.slice(SENT_KEY.length)
@@ -463,7 +479,7 @@ export function createSubagentNotifier(deps: SubagentNotifierDeps): SubagentNoti
   const notify = (run: SubagentRun): void => {
     if (run.status !== 'done' && run.status !== 'error' && run.status !== 'cancelled') return
     if (interruptedOnExit(run)) holdInterrupted(run)
-    const key = run.parentSessionId || run.parentRunId
+    const key = noticeBatchKey(run)
     if (!key) return
     deciding.set(key, (deciding.get(key) ?? 0) + 1)
     void (async () => {
@@ -503,5 +519,7 @@ export function createSubagentNotifier(deps: SubagentNotifierDeps): SubagentNoti
     })
   }
 
-  return Object.assign(notify, { retry, hasPending: (key: string) => pending.has(key) || deciding.has(key) })
+  const hasPending = (key: string): boolean => pending.has(key) || deciding.has(key) ||
+    [...pending.keys(), ...deciding.keys()].some(batch => batch.startsWith(`${key}\0`))
+  return Object.assign(notify, { retry, hasPending })
 }
