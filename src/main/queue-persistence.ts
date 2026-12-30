@@ -2,6 +2,7 @@ import { readdir, readFile, rename, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { YAN_DIR } from './paths'
 import { atomicWriteFile } from './atomic-write'
+import { backupCorruptFile } from './persisted-document'
 
 export const QUEUE_RECOVERY_DIR = join(YAN_DIR, 'queue-recovery')
 
@@ -36,6 +37,7 @@ export interface QueueToPersist {
 
 const chains = new Map<string, Promise<unknown>>()
 const unarchived = new Set<string>()
+const unreadable = new Set<string>()
 const pendingSaves = new Map<string, { record: PersistedQueue; done: Promise<void> }>()
 
 function queueFile(sessionId: string): string {
@@ -78,6 +80,23 @@ function serialize<T>(sessionId: string, task: () => Promise<T>, coalescing = fa
   return next
 }
 
+async function preserveUnreadable(sessionId: string): Promise<void> {
+  const file = queueFile(sessionId)
+  unreadable.add(sessionId)
+  try {
+    await backupCorruptFile(file)
+    await rm(file, { force: true })
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  }
+  unreadable.delete(sessionId)
+}
+
+async function beforeReplace(sessionId: string): Promise<void> {
+  if (unreadable.has(sessionId)) await preserveUnreadable(sessionId)
+  if (unarchived.has(sessionId)) await archiveReclaimed(sessionId)
+}
+
 export function saveQueue(input: QueueToPersist): Promise<void> {
   const sessionId = input.sessionId
   if (!sessionId) return Promise.resolve()
@@ -100,7 +119,7 @@ export function saveQueue(input: QueueToPersist): Promise<void> {
   pendingSaves.set(sessionId, entry)
   entry.done = serialize(sessionId, async () => {
     if (pendingSaves.get(sessionId) === entry) pendingSaves.delete(sessionId)
-    if (unarchived.has(sessionId)) await archiveReclaimed(sessionId)
+    await beforeReplace(sessionId)
     await atomicWriteFile(queueFile(sessionId), `${JSON.stringify(entry.record)}\n`)
   }, true)
   return entry.done
@@ -113,19 +132,24 @@ export function loadQueue(sessionId: string, reclaim?: { onArchiveFailure(): voi
     let text: string
     try {
       text = await readFile(target, 'utf8')
-    } catch {
-      return null
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+      unreadable.add(sessionId)
+      throw error
     }
+    unreadable.delete(sessionId)
     let parsed: unknown
     try {
       parsed = JSON.parse(text)
     } catch {
-      await rm(target, { force: true })
+      await preserveUnreadable(sessionId)
       return null
     }
     const source = parsed as (Omit<Partial<PersistedQueue>, 'version'> & { version?: number; images?: unknown }) | null
-    if (!source || typeof source !== 'object' || (source.version !== 1 && source.version !== 2) || source.sessionId !== sessionId) {
-      await rm(target, { force: true })
+    const items = source?.version === 2 ? source.items : source
+    if (!source || (source.version !== 1 && source.version !== 2) || source.sessionId !== sessionId ||
+      !Array.isArray(items?.steering) || !Array.isArray(items?.followUp)) {
+      await preserveUnreadable(sessionId)
       return null
     }
     const steering = cleanItems(source.version === 2 ? source.items?.steering : source.steering)
@@ -148,7 +172,7 @@ export function loadQueue(sessionId: string, reclaim?: { onArchiveFailure(): voi
 export function clearQueueFile(sessionId: string): Promise<void> {
   if (!sessionId) return Promise.resolve()
   return serialize(sessionId, async () => {
-    if (unarchived.has(sessionId)) await archiveReclaimed(sessionId)
+    await beforeReplace(sessionId)
     await rm(queueFile(sessionId), { force: true })
   })
 }
