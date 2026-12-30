@@ -5,10 +5,12 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
+import { importTestBundle } from './lib/test-bundle.mjs'
 import { selectedPiRuntime } from './lib/pi-runtime-location.mjs'
 
 const root = await mkdtemp(join(tmpdir(), 'inkstone-native-live-'))
-const compiledDir = await mkdtemp(resolve('node_modules/.inkstone-native-live-'))
+await mkdir('out/test', { recursive: true })
+const compiledDir = await mkdtemp(resolve('out/test/.inkstone-native-live-'))
 const before = { ...process.env }
 let agent, checks = 0
 const check = (value, message) => { assert.ok(value, message); checks++ }
@@ -37,7 +39,7 @@ try {
     b.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:`export const app={getLocale:()=> 'zh-CN',getPath:()=> ${JSON.stringify(root)}};export class BrowserWindow{};export const session={};export const net={fetch:globalThis.fetch};export const shell={openExternal:async()=>{}};export const safeStorage={isEncryptionAvailable:()=>false};`,loader:'js'}))
   }}] })
   const { AgentController } = await import(pathToFileURL(outfile).href)
-  const { exportSessionJsonl, importSessionJsonl } = await import('../out/test/native-session-io.mjs')
+  const { exportSessionJsonl, importSessionJsonl } = await importTestBundle({ entryPoints: ['src/main/native-session-io.ts'] })
   const create = (persistBranch = false) => {
     const controller = new AgentController({ cwd:root, piBin:join(selectedPiRuntime(resolve('resources/pi-runtime')),'dist/bundle/cli.js'), push:()=>{},
       ...(persistBranch ? { branchSelectionExtension: resolve('resources/pi-extensions/branch-selection.js') } : {}) })
@@ -115,6 +117,7 @@ try {
   await agent.stop()
   agent = create(true)
   check((await agent.start()).ok && (await agent.switchSession(file)).ok, 'load fixture with branch persistence enabled')
+  check(agent.extensionSkip()?.extensions.some(item => item.name === 'broken-hook.js'), 'restart skipped the broken hook, not the branch persistence extension')
   for (const [target, expected, visible] of [['u2', 'a1', ['ROOT']], ['a2', 'a2', ['ROOT', 'ABANDONED']], ['u1', null, []]]) {
     const moved = await agent.nativeNavigate(target)
     check(moved.ok && !moved.cancelled, 'navigate to ' + target)
