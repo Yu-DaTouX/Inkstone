@@ -14,6 +14,7 @@ await withTestDir('inkstone-sync-', async root => {
   const stores = await importTestOutput({
     stdin: {
       contents: `
+        export { captureCheckpoint } from './src/main/checkpoints'
         export { createMailboxStore } from './src/main/session-mailbox-store'
         export { createSubagentNoticeStore } from './src/main/subagent-notice-store'
         export { SubagentHistory } from './src/main/subagent-history'
@@ -43,7 +44,8 @@ await withTestDir('inkstone-sync-', async root => {
     })
   }
   const { open, writeFile } = fs
-  const fail = () => { throw Object.assign(new Error('sync failed'), { code: 'EIO' }) }
+  let syncAttempts = 0
+  const fail = () => { syncAttempts++; throw Object.assign(new Error('sync failed'), { code: 'EIO' }) }
   fs.open = async (...args) => {
     const handle = await open(...args)
     if (args[1] === 'wx') handle.sync = async () => fail()
@@ -70,6 +72,15 @@ await withTestDir('inkstone-sync-', async root => {
     syncBuiltinESMExports()
     await refuses('成果清单刷盘失败不可确认', () => artifacts.save(input))
     await check('未持久化的成果不进入清单', async () => assert.deepEqual(await artifacts.list(input.sessionFile), []))
+    await check('检查点索引刷盘失败不报告保存成功', async () => {
+      const project = join(root, 'project')
+      await fs.mkdir(project)
+      await fs.writeFile(join(project, 'a.txt'), 'first')
+      const before = syncAttempts
+      const saved = await stores.captureCheckpoint(project, 'session', 'test')
+      assert.equal(saved, null)
+      assert(syncAttempts > before)
+    })
     const memory = new stores.ProjectMemory({ root: join(root, 'memory'), sessions: root, readonly: false })
     await refuses('正式记忆刷盘失败不可确认', () => memory.manage({ action: 'configure', enabled: true }))
     await refuses('候选记忆刷盘失败不可确认', () => memory.candidates.recordRun({ ran: true }))

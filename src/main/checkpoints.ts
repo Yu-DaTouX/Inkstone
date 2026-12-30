@@ -161,7 +161,7 @@ async function readIndex(dir: string, cwd: string, onCorrupt: 'reset' | 'throw' 
 }
 
 async function writeIndex(dir: string, index: Index): Promise<void> {
-  await atomicWriteFile(join(dir, 'index.json'), JSON.stringify(index))
+  await atomicWriteFile(join(dir, 'index.json'), JSON.stringify(index), { durable: true, strictReplace: true })
 }
 
 function shadowGit(cwd: string, dir: string, args: string[], opts: { timeout?: number; allowFailure?: boolean; stdin?: string; deadline?: GitDeadline } = {}) {
