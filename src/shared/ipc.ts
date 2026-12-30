@@ -345,6 +345,7 @@ export type HtmlEditResult =
 
 export interface ModelInfo {
   id: string
+  accountDefault?: boolean
   ultrafastSupported?: boolean
   name: string
   provider: string

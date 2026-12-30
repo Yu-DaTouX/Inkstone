@@ -175,6 +175,8 @@ import type {
   UIToolCall
 } from '../shared/ipc'
 import { hasUsageNumbers } from '../shared/turns'
+import { nativeModelLabel } from '../shared/codex-provider'
+import { listCodexAccounts } from './codex-accounts'
 import type { SubagentForkSource } from './subagent-fork'
 import { captureMoveContinuation, type SessionMoveAnswer, type SessionMovePrompt } from './session-move'
 import { ensureLocalModelReady } from './local-model-launch'
@@ -1212,6 +1214,7 @@ export class AgentController extends EventEmitter {
       piBin: this.piBin,
       trackTree: true,
       args: launchArgs,
+      sessionCodex: await listCodexAccounts().then((accounts) => accounts.length > 0, () => false),
       env: {
         YAN_DATA_DIR: YAN_DIR,
         PI_CODING_AGENT_DIR: PI_AGENT_DIR,
@@ -1839,6 +1842,7 @@ export class AgentController extends EventEmitter {
   private runImageCommand(params: Record<string, unknown>): Promise<{ data?: unknown; summary: Record<string, unknown> }> {
     return runImageCommand({
       cwd: this.cwd,
+      modelProvider: this.state?.model?.provider,
       artifactDir: this.capabilityOpts?.artifactDir ?? join(YAN_DIR, 'artifacts'),
       sessionFile: () => this.state?.sessionFile,
       latestAssistantMessageId: () => this.latestAssistantMessageId(),
@@ -2028,7 +2032,7 @@ export class AgentController extends EventEmitter {
       return
     }
     const last = this.speedCheck
-    if (last?.rpc === rpc && last.sessionId === sessionId && last.id === model.id && last.until > Date.now()) {
+    if (last?.rpc === rpc && last.sessionId === sessionId && last.id === model.id && this.state?.model?.provider === model.provider && last.until > Date.now()) {
       model.ultrafastSupported = last.supported
       return
     }
@@ -2036,7 +2040,7 @@ export class AgentController extends EventEmitter {
     this.speedCheck = check
     void rpc.command<{ modelId?: string; supported: boolean }>('get_codex_ultrafast').then((res) => {
       if (!this.ownerCurrent(owner) || this.speedCheck !== check || this.state?.sessionId !== sessionId ||
-        this.state.model?.provider !== 'openai-codex' || this.state.model.id !== check.id || res.data?.modelId !== check.id) return
+        this.state.model?.provider !== model.provider || this.state.model.id !== check.id || res.data?.modelId !== check.id) return
       check.supported = res.success && res.data.supported === true
       if (check.supported) check.until = Date.now() + 300_000
       this.state = { ...this.state, model: { ...this.state.model, ultrafastSupported: check.supported } }
@@ -4220,7 +4224,7 @@ export class AgentController extends EventEmitter {
     return (res.data?.models ?? [])
       .map((raw): ModelInfo | undefined => {
         const model = attachModelPrice(normalizeModelInfo(raw), raw)
-        return model && { ...model, thinkingLevels: supportedThinkingLevels(raw) }
+        return model && { ...model, ...(raw.accountDefault ? { accountDefault: true } : {}), thinkingLevels: supportedThinkingLevels(raw) }
       })
       .filter((model): model is ModelInfo => model !== undefined)
   }
@@ -4424,7 +4428,7 @@ export class AgentController extends EventEmitter {
 
   private async cycleModelNow(dir: 1 | -1): Promise<{ ok: boolean; error?: string; to?: string }> {
     if (!this.rpc) return { ok: false, error: pick('pi 尚未就绪', 'pi is not ready') }
-    if (this.executionActive()) return this.cycleModelWhileRunning(dir)
+    if (this.executionActive() || this.rpc.hasCodexInstances) return this.cycleModelWhileRunning(dir)
     const current = this.sessionReadCurrent()
     const steps = dir === 1 ? 1 : (await this.nativeCycleLength()) - 1
     if (!current()) return { ok: false, error: GENERATION_MISMATCH_ERROR }
@@ -4452,8 +4456,9 @@ export class AgentController extends EventEmitter {
     const available = new Map(models.map(model => [`${model.provider}/${model.id}`, model]))
     const cycle = scoped.length
       ? scoped.flatMap(item => {
-          const model = available.get(item.key)
-          return model ? [{ model, thinkingLevel: item.thinkingLevel }] : []
+          const exact = available.get(item.key)
+          return (exact ? [exact] : models.filter((m) => nativeModelLabel(modelKeyOf(m)!) === item.key))
+            .map((model) => ({ model, thinkingLevel: item.thinkingLevel }))
         })
       : models.map(model => ({ model, thinkingLevel: undefined as string | undefined }))
     const index = cycle.findIndex(item => modelKeyOf(item.model) === modelKeyOf(this.state?.model))

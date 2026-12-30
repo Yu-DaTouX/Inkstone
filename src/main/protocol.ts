@@ -1,3 +1,4 @@
+import { CodexRpc } from './codex-rpc'
 import { pick } from '../shared/ui-lang'
 import { spawn, execFile, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { EventEmitter } from 'node:events'
@@ -244,6 +245,7 @@ export interface PiRpcOptions {
   inheritEnv?: boolean
   runtime?: PiRpcRuntime
   trackTree?: boolean
+  sessionCodex?: boolean
 }
 
 type Pending = {
@@ -285,11 +287,14 @@ export class PiRpc extends EventEmitter {
   private treeSweep: Promise<unknown> | null = null
 
   readonly probe: PiProbe
+  private accounts!: CodexRpc
 
   constructor(private opts: PiRpcOptions) {
     super()
     this.probe = opts.runtime ? runtimeProbe(opts.runtime) : resolvePi({ override: opts.piBin })
   }
+
+  get hasCodexInstances(): boolean { return this.accounts?.hasInstances ?? false }
 
   get launchOptions(): Readonly<PiRpcOptions> {
     return this.opts
@@ -306,6 +311,7 @@ export class PiRpc extends EventEmitter {
   spawn(): void {
     if (this.child || this.closing) return
     this.closed = false
+    this.accounts = new CodexRpc(this.opts.args ?? [], this.opts.sessionCodex !== undefined)
     this.finished = false
     this.parts = []
     this.partsLen = 0
@@ -337,7 +343,7 @@ export class PiRpc extends EventEmitter {
       ...this.probe.args,
       '--mode',
       'rpc',
-      ...(this.opts.args ?? [])
+      ...this.accounts.args
     ]
 
     const env: NodeJS.ProcessEnv = {
@@ -349,6 +355,8 @@ export class PiRpc extends EventEmitter {
     delete env.ELECTRON_NO_ATTACH_CONSOLE
     delete env.ELECTRON_FORCE_IS_PACKAGED
     delete env.YAN_REMOTE_TOKEN
+    if (this.opts.sessionCodex || this.accounts.explicit) env.PI_RPC_HOST_CODEX = '1'
+    else delete env.PI_RPC_HOST_CODEX
     if (env.YAN_CLI_URL) keepHostDirect(env)
 
     const proxy = this.probe.source === 'bundled' && this.opts.inheritEnv !== false ? piSystemProxy() : undefined
@@ -545,6 +553,17 @@ export class PiRpc extends EventEmitter {
       this.emit('stderr', `[yan] 大 RPC 记录 ${kind || '?'}：${(line.length / 1024 / 1024).toFixed(1)}MB`)
     }
 
+    if (obj.type === 'codex_access_required') {
+      const child = this.child
+      const requestId = obj.requestId
+      if (!child || typeof requestId !== 'string') return
+      void this.accounts.grant(obj).catch(() => undefined).then((access) => {
+        if (this.child !== child || this.closed || !child.stdin.writable) return
+        child.stdin.write(JSON.stringify({ type: 'codex_access', requestId, access }) + '\n')
+      }).catch(() => undefined)
+      return
+    }
+
     if (obj.type === 'response') {
       const res = obj as unknown as RpcResponse
       const id = res.id
@@ -572,6 +591,11 @@ export class PiRpc extends EventEmitter {
     payload: Record<string, unknown> = {},
     opts: { id?: string; timeoutMs?: number } = {}
   ): Promise<RpcResponse & { data?: T }> {
+    if (!this.accounts) return this.sendCommand(type, payload, opts) as Promise<RpcResponse & { data?: T }>
+    return this.accounts.command(type, payload, (body) => this.sendCommand(type, body, opts)) as Promise<RpcResponse & { data?: T }>
+  }
+
+  private sendCommand(type: string, payload: Record<string, unknown>, opts: { id?: string; timeoutMs?: number }): Promise<RpcResponse> {
     const child = this.child
     if (!child || this.closed) return Promise.reject(new Error(pick('pi 未运行', 'pi is not running')))
 
