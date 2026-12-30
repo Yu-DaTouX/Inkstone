@@ -441,7 +441,8 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
   )
   handle('yan:setSessionMarkedUnread', async (sessionId: string, marked: boolean) => setFlags(String(sessionId), { markedUnread: marked === true }))
 
-  const peekSession = createSessionPreview(host.readHistoryWithArtifacts, host.historyPreviewVersion, host.readHistoryTail)
+  const peekSession = createSessionPreview(host.readHistoryWithArtifacts, host.historyPreviewVersion, host.readHistoryTail,
+    path => !!host.runners()?.statuses().some(r => (r.running || r.waiting) && r.sessionFile && resolve(r.sessionFile).toLowerCase() === resolve(path).toLowerCase()))
   handle('yan:peekSession', async (path: string, opts?: PeekOptions) => {
     if (typeof path !== 'string' || !path) return null
     if (!(await isSessionFileInSessionsDir(path))) return null

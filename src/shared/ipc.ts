@@ -550,8 +550,10 @@ export interface PeekOptions {
   readOnlyPane?: 'tail' | 'full'
 }
 
+export type HistoryDamage = 'header' | 'gap' | 'partial' | 'tail'
+
 export interface PeekResult {
-  damaged?: true
+  damaged?: HistoryDamage
   partialTail?: true
   sharedText?: {
     blocks: string[]

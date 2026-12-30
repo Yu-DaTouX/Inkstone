@@ -102,6 +102,15 @@ async function writeSession(file, { id, cwd }) {
   assert.equal(result.ok, false)
   assert.match(result.error, /损坏|damaged/i)
   assert.deepEqual(commands, [], '坏文件不交给运行中的 pi')
+  for (const fragment of ['\0\0\n', '{bad}\n', '{"type":']) {
+    const partial = join(root, 'partial.jsonl')
+    const text = '{"type":"session","id":"ok","version":3}\n' + fragment
+    await writeFile(partial, text)
+    commands.length = 0
+    await ctl.switchSession(partial)
+    assert.deepEqual(commands, ['switch_session'], '有合法头的坏行交给 pi 续聊')
+    assert.equal(await readFile(partial, 'utf8'), text)
+  }
   ctl.rpc = null
   ctl.ensureCapability = () => { throw new Error('不应进入启动流程') }
   assert.match((await ctl.start({ sessionFile: bad })).error, /损坏|damaged/i)

@@ -112,14 +112,32 @@ try {
   ]) {
     await writeFile(damaged, raw)
     const result = await mod.readChainMessages(damaged, null)
-    assert.equal(result?.damaged, true, name)
+    const blocked = ['empty', 'all NUL', 'invalid', 'leading'].includes(name)
+    const issue = blocked ? 'header' : name === 'cut' ? 'tail' : ['middle', 'trailing', 'broken ancestry'].includes(name) ? 'gap' : 'partial'
+    assert.equal(Boolean(await mod.sessionResumeError(damaged)), blocked, name)
+    assert.equal(result?.damaged, issue, name)
     assert.deepEqual(result.messages.map(m => m.text), expected, name)
     const beforeCheck = opens
-    assert.ok(await mod.sessionResumeError(damaged), name)
+    assert.equal(Boolean(await mod.sessionResumeError(damaged)), blocked, name)
     assert.equal(opens, beforeCheck, '同版本激活检查不重复打开文件')
     assert.equal(await readFile(damaged, 'utf8'), raw, name)
   }
-  for (const raw of [header, header + a + b.trimEnd(), '\uFEFF' + header + '\r\n' + a, header + msg('escaped', '合法\\0\0字符')]) {
+  for (const [prefix, blocked] of [
+    ['{bad}\n', false], [zeros + '\n', false], ['{}\n', true], [zeros, true], ['\uFEFF', true],
+    [a, true], [line({ type: 'session', id: 42 }), true], ['null\n', false]
+  ]) {
+    const raw = prefix + header + a
+    await writeFile(damaged, raw)
+    assert.equal(Boolean(await mod.sessionResumeError(damaged)), blocked, '首条可解析的物理记录决定是否允许激活')
+    assert.equal((await readSessionMessages(damaged)).damaged === 'header', blocked)
+    assert.equal(await readFile(damaged, 'utf8'), raw)
+  }
+  await writeFile(damaged, header + a + b.slice(0, -6))
+  afterRead = async () => { afterRead = null; await appendFile(damaged, b.slice(-6)) }
+  const growing = await readSessionMessages(damaged)
+  assert.equal(growing.damaged, undefined, '读取时仍在追加的半行不报损坏')
+  assert.deepEqual((await readSessionMessages(damaged)).messages.map(m => m.text), ['前文', '后文'])
+  for (const raw of [header, header + a + b.trimEnd(), header + msg('escaped', '合法\\0\0字符')]) {
     await writeFile(damaged, raw)
     assert.equal((await readSessionMessages(damaged)).damaged, undefined)
     assert.equal(await mod.sessionResumeError(damaged), undefined)

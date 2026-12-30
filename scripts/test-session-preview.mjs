@@ -18,6 +18,19 @@ await runSuite(import.meta.url, async (ok, compile) => {
   })
   await withTestDir('yan-preview-', async (root) => {
     const path = join(root, 'head.jsonl')
+    const half = { messages: [{ id: 'm0', role: 'user', text: '完整' }], damaged: 'tail', total: 1, truncated: 0, bytes: 120 }
+    let writing = true, version = 1
+    const peekHalf = createSessionPreview(async () => half, async () => String(version), undefined, file => file === path && writing)
+    for (const opts of [{ ifVersion: null }, { readOnlyPane: 'full' }]) {
+      const busy = await peekHalf(path, opts)
+      assert.equal(busy.damaged, undefined, '运行中未写完的最后一行不提示')
+      assert.equal(busy.version, undefined)
+      assert.deepEqual(busy.messages, half.messages)
+    }
+    writing = false
+    assert.equal((await peekHalf(path, { ifVersion: null })).damaged, 'tail', '静止后不沿用运行中的判断')
+    const moving = createSessionPreview(async () => half, async () => String(++version))
+    assert.equal((await moving(path, { ifVersion: null })).damaged, undefined, '版本仍在变化不提示')
     const big = 'a'.repeat(4095) + '🙂' + '细节'.repeat(7500)
     const messages = Array.from({ length: 36 }, (_, i) => ({
       id: 'm' + i, role: 'assistant', text: big + i, thinking: big,

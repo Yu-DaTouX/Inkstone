@@ -76,7 +76,7 @@ export async function readChainMessages(
   let compaction: SessionCompactionInfo | undefined
   let read = 0
   let missing = 0
-  let damaged = false
+  let damaged: ReadResult['damaged']
 
   for (const file of files) {
     const result = await readOne(file, file === activeFile ? leafId : undefined)
@@ -89,7 +89,11 @@ export async function readChainMessages(
       ...message,
       id: `history:${result.sessionId ?? file}:${message.id}`
     }))
-    if (result.damaged) damaged = true
+    // 只有实际续写的文件缺头才拦截，旧段不可读不影响当前段激活。
+    if (result.damaged) {
+      if (file !== activeFile) damaged = 'partial'
+      else if (!damaged || result.damaged !== 'tail') damaged = result.damaged
+    }
     total += result.total
     truncated += result.truncated
     bytes += result.bytes
@@ -113,7 +117,7 @@ export async function readChainMessages(
     ...(sourceCwd ? { sourceCwd } : {}),
     ...(contextFrom ? { contextFrom } : {}),
     ...(compaction ? { compaction } : {}),
-    ...(damaged ? { damaged: true } : {}),
+    ...(damaged ? { damaged } : {}),
     segments: read,
     missing
   }
