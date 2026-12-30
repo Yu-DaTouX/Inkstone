@@ -104,6 +104,20 @@ try {
     })
     return { bridge, command, events, grant: () => bridge.grant({ sessionId }) }
   }
+  const race = rpc('race')
+  await race.command('get_state')
+  const requested = Promise.withResolvers(), response = Promise.withResolvers()
+  const selecting = race.bridge.command('set_model', { provider: a }, async () => {
+    requested.resolve()
+    return response.promise
+  })
+  await requested.promise
+  await race.command('switch_session')
+  const nextState = async () => ({ success: true, data: { sessionId: 'next', hostCodex: true, model: { provider: base } } })
+  await race.bridge.command('get_state', {}, nextState)
+  response.resolve({ success: true })
+  await selecting
+  assert.equal((await rpc('next').command('get_state')).data.model.provider, b, 'late selection must not rebind the new session')
   const implicit = rpc('implicit')
   assert.equal((await implicit.command('get_state')).data.model.provider, b)
   assert.equal((await implicit.command('prompt')).success, true)

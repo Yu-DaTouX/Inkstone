@@ -38,8 +38,8 @@ export class CodexRpc {
     if (!this.supported || !this.session || this.session !== event.sessionId || this.blocked || this.changing) return
     const epoch = this.epoch
     const provider = this.binding ?? this.defaultSlot ?? CODEX
-    if (this.persistent && (await boundCodex(this.session)) !== this.binding) return
     const auth = await codexAccess(provider)
+    if (this.persistent && (await boundCodex(this.session)) !== this.binding) return
     return !this.changing && this.epoch === epoch ? auth?.access : undefined
   }
 
@@ -55,17 +55,21 @@ export class CodexRpc {
     const model = state.model as Payload | undefined
     this.supported = state.hostCodex === true
     if (id && this.session !== id) {
-      this.epoch++
+      const epoch = ++this.epoch
       this.session = id
       if (this.persistent) {
         this.blocked = true
         try {
           const saved = await boundCodex(id)
-          this.defaultSlot = this.supported ? (await this.catalog()).primary : undefined
-          this.binding = saved ?? this.inherit ?? (model?.provider === CODEX ? this.defaultSlot : undefined)
+          const primary = this.supported ? (await this.catalog()).primary : undefined
+          if (epoch !== this.epoch) return
+          this.defaultSlot = primary
+          this.binding = saved ?? this.inherit ?? (model?.provider === CODEX ? primary : undefined)
           if (!saved && this.binding) await codexInstances({ sessionId: id, provider: this.binding, onlyIfUnbound: true })
+          if (epoch !== this.epoch) return
           this.blocked = false
         } catch { /* A damaged index must never be interpreted as an unbound session. */ }
+        if (epoch !== this.epoch) return
         this.inherit = undefined
       }
     }
@@ -74,25 +78,30 @@ export class CodexRpc {
   }
 
   private async select(payload: Payload, send: Send): Promise<RpcResponse> {
+    const initial = this.epoch
     const provider = String(payload.provider)
     const target = codexNumber(provider) ? provider
       : provider === CODEX && this.supported ? (await this.catalog()).primary : undefined
     const fail = (): RpcResponse => ({ type: 'response', command: 'set_model', success: false, error: missing() })
     if (provider === CODEX && this.supported && !target) return fail()
-    if (this.changing || (target && (!this.supported || !this.session))) return fail()
+    if (initial !== this.epoch || this.changing || (target && (!this.supported || !this.session))) return fail()
     if (!target && !this.binding && !this.blocked) {
       const result = await send(payload)
-      if (result.success) this.model = provider
+      if (result.success && initial === this.epoch) this.model = provider
       return result
     }
     this.changing = true
-    this.epoch++
+    const epoch = ++this.epoch
+    const sessionId = this.session
     try {
       if (target && !(await codexAccess(target).catch(() => undefined))) return fail()
+      if (epoch !== this.epoch) return fail()
       const result = await send({ ...payload, provider: nativeProvider(provider) })
       if (!result.success) return result
+      if (epoch !== this.epoch) return fail()
       this.blocked = true
-      if (this.persistent) await codexInstances({ sessionId: this.session, provider: target })
+      if (this.persistent) await codexInstances({ sessionId, provider: target })
+      if (epoch !== this.epoch) return fail()
       this.binding = target
       this.model = nativeProvider(provider)
       this.blocked = false
@@ -102,17 +111,21 @@ export class CodexRpc {
 
   async command(type: string, payload: Payload, send: Send): Promise<RpcResponse> {
     if (type === 'set_model') return this.select(payload, send)
+    const epoch = this.epoch
     if (sends.has(type) && (this.binding || this.blocked || (this.defaultSlot && this.model === CODEX))) {
       if (this.blocked || this.changing || !this.supported || this.model !== CODEX ||
         !(await codexAccess(this.binding ?? this.defaultSlot ?? CODEX).catch(() => undefined)) ||
-        (this.persistent && (await boundCodex(this.session).catch(() => null)) !== this.binding)) {
+        (this.persistent && (await boundCodex(this.session).catch(() => null)) !== this.binding) || epoch !== this.epoch) {
         return { type: 'response', command: type, success: false, error: missing() }
       }
     }
     const result = await send(payload)
     if (!result.success) return result
     const data = result.data as Payload | undefined
-    if (type === 'get_state' && data) await this.restore(data)
+    if (type === 'get_state' && data) {
+      if (epoch !== this.epoch && data.sessionId !== this.session) return { type: 'response', command: type, success: false, error: missing() }
+      await this.restore(data)
+    }
     if (['fork', 'clone', 'new_session', 'switch_session'].includes(type) && !data?.cancelled) {
       this.inherit = type === 'fork' || type === 'clone' ? this.binding : undefined
       this.epoch++
