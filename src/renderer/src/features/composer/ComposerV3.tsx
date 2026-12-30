@@ -33,7 +33,8 @@ import { setComposerEditorHandle } from '../../t3/components/chat/composerEventS
 import { useAttachmentAdapter } from '../../t3/adapters/composer-attachments'
 import { attachMessageImages, parseMessageClipboard } from '../../state/message-images'
 import { FileDropOverlay, useFileDropZone } from './FileDropZone'
-import { attachDroppedFiles, captureDroppedFiles } from './drop-attach'
+import { attachDroppedFiles, captureDroppedFiles, type DroppedFiles } from './drop-attach'
+import { createAttachmentHoldStash } from './attachment-hold-stash'
 import { composerSubmitIdentity } from '../../state/composer-recovery'
 import { useComposerSubmitAdapter } from '../../t3/adapters/composer-submit'
 import { useContextCompactAdapter, useContextWindowSnapshot } from '../../t3/adapters/context'
@@ -52,6 +53,7 @@ import { useComposerControlsLayout } from './composer-controls-layout'
 import {
   ESC_ARM_WINDOW_MS,
   STRAY_ENTER_MS,
+  createCompositionGuard,
   isComposingKey,
   planComposerKey,
   roundRunningOf,
@@ -181,12 +183,22 @@ export function ComposerV3(): JSX.Element {
   const attachments = useAttachmentAdapter()
   const notice = useComposerNotice(value)
   const rootRef = useRef<HTMLDivElement>(null)
-  const dropZone = useFileDropZone(rootRef, (data) => {
-    const dropped = captureDroppedFiles(data)
-    if (!dropped) return
+  const compositionGuard = useRef(createCompositionGuard())
+  const dropStash = useRef(createAttachmentHoldStash<DroppedFiles>())
+  const sendBusyRef = useRef(false)
+  const deliverDropped = useCallback((dropped: DroppedFiles): void => {
     attachDroppedFiles(dropped, composerSubmitIdentity(useStore.getState()), (names) =>
       useStore.getState().notify('error', t('attachment.skipped', { names: names.join(', ') }))
     )
+  }, [t])
+  const dropZone = useFileDropZone(rootRef, (data) => {
+    const dropped = captureDroppedFiles(data)
+    if (!dropped) return
+    if (sendBusyRef.current) {
+      dropStash.current.hold(dropped)
+      return
+    }
+    deliverDropped(dropped)
   })
   useSessionQuoteDrop(rootRef)
   const attachPastedText = usePastedTextAttach(rootRef)
@@ -205,6 +217,12 @@ export function ComposerV3(): JSX.Element {
     restoreText: (text) => setValue(text),
     focusComposer: () => editorRef.current?.focus({ preventScroll: true })
   })
+  sendBusyRef.current = submitAdapter.isSendBusy
+  useEffect(() => {
+    if (submitAdapter.isSendBusy) return
+    const pending = dropStash.current.flush()
+    for (const item of pending) deliverDropped(item)
+  }, [submitAdapter.isSendBusy, deliverDropped])
   const { lang } = useI18n()
   const sessionId = useStore((s) => s.session?.sessionId)
 
@@ -626,6 +644,10 @@ export function ComposerV3(): JSX.Element {
 
   const onKeyDown = (event: ComposerKeyEvent): void => {
     if (event.defaultPrevented || isComposingKey(event)) return
+    if (compositionGuard.current.shouldBlockEnter(event, Date.now())) {
+      event.preventDefault()
+      return
+    }
     if (
       swallowStrayEnter({
         event,
@@ -771,7 +793,11 @@ export function ComposerV3(): JSX.Element {
           onCursorChange={setCursor}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
-          onCompositionChange={setComposing}
+          onCompositionChange={(active: boolean) => {
+            if (active) compositionGuard.current.markCompositionStart()
+            else compositionGuard.current.markCompositionEnd(Date.now())
+            setComposing(active)
+          }}
         />
         {suggestion ? (
           <div className="composer-suggestion" aria-hidden="true" data-testid="composer-suggestion">

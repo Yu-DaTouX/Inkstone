@@ -167,13 +167,27 @@
   .v3-time { color: var(--fg3); font-variant-numeric: tabular-nums; }
   .v3-user-actions { min-height: var(--size-btn-sm); gap: var(--s-2); }
   .v3-user-actions > .v3-msg-btn { color: var(--fg3); }
-  .v3-user-actions > :is(.v3-msg-btn, .v3-time) { opacity: 0; transition: opacity var(--dur-2) var(--ease-linear); }
+  /* 非对称揭示编排：鼠标离开 60ms 无延迟快出，悬停/聚焦进入等 100ms 意图延迟再 120ms 柔和落下 */
+  .v3-user-actions > :is(.v3-msg-btn, .v3-time) {
+    opacity: 0;
+    scale: 0.98;
+    transform-origin: top;
+    transition-property: opacity, scale;
+    transition-duration: 60ms;
+    transition-timing-function: var(--ease-reveal-snap, cubic-bezier(0.32, 0.72, 0, 1));
+    transition-delay: 0s;
+  }
   .v3-user-actions > .v3-msg-btn { pointer-events: none; }
-  .v3-msg.user:is(:hover, :focus-within) .v3-user-actions > :is(.v3-msg-btn, .v3-time) { opacity: 1; }
+  .v3-msg.user:is(:hover, :focus-within) .v3-user-actions > :is(.v3-msg-btn, .v3-time) {
+    opacity: 1;
+    scale: 1;
+    transition-duration: 120ms;
+    transition-delay: 100ms;
+  }
   .v3-msg.user:is(:hover, :focus-within) .v3-user-actions > .v3-msg-btn { pointer-events: auto; }
   .v3-user-actions > .v3-msg-btn:hover { color: var(--fg); }
-  @media (hover: none), (pointer: coarse) { .v3-user-actions > :is(.v3-msg-btn, .v3-time) { opacity: 1; pointer-events: auto; } }
-  :root[data-reduce-motion='true'] .v3-user-actions > :is(.v3-msg-btn, .v3-time) { transition: none; }
+  @media (hover: none), (pointer: coarse) { .v3-user-actions > :is(.v3-msg-btn, .v3-time) { opacity: 1; scale: 1; pointer-events: auto; } }
+  :root[data-reduce-motion='true'] .v3-user-actions > :is(.v3-msg-btn, .v3-time) { transition: none; scale: 1; }
   .v3-qa { width: 100%; max-width: 480px; border-radius: var(--r-md); background: var(--surface); box-shadow: var(--shadow-ring); overflow: hidden; }
   .v3-qa-item { padding: var(--s-8) var(--s-12); }
   .v3-qa-item + .v3-qa-item { border-top: var(--hair, 1px) solid var(--line); }
@@ -222,10 +236,23 @@
   .v3-turn-meta > :is(span, [data-sum]) + :is(span, [data-sum])::before { content: '\00b7'; margin-inline-end: var(--s-6); color: var(--fg3); }
   .v3-turn-sum[data-alert] { color: var(--fail-t); }
   .v3-turn-meta > .v3-msg-meta-copy { color: var(--fg3); }
-  .v3-msg.assistant:not([data-tail]) .v3-turn-meta > :not([data-sum]) { opacity: 0; transition: opacity var(--dur-2) var(--ease-linear); }
-  .v3-msg.assistant:not([data-tail]):is(:hover, :focus-within) .v3-turn-meta > :not([data-sum]) { opacity: 1; }
-  @media (hover: none), (pointer: coarse) { .v3-msg.assistant:not([data-tail]) .v3-turn-meta > :not([data-sum], .v3-process-strip) { opacity: 1; } }
-  :root[data-reduce-motion='true'] .v3-msg.assistant .v3-turn-meta > * { transition: none; }
+  .v3-msg.assistant:not([data-tail]) .v3-turn-meta > :not([data-sum]) {
+    opacity: 0;
+    scale: 0.98;
+    transform-origin: top;
+    transition-property: opacity, scale;
+    transition-duration: 60ms;
+    transition-timing-function: var(--ease-reveal-snap, cubic-bezier(0.32, 0.72, 0, 1));
+    transition-delay: 0s;
+  }
+  .v3-msg.assistant:not([data-tail]):is(:hover, :focus-within) .v3-turn-meta > :not([data-sum]) {
+    opacity: 1;
+    scale: 1;
+    transition-duration: 120ms;
+    transition-delay: 100ms;
+  }
+  @media (hover: none), (pointer: coarse) { .v3-msg.assistant:not([data-tail]) .v3-turn-meta > :not([data-sum], .v3-process-strip) { opacity: 1; scale: 1; } }
+  :root[data-reduce-motion='true'] .v3-msg.assistant .v3-turn-meta > * { transition: none; scale: 1; }
   .v3-caret { display: inline-block; color: var(--fg3); user-select: none; animation: v3-blink var(--dur-blink) steps(2) infinite; }
   @keyframes v3-blink { 50% { opacity: 0; } }
 

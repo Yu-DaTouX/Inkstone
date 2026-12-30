@@ -458,6 +458,7 @@ export interface SessionTodoSnapshot {
   id: string
   todos: SessionTodo[]
   round: number
+  scope?: string
 }
 
 export interface SessionSearchHit {

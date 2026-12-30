@@ -14,6 +14,7 @@ const NO_HISTORY: SessionTodoSnapshot[] = []
 interface PlanSource {
   todos: SessionTodo[]
   latestRound: number | null
+  scope: string | null
   userMessages: number
   running: boolean
 }
@@ -25,10 +26,12 @@ function planSource(s: Store, sessionId: string | null): PlanSource {
   const history = active ? s.todoHistory : runtime?.todoHistory ?? NO_HISTORY
   const session = active ? s.session : runtime?.session ?? null
   const messages = active ? s.messages : runtime?.messages ?? []
-  const latestRound = history.length ? history[history.length - 1].round : null
+  const latest = history.length ? history[history.length - 1] : null
+  const latestRound = latest ? latest.round : null
   return {
     todos,
     latestRound,
+    scope: latest?.scope ?? null,
     userMessages: latestRound === null ? 0 : messages.reduce((n, m) => n + (m.role === 'user' ? 1 : 0), 0),
     running: session?.isAgentRunning === true || session?.isStreaming === true
   }
@@ -37,13 +40,13 @@ function planSource(s: Store, sessionId: string | null): PlanSource {
 export function StreamPlanCard({ sessionId }: { sessionId: string | null }): JSX.Element | null {
   const { lang } = useI18n()
   const enabled = useStore((s) => s.settings?.streamPlanCard !== false)
-  const { todos, latestRound, userMessages, running } = useStore(useShallow((s) => planSource(s, sessionId)))
+  const { todos, latestRound, scope, userMessages, running } = useStore(useShallow((s) => planSource(s, sessionId)))
   const model = useMemo(() => buildTodoTileModel(todos, running), [todos, running])
   const rowText = useMemo(() => todoTileText(lang), [lang])
   if (!enabled || !planCardVisible(hasTodoTileContent(todos), latestRound, userMessages)) return null
   return (
     <div className="v3-stream-plan" data-testid="v3-stream-plan">
-      <TodoTileRows model={model} text={rowText} live={running} quietRunning />
+      <TodoTileRows model={model} text={rowText} live={running} quietRunning heading={scope} />
     </div>
   )
 }

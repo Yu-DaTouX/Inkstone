@@ -6,14 +6,15 @@ export const TASK_PLAN_CUSTOM_TYPE = 'yan-task-plan'
 
 export const TASK_PLAN_SCHEMA_VERSION = 1
 
-export const TASK_ACTIONS = ['set', 'add', 'complete', 'uncomplete', 'remove', 'clear'] as const
+export const TASK_ACTIONS = ['set', 'add', 'complete', 'uncomplete', 'remove', 'clear', 'advance'] as const
 export type TaskAction = (typeof TASK_ACTIONS)[number]
 
 export const TASK_STATUSES = ['pending', 'running', 'done', 'blocked'] as const
 
 export const TASK_PLAN_LIMITS = {
   maxItems: 20,
-  maxTextLength: 80
+  maxTextLength: 80,
+  maxScopeLength: 160
 } as const
 
 export interface TaskItemShape {
@@ -27,6 +28,7 @@ export interface TaskPlanEntryData {
   revision: number
   operationId: string
   todos: TaskItemShape[]
+  scope?: string
 }
 
 export function isTaskPlanCustomType(customType: unknown): boolean {
@@ -43,6 +45,7 @@ export interface TaskPlanState {
   todos: TaskItemShape[]
   revision: number
   operationId: string | null
+  scope?: string
 }
 
 export function emptyTaskPlan(): TaskPlanState {
@@ -53,11 +56,14 @@ export interface TaskPlanRequest {
   action: TaskAction
   items?: unknown
   index?: unknown
+  scope?: unknown
+  done?: unknown
+  start?: unknown
   operationId: string
 }
 
 export interface TaskChange {
-  kind: 'replaced' | 'added' | 'removed' | 'completed' | 'uncompleted' | 'cleared'
+  kind: 'replaced' | 'added' | 'removed' | 'completed' | 'uncompleted' | 'cleared' | 'advanced'
   index?: number
   text?: string
 }
@@ -141,22 +147,34 @@ export interface StoredTaskPlan {
   revision: number
   operationId: string | null
   todos: TaskItemShape[]
+  scope?: string
+}
+
+export function normalizePlanScope(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined
+  const clean = raw.replace(/\s+/g, ' ').trim()
+  if (!clean) return undefined
+  return charLength(clean) > TASK_PLAN_LIMITS.maxScopeLength
+    ? `${[...clean].slice(0, TASK_PLAN_LIMITS.maxScopeLength - 1).join('')}…`
+    : clean
 }
 
 export function readTaskPlanEntry(data: unknown): StoredTaskPlan | undefined {
   const raw = todoArrayOf(data)
   if (!raw) return undefined
-  const d = data as { schemaVersion?: unknown; revision?: unknown; operationId?: unknown }
+  const d = data as { schemaVersion?: unknown; revision?: unknown; operationId?: unknown; scope?: unknown }
 
   if (d.schemaVersion !== undefined && d.schemaVersion !== TASK_PLAN_SCHEMA_VERSION) return undefined
 
   const revision = Number.isInteger(d.revision) && (d.revision as number) >= 0 ? (d.revision as number) : 0
   const operationId = typeof d.operationId === 'string' && d.operationId.trim() ? d.operationId : null
+  const scope = normalizePlanScope(d.scope)
   return {
     schemaVersion: typeof d.schemaVersion === 'number' ? d.schemaVersion : 0,
     revision,
     operationId,
-    todos: normalizeTaskItems(raw)
+    todos: normalizeTaskItems(raw),
+    ...(scope ? { scope } : {})
   }
 }
 
@@ -252,6 +270,20 @@ export function validateTaskRequest(
       const parsed = parseIndex(request.index, current)
       return parsed.ok ? { ok: true } : parsed
     }
+    case 'advance': {
+      if (request.done !== undefined) {
+        if (!Array.isArray(request.done)) return fail('bad_index', 'done 必须是 1-based 步骤号数组')
+        for (const step of request.done) {
+          const parsed = parseIndex(step, current)
+          if (!parsed.ok) return parsed
+        }
+      }
+      if (request.start !== undefined) {
+        const parsed = parseIndex(request.start, current)
+        if (!parsed.ok) return parsed
+      }
+      return { ok: true }
+    }
   }
 }
 
@@ -264,9 +296,9 @@ export function applyTaskRequest(prev: TaskPlanState, request: TaskPlanRequest):
   if (!valid.ok) return valid
 
   const nextRevision = prev.revision + 1
-  const commit = (todos: TaskItemShape[], changed: TaskChange[]): TaskPlanApplyResult => ({
+  const commit = (todos: TaskItemShape[], changed: TaskChange[], scope: string | undefined = prev.scope): TaskPlanApplyResult => ({
     ok: true,
-    state: { todos, revision: nextRevision, operationId: request.operationId },
+    state: { todos, revision: nextRevision, operationId: request.operationId, ...(scope ? { scope } : {}) },
     changed,
     replayed: false
   })
@@ -275,19 +307,52 @@ export function applyTaskRequest(prev: TaskPlanState, request: TaskPlanRequest):
     case 'set': {
       const parsed = parseRequestItems(request.items)
       if (!parsed.ok) return parsed
-      return commit(parsed.items, [{ kind: 'replaced' }])
+      const scope = request.scope !== undefined ? normalizePlanScope(request.scope) : undefined
+      return commit(parsed.items, [{ kind: 'replaced' }], scope)
     }
     case 'add': {
       const parsed = parseRequestItems(request.items)
       if (!parsed.ok) return parsed
       const offset = prev.todos.length
+      const scope = request.scope !== undefined ? normalizePlanScope(request.scope) : prev.scope
       return commit(
         [...prev.todos, ...parsed.items],
-        parsed.items.map((item, i) => ({ kind: 'added' as const, index: offset + i + 1, text: item.text }))
+        parsed.items.map((item, i) => ({ kind: 'added' as const, index: offset + i + 1, text: item.text })),
+        scope
       )
     }
     case 'clear': {
-      return commit([], [{ kind: 'cleared' }])
+      return commit([], [{ kind: 'cleared' }], undefined)
+    }
+    case 'advance': {
+      const next = prev.todos.map((item) => ({ ...item }))
+      const explicitDone = Array.isArray(request.done) ? (request.done as number[]) : []
+      const explicitStart = typeof request.start === 'number' ? request.start : undefined
+      const scope = request.scope !== undefined ? normalizePlanScope(request.scope) : prev.scope
+      if (explicitDone.length || explicitStart !== undefined) {
+        for (const step of explicitDone) {
+          next[step - 1] = { ...next[step - 1], done: true, status: 'done' }
+        }
+        if (explicitStart !== undefined) {
+          for (let i = 0; i < next.length; i += 1) {
+            if (i !== explicitStart - 1 && next[i].status === 'running') {
+              next[i] = { ...next[i], done: false, status: 'pending' }
+            }
+          }
+          next[explicitStart - 1] = { ...next[explicitStart - 1], done: false, status: 'running' }
+        }
+        return commit(next, [{ kind: 'advanced', index: explicitStart ?? explicitDone[0] }], scope)
+      }
+      const runningAt = next.findIndex((item) => item.status === 'running' && !item.done)
+      if (runningAt >= 0) {
+        next[runningAt] = { ...next[runningAt], done: true, status: 'done' }
+      }
+      const after = runningAt >= 0 ? next.findIndex((item, i) => i > runningAt && !item.done && item.status !== 'blocked') : -1
+      const fallback = after >= 0 ? after : next.findIndex((item) => !item.done && item.status !== 'blocked')
+      if (fallback >= 0) {
+        next[fallback] = { ...next[fallback], done: false, status: 'running' }
+      }
+      return commit(next, [{ kind: 'advanced', index: fallback >= 0 ? fallback + 1 : undefined }], scope)
     }
     case 'complete':
     case 'uncomplete': {
@@ -325,12 +390,13 @@ export function toTaskPlanEntryData(state: TaskPlanState): TaskPlanEntryData {
     schemaVersion: TASK_PLAN_SCHEMA_VERSION,
     revision: state.revision,
     operationId: state.operationId ?? '',
-    todos: state.todos
+    todos: state.todos,
+    ...(state.scope ? { scope: state.scope } : {})
   }
 }
 
 export function planStateOf(stored: StoredTaskPlan): TaskPlanState {
-  return { todos: stored.todos, revision: stored.revision, operationId: stored.operationId }
+  return { todos: stored.todos, revision: stored.revision, operationId: stored.operationId, ...(stored.scope ? { scope: stored.scope } : {}) }
 }
 
 export interface TaskPlanLogRecord {
