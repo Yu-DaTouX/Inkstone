@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { BrowserWindow, dialog, type OpenDialogOptions } from 'electron'
 import type { IpcRegistrar } from './registrar'
-import { getSettings } from '../settings'
+import { getSettings, updateSettings } from '../settings'
 import { resolvePi } from '../protocol'
 import type { CustomProviderInput, LocalLauncherInput, LocalModelInput } from '../../shared/custom-provider'
 import { discoverCustomProviderModels, listCustomProviders, removeCustomProvider, saveCustomProvider, testCustomProviderBillable, testCustomProviderEndpoint } from '../custom-providers'
@@ -35,6 +35,13 @@ export interface AuthIpcDeps {
 export function registerAuthIpc(ipc: IpcRegistrar, deps: AuthIpcDeps): void {
   const { handle } = ipc
   const { restartAgent, sendOAuthEvent } = deps
+  const pruneBadges = async (clear = false): Promise<void> => {
+    if (!(await getSettings()).codexBadges) return
+    const slots = clear ? null : await codexInstances()
+    await updateSettings(({ codexBadges }) => ({
+      codexBadges: slots ? Object.fromEntries(Object.entries(codexBadges ?? {}).filter(([id]) => slots.has(id))) : undefined
+    }))
+  }
   handle('yan:authProviders', async (deep?: boolean) => {
     const s = await getSettings()
     const probe = resolvePi({ override: s.piBin })
@@ -58,6 +65,7 @@ export function registerAuthIpc(ipc: IpcRegistrar, deps: AuthIpcDeps): void {
       invalidateAccountQuotaReport()
       const keys = provider !== 'openai-codex' ? await clearApiKeys(String(provider ?? '')) : { ok: true }
       void restartAgent('凭证已清除').catch((error) => console.error('[auth] 凭证清除后刷新失败', error))
+      if (provider === 'openai-codex') await pruneBadges(true)
       if (!keys.ok) return keys
     }
     return r
@@ -300,11 +308,12 @@ export function registerAuthIpc(ipc: IpcRegistrar, deps: AuthIpcDeps): void {
   handle('yan:accountQuota', async () => {
     const report = await accountQuotaReport()
     const sessions = deps.codexSessions?.() ?? []
-    if (!sessions.length) return report
+    if (!sessions.length && !report.cards.some(card => card.provider === 'openai-codex')) return report
     const slots = await codexInstances().catch(() => new Map<string, string>())
     return { ...report, cards: report.cards.map(card => {
       const sessionIds = sessions.filter(s => slots.get(s.provider) === card.key).map(s => s.id)
-      return sessionIds.length ? { ...card, sessionIds } : card
+      const instance = slots.size > 1 ? [...slots].find(([, key]) => key === card.key)?.[0] : undefined
+      return { ...card, ...(instance && { instance }), ...(sessionIds.length && { sessionIds }) }
     }) }
   })
   handle('yan:accountResetCredit', async (provider: unknown, key: unknown, creditId: unknown) =>
@@ -331,6 +340,7 @@ export function registerAuthIpc(ipc: IpcRegistrar, deps: AuthIpcDeps): void {
     if (r.ok) {
       invalidateAccountQuotaReport()
       if (r.wasActive) void restartAgent('ChatGPT 账号已移除').catch((error) => console.error('[auth] 移除账号后刷新失败', error))
+      await pruneBadges()
     }
     return r
   })

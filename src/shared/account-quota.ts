@@ -29,6 +29,7 @@ export interface ResetCreditResult {
 }
 
 export interface AccountQuotaCard {
+  instance?: string
   sessionIds?: string[]
   key: string
   source: AccountQuotaSource

@@ -118,12 +118,15 @@ export function registerSettingsIpc(ipc: IpcRegistrar, deps: SettingsIpcDeps): (
             throw new Error(pick('项目文件夹已变化，请刷新后重试', 'Project folder changed; refresh and retry'))
           }
         }
+        // Each editor sends only its own slot; never restore stale entries from another window.
+        if ('codexBadges' in patch) patch.codexBadges = { ...current.codexBadges, ...patch.codexBadges }
         return patch as never
       })
     } catch (e) {
       if (e !== conflict) reportMainError('设置', e)
       throw e
     }
+    if ('codexBadges' in patch) push({ ch: 'codex-badges-changed', payload: null })
     refreshPackageProjectRoots(next)
     if (next.permissionMode !== before.permissionMode) {
       const tightened = computerUseModeTightens(before.permissionMode, next.permissionMode)
