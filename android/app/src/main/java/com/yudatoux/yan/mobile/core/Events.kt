@@ -20,25 +20,25 @@ private fun elapsed() = TimeUnit.NANOSECONDS.toMillis(System.nanoTime())
 internal class EventCursor {
     var last = 0L; private set
     private var stream: String? = null
-    private var replayThrough = 0L
+    private var replayThrough: Long? = null
     var replaying = false; private set
 
     fun ready(id: String?, latest: Long): Boolean {
         // 只有冷启动补来的是旧事件；断线重连补来的手机从没收到过，照常提醒
-        replayThrough = if (last == 0L) latest else 0
         val changed = stream != null && id != null && stream != id
+        if (changed) replayThrough = 0L else if (replayThrough == null) replayThrough = latest
         stream = id
         // 旧游标超出服务器范围时，由紧跟的 resync 帧统一补读。
         if (changed && last <= latest) { last = latest; return true }
         return false
     }
 
-    fun reset(seq: Long) { last = seq }
+    fun reset(seq: Long) { last = seq; replayThrough = 0L; replaying = false }
     fun accept(seq: Long, resync: () -> Unit): Boolean {
         if (seq <= last) return false
         val gap = last > 0 && seq > last + 1
         last = seq
-        replaying = seq <= replayThrough
+        replaying = seq <= (replayThrough ?: 0L)
         if (gap) { resync(); return false }
         return true
     }

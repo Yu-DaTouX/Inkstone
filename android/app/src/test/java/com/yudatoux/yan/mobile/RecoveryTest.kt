@@ -7,6 +7,25 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RecoveryTest {
+    @Test fun `空流首次断线后补发的完成事件仍应提醒`() {
+        val cursor = EventCursor()
+        cursor.ready("a", 0)
+        cursor.ready("a", 1)
+        assertTrue(cursor.accept(1) {})
+        assertFalse(cursor.replaying)
+    }
+
+    @Test fun `重连不把剩余冷启动回放当成新提醒`() {
+        val cursor = EventCursor()
+        cursor.ready("a", 3)
+        cursor.accept(1) {}
+        cursor.ready("a", 4)
+        cursor.accept(2) {}
+        assertTrue(cursor.replaying)
+        cursor.accept(4) {}
+        assertFalse(cursor.replaying)
+    }
+
     @Test fun `选图返回仍归发起草稿，换电脑后丢弃`() {
         assertEquals("a|s1|", imageTarget("a|s1|", "a|s1|question"))
         assertEquals("a|s1|", imageTarget("a|s1|", "a|s2|"))
