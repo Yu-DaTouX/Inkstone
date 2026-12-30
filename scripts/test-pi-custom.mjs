@@ -335,6 +335,16 @@ await runSuite(import.meta.url, async (ok) => {
     await profiles.cancelPiProfile('project', projectDir, dirs)
     ok(await readFile(appendFile, 'utf8') === original, '未手工编辑时精确移除追加段，保留同文原句和换行')
 
+    await reset()
+    const latest = { ...settingsBefore, defaultThinkingLevel: 'medium' }
+    await writeFile(settingsFile, JSON.stringify(latest))
+    await profiles.applyPiProfile('user:sec-audit', 'project', projectDir, dirs)
+    const updated = { ...await readSettings(), defaultModel: 'updated-during-use' }
+    await writeFile(settingsFile, JSON.stringify(updated))
+    await profiles.cancelPiProfile('project', projectDir, dirs)
+    assertEqual(ok, await readSettings(), { ...latest, defaultModel: 'updated-during-use' },
+      '取消恢复套用前最近的思考等级，不回滚使用期间更新的模型')
+
     ok((await profiles.deletePiProfile('user:sec-audit', dataDir)).ok, 'deletePiProfile 删除自定义预设')
   })
 })
