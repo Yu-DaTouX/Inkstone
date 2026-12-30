@@ -11,7 +11,10 @@ import { GROUP_ANIMATION } from '../../../../shared/pixel-animations'
 import { CirclePause } from '../../ui/icons'
 import { formatDuration } from '../../../../shared/duration'
 import { useSessionText } from './text'
-import { conciseSegment, hasSegmentContent, mergeQuietSegments, processGroupArtifacts, splitAtCompaction, type CompactionCut, pickLiveSegments, processSummary, segmentSteps, spreadProcess, stageSegmentCount, withoutThinking, type ProcessFileChange, type ProcessSummary } from './turn-process'
+import { conciseSegment, hasSegmentContent, liveProcessCaption, mergeQuietSegments, processGroupArtifacts, splitAtCompaction, type CompactionCut, pickLiveSegments, processSummary, segmentSteps, spreadProcess, stageSegmentCount, withoutThinking, type ProcessFileChange, type ProcessSummary } from './turn-process'
+import { buildProcessFindableText } from './process-findable'
+import { useStore } from '../../state/store'
+import { activeTodoRow, buildTodoTileModel } from '../todos/todo-tile-model'
 import { ToolExpansionScope, ToolLocateScope, useToolExpansion } from './use-tool-run'
 import { toolExpansion } from './tool-expansion'
 import { useRunProgress, useWorkingLine } from './run-status'
@@ -243,6 +246,7 @@ export function TurnProcess({ process, live, openByDefault = false, alertFailure
                     alertFailures={alertFailures}
                     showFailures={showFailures}
                     view={view}
+                    sessionId={sessionId}
                     approvalIds={approvalIds}
                     glowId={glowId}
                     compactionAfter={index === cutAt ? compactionAfter : null}
@@ -257,7 +261,7 @@ export function TurnProcess({ process, live, openByDefault = false, alertFailure
   )
 }
 
-function ProcessGroup({ segments, groupKey, live, openByDefault, alertFailures, showFailures, view, approvalIds, glowId, compactionAfter }: {
+function ProcessGroup({ segments, groupKey, live, openByDefault, alertFailures, showFailures, view, sessionId, approvalIds, glowId, compactionAfter }: {
   segments: TurnSegment[]
   groupKey: string
   live: boolean
@@ -265,6 +269,7 @@ function ProcessGroup({ segments, groupKey, live, openByDefault, alertFailures, 
   alertFailures: boolean
   showFailures: boolean
   view: TranscriptView
+  sessionId: string | null
   approvalIds: ReadonlySet<string>
   glowId?: string | null
   compactionAfter: CompactionCut | null
@@ -279,10 +284,18 @@ function ProcessGroup({ segments, groupKey, live, openByDefault, alertFailures, 
   const summary = useMemo(() => processSummary(segments), [segments])
   const activity = useHeldActivity(live ? liveActivity({ calls: segments.flatMap((segment) => segment.tools), thinking: segments.some((segment) => segment.thinkingLive) }) : null)
   const copy = useStatusCopy(activity?.group ?? null, activity?.vars, activityKey(activity))
+  const activeTodoText = useStore((s) => {
+    if (!live) return null
+    const todos = !sessionId || s.session?.sessionId === sessionId ? s.todos : s.sessionRuntimes[sessionId]?.todos
+    if (!todos?.length) return null
+    return activeTodoRow(buildTodoTileModel(todos, true))?.text ?? null
+  })
+  const liveCaption = useMemo(() => (live ? liveProcessCaption(segments, activeTodoText) : null), [live, segments, activeTodoText])
   const headless = (!summary.thinking && !summary.actions) || (summary.actions > 0 && segments.every((segment) => segment.tools.every(isWebTool)))
   const open = headless || (manual ?? (view === 'thinking' || (openByDefault && !live)))
   const stage = !open && live && manual !== false
   const visible = open || stage
+  const findableText = useMemo(() => (visible || headless ? '' : buildProcessFindableText(segments)), [visible, headless, segments])
   const steady = useSteadyHeight(live)
   const source = stage ? segments.map(view === 'side' ? withoutThinking : conciseSegment).filter(hasSegmentContent) : segments
   const halves = compactionAfter ? splitAtCompaction(source, compactionAfter) : null
@@ -334,7 +347,7 @@ function ProcessGroup({ segments, groupKey, live, openByDefault, alertFailures, 
         >
           <span className="v3-process-line" data-testid="v3-process-line">
             <span className="v3-process-count" data-kind={summary.actions ? 'actions' : 'thinking'} data-activity={activity?.kind}>
-              {copy ? <ShimmerText active>{copy.text}</ShimmerText> : groupLabel(summary, tt)}
+              {liveCaption ? <ShimmerText active>{liveCaption}</ShimmerText> : copy ? <ShimmerText active>{copy.text}</ShimmerText> : groupLabel(summary, tt)}
             </span>
             {lines ? <DiffStat className="v3-process-diff" added={lines.added} removed={lines.removed} /> : null}
             {live ? <LiveElapsed /> : null}
@@ -342,6 +355,7 @@ function ProcessGroup({ segments, groupKey, live, openByDefault, alertFailures, 
           </span>
         </CollapsibleHeader>
       )}
+      <FindableSlice text={findableText} onReveal={() => setManual(true)} />
       <Expand id={panelId} className="v3-step-panel" open={visible} glide={manual === undefined} role="group" aria-label={t('proc.title')} aria-hidden={!visible || undefined}>
         {visible ? <div className="ui-flow-root">{body}</div> : null}
       </Expand>
@@ -377,6 +391,7 @@ export function TurnFold({ turnId, segments, elapsedMs, children }: {
   const [manual, setManual] = useToolExpansion(`fold:${turnId}`, reveal)
   const open = manual === true
   const summary = useMemo(() => processSummary(segments as TurnSegment[]), [segments])
+  const findableText = useMemo(() => (open ? '' : buildProcessFindableText(segments)), [open, segments])
   const lines = totalLines([...summary.edits, ...summary.creates])
   const worked = elapsedMs && elapsedMs >= 1000 ? tt('turnWorked', { time: formatDuration(elapsedMs) }) : tt('turnWorkedPlain')
   const foldedQuestions = open ? [] : segments.flatMap((segment) => segment.tools).filter((call) => !call.parentToolCallId && isHistoryQuestionCall(call) && call.status !== 'running' && call.status !== 'pending')
@@ -392,6 +407,7 @@ export function TurnFold({ turnId, segments, elapsedMs, children }: {
             {summary.failed ? <span className="v3-steps-stats" data-kind="failed">{t('tool.wsFailed', { n: summary.failed })}</span> : null}
           </span>
         </CollapsibleHeader>
+        <FindableSlice text={findableText} onReveal={() => setManual(true)} />
         <Expand id={panelId} className="v3-step-panel" open={open} role="group" aria-label={t('proc.title')} aria-hidden={!open || undefined}>
           {open ? <div className="ui-flow-root"><div className="v3-fold-body" data-testid="v3-turn-fold-body">{children}</div></div> : null}
         </Expand>
@@ -457,12 +473,32 @@ function activityCounts(summary: ProcessSummary): [number, TextKey, TextKey][] {
   ]
 }
 
+function FindableSlice({ text, onReveal }: { text: string; onReveal: () => void }): JSX.Element | null {
+  const ref = useRef<HTMLDivElement>(null)
+  const revealRef = useRef(onReveal)
+  revealRef.current = onReveal
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el || !text) return undefined
+    el.setAttribute('hidden', 'until-found')
+    const onMatch = (): void => revealRef.current()
+    el.addEventListener('beforematch', onMatch)
+    return () => {
+      el.removeEventListener('beforematch', onMatch)
+      el.removeAttribute('hidden')
+    }
+  }, [text])
+  if (!text) return null
+  return <div ref={ref} aria-hidden="true" className="v3-process-findable" data-testid="v3-process-findable">{text}</div>
+}
+
 function groupLabel(summary: ProcessSummary, tt: SessionText): string {
   const phrases: string[] = []
   if (summary.edits.length) phrases.push(fileText(tt, summary.edits, 'processEditFile', 'processEdits'))
   if (summary.creates.length) phrases.push(fileText(tt, summary.creates, 'processCreateFile', 'processCreates'))
   const counts = activityCounts(summary).filter(([n]) => n > 0).sort((a, b) => b[0] - a[0])
   phrases.push(...counts.map(([n, one, many]) => countText(tt, n, one, many)))
+  for (const server of summary.mcpServers) phrases.push(tt('processMcpServer', { server }))
   if (phrases.length) return joinActivities(phrases, tt('processKindJoin'))
   return summary.actions ? countText(tt, summary.actions, 'processActions1', 'processActions') : countText(tt, summary.thinking, 'processThinking1', 'processThinking')
 }

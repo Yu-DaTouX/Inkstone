@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react'
-import { CircleAlert, CircleCheck, CircleDashed, CircleEllipsis } from '../../ui/icons'
+import { Circle, CircleAlert, CircleCheck, CircleDashed, CircleEllipsis } from '../../ui/icons'
 import { Spinner } from '../../ui'
 import type { Lang } from '../../i18n'
 import type { TodoRowKind, TodoTileModel } from './todo-tile-model'
@@ -19,46 +19,53 @@ export function todoTileText(lang: Lang): TodoTileText {
   return lang === 'en-US' ? EN : ZH
 }
 
-function markIcon(kind: TodoRowKind, live: boolean): ReactElement {
+function markIcon(kind: TodoRowKind, live: boolean, quietRunning: boolean): ReactElement {
   if (kind === 'done') return <CircleCheck size={14} aria-hidden />
-  if (kind === 'running') return live ? <Spinner size={14} /> : <CircleEllipsis size={14} aria-hidden />
+  if (kind === 'running') return quietRunning ? <Circle size={14} aria-hidden /> : live ? <Spinner size={14} /> : <CircleEllipsis size={14} aria-hidden />
   if (kind === 'blocked') return <CircleAlert size={14} aria-hidden />
   return <CircleDashed size={14} aria-hidden />
 }
 
-/** 消息流、输入框上方和工作树准备步骤共用的一套进度图标；live 时「进行中」才转 */
-export function TodoMark({ kind, live, label }: { kind: TodoRowKind; live: boolean; label?: string }): ReactElement {
-  return <span className="v3-todo-mark" data-kind={kind} {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}>{markIcon(kind, live)}</span>
+/** 消息流、输入框上方和工作树准备步骤共用的一套进度图标；quietRunning 时用静态高亮圆避免与消息流底部动画冲突 */
+export function TodoMark({ kind, live, quietRunning = false, label }: { kind: TodoRowKind; live: boolean; quietRunning?: boolean; label?: string }): ReactElement {
+  return <span className="v3-todo-mark" data-kind={kind} data-quiet={quietRunning || undefined} {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}>{markIcon(kind, live, quietRunning)}</span>
 }
 
 export function TodoTileRows({
   model,
   text,
   live,
+  quietRunning = false,
+  heading,
   anchorIndex = model.activeIndex,
   markAnchorRow
 }: {
   model: TodoTileModel
   text: TodoTileText
   live: boolean
+  quietRunning?: boolean
+  heading?: string | null
   anchorIndex?: number
   markAnchorRow?: (el: HTMLLIElement | null) => void
 }): ReactElement {
   return (
-    <ul className="v3-todo-list">
-      {model.rows.map((row) => (
-        <li
-          key={row.index}
-          ref={row.index === anchorIndex ? markAnchorRow : undefined}
-          className="v3-todo-row"
-          data-kind={row.kind}
-          data-testid="v3-todo-row"
-          title={row.text}
-        >
-          <TodoMark kind={row.kind} live={live} label={text[row.kind]} />
-          <span className="v3-todo-text">{row.text}</span>
-        </li>
-      ))}
-    </ul>
+    <>
+      {heading ? <p className="v3-todo-heading" data-testid="v3-todo-heading">{heading}</p> : null}
+      <ul className="v3-todo-list" data-quiet-running={quietRunning || undefined}>
+        {model.rows.map((row) => (
+          <li
+            key={row.index}
+            ref={row.index === anchorIndex ? markAnchorRow : undefined}
+            className="v3-todo-row"
+            data-kind={row.kind}
+            data-testid="v3-todo-row"
+            title={row.text}
+          >
+            <TodoMark kind={row.kind} live={live} quietRunning={quietRunning} label={text[row.kind]} />
+            <span className="v3-todo-text">{row.text}</span>
+          </li>
+        ))}
+      </ul>
+    </>
   )
 }

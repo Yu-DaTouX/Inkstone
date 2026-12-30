@@ -3,13 +3,19 @@ import type { UIToolCall } from '../../../../shared/ipc'
 import { CATEGORY_GROUP, callCopyVars, specialGroup, type LiveActivityKind } from '../../../../shared/live-activity'
 import { copyUsesClock, renderCopy, rotateCopy, STATUS_COPY_ROTATE_MS, type RotationState, type StatusCopyGroup, type StatusCopyVars } from '../../../../shared/status-copy'
 import { useI18n } from '../../i18n'
-import { holdRunLabel, liveToolGlowId, toolCategory, type HeldRunLabel } from './tool-run-model'
+import { holdRunLabel, liveToolGlowId, RUN_LABEL_HOLD_MS, toolCategory, type HeldRunLabel } from './tool-run-model'
 import { isCodeTool } from './turn-process'
 
 export interface LiveActivity {
   kind: LiveActivityKind
   group: StatusCopyGroup
   vars: StatusCopyVars
+}
+
+export interface HeldActivityState {
+  held: HeldRunLabel
+  value: LiveActivity | null
+  restSince: number | null
 }
 
 const MEMORY_GROUPS: ReadonlySet<StatusCopyGroup> = new Set<StatusCopyGroup>(['memSearch', 'memRead', 'memWrite', 'memUpdate', 'memForget'])
@@ -39,21 +45,41 @@ export function activityKey(activity: Pick<LiveActivity, 'group' | 'vars'> | nul
   return activity.group === 'other' || activity.group === 'mcp' ? `${activity.group}:${activity.vars.server ?? ''}:${activity.vars.tool ?? ''}` : activity.group
 }
 
+/** 阶段切换至少停留 RUN_LABEL_HOLD_MS；从活跃态落回空闲态额外守住 fallHoldMs，避免连发短工具间隔瞬闪。 */
+export function settleHeldActivity(
+  previous: HeldActivityState | null,
+  next: LiveActivity | null,
+  now: number,
+  holdMs = RUN_LABEL_HOLD_MS,
+  fallHoldMs = RUN_LABEL_HOLD_MS
+): { state: HeldActivityState; wakeAt: number | null } {
+  const key = activityKey(next)
+  if (previous && previous.held.key !== null && key === null) {
+    const restSince = previous.restSince ?? now
+    const until = Math.max(previous.held.since + holdMs, restSince + fallHoldMs)
+    if (now < until) {
+      return { state: { ...previous, restSince }, wakeAt: until }
+    }
+    return { state: { held: { key: null, label: '', since: now }, value: null, restSince: null }, wakeAt: null }
+  }
+  const { held, wakeAt } = holdRunLabel(previous?.held ?? null, { key, label: '' }, now, holdMs)
+  const value = held.key === key ? next : previous?.value ?? next
+  return { state: { held, value, restSince: null }, wakeAt }
+}
+
 // 阶段可能在几百毫秒内来回切换，每个提示至少停留 RUN_LABEL_HOLD_MS 再换，避免文字和动画闪烁
 export function useHeldActivity(next: LiveActivity | null): LiveActivity | null {
   'use no memo'
   const [, wake] = useReducer((n: number) => n + 1, 0)
-  const ref = useRef<{ held: HeldRunLabel; value: LiveActivity | null } | null>(null)
-  const key = activityKey(next)
-  const { held, wakeAt } = holdRunLabel(ref.current?.held ?? null, { key, label: '' }, Date.now())
-  const value = held.key === key ? next : ref.current?.value ?? next
-  ref.current = { held, value }
+  const ref = useRef<HeldActivityState | null>(null)
+  const { state, wakeAt } = settleHeldActivity(ref.current, next, Date.now())
+  ref.current = state
   useEffect(() => {
     if (wakeAt === null) return undefined
     const timer = setTimeout(wake, Math.max(0, wakeAt - Date.now()))
     return () => clearTimeout(timer)
   }, [wakeAt])
-  return value
+  return state.value
 }
 
 const CLOCK_FROM_MS = 5000

@@ -43,7 +43,7 @@ export function StreamPlanCard({ sessionId }: { sessionId: string | null }): JSX
   if (!enabled || !planCardVisible(hasTodoTileContent(todos), latestRound, userMessages)) return null
   return (
     <div className="v3-stream-plan" data-testid="v3-stream-plan">
-      <TodoTileRows model={model} text={rowText} live={running} />
+      <TodoTileRows model={model} text={rowText} live={running} quietRunning />
     </div>
   )
 }
