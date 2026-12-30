@@ -3,11 +3,12 @@ import { readFile, readdir, stat } from 'node:fs/promises'
 import { atomicWriteFile } from './atomic-write'
 import { trackPendingWrite } from './shutdown'
 import { join } from 'node:path'
-import type { SubagentRun, UIMessage } from '../shared/ipc'
+import type { ClearedSubagentUsage, SubagentRun, UIMessage } from '../shared/ipc'
 import { readSessionMessages } from './session-reader'
 import { localizeImage } from './image-store'
 import { YAN_DIR } from './paths'
 import { normalizeSubagentId } from '../shared/subagent-id'
+import { clearedUsageOf, mergeClearedUsage } from '../shared/subagent-usage'
 import type { ResumeMeta } from './subagent-resume'
 
 const localizeSubagentImage = (mimeType: string, data: string): string =>
@@ -73,10 +74,13 @@ function withoutTranscript(run: SubagentRun): SubagentRun {
 
 const MAX_HISTORY_BYTES = 64 * 1024 * 1024
 const MAX_TRANSCRIPT = 200
+// 记录被自动清理后只剩这里还记着花费
+const LEDGER_FILE = 'cleared-usage.json'
 
 export class SubagentHistory {
   private records = new Map<string, SubagentHistoryRecord>()
-  private hidden = new Set<string>()
+  private hidden = new Map<string, ClearedSubagentUsage>()
+  private ledger: ClearedSubagentUsage[] = []
   private loaded?: Promise<void>
   private writes = new Map<string, Promise<void>>()
 
@@ -86,11 +90,22 @@ export class SubagentHistory {
     return this.loaded ??= this.readHistory()
   }
 
-  forget(ids: readonly string[]): void {
+  async forget(ids: readonly string[]): Promise<void> {
+    const gone: ClearedSubagentUsage[] = []
     for (const id of ids) {
+      const record = this.records.get(id)
+      const usage = this.hidden.get(id) ?? (record ? clearedUsageOf(record.run) : undefined)
+      if (usage) gone.push(usage)
       this.records.delete(id)
       this.hidden.delete(id)
     }
+    if (!mergeClearedUsage(gone).length) return
+    this.ledger = mergeClearedUsage([...this.ledger, ...gone])
+    await atomicWriteFile(join(this.dir, LEDGER_FILE), JSON.stringify({ version: 1, usage: this.ledger }), { durable: true, strictReplace: true })
+  }
+
+  clearedUsage(): ClearedSubagentUsage[] {
+    return mergeClearedUsage([...this.ledger, ...this.hidden.values()])
   }
 
   list(): SubagentHistoryRecord[] {
@@ -106,30 +121,40 @@ export class SubagentHistory {
     const lite = this.get(id)
     if (!lite || !lite.run.transcriptOmitted) return lite
     const parsed = await this.readRecord(`${id}.json`).catch(() => null)
-    return parsed && parsed !== 'hidden' ? parsed : lite
+    return parsed && !('cleared' in parsed) ? parsed : lite
+  }
+
+  private async readLedger(): Promise<ClearedSubagentUsage[]> {
+    try {
+      const data = JSON.parse(await readFile(join(this.dir, LEDGER_FILE), 'utf8')) as { usage?: unknown }
+      return Array.isArray(data.usage) ? mergeClearedUsage(data.usage.filter((item): item is ClearedSubagentUsage => !!item && typeof item === 'object')) : []
+    } catch {
+      return []
+    }
   }
 
   private async readHistory(): Promise<void> {
+    this.ledger = await this.readLedger()
     const files = await readdir(this.dir, { withFileTypes: true }).catch(() => [])
     for (const file of files) {
       if (!file.isFile() || !file.name.endsWith('.json') || !validId(file.name.slice(0, -5))) continue
       try {
         const record = await this.readRecord(file.name)
-        if (record === 'hidden') { this.hidden.add(file.name.slice(0, -5)); continue }
+        if (record && 'cleared' in record) { this.hidden.set(file.name.slice(0, -5), record.cleared); continue }
         if (record) this.records.set(record.run.id, { run: withoutTranscript(record.run), rootCwd: record.rootCwd, resume: record.resume })
       } catch {
       }
     }
   }
 
-  private async readRecord(name: string, includeHidden = false): Promise<SubagentHistoryRecord | 'hidden' | null> {
+  private async readRecord(name: string, includeHidden = false): Promise<SubagentHistoryRecord | { cleared: ClearedSubagentUsage } | null> {
     const path = join(this.dir, name)
     if ((await stat(path)).size > MAX_HISTORY_BYTES) return null
     const data = JSON.parse(await readFile(path, 'utf8'))
     if (!data || data.id !== name.slice(0, -5) || typeof data.task !== 'string' ||
       !Number.isFinite(data.startedAt) || typeof data.rootCwd !== 'string' ||
       !['starting', 'running', 'done', 'error', 'cancelled'].includes(data.status)) return null
-    if (data.hidden === true && !includeHidden) return 'hidden'
+    if (data.hidden === true && !includeHidden) return { cleared: clearedUsageOf(data) }
     let transcript: UIMessage[] = Array.isArray(data.transcript)
       ? data.transcript.filter((m: UIMessage) => m && typeof m.id === 'string' && typeof m.text === 'string' && ['user', 'assistant', 'tool'].includes(m.role)).slice(-MAX_TRANSCRIPT)
       : []
@@ -170,7 +195,7 @@ export class SubagentHistory {
 
   private async storedTranscript(id: string): Promise<UIMessage[]> {
     const record = await this.readRecord(`${id}.json`, true).catch(() => null)
-    return record && record !== 'hidden' ? record.run.transcript : []
+    return record && !('cleared' in record) ? record.run.transcript : []
   }
 
   async save(run: SubagentRun, rootCwd: string, extra: Record<string, unknown> = {}): Promise<void> {
@@ -196,7 +221,7 @@ export class SubagentHistory {
   }
 
   async hide(run: SubagentRun, rootCwd: string): Promise<void> {
-    this.hidden.add(run.id)
+    this.hidden.set(run.id, clearedUsageOf(run))
     try { await this.save(run, rootCwd) } catch (error) { this.hidden.delete(run.id); throw error }
     this.records.delete(run.id)
   }

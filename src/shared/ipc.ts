@@ -1142,8 +1142,8 @@ export type MessagePatch = Partial<UIMessage> & {
 }
 
 export type { SubagentBrief, SubagentResult } from './subagent-brief'
-export type { SubagentReviewState, SubagentDiffSummary, SubagentUsageTotals, SubagentEndReason, SubagentStopResult, SubagentRun, SubagentQuotaWait, SubagentRecovery } from './subagent-run'
-import type { SubagentStopResult, SubagentRun } from './subagent-run'
+export type { ClearedSubagentUsage, SubagentReviewState, SubagentDiffSummary, SubagentUsageTotals, SubagentEndReason, SubagentStopResult, SubagentRun, SubagentQuotaWait, SubagentRecovery } from './subagent-run'
+import type { ClearedSubagentUsage, SubagentStopResult, SubagentRun } from './subagent-run'
 import type { SubagentPatch, SubagentRunPush } from './subagent-push'
 export type { SubagentPatch, SubagentRunPush } from './subagent-push'
 
@@ -1161,6 +1161,7 @@ export interface SubagentBridge {
   send(id: string, message: string): Promise<{ ok: boolean; error?: string; delivery?: 'queued' | 'started' | 'resumed' }>
   dismiss(id: string): Promise<{ ok: boolean; error?: string }>
   clearFinished(ids?: string[]): Promise<void>
+  clearedUsage(): Promise<ClearedSubagentUsage[]>
   merge(id: string): Promise<{ ok: boolean; error?: string }>
   discard(id: string): Promise<{ ok: boolean; error?: string }>
   watch(ids: string[]): Promise<void>

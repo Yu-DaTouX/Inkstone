@@ -84,6 +84,7 @@ export function registerSubagentsIpc(ipc: IpcRegistrar, deps: SubagentsIpcDeps):
     const runIds = Array.isArray(ids) ? ids.map(normalizeSubagentId).filter((id): id is string => !!id) : undefined
     await (await service.get()).clearFinished(runIds)
   })
+  handle('yan:subagents:clearedUsage', async () => (await service.get()).clearedUsage())
   handle('yan:subagents:merge', async (id: string) => {
     const runId = normalizeSubagentId(id)
     if (!runId) return invalidId()

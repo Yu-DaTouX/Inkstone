@@ -22,6 +22,7 @@ import type {
   SessionTodo,
   SessionTodoSnapshot,
   SlashCommand,
+  ClearedSubagentUsage,
   SubagentRun,
   UIMessage,
   UIMessageImage,
@@ -185,6 +186,7 @@ export interface Store {
   browserCover: string | null
   filePreview: FilePreviewState | null
   subagents: SubagentRun[]
+  clearedSubagentUsage: ClearedSubagentUsage[]
   zoom: ZoomState | null
   piInfo: PiInfo | null
   widgets: Record<string, string[]>

@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os'
 import { PI_AGENT_DIR, YAN_DIR } from './paths'
 import { checkSubagentMemory, subagentMemoryEstimate, subagentMemoryRoom, SUBAGENT_MEMORY_ERROR_CODE } from './subagent-memory'
 import { reserveWorkspaceMutation, workspaceMutationInProgress } from './workspace-mutation'
-import type { QuotaWindow, SubagentEndReason, SubagentPatch, SubagentRecovery, SubagentRun as SharedSubagentRun, SubagentStopResult, UIMessage } from '../shared/ipc'
+import type { ClearedSubagentUsage, QuotaWindow, SubagentEndReason, SubagentPatch, SubagentRecovery, SubagentRun as SharedSubagentRun, SubagentStopResult, UIMessage } from '../shared/ipc'
 import { blockedQuotaWindows, decideQuotaResume, isQuotaWaitError, isRateLimitError, QUOTA_RESUME_POLL_MS } from '../shared/quota-resume'
 import { subagentActiveMs, subagentQuotaProvider } from '../shared/subagent-run'
 import { continuationPrompt, SUBAGENT_QUOTA_RESUME_PROMPT } from '../shared/continuation-prompt'
@@ -651,7 +651,7 @@ export class SubagentController {
       if (this.opts.pruneHistory && !(await this.opts.pruneHistory())) return
       const dir = this.opts.archiveDir ?? join(YAN_DIR, 'subagents')
       const removed = await pruneSubagentArchive(dir, { liveIds: new Set(this.runs.keys()), protect: (id) => this.outputsInUse(id) })
-      if (removed.length) this.history.forget(removed)
+      if (removed.length) await this.history.forget(removed)
       await this.pruneOutputs({ gated: true })
     } catch (error) {
       console.warn('[subagent] 清理旧子代理记录失败', error)
@@ -911,6 +911,10 @@ export class SubagentController {
   list(): SubagentRun[] {
     const historical = this.history.list().filter(({ run }) => !this.runs.has(run.id)).map((record) => this.historic(record))
     return [...historical, ...[...this.runs.values()].map((r) => this.snapshot(r))].sort((a, b) => a.startedAt - b.startedAt)
+  }
+
+  clearedUsage(): ClearedSubagentUsage[] {
+    return this.history.clearedUsage()
   }
 
   get(id: string): SubagentRun | undefined {

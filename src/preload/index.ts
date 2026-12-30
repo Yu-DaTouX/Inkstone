@@ -138,7 +138,7 @@ const api: YanBridge = {
     onProgress: (cb) => listen<VideoExportProgress>(VIDEO_EXPORT_PROGRESS_CHANNEL, cb, true)
   },
   subagents: {
-    ...bind('yan:subagents', ['list', 'get', 'start', 'askSideQuestion', 'stop', 'send', 'dismiss', 'merge', 'discard', 'watch', 'storage']),
+    ...bind('yan:subagents', ['list', 'get', 'start', 'askSideQuestion', 'stop', 'send', 'dismiss', 'merge', 'discard', 'watch', 'storage', 'clearedUsage']),
     clearFinished: call('yan:subagents:clear')
   },
   workflows: {

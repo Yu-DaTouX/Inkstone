@@ -15,6 +15,7 @@ import { dropAskDraft } from '../features/session/ask-drafts'
 import { useLateQuestions } from '../features/session/late-question'
 import { advanceWorktreeLaunch } from './worktree-setups'
 import { mergeSubagentRunPush } from '../../../shared/subagent-push'
+import { clearedUsageOf, mergeClearedUsage } from '../../../shared/subagent-usage'
 
 export interface PushContext {
   get(): Store
@@ -297,9 +298,15 @@ export function consumeSubagentPush(m: MainPush, s: Store, ctx: PushContext): bo
       })
       break
     }
-    case 'subagent-remove':
-      set({ subagents: s.subagents.filter((r) => r.id !== m.payload) })
+    case 'subagent-remove': {
+      const removed = s.subagents.find((r) => r.id === m.payload)
+      if (!removed) break
+      set({
+        subagents: s.subagents.filter((r) => r.id !== m.payload),
+        clearedSubagentUsage: mergeClearedUsage([...s.clearedSubagentUsage, clearedUsageOf(removed)])
+      })
       break
+    }
     case 'workflow':
       useWorkflows.getState().upsert(m.payload)
       break

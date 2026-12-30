@@ -1,4 +1,5 @@
-import type { SubagentRun } from '../../../shared/ipc'
+import type { ClearedSubagentUsage, SubagentRun } from '../../../shared/ipc'
+import { usageCost, usageTokenTotal } from '../../../shared/subagent-usage'
 import { isLiveSubagentRun } from '../../../shared/subagent-task-rows'
 
 export interface SubagentScope {
@@ -65,7 +66,7 @@ function findViewRunner(
   )
 }
 
-function belongsToScope(run: SubagentRun, ids: Set<string>, runIds: Set<string>): boolean | null {
+function belongsToScope(run: Pick<SubagentRun, 'parentSessionId' | 'parentRunId'>, ids: Set<string>, runIds: Set<string>): boolean | null {
   if (run.parentSessionId) return ids.has(run.parentSessionId)
   if (run.parentRunId && runIds.has(run.parentRunId)) return true
   return null
@@ -102,7 +103,10 @@ export function viewSubagentRuns(input: SubagentViewInput & { subagents: Subagen
 
 type SubagentViewMetrics = Readonly<{ total: number; live: number; tokens: number; cost: number }>
 
+const NO_CLEARED: ClearedSubagentUsage[] = []
+
 const viewMetrics = new WeakMap<SubagentRun[], {
+  cleared: ClearedSubagentUsage[]
   runners: SubagentViewInput['runners']
   sessionId: string | undefined
   path: string | undefined
@@ -110,22 +114,26 @@ const viewMetrics = new WeakMap<SubagentRun[], {
   metrics: SubagentViewMetrics
 }>()
 
-export function viewSubagentMetrics(input: SubagentViewInput & { subagents: SubagentRun[] }): SubagentViewMetrics {
+export function viewSubagentMetrics(input: SubagentViewInput & { subagents: SubagentRun[]; clearedSubagentUsage?: ClearedSubagentUsage[] }): SubagentViewMetrics {
   const peeking = !!(input.peekedSessionId || input.peekedPath)
   const sessionId = peeking ? input.peekedSessionId ?? undefined : input.session?.sessionId
   const path = peeking ? input.peekedPath ?? undefined : input.session?.sessionFile
   const conversationId = peeking ? undefined : input.session?.conversationId
-  const { subagents, runners } = input
+  const { subagents, runners, clearedSubagentUsage: cleared = NO_CLEARED } = input
   const cached = viewMetrics.get(subagents)
-  if (cached && cached.runners === runners && cached.sessionId === sessionId && cached.path === path && cached.conversationId === conversationId) return cached.metrics
+  if (cached && cached.cleared === cleared && cached.runners === runners && cached.sessionId === sessionId && cached.path === path && cached.conversationId === conversationId) return cached.metrics
   const runs = viewSubagentRuns(input)
+  const scope = subagentScopeForView(input)
+  const ids = new Set(scope.sessionIds)
+  const runIds = new Set(scope.runIds ?? [])
+  const spent = cleared.filter((item) => belongsToScope(item, ids, runIds))
   const metrics = {
     total: runs.length,
     live: runs.filter(isLiveSubagentRun).length,
-    tokens: subagentTokens(runs),
-    cost: subagentCost(runs)
+    tokens: spent.reduce((sum, item) => sum + item.tokens, subagentTokens(runs)),
+    cost: spent.reduce((sum, item) => sum + item.cost, subagentCost(runs))
   }
-  viewMetrics.set(subagents, { runners, sessionId, path, conversationId, metrics })
+  viewMetrics.set(subagents, { cleared, runners, sessionId, path, conversationId, metrics })
   return metrics
 }
 
@@ -143,19 +151,9 @@ export function subagentRunsForTurnScope(runs: SubagentRun[], scope: TurnSubagen
 }
 
 export function subagentCost(runs: readonly SubagentRun[]): number {
-  return dedupeRuns([...runs]).reduce((sum, run) => {
-    const cost = run.usage?.cost
-    return sum + (typeof cost === 'number' && Number.isFinite(cost) && cost > 0 ? cost : 0)
-  }, 0)
+  return dedupeRuns([...runs]).reduce((sum, run) => sum + usageCost(run.usage), 0)
 }
 
 export function subagentTokens(runs: readonly SubagentRun[]): number {
-  let sum = 0
-  for (const run of runs) {
-    const u = run.usage
-    if (!u) continue
-    const parts = (u.input ?? 0) + (u.output ?? 0) + (u.cacheRead ?? 0) + (u.cacheWrite ?? 0)
-    sum += parts > 0 ? parts : Math.max(0, u.totalTokens ?? 0)
-  }
-  return sum
+  return runs.reduce((sum, run) => sum + usageTokenTotal(run.usage), 0)
 }

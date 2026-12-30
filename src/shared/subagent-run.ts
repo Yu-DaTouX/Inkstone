@@ -25,6 +25,14 @@ export interface SubagentUsageTotals {
   reportedMessages: number
 }
 
+/** 已从列表清除或自动清理的运行花掉的用量；按归属会话合并，会话合计仍要算进去 */
+export interface ClearedSubagentUsage {
+  parentSessionId?: string
+  parentRunId?: string
+  tokens: number
+  cost: number
+}
+
 export type SubagentEndReason = 'completed' | 'timeout' | 'budget' | 'model-error' | 'startup' | 'exited' | 'failed' | 'stopped' | 'interrupted'
 
 export interface SubagentStopResult {
