@@ -96,6 +96,116 @@ try {
   await running
   mock.hold = null
   check((await handler('verify')).cancelled, '取消后恢复操作锁会释放')
+
+  // 测试应用备份（F-05）：安排切换失败或重启被取消时，清理本次刚还原出来的目录；删不掉时报错带路径且保留未完成记录
+  {
+    const applyRoot = join(root, 'apply-case')
+    const applyPi = join(applyRoot, 'Inkstone')
+    const applySessions = join(applyPi, 'sessions')
+    const applyYan = join(applyPi, 'yan')
+    await mkdir(applySessions, { recursive: true })
+    await mkdir(applyYan, { recursive: true })
+    await writeFile(join(applySessions, 's.jsonl'), '{"type":"session","version":3,"id":"apply-test"}\n')
+    const siblingKeep = join(applyRoot, 'sibling-do-not-delete')
+    await mkdir(siblingKeep, { recursive: true })
+    await writeFile(join(siblingKeep, 'keep.txt'), 'safe')
+
+    const applyMock = {
+      answer: 0,
+      scheduleResult: { ok: false, error: 'schedule boom' },
+      cancelledMoves: 0,
+      relaunchAction: 'cancelled',
+      failRm: false,
+      overrideAppliedPath: null
+    }
+    globalThis.__backupApplyFixture = applyMock
+    const applyOutfile = join(root, 'ipc-apply.mjs')
+    await build({
+      entryPoints: ['src/main/ipc/workspace-data-ipc.ts'],
+      outfile: applyOutfile,
+      bundle: true,
+      format: 'esm',
+      platform: 'node',
+      logLevel: 'silent',
+      plugins: [{
+        name: 'isolated-apply-ipc',
+        setup(builder) {
+          builder.onResolve({ filter: /^(electron|\.\.\/(paths|sessions|settings|data-restore-launch|storage-move|data-restore))$/ }, (args) => ({ path: args.path, namespace: 'apply-fixture' }))
+          builder.onResolve({ filter: /^node:fs\/promises$/ }, (args) => (
+            args.importer.endsWith('workspace-data-ipc.ts')
+              ? { path: 'fsp-wrapper', namespace: 'apply-fixture' }
+              : null
+          ))
+          builder.onLoad({ filter: /.*/, namespace: 'apply-fixture' }, ({ path }) => ({
+            contents:
+              path === 'electron'
+                ? `const f=globalThis.__backupApplyFixture; export const app={isPackaged:true,getAppPath:()=>'/fixture',getPath:()=>${JSON.stringify(applyRoot)}}; export const shell={async trashItem(){}}; export const dialog={async showOpenDialog(){return {canceled:true,filePaths:[]}},async showMessageBox(){return {response:f.answer}}};`
+                : path === '../paths'
+                ? `export const INKSTONE_ROOT=${JSON.stringify(applyPi)}; export const AUTO_BACKUPS_DIR=${JSON.stringify(join(applyRoot, 'auto'))}; export const PI_AGENT_DIR=${JSON.stringify(applyPi)}; export const YAN_DIR=${JSON.stringify(applyYan)};`
+                : path === '../sessions'
+                ? `export const SESSIONS_DIR=${JSON.stringify(applySessions)};`
+                : path === '../settings'
+                ? "export const getSettings=async()=>({lang:'zh-CN'});"
+                : path === '../data-restore-launch'
+                ? 'export const launchRestoredData=async()=>{};'
+                : path === '../storage-move'
+                ? `const f=globalThis.__backupApplyFixture; export const storageMovable=()=>true; export const storageSize=async()=>123; export const scheduleStorageMove=async()=>f.scheduleResult; export const cancelStorageMove=()=>{f.cancelledMoves++};`
+                : path === '../data-restore'
+                ? `import { restoreDataBackup as real } from ${JSON.stringify(resolve('src/main/data-restore.ts'))}; export async function restoreDataBackup(...args){ const res = await real(...args); if (globalThis.__backupApplyFixture.overrideAppliedPath) return { ...res, path: globalThis.__backupApplyFixture.overrideAppliedPath }; return res; }`
+                : `import * as realFsp from 'node:fs/promises'; export * from 'node:fs/promises'; export async function rm(target, opts){ if (globalThis.__backupApplyFixture.failRm) throw new Error('EBUSY locked'); return realFsp.rm(target, opts); }`,
+            resolveDir: process.cwd()
+          }))
+        }
+      }]
+    })
+    const { registerWorkspaceDataIpc: registerApply } = await import(pathToFileURL(applyOutfile).href)
+    const applyHandlers = new Map()
+    registerApply(
+      { handle(ch, fn) { applyHandlers.set(ch, fn) } },
+      () => ({}),
+      async () => ({ action: applyMock.relaunchAction })
+    )
+    const runApply = () => applyHandlers.get('yan:backup')('apply', { sourcePath: backup.summary.path })
+    const listAppliedDirs = async () => (await readdir(applyRoot)).filter((name) => name.startsWith('Inkstone-'))
+
+    // 1. scheduleStorageMove 失败时应删除刚还原出的目录且不留未完成记录
+    applyMock.scheduleResult = { ok: false, error: 'schedule boom' }
+    const failSchedule = await runApply()
+    check(!failSchedule.ok && failSchedule.error.includes('schedule boom'), '安排切换失败返回原错误')
+    check((await listAppliedDirs()).length === 0, '安排切换失败后本次刚还原的目录被删除')
+    check((await applyHandlers.get('yan:backup:incomplete')()).length === 0, '目录已删除时不留未完成记录')
+
+    // 2. 重启被取消时应取消切换并删除刚还原出的目录
+    applyMock.scheduleResult = { ok: true }
+    applyMock.relaunchAction = 'cancelled'
+    const beforeCancels = applyMock.cancelledMoves
+    const failRelaunch = await runApply()
+    check(!failRelaunch.ok && applyMock.cancelledMoves === beforeCancels + 1, '重启被取消时撤销待切换')
+    check((await listAppliedDirs()).length === 0, '重启被取消后本次刚还原的目录被删除')
+    check((await applyHandlers.get('yan:backup:incomplete')()).length === 0, '重启取消且清理成功后不留未完成记录')
+
+    // 3. 删除前核对路径，不删别的目录
+    applyMock.overrideAppliedPath = siblingKeep
+    const mismatched = await runApply()
+    applyMock.overrideAppliedPath = null
+    check(!mismatched.ok && mismatched.error.includes(siblingKeep), '路径与本次创建不一致时拒绝删除并在错误中标出路径')
+    check((await readFile(join(siblingKeep, 'keep.txt'), 'utf8')) === 'safe', '核对失败不会误删其他目录')
+    // 清理本次未删除的真实创建目录以便后续断言干净
+    for (const dir of await listAppliedDirs()) await rm(join(applyRoot, dir), { recursive: true, force: true })
+
+    // 4. 删不掉时把路径写进返回的错误里并保留未完成记录
+    applyMock.failRm = true
+    const undeletable = await runApply()
+    applyMock.failRm = false
+    const leftoverDirs = await listAppliedDirs()
+    check(leftoverDirs.length === 1, '模拟删除失败时残留目录仍在磁盘')
+    const leftoverPath = join(applyRoot, leftoverDirs[0])
+    check(!undeletable.ok && undeletable.error.includes(leftoverPath), '删不掉时返回的错误里包含残留目录路径', undeletable.error)
+    const remainingIncomplete = await applyHandlers.get('yan:backup:incomplete')()
+    check(remainingIncomplete.some((item) => item.path.toLowerCase() === leftoverPath.toLowerCase()), '删不掉时保留未完成恢复记录')
+
+    delete globalThis.__backupApplyFixture
+  }
   console.log(`\n${count()} passed`)
 } finally {
   delete globalThis.__backupIpcFixture

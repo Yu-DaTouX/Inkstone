@@ -18,12 +18,14 @@ export function registerSourcesIpc(ipc: IpcRegistrar): void {
       if (typeof raw.mimeType !== 'string' || !/^image\/(?:png|jpeg|webp|gif|bmp|avif)$/i.test(raw.mimeType)) throw new Error(pick('不支持的图片类型', 'Unsupported image type'))
       if (typeof raw.base64 !== 'string' || raw.base64.length > 16 * 1024 * 1024 || !/^[A-Za-z0-9+/]*={0,2}$/.test(raw.base64) || !raw.base64.length) throw new Error(pick('图片数据无效或超过大小上限', 'Image data is invalid or too large'))
       if (typeof raw.name !== 'string' || raw.name.length > 255 || /[\u0000-\u001f]/.test(raw.name)) throw new Error(pick('图片名称无效', 'Invalid image name'))
-      return saveImage({
+      const saved = saveImage({
         sessionId: String(raw.sessionId ?? ''),
         name: String(raw.name ?? ''),
         mimeType: String(raw.mimeType ?? ''),
         base64: String(raw.base64 ?? '')
       })
+      if (!saved) throw new Error(pick('图片数据无效或超过大小上限', 'Image data is invalid or too large'))
+      return saved
     } catch (error) {
       throw new Error(pick(`保存来源图片失败：${error instanceof Error ? error.message : String(error)}`, `Failed to save the source image: ${error instanceof Error ? error.message : String(error)}`))
     }

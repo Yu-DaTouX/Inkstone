@@ -464,6 +464,7 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
     async saveComputer(id, nickname, linuxHost) {
       const list = await load()
       const name = localName(nickname)
+      let rollback: (() => void) | null = null
       if (linuxHost !== undefined) {
         if (!validHost(linuxHost)) throw new Error(pick('OpenSSH Host 别名格式无效', 'Invalid OpenSSH Host alias'))
         const conflict = id
@@ -472,13 +473,26 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
         if (conflict) {
           throw new Error(pick('请使用未重复的 OpenSSH Host 别名（字母、数字、点、短横线、下划线）', 'Use a unique OpenSSH Host alias (letters, numbers, dots, hyphens or underscores)'))
         }
+        const had = linux.has(linuxHost)
+        const prev = linux.get(linuxHost)
         linux.set(linuxHost, { id: id || `ssh:${randomUUID()}`, nickname: name })
+        rollback = () => {
+          if (had && prev) linux.set(linuxHost, prev)
+          else linux.delete(linuxHost)
+        }
       } else {
         const record = list.find(item => item.id === id)
         if (!record) throw new Error(pick('没有这台电脑', 'Unknown computer'))
+        const prevNickname = record.nickname
         record.nickname = name
+        rollback = () => { record.nickname = prevNickname }
       }
-      await save()
+      try {
+        await save()
+      } catch (error) {
+        rollback()
+        throw error
+      }
       changed()
     },
 

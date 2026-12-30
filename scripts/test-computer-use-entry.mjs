@@ -69,6 +69,60 @@ try {
     ok(Array.isArray(document.servers) && document.servers.length === 2, '对象形式保留结构与其他服务')
   }
 
+  // 测试下载驱动期间的开/关竞态（F-04）
+  {
+    await writeFile(file, JSON.stringify([foreign], null, 2), 'utf8')
+    const driverQueue = []
+    globalThis.__testEnsureCuaDriver = () =>
+      new Promise((resolve, reject) => {
+        driverQueue.push({ resolve, reject })
+      })
+    const stubPlugin = {
+      name: 'stub-cua-install',
+      setup(build) {
+        build.onResolve({ filter: /cua-install$/ }, () => ({ path: 'stub-cua-install', namespace: 'stub' }))
+        build.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
+          contents: 'export const ensureCuaDriver = () => globalThis.__testEnsureCuaDriver()',
+          loader: 'js'
+        }))
+      }
+    }
+    const raced = await importTestBundle({
+      entryPoints: ['src/main/computer-use.ts'],
+      packages: 'external',
+      plugins: [stubPlugin]
+    })
+
+    // 场景 1：开启下载驱动期间关闭，迟到的开启不能重新打开
+    const pendingEnable = raced.enableComputerUse()
+    await new Promise((r) => setTimeout(r, 10))
+    ok(driverQueue.length === 1, '开启已进入驱动下载阶段')
+    const offResult = await raced.disableComputerUse()
+    ok(offResult.ok, '下载期间关闭成功')
+    driverQueue.shift().resolve('cua-driver.exe')
+    const staleResult = await pendingEnable
+    ok(!staleResult.ok && staleResult.cancelled === true, '迟到的开启应被取消', JSON.stringify(staleResult))
+    ok((await raced.computerUseStatus()).enabled === false, '关闭后不能被迟到的开启重新打开')
+
+    // 场景 2：连续开 -> 关 -> 开，以最后一次开启为准（即使第一次下载后完成）
+    const firstOn = raced.enableComputerUse()
+    await new Promise((r) => setTimeout(r, 10))
+    const midOff = raced.disableComputerUse()
+    const secondOn = raced.enableComputerUse()
+    await new Promise((r) => setTimeout(r, 10))
+    ok(driverQueue.length === 2, '两次开启分别等待驱动准备')
+    // 让第二次开启先完成，再让第一次迟到完成
+    driverQueue[1].resolve('cua-driver.exe')
+    const secondRes = await secondOn
+    driverQueue[0].resolve('cua-driver.exe')
+    const firstRes = await firstOn
+    await midOff
+    ok(secondRes.ok === true, '最后一次开启应生效', JSON.stringify(secondRes))
+    ok(!firstRes.ok && firstRes.cancelled === true, '被覆盖的第一次开启应被取消', JSON.stringify(firstRes))
+    ok((await raced.computerUseStatus()).enabled === true, '连续开-关-开最终保持开启')
+    delete globalThis.__testEnsureCuaDriver
+  }
+
   console.log(`computer-use-entry: ${checks} assertions passed (temp MCP file, no Process spawn)`)
 } finally {
   for (const name of Object.keys(process.env)) if (!(name in originalEnv)) delete process.env[name]

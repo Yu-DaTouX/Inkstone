@@ -229,6 +229,10 @@ export function registerAuthIpc(ipc: IpcRegistrar, deps: AuthIpcDeps): void {
   })
   handle('yan:testCustomProvider', async (id: string, mode: 'endpoint' | 'billable', modelId?: string) => {
     if (mode === 'endpoint') return await testCustomProviderEndpoint(id)
+    if (mode !== 'billable') {
+      return { ok: false, mode: 'endpoint' as const, ms: 0, message: pick('测试模式无效', 'Invalid test mode') }
+    }
+    if (isRestoredReadonly()) return { ok: false, mode: 'billable' as const, ms: 0, message: restoredReadonlyMessage() }
     const current = await getSettings()
     const probe = resolvePi(current.piBin ? { override: current.piBin } : {})
     return await testCustomProviderBillable({ id, modelId: modelId ?? '', piBin: probe.args.at(-1) ?? '' })

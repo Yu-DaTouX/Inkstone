@@ -40,6 +40,25 @@ await runSuite(import.meta.url, async (ok, compile, { compileInline }) => {
     failure = 'disk full'
     const failed = await handlers['yan:remote:resetIdentity']()
     ok(reset.ok === true && reset.revokedDevices === 3 && reset.hostFingerprint === 'ABCD-EF01-2345-6789' && calls === 2 && failed.ok === false && /disk full/.test(failed.error ?? ''), '整体身份重置 IPC 透传成功与失败')
+
+    // A2 F10: sshRetry 异步错误要接住并记日志，不产生 unhandledRejection
+    const rejections = []
+    const logged = []
+    const onRejection = (reason) => rejections.push(reason)
+    const origError = console.error
+    process.on('unhandledRejection', onRejection)
+    console.error = (...args) => logged.push(args)
+    try {
+      access.runSshSetup = async () => { throw new Error('devices.json corrupt') }
+      access.status = async () => ({ running: false })
+      await handlers['yan:remote:sshRetry']('dev-1')
+      await new Promise((r) => setTimeout(r, 20))
+      ok(rejections.length === 0, 'sshRetry 异步失败不产生 unhandledRejection')
+      ok(logged.some((args) => args.some((item) => String(item).includes('sshRetry') || String(item).includes('devices.json corrupt'))), 'sshRetry 异步失败记录错误日志')
+    } finally {
+      process.off('unhandledRejection', onRejection)
+      console.error = origError
+    }
   }
 
   // 4. RemotePushCoalescer

@@ -252,8 +252,15 @@ export class AndroidDeviceService {
 
   watch(serial: string): void {
     this.unwatch()
+    requireAdb()
     this.serial = serial
-    void this.spawnLoop(serial)
+    this.startLoop(serial)
+  }
+
+  private startLoop(serial: string): void {
+    void this.spawnLoop(serial).catch((error) => {
+      console.error('[android] watch stream failed', error)
+    })
   }
 
   unwatch(): void {
@@ -303,7 +310,7 @@ export class AndroidDeviceService {
       if (flushTimer) clearTimeout(flushTimer)
       if (this.child !== child || this.serial !== serial) return
       this.child = null
-      this.restartTimer = setTimeout(() => { this.restartTimer = null; if (this.serial === serial) void this.spawnLoop(serial) }, RESTART_DELAY_MS)
+      this.restartTimer = setTimeout(() => { this.restartTimer = null; if (this.serial === serial) this.startLoop(serial) }, RESTART_DELAY_MS)
     })
   }
 

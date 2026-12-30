@@ -1,5 +1,6 @@
 import './lib/test-isolate.mjs'
 import { withTestDir } from './lib/test-env.mjs'
+import { importTestBundle } from './lib/test-bundle.mjs'
 import { build } from 'esbuild'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
@@ -257,6 +258,152 @@ await runSuite(import.meta.url, async (ok) => {
 
     const provDel = await modelsJson.removePiCustomProvider('my-gateway', agentDir)
     ok(provDel.ok && (await modelsJson.readPiModelsJson(agentDir)).providers.length === 0, 'removePiCustomProvider 成功移除 Provider')
+
+    // 6b. A2 F2: serializeModels 串行、noteModelsWritten、只读恢复拒绝、URL 内嵌凭据拒绝、敏感请求头掩码与保留
+    const f2Mod = await importTestBundle({
+      stdin: {
+        contents: `
+          export * from './src/main/pi-custom/models-json.ts'
+          export { serializeModels } from './src/main/custom-providers.ts'
+          export { watchModelsFile } from './src/main/models-watch.ts'
+        `,
+        resolveDir: process.cwd(),
+        loader: 'ts'
+      },
+      packages: 'external'
+    })
+
+    // 地址内嵌用户名密码拒绝保存
+    const credUrlRes = await f2Mod.savePiCustomProvider({
+      id: 'cred-gw',
+      baseUrl: 'https://alice:topsecret@gw.example.com/v1',
+      api: 'openai-completions',
+      models: [{ id: 'm1' }]
+    }, agentDir)
+    ok(!credUrlRes.ok, 'baseUrl 内嵌用户名密码时拒绝保存')
+
+    // 敏感请求头不回传明文，动态引用仍回传，保存时未改动保留原值
+    const hdrSave = await f2Mod.savePiCustomProvider({
+      id: 'hdr-gw',
+      baseUrl: 'https://hdr.example.com/v1',
+      api: 'openai-completions',
+      headers: {
+        Authorization: 'Bearer sk-hdr-secret-999',
+        'X-Api-Key': 'raw-key-888',
+        'X-Auth-Dynamic': 'Bearer ${MY_TOKEN}',
+        'X-Tenant': 'acme'
+      },
+      models: [{ id: 'm1' }]
+    }, agentDir)
+    ok(hdrSave.ok, '写入含敏感请求头的 Provider')
+    const hdrRead = await f2Mod.readPiModelsJson(agentDir)
+    const hdrEntry = hdrRead.providers.find((p) => p.id === 'hdr-gw')
+    const serializedRead = JSON.stringify(hdrRead)
+    ok(
+      !serializedRead.includes('sk-hdr-secret-999') && !serializedRead.includes('raw-key-888'),
+      'readPiModelsJson 不向界面回传敏感请求头明文'
+    )
+    ok(
+      hdrEntry?.headers?.['X-Tenant'] === 'acme' &&
+      hdrEntry?.headers?.['X-Auth-Dynamic'] === 'Bearer ${MY_TOKEN}' &&
+      Array.isArray(hdrEntry?.maskedHeaders) &&
+      hdrEntry.maskedHeaders.includes('Authorization') &&
+      hdrEntry.maskedHeaders.includes('X-Api-Key'),
+      'readPiModelsJson 保留非敏感与动态引用请求头，并标出被掩码的敏感请求头名'
+    )
+    const hdrKeepSave = await f2Mod.savePiCustomProvider({
+      id: 'hdr-gw',
+      baseUrl: 'https://hdr.example.com/v2',
+      api: 'openai-completions',
+      headers: { 'X-Tenant': 'acme-2', 'X-Api-Key': 'new-key-777' },
+      keepExistingHeaders: ['Authorization'],
+      models: [{ id: 'm1' }]
+    }, agentDir)
+    const hdrDisk = JSON.parse(await readFile(join(agentDir, 'models.json'), 'utf8')).providers['hdr-gw']
+    ok(
+      hdrKeepSave.ok &&
+      hdrDisk.headers.Authorization === 'Bearer sk-hdr-secret-999' &&
+      hdrDisk.headers['X-Api-Key'] === 'new-key-777' &&
+      hdrDisk.headers['X-Tenant'] === 'acme-2' &&
+      !('X-Auth-Dynamic' in hdrDisk.headers),
+      '保存时未改动的敏感请求头保留原值，改动的覆盖，移除的删除'
+    )
+
+    // 接入 serializeModels 串行队列
+    let releaseLock
+    let lockReleased = false
+    let saveFinishedBeforeUnlock = false
+    const holdLock = f2Mod.serializeModels(async () => {
+      await new Promise((resolve) => { releaseLock = resolve })
+      lockReleased = true
+    })
+    await new Promise((r) => setTimeout(r, 10))
+    const queuedSave = f2Mod.savePiCustomProvider({
+      id: 'lock-gw',
+      baseUrl: 'https://lock.example.com/v1',
+      api: 'openai-completions',
+      models: [{ id: 'm1' }]
+    }, agentDir).then((res) => {
+      if (!lockReleased) saveFinishedBeforeUnlock = true
+      return res
+    })
+    await new Promise((r) => setTimeout(r, 25))
+    releaseLock()
+    await holdLock
+    const queuedRes = await queuedSave
+    ok(queuedRes.ok && !saveFinishedBeforeUnlock, 'savePiCustomProvider 经由 serializeModels 与其他写盘串行排队')
+
+    // 写盘与移除调用 noteModelsWritten，不触发 models-watch 外部变更误报
+    let watchTrigger = null
+    let externalChanges = 0
+    const watcher = f2Mod.watchModelsFile({
+      file: join(agentDir, 'models.json'),
+      debounceMs: 5,
+      watch: (_dir, listener) => {
+        watchTrigger = listener
+        return { close() {}, on() {} }
+      },
+      onChange: () => { externalChanges++ }
+    })
+    try {
+      await new Promise((r) => setTimeout(r, 15))
+      await f2Mod.savePiCustomProvider({
+        id: 'watch-gw',
+        baseUrl: 'https://watch.example.com/v1',
+        api: 'openai-completions',
+        models: [{ id: 'm1' }]
+      }, agentDir)
+      watchTrigger?.('change', 'models.json')
+      await new Promise((r) => setTimeout(r, 30))
+      ok(externalChanges === 0, 'savePiCustomProvider 通知 noteModelsWritten，不误报外部变更')
+
+      await f2Mod.removePiCustomProvider('watch-gw', agentDir)
+      watchTrigger?.('change', 'models.json')
+      await new Promise((r) => setTimeout(r, 30))
+      ok(externalChanges === 0, 'removePiCustomProvider 通知 noteModelsWritten，不误报外部变更')
+    } finally {
+      watcher.close()
+    }
+
+    // 只读恢复状态下拒绝写入和删除
+    const prevReadonly = process.env.YAN_RESTORED_READONLY
+    process.env.YAN_RESTORED_READONLY = '1'
+    try {
+      const roSave = await f2Mod.savePiCustomProvider({
+        id: 'ro-gw',
+        baseUrl: 'https://ro.example.com/v1',
+        api: 'openai-completions',
+        models: [{ id: 'm1' }]
+      }, agentDir)
+      const roDel = await f2Mod.removePiCustomProvider('hdr-gw', agentDir)
+      const afterRo = JSON.parse(await readFile(join(agentDir, 'models.json'), 'utf8')).providers
+      ok(!roSave.ok && !roDel.ok && !('ro-gw' in afterRo) && 'hdr-gw' in afterRo, '只读恢复状态下拒绝保存与移除自定义 Provider')
+    } finally {
+      if (prevReadonly === undefined) delete process.env.YAN_RESTORED_READONLY
+      else process.env.YAN_RESTORED_READONLY = prevReadonly
+    }
+    await f2Mod.removePiCustomProvider('hdr-gw', agentDir)
+    await f2Mod.removePiCustomProvider('lock-gw', agentDir)
 
     // 7. P3: 身份与工作流预设（保存 / 列表 / 套用落盘为标准 pi 原生文件 / 删除）
     const pSave = await profiles.savePiProfile({
