@@ -13,6 +13,8 @@ export const REMOTE_CONTROL_SSH_INSTALL_CHANNEL = 'yan:remote-control:sshInstall
 export const REMOTE_CONTROL_OPTIONAL_FEATURES_CHANNEL = 'yan:remote-control:optionalFeatures'
 export const REMOTE_CONTROL_FORGET_CHANNEL = 'yan:remote-control:forget'
 export const REMOTE_CONTROL_MAX_SOCKETS = 8
+/** 会话绑定远程项目时，pi 扩展 remote-project.js 用这个键报告绑定的目标 */
+export const REMOTE_PROJECT_STATUS_KEY = 'inkstone_remote_project'
 export const REMOTE_CONTROL_TUNNEL_PATH = '/remote/v1/tunnel'
 
 // 主进程和预加载之间每个隧道用一对 MessagePort，帧格式如下
@@ -72,6 +74,9 @@ export interface RemoteComputerView {
   via: 'direct' | 'relay' | null
   /** null：被控端没给这台设备打开 SSH */
   ssh: RemoteComputerSsh | null
+  /** Linux 主机：最近一次检查看到的账号和系统 */
+  system?: string
+  checking?: boolean
   error?: string
   checkedAt?: number
 }

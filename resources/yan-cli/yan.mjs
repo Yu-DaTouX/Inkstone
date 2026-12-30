@@ -658,11 +658,12 @@ GROUP_USAGE.phone = `yan phone <动作> [选项]
 GROUP_USAGE.remote = `yan remote ssh
 
 列出已授权的配对电脑和登记过的 Linux 主机。--target 一律填返回的 alias，不用备注名。
-  当前会话绑定时还会返回 project。用户输入 @inkstone-pc D:/work 或 @ssh:devbox /srv/work 可绑定项目（带空格的目录用双引号）。
+  当前会话绑定时还会返回 project。用户输入 @inkstone-pc D:/work 或 @ssh:devbox /srv/work（Linux 也可用 ~/work）可绑定项目（带空格的目录用双引号）。
   已绑定时直接用 read/write/edit/bash 和项目相对路径，不要再套 ssh。只有用户以 @本机 开头发消息才能切回本地。
   Windows 远端需 PowerShell 7，bash 需 Git Bash；Linux 远端需 Python 3 和 Bash。文件超过 2 MiB 请用 transfer。
   未绑定时，配对电脑按返回的 command 用 ssh -F <config> <alias> "<命令>"。
-  Linux：ssh:<Host> 使用本机 OpenSSH 配置，ready=null 表示未探测，按返回的 command 连接，不传密码或私钥。
+  Linux：ssh:<Host> 使用本机 OpenSSH 配置，按返回的 command 连接，不传密码或私钥。ready=null 表示本次启动后没检查过，problem 是最近一次检查失败的原因。
+  绑定后命令用 Bash 执行，PATH 取自该账号的登录环境；停止或超时会结束远端进程，后台服务用 nohup … >日志 2>&1 & 启动。
 
 yan remote transfer --target <alias> --direction upload|download --local <项目内文件> --remote <远端绝对文件路径>
   每次一个普通文件，Windows 远端用 C:/目录/文件。目标父目录应已存在，不覆盖已有文件，不传凭证。

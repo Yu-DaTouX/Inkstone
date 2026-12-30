@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
+import { runLinuxOperation, type LinuxOperation } from './linux-host'
 import { windowsSshExecutable } from './remote-control-ssh'
 import { REMOTE_SSH_CONFIG, remoteControlSshDir } from './remote-control-ssh-targets'
 import { projectFile, type RemoteProject } from './remote-project'
@@ -18,7 +19,8 @@ export function projectOperation(project: RemoteProject, input: Record<string, u
     if (typeof input.command !== 'string' || !input.command.trim() || input.command.includes('\0')) throw new Error('Expected a shell command')
     const timeout = input.timeout ?? 120
     if (typeof timeout !== 'number' || !Number.isFinite(timeout) || timeout <= 0 || timeout > 900) throw new Error('Timeout must be in (0, 900] seconds')
-    return { tool, command: input.command, timeout }
+    // A Linux host always runs Bash, also when the local shell tool is PowerShell.
+    return { tool: project.alias.startsWith('ssh:') ? 'bash' : tool, command: input.command, timeout }
   }
   const path = projectFile(project, input.path)
   if (tool === 'read') return { tool, path }
@@ -28,61 +30,6 @@ export function projectOperation(project: RemoteProject, input: Record<string, u
   }
   throw new Error('Invalid remote file operation')
 }
-
-// Only fixed bootstrap code is passed to the login shell. The project, file
-// bytes and commands travel on stdin, never as interpolated shell arguments.
-const linux = String.raw`import os,sys,stat,json,hashlib,base64,secrets
-p=json.load(sys.stdin)
-# Traversal needs search permission, not permission to list every parent.
-flags=os.O_PATH|os.O_DIRECTORY|os.O_NOFOLLOW
-d=os.open("/",flags)
-def descend(name):
-    global d
-    child=os.open(name,flags,dir_fd=d)
-    os.close(d)
-    d=child
-for part in p["root"].split("/"):
-    if part: descend(part)
-if "command" in p:
-    os.fchdir(d)
-    if p["tool"]=="bash": os.execl("/bin/bash","bash","--noprofile","--norc","-c",p["command"])
-    os.execlp("pwsh","pwsh","-NoProfile","-NonInteractive","-Command",p["command"])
-parts=p["path"].split("/")
-for part in parts[:-1]:
-    if p["tool"]=="write":
-        try: os.mkdir(part,dir_fd=d)
-        except FileExistsError: pass
-    descend(part)
-name=parts[-1]
-def inspect():
-    try: s=os.stat(name,dir_fd=d,follow_symlinks=False)
-    except FileNotFoundError: return None
-    if not stat.S_ISREG(s.st_mode) or s.st_nlink!=1: raise ValueError("Not a regular unlinked file")
-    return (s.st_ino,s.st_mtime_ns,s.st_size,s.st_mode)
-prior=inspect()
-if p["tool"]!="write":
-    with os.fdopen(os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=d),"rb") as f:
-        data=f.read(2097153)
-    if len(data)>2097152: raise ValueError("File exceeds 2 MiB; use transfer")
-    if p["tool"]=="read":
-        print("DATA:"+base64.b64encode(data).decode())
-        sys.exit(0)
-    if hashlib.sha256(data).hexdigest()!=p["expected"]: raise ValueError("Remote file changed")
-tmp=".inkstone-"+secrets.token_hex(16)
-fd=os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600,dir_fd=d)
-try:
-    with os.fdopen(fd,"wb") as f:
-        f.write(p["content"].encode())
-        if prior: os.fchmod(f.fileno(),prior[3]&0o777)
-        f.flush()
-        os.fsync(f.fileno())
-    if inspect()!=prior: raise ValueError("Remote file changed")
-    if prior: os.replace(tmp,name,src_dir_fd=d,dst_dir_fd=d)
-    else: os.link(tmp,name,src_dir_fd=d,dst_dir_fd=d)
-finally:
-    try: os.unlink(tmp,dir_fd=d)
-    except FileNotFoundError: pass
-print("OK")`
 
 const windows = String.raw`
 $ErrorActionPreference = 'Stop'
@@ -142,32 +89,27 @@ try {
 } finally { if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) } }
 [Console]::WriteLine('OK')`
 
-export function projectPayload(root: string, op: ProjectOperation, win: boolean) {
-  // ConvertFrom-Json can coerce ISO-looking strings into DateTime values.
-  const payload = JSON.stringify(win && 'content' in op
-    ? { root, ...op, content: undefined, body: Buffer.from(op.content).toString('base64') }
-    : { root, ...op })
-  if (!win) return { command: `python3 -I -c '${linux}'`, stdin: payload }
-  return {
-    command: 'pwsh.exe -NoLogo -NoProfile -NonInteractive -Command -',
-    stdin: `& {\n$payload = '${Buffer.from(payload).toString('base64')}'\n${windows}\n}\n\n`
-  }
-}
-
-export async function runProjectSsh(project: RemoteProject, op: ProjectOperation, signal?: AbortSignal) {
+export async function runProjectSsh(project: RemoteProject, op: ProjectOperation, signal?: AbortSignal): Promise<{ base64?: string; output?: string; exitCode?: number; omitted?: number; timedOut?: boolean }> {
+  if (project.alias.startsWith('ssh:')) return runLinuxOperation(project.alias.slice(4), project.root, op as LinuxOperation, signal)
   const ssh = process.platform === 'win32' ? windowsSshExecutable() : '/usr/bin/ssh'
-  const win = !project.alias.startsWith('ssh:')
   const dir = remoteControlSshDir()
-  if (!ssh || (win && !dir)) throw new Error('OpenSSH unavailable')
-  const host = win ? project.alias : project.alias.slice(4)
+  if (!ssh || !dir) throw new Error('OpenSSH unavailable')
+  const host = project.alias
   if (!/^[a-z0-9][a-z0-9._-]{0,127}$/i.test(host)) throw new Error('Invalid remote host')
-  const { command, stdin } = projectPayload(project.root, op, win)
+  // Only a fixed command is passed to the login shell. The project, file bytes and
+  // commands travel on stdin. ConvertFrom-Json can coerce ISO-looking strings into
+  // DateTime values, so file content goes as base64.
+  const payload = JSON.stringify('content' in op
+    ? { root: project.root, ...op, content: undefined, body: Buffer.from(op.content).toString('base64') }
+    : { root: project.root, ...op })
+  const command = 'pwsh.exe -NoLogo -NoProfile -NonInteractive -Command -'
+  const stdin = `& {\n$payload = '${Buffer.from(payload).toString('base64')}'\n${windows}\n}\n\n`
   const options = [...linuxSshOptions, 'PermitLocalCommand=no', 'ServerAliveInterval=15', 'ServerAliveCountMax=3']
-  const args = ['-T', ...(win ? ['-F', join(dir!, REMOTE_SSH_CONFIG)] : []), ...options.flatMap(value => ['-o', value]), host, command]
+  const args = ['-T', '-F', join(dir, REMOTE_SSH_CONFIG), ...options.flatMap(value => ['-o', value]), host, command]
   const timeout = 'timeout' in op ? op.timeout * 1000 : 60_000
   const shell = 'command' in op
   signal?.throwIfAborted()
-  return new Promise<{ base64?: string; output?: string; exitCode?: number }>((resolve, reject) => {
+  return new Promise((resolve, reject) => {
     const child = spawn(ssh, args, { windowsHide: true, env: sftpEnvironment(), timeout, signal })
     const chunks: Buffer[] = []
     let error = ''
@@ -190,7 +132,7 @@ export async function runProjectSsh(project: RemoteProject, op: ProjectOperation
         return
       }
       const text = Buffer.concat(chunks).toString('utf8')
-      if (shell) resolve({ output: text.slice(-48000), exitCode: code })
+      if (shell) resolve({ output: text.slice(-48000), exitCode: code, ...(text.length > 48000 ? { omitted: text.length - 48000 } : {}) })
       else if (code !== 0) reject(new Error(error || `Remote file operation failed (${code})`))
       else if (op.tool === 'read' && /^DATA:[a-zA-Z0-9+/=]*$/.test(text.trim())) resolve({ base64: text.trim().slice(5) })
       else if (op.tool !== 'read' && text.trim() === 'OK') resolve({})

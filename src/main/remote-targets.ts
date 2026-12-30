@@ -20,16 +20,16 @@ export async function remoteTargets(computers = remoteController()) {
     const alias = view.linuxHost ? `ssh:${view.linuxHost}` : view.ssh?.alias
     if (!alias || view.state === 'revoked') return []
     return [{ id: view.id, alias, computer: view.computerName, nickname: view.nickname, desktop: !!view.desktop,
-      linuxHost: view.linuxHost, online: view.state === 'online' }]
+      linuxHost: view.linuxHost, online: view.state === 'online', system: view.system, problem: view.linuxHost ? view.error : undefined }]
   })
 }
 
 export async function remoteTargetSummary() {
   const ssh = await remoteSshAgentSummary(remoteControlSshDir())
-  const targets = (await remoteTargets()).map(({ id: _id, online, linuxHost, ...target }) => {
+  const targets = (await remoteTargets()).map(({ id: _id, online, linuxHost, system, problem, ...target }) => {
     if (linuxHost) {
       const options = linuxSshOptions.map(option => `-o ${option}`).join(' ')
-      return { ...target, via: 'openssh', ready: null, command: `ssh ${options} ${linuxHost} "<command>"` }
+      return { ...target, via: 'openssh', ready: online || null, ...(system ? { system } : {}), ...(problem ? { problem } : {}), command: `ssh ${options} ${linuxHost} "<command>"` }
     }
     const saved = ssh.targets.find(entry => entry.alias === target.alias)
     return { ...saved, ...target, ready: online && saved?.ready === true }

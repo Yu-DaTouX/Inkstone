@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join, posix, win32 } from 'node:path'
 import { pick } from '../shared/ui-lang'
 import { atomicWriteFileSync } from './atomic-write'
+import { inspectLinuxHost } from './linux-host'
 import { YAN_DIR } from './paths'
 import { remoteTargets } from './remote-targets'
 
@@ -11,10 +12,12 @@ export interface RemoteProject {
   id: string
   root: string
   revision: string
+  /** What the user wrote when it differs from the real path, e.g. ~/app or a symbolic link */
+  typed?: string
 }
 
 const mention = /(?:^|[^\w@\\/.])@(inkstone-[a-z0-9-]{1,40}|ssh:[a-z0-9][a-z0-9._-]{0,127})(?=$|[\s，。；：:]|[\/])/gi
-const directory = /^(?:在\s*|目录[：:]?\s*|项目[：:]?\s*)?(?:"([^"]+)"|'([^']+)'|`([^`]+)`|“([^”]+)”|((?:[a-z]:[\\/]|\/)[^\s，。；、！？]*))/i
+const directory = /^(?:在\s*|目录[：:]?\s*|项目[：:]?\s*)?(?:"([^"]+)"|'([^']+)'|`([^`]+)`|“([^”]+)”|((?:[a-z]:[\\/]|\/|~(?=[\/\s，。；、！？]|$))[^\s，。；、！？]*))/i
 const protectedPart = /^(?:\.ssh|\.gnupg|\.aws|\.azure|\.git|\.inkstone|\.pi|\.codex|\.env(?:\..*)?|auth\.json|credentials?(?:\..*)?|tokens?(?:\..*)?|id_(?:rsa|ed25519|ecdsa)|.*\.(?:pem|pfx|p12|key))$/i
 
 function checkPath(path: string, windows: boolean) {
@@ -50,11 +53,15 @@ export function projectDirective(text: string) {
   const tail = text.slice(match.index! + match[0].length).replace(/^[\s，：:]+/, '')
   const candidate = directory.exec(tail)?.slice(1).find(Boolean)
   const windows = !alias.startsWith('ssh:')
-  if (!candidate || !/^(?:[a-z]:[\\/]|\/)/i.test(candidate)) return { alias, root: '' }
+  if (!candidate || !(windows ? /^(?:[a-z]:[\\/]|\/)/i : /^(?:[a-z]:[\\/]|\/|~(?:\/|$))/i).test(candidate)) return { alias, root: '' }
   return { alias, root: projectRoot(candidate, windows) }
 }
 
 function projectRoot(candidate: string, windows: boolean) {
+  if (!windows && /^~(?:\/|$)/.test(candidate)) {
+    checkPath(candidate, false)
+    return posix.join(candidate, '.').replace(/(.)\/$/, '$1')
+  }
   if (windows ? !/^[a-z]:[\\/]/i.test(candidate) : !/^\/(?!\/)/.test(candidate)) throw new Error('Expected a Windows drive path or an absolute Linux path for the selected host')
   checkPath(candidate, windows)
   const paths = windows ? win32 : posix
@@ -104,7 +111,7 @@ export async function sendProjectMessage(agent: MessageHost, text: string, send:
     }
     const switchRequested = directive === null
       ? !!previous
-      : directive && (previous?.alias !== directive.alias || (directive.root && previous.root !== directive.root))
+      : directive && (previous?.alias !== directive.alias || (directive.root && directive.root !== previous.root && directive.root !== previous.typed))
     if (session && switchRequested) {
       if (queued || state?.isStreaming || state?.isAgentRunning || state?.isCompacting || state?.pendingMessageCount) throw new Error(pick('请等当前任务结束再切换远程项目。', 'Wait for the current task to finish before switching projects.'))
       changing.add(session)
@@ -114,6 +121,10 @@ export async function sendProjectMessage(agent: MessageHost, text: string, send:
         const targets = (await remoteTargets()).filter(item => item.alias === directive.alias)
         if (targets.length !== 1 || (!targets[0].online && !targets[0].linuxHost)) throw new Error(pick('远程电脑不存在或未连接，未切换项目。', 'Remote computer missing or offline. Project unchanged.'))
         next = { ...directive, id: targets[0].id, revision: randomUUID() }
+        if (targets[0].linuxHost) {
+          const { root } = await inspectLinuxHost(targets[0].linuxHost, directive.root || undefined)
+          if (root) next = { ...next, root: projectRoot(root, false), ...(root === directive.root ? {} : { typed: directive.root }) }
+        }
       }
       const current = agent.getState()
       if (current?.sessionId !== session || current.isAgentRunning || current.isStreaming || (next && !agent.remoteProjectReady())) throw new Error('Session changed')

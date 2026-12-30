@@ -117,7 +117,12 @@ export async function registerProjectTools(pi, core, shell, instance, call = cal
           if (/^\s*yan\b/i.test(input.command)) throw new Error('Use one standalone yan remote command without shell syntax.')
           const data = await run({ tool: name, command: input.command, timeout: input.timeout })
           const failed = data.exitCode !== 0
-          return toolText(external(scope, data.output || '(no output)') + (failed ? `\nExit code: ${data.exitCode}` : ''), { exitCode: data.exitCode }, failed)
+          const notes = [
+            data.omitted && `Only the end of the output is shown (${data.omitted} earlier bytes omitted). Redirect to a remote file to keep all of it.`,
+            data.timedOut && 'Timed out. The command was stopped on the remote host.',
+            failed && `Exit code: ${data.exitCode}`
+          ].filter(Boolean)
+          return toolText([external(scope, data.output || '(no output)'), ...notes].join('\n'), { exitCode: data.exitCode }, failed || !!data.timedOut)
         }
         return remoteFile(core, name, scope, run, args)
       }
@@ -125,12 +130,14 @@ export async function registerProjectTools(pi, core, shell, instance, call = cal
   }
   pi.on('before_agent_start', async (event, ctx) => {
     const scope = await scopeOf(ctx, 'project-scope', AbortSignal.timeout(5000))
+    ctx.ui?.setStatus?.('inkstone_remote_project', scope.route === 'remote' ? `@${scope.alias} ${scope.root}`.trim() : undefined)
     const sections = event?.systemPromptOptions?.sections
     const text = scope.route !== 'remote' ? '' : [
       `Bound remote project @${scope.alias}: ${JSON.stringify(scope.root).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e')}.`,
       scope.root ? 'Use read, edit, write and the shell directly with relative paths. They already run there. Do not nest ssh.' : 'No project directory yet. Ask the user for @alias followed by an absolute directory before using project tools.',
+      shell.name === 'powershell' && scope.alias.startsWith('ssh:') && 'This host is Linux: the powershell tool runs Bash there, so write Bash.',
       'Never use local tools, terminals or subagents as a fallback. Only standalone yan remote commands run on the controller. Only the user can switch back with @local.'
-    ].join(' ')
+    ].filter(Boolean).join(' ')
     if (sections) {
       if (text) sections.inkstone_remote_project = text
       else delete sections.inkstone_remote_project
