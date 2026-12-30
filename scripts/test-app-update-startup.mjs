@@ -1,5 +1,5 @@
 import './lib/test-isolate.mjs'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runSuite } from './lib/test-suite.mjs'
@@ -89,7 +89,22 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(exits.length === 0 && model.installs.length === 0 && introducing.introducing && !introducing.scheduled && !(await first.control.prepareInstallOnQuit()).install, '没告诉过用户之前，空闲、退出都不自动安装')
     const noted = await prefsWhen((prefs) => prefs.pending === '0.3.3')
     ok(noted.pending === '0.3.3' && noted.pendingSince > 0, '记下已下载待装的版本和开始等待的时间')
+    const blockPrefs = async operation => {
+      const previous = prefsFile + '.previous'
+      await rename(prefsFile, previous)
+      await mkdir(prefsFile)
+      try { return await operation() } finally {
+        await rm(prefsFile, { recursive: true })
+        await rename(previous, prefsFile)
+      }
+    }
     await first.call('automatic', false)
+    await blockPrefs(async () => {
+      const rejected = await first.call('automatic', true).then(() => false, () => true)
+      const status = await first.call('status')
+      ok(rejected && !status.automatic && !status.scheduled, '已有待装版本时，开启自动更新写入失败不产生安装预约')
+      ok(!(await first.control.prepareInstallOnQuit()).install && !model.installs.length && !exits.length, '开启失败后退出预检不放行安装')
+    })
     await patchPrefs({ automatic: true, autoInstallShown: true })
 
     const recent = await launch()
