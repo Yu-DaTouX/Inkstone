@@ -156,9 +156,9 @@ export async function readAuthEntry(provider: string): Promise<unknown> {
 }
 
 const AUTH_LOCK = `${AUTH_FILE}.lock`
-const AUTH_LOCK_STALE_MS = 10_000
+const AUTH_LOCK_STALE_MS = 30_000
 const AUTH_LOCK_TOUCH_MS = 2_500
-const AUTH_LOCK_WAIT_MS = 5_000
+const AUTH_LOCK_WAIT_MS = 30_000
 const AUTH_LOCK_POLL_MS = 60
 
 async function lockMtimeMs(): Promise<number | null> {

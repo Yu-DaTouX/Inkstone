@@ -1,9 +1,11 @@
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { readAuthEntry, updateAuthFile } from './credentials'
+import { readAuthEntry } from './credentials'
+import { codexAccess } from './codex-accounts'
+import { CODEX, codexNumber } from '../shared/codex-provider'
 import { imageEnv, imageFileKey, normalizeImageEndpoint } from './image-config'
-import { decodeJwtPayload, isCodexCredential, refreshCodexCredential } from './codex-token'
+import { decodeJwtPayload, isCodexCredential } from './codex-token'
 
 export type ImageSecretProvider = 'openai' | 'compatible' | 'google' | 'doubao'
 
@@ -57,23 +59,15 @@ async function readCodexCliAuth(): Promise<CodexImageAuth | null> {
   }
 }
 
-async function readYanCodexAuth(): Promise<CodexImageAuth | null> {
-  const entry = await readAuthEntry('openai-codex')
-  if (!isCodexCredential(entry)) return null
-  if (Number(entry.expires) > Date.now() + EXPIRY_MARGIN_MS) return { access: entry.access, accountId: entry.accountId, source: 'yan' }
-  try {
-    return await updateAuthFile(async (data) => {
-      const current = data['openai-codex']
-      if (!isCodexCredential(current)) return { write: false, result: null }
-      if (Number(current.expires) > Date.now() + EXPIRY_MARGIN_MS) {
-        return { write: false, result: { access: current.access, accountId: current.accountId, source: 'yan' as const } }
-      }
-      const next = await refreshCodexCredential(current.refresh)
-      data['openai-codex'] = { ...current, ...next }
-      return { write: true, result: { access: next.access, accountId: next.accountId, source: 'yan' as const } }
-    })
-  } catch {
-    return null
+export function imageCredentialsFor(provider?: string): ImageCredentialSource {
+  if (!provider || !codexNumber(provider)) return hostImageCredentials
+  return {
+    ...hostImageCredentials,
+    hasCodex: async () => true,
+    async codex() {
+      const auth = await codexAccess(provider)
+      return auth ? { ...auth, source: 'yan' } : null
+    }
   }
 }
 
@@ -87,7 +81,8 @@ export const hostImageCredentials: ImageCredentialSource = {
     return isCodexCredential(await readAuthEntry('openai-codex')) || !!(await readCodexCliAuth())
   },
   async codex() {
-    return (await readYanCodexAuth()) ?? (await readCodexCliAuth())
+    const auth = await codexAccess(CODEX).catch(() => undefined)
+    return auth ? { ...auth, source: 'yan' } : readCodexCliAuth()
   },
   async secret(provider) {
     const source = SECRET_SOURCES[provider]

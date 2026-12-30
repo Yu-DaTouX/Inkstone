@@ -1,0 +1,69 @@
+import { createHash, randomBytes } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { CODEX, codexNumber } from '../shared/codex-provider'
+import { atomicWriteFile } from './atomic-write'
+import { YAN_DIR } from './paths'
+
+// All mutations share the auth lock. Slot order is append-only, including removed accounts.
+interface Index {
+  slots: { digest: string; id: string }[]
+  sessions: Record<string, string>
+}
+const file = join(YAN_DIR, 'codex-bindings.json')
+const digest = (key: string): string => createHash('sha256').update(key).digest('hex')
+
+async function readIndex(): Promise<Index> {
+  const text = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return null
+    throw error
+  })
+  if (text === null) return { slots: [], sessions: {} }
+  const data = JSON.parse(text) as Index
+  if (!Array.isArray(data?.slots) || data.slots.some((slot, i) => codexNumber(slot?.id) !== i + 1 || !/^[a-f0-9]{64}$/.test(slot.digest)) ||
+    !data.sessions || typeof data.sessions !== 'object' || Array.isArray(data.sessions) ||
+    Object.values(data.sessions).some((id) => !data.slots.some((slot) => slot.id === id))) throw new Error('Invalid ChatGPT account bindings')
+  return data
+}
+
+export async function promoteCodexKey(previous: string, next: string): Promise<void> {
+  if (previous === next) return
+  const data = await readIndex()
+  const from = digest(previous)
+  const to = digest(next)
+  const slot = data.slots.find((s) => s.digest === from)
+  if (slot && !data.slots.some((s) => s.digest === to)) {
+    slot.digest = to
+    await atomicWriteFile(file, JSON.stringify(data) + '\n', { mode: 0o600, durable: true, strictReplace: true })
+  }
+}
+
+export async function boundCodex(sessionId: string): Promise<string | undefined> {
+  const { sessions } = await readIndex()
+  return Object.hasOwn(sessions, sessionId) ? sessions[sessionId] : undefined
+}
+
+export async function codexSlots(keys: readonly string[], selection?: { sessionId: string; provider?: string }): Promise<Map<string, string>> {
+  const data = await readIndex()
+  let dirty = false
+  const providers = new Map<string, string>()
+  for (const key of keys) {
+    const hash = digest(key)
+    let slot = data.slots.find((entry) => entry.digest === hash)
+    if (!slot) {
+      slot = { digest: hash, id: `${CODEX}-${data.slots.length + 1}-${randomBytes(12).toString('hex')}` }
+      data.slots.push(slot)
+      dirty = true
+    }
+    providers.set(slot.id, key)
+  }
+  if (selection) {
+    const { sessionId, provider } = selection
+    if (!sessionId || sessionId === '__proto__' || (provider && !providers.has(provider))) throw new Error('ChatGPT account unavailable')
+    if (provider) data.sessions[sessionId] = provider
+    else delete data.sessions[sessionId]
+    dirty = true
+  }
+  if (dirty) await atomicWriteFile(file, JSON.stringify(data) + '\n', { mode: 0o600, durable: true, strictReplace: true })
+  return providers
+}
