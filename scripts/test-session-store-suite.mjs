@@ -276,6 +276,30 @@ await runSuite(import.meta.url, async (ok, compile, { compileInline }) => {
     } finally { restore() }
   }
 
+  {
+    const waits = new Map()
+    const { useStore, restore } = await loadRendererStore({
+      providerQuota: async () => ({ supported: true, windows: [{ used: 100, total: 100, resetAt: Date.now() + 60000 }] }),
+      quotaResume: async (action, sessionId) => {
+        if (action === 'arm') waits.set(sessionId, { sessionId })
+        if (action === 'cancel') waits.delete(sessionId)
+        useStore.getState().applyPush({ ch: 'quota-resumes', payload: [...waits.values()] })
+        return true
+      }
+    })
+    try {
+      for (const sessionId of ['a', 'b']) {
+        useStore.setState({ session: { sessionId, model: { provider: 'p', id: 'm' } } })
+        ok(await useStore.getState().armQuotaResume(), '两个会话可以同时登记，当前：' + sessionId)
+      }
+      useStore.getState().cancelQuotaResume('b')
+      ok(useStore.getState().quotaResume?.a?.sessionId === 'a', '取消 B 不影响 A')
+    } finally {
+      useStore.getState().cancelQuotaResume('a')
+      restore()
+    }
+  }
+
   // 3. answer-delivery & quota-resume-guard
   {
     const calls = { approvals: [], respond: [], abortRetry: 0, quota: 0, send: [] }
