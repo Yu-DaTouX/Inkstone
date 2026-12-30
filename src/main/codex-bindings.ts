@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { CODEX, codexNumber } from '../shared/codex-provider'
 import { atomicWriteFile } from './atomic-write'
@@ -11,6 +11,8 @@ interface Index {
   sessions: Record<string, string>
 }
 const file = join(YAN_DIR, 'codex-bindings.json')
+const marker = file + '.initialized'
+let initialized = false
 const digest = (key: string): string => createHash('sha256').update(key).digest('hex')
 
 async function readIndex(): Promise<Index> {
@@ -18,12 +20,29 @@ async function readIndex(): Promise<Index> {
     if (error.code === 'ENOENT') return null
     throw error
   })
-  if (text === null) return { slots: [], sessions: {} }
+  if (text === null) {
+    if (initialized || await hasMarker()) throw new Error('Missing ChatGPT account bindings')
+    return { slots: [], sessions: {} }
+  }
   const data = JSON.parse(text) as Index
   if (!Array.isArray(data?.slots) || data.slots.some((slot, i) => codexNumber(slot?.id) !== i + 1 || !/^[a-f0-9]{64}$/.test(slot.digest)) ||
     !data.sessions || typeof data.sessions !== 'object' || Array.isArray(data.sessions) ||
     Object.values(data.sessions).some((id) => !data.slots.some((slot) => slot.id === id))) throw new Error('Invalid ChatGPT account bindings')
+  if (!initialized) await markInitialized()
   return data
+}
+
+// A missing index must not silently recreate bindings against today's primary account.
+async function hasMarker(): Promise<boolean> {
+  return stat(marker).then(() => true, (error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return false
+    throw error
+  })
+}
+
+async function markInitialized(): Promise<void> {
+  if (!await hasMarker()) await atomicWriteFile(marker, '1\n', { mode: 0o600, durable: true, strictReplace: true })
+  initialized = true
 }
 
 export async function promoteCodexKey(previous: string, next: string): Promise<void> {
@@ -70,5 +89,6 @@ export async function codexSlots(keys: readonly string[], selection?: CodexSelec
     dirty = true
   }
   if (dirty) await atomicWriteFile(file, JSON.stringify(data) + '\n', { mode: 0o600, durable: true, strictReplace: true })
+  if (dirty && !initialized) await markInitialized()
   return providers
 }
