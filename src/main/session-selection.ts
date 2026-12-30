@@ -1,3 +1,5 @@
+import { boundCodex } from './codex-bindings'
+import { CODEX } from '../shared/codex-provider'
 import { readFile, stat } from 'node:fs/promises'
 import type { SessionSelection } from '../shared/ipc'
 import { readAntigravityPreference } from './antigravity-preferences'
@@ -55,5 +57,10 @@ export async function readSessionSelection(target: { sessionFile?: string; sessi
   }
   if (!file) return undefined
   const context = contextOfBranch(file)
-  return { ...selectionOfBranch(file), ...autoCompaction, ...(context ? { context } : {}) }
+  const selection = selectionOfBranch(file)
+  if (target.sessionId && selection.model?.startsWith(`${CODEX}/`)) {
+    const slot = await boundCodex(target.sessionId)
+    if (slot) selection.model = slot + selection.model.slice(CODEX.length)
+  }
+  return { ...selection, ...autoCompaction, ...(context ? { context } : {}) }
 }

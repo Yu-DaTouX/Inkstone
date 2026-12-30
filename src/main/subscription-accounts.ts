@@ -7,7 +7,8 @@ import { subscriptionAccountName, type Subscription } from '../shared/subscripti
 import { pick } from '../shared/ui-lang'
 import { providerUsesOAuth } from './auth-blip'
 import { claudeUsage } from './claude-usage'
-import { codexAccountTargets, listCodexAccounts } from './codex-accounts'
+import { CODEX } from '../shared/codex-provider'
+import { codexAccountTargets, codexInstances, listCodexAccounts } from './codex-accounts'
 import { freshClaudeAccount, listOAuthAccounts } from './oauth-accounts'
 import { PI_AGENT_DIR } from './paths'
 import { completePluginText } from './plugin-completion'
@@ -53,6 +54,12 @@ export async function subscriptionAccountLabel(provider: Subscription, key?: str
 }
 
 export async function sendSubscriptionPing(provider: Subscription, model: string, signal: AbortSignal, key?: string): Promise<void> {
+  if (provider === CODEX && key !== undefined) {
+    const slot = [...await codexInstances()].find(([, id]) => id === key)?.[0]
+    if (!slot || !model.startsWith(`${CODEX}/`)) throw new Error('account unavailable')
+    await completePluginText(slot + model.slice(CODEX.length), 'Reply only with OK.', 'ping', signal)
+    return
+  }
   const ping = (agentDir?: string): Promise<string> => completePluginText(model, 'Reply only with OK.', 'ping', signal, agentDir)
   const account = key === undefined ? undefined : await resolve(provider, key)
   if (key === undefined || account?.active) {

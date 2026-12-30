@@ -288,6 +288,7 @@ export class PiRpc extends EventEmitter {
 
   readonly probe: PiProbe
   private accounts!: CodexRpc
+  private hostCodex = false
 
   constructor(private opts: PiRpcOptions) {
     super()
@@ -355,7 +356,8 @@ export class PiRpc extends EventEmitter {
     delete env.ELECTRON_NO_ATTACH_CONSOLE
     delete env.ELECTRON_FORCE_IS_PACKAGED
     delete env.YAN_REMOTE_TOKEN
-    if (this.opts.sessionCodex || this.accounts.explicit) env.PI_RPC_HOST_CODEX = '1'
+    this.hostCodex = this.opts.sessionCodex === true || this.accounts.explicit
+    if (this.hostCodex) env.PI_RPC_HOST_CODEX = '1'
     else delete env.PI_RPC_HOST_CODEX
     if (env.YAN_CLI_URL) keepHostDirect(env)
 
@@ -556,7 +558,7 @@ export class PiRpc extends EventEmitter {
     if (obj.type === 'codex_access_required') {
       const child = this.child
       const requestId = obj.requestId
-      if (!child || typeof requestId !== 'string') return
+      if (!this.hostCodex || !child || typeof requestId !== 'string') return
       void this.accounts.grant(obj).catch(() => undefined).then((access) => {
         if (this.child !== child || this.closed || !child.stdin.writable) return
         child.stdin.write(JSON.stringify({ type: 'codex_access', requestId, access }) + '\n')

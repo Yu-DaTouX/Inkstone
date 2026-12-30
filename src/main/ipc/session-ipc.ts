@@ -4,6 +4,7 @@ import type { ExpectedRuntimeOwner, PeekOptions } from '../../shared/ipc'
 import { requiredSessionActionAgent, sessionActionChanged } from './session-action-target'
 import { net, shell } from 'electron'
 import { createSessionPreview } from '../session-preview'
+import { boundCodex } from '../codex-bindings'
 import { readSessionSelection } from '../session-selection'
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -346,8 +347,12 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
 
     const manual = (await manualTitles())[sid]
     const settings = await getSettings()
+    const slot = await boundCodex(sid)
+    const selection = slot ? await readSessionSelection({ sessionFile: session.path, sessionId: sid }) : undefined
+    if (slot && !selection?.model?.startsWith(`${slot}/`)) return { ok: false, error: pick('请打开会话重新选择账号', 'Open the session and select the account again') }
     const result = await generateTitle({
       sessionId: sid,
+      ...(slot ? { model: selection?.model } : {}),
       samples,
       cwd: session.cwd || process.cwd(),
       piBin: settings.piBin,
