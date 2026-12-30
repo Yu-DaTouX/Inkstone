@@ -20,7 +20,7 @@ interface Ports {
   save(json: string): void
   publish(waits: QuotaResumeWait[]): void
   quota(provider: string): Promise<ProviderQuota>
-  resume(target: QuotaTarget & { armedAt: number }, claim: () => boolean): Promise<void>
+  resume(target: QuotaTarget & { manual: boolean }, claim: () => boolean, pending: () => boolean): Promise<void>
   error(error: unknown): void
 }
 
@@ -166,14 +166,20 @@ export class QuotaResumes {
 
   private async check(w: Wait): Promise<void> {
     const epoch = this.epoch
+    const pending = () => this.current(w) && epoch === this.epoch
     const snapshot = await this.ports.quota(w.provider)
-    if (!this.current(w) || epoch !== this.epoch) return
+    if (!pending()) return
+    const fresh = () => {
+      const age = Date.now() - snapshot.checkedAt
+      return time(snapshot.checkedAt) && age >= 0 && age < QUOTA_RESUME_POLL_MS
+    }
+    if (!fresh() || snapshot.provider !== w.provider) return
     if (!snapshot.supported) return this.cancel(w.sessionId)
     const windows = snapshot.windows?.filter(x => !x.informational && Number.isFinite(x.used) && x.total > 0)
-    if (snapshot.error || snapshot.staleError || !windows?.length || snapshot.provider !== w.provider) return
+    if (snapshot.error || snapshot.staleError || !windows?.length) return
     const now = Date.now()
     const blocked = blockedQuotaWindows(windows).length > 0
-    // A fresh near-full reading can move the reset. A low reading alone cannot retract a known deadline.
+    // 接近满额时以服务商最新重置时间为准；单次低读数不能抹掉已知期限。
     const resets = windows.filter(x => (x.exceeded || x.used >= .9 * x.total) && time(x.resetAt) && x.resetAt > now).map(x => x.resetAt!)
     const resetAt = resets.length ? Math.max(...resets) : w.resetAt ?? quotaHoldUntil([], w.armedAt, w.attempts)
     if (w.resetAt !== resetAt) {
@@ -185,15 +191,15 @@ export class QuotaResumes {
       w.next = Math.min(now + QUOTA_RESUME_POLL_MS, readyAt)
       return
     }
-    if (blocked || snapshot.checkedAt < readyAt || snapshot.checkedAt > now) return
+    if (blocked || snapshot.checkedAt < readyAt) return
     const delay = STAGGER - (performance.now() - this.lastStart)
     if (delay > 0) {
       w.next = now + Math.ceil(delay)
       return
     }
     await this.ports.resume(w, () => {
-      if (!this.current(w) || epoch !== this.epoch || Date.now() < readyAt) return false
-      // No await between consuming the durable wait and handing the prompt to the queue.
+      if (!pending() || !fresh() || Date.now() < readyAt) return false
+      // 持久化消费和队列提交之间不能让出事件循环。
       this.waits.delete(w.sessionId)
       try { this.persist() } catch (e) {
         this.waits.set(w.sessionId, w)
@@ -204,6 +210,6 @@ export class QuotaResumes {
       this.sent.set(w.sessionId, { at: Date.now(), attempts: w.attempts + 1 })
       this.ports.publish(this.snapshot())
       return true
-    })
+    }, pending)
   }
 }

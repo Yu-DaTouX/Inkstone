@@ -27,9 +27,8 @@ export function createQuotaHost(file: string, push: (msg: MainPush) => void, err
     },
     error,
     quota,
-    async resume(target, claim) {
+    async resume(target, claim, pending) {
       const { sessionId, errorAt, provider } = target
-      const pending = () => service.view(sessionId)?.armedAt === target.armedAt
       const resolved = await resolveChainSession(sessionId, { allowUnsaved: true })
       if (!pending()) return
       if (!resolved.ok || resolved.summary.id !== sessionId || resolved.summary.archivedAt) return service.cancel(sessionId)
@@ -38,7 +37,7 @@ export function createQuotaHost(file: string, push: (msg: MainPush) => void, err
           const state = agent.getState()
           return current() && state?.model?.provider === provider && !state.isAgentRunning && !state.isStreaming && !state.pendingMessageCount
         }
-        const tail = quotaTail(await agent.getMessages(), true)
+        const tail = quotaTail(await agent.getMessages(), target.manual)
         if (!pending()) return { ok: false }
         if (summary.archivedAt || !matches() || tail !== errorAt) {
           service.cancel(sessionId)

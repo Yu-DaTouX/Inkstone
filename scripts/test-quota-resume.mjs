@@ -79,6 +79,27 @@ await runSuite(import.meta.url, async (ok, compile) => {
     read = () => fresh(); await tick(60000)
     ok(sent.length === 1, '拿到新鲜可用读数后发送')
 
+    boot(); service.arm(target())
+    read = () => ({ ...fresh(), checkedAt: Date.now() - 120000 })
+    await tick(500000)
+    ok(!sent.length, '系统时钟突变后，重置之后但已过期的读数不能用于投递')
+    read = () => fresh()
+    beforeClaim = () => mock.timers.setTime(Date.now() + 120000)
+    await tick(60000)
+    ok(!sent.length, '准备实例期间读数过期，需再次核验')
+    beforeClaim = undefined; await tick(60000)
+    ok(sent.length === 1, '重新查到可用读数再投递')
+
+    boot(); service.arm(target())
+    const stale = deferred()
+    read = async () => { await stale.promise; return fresh() }
+    await tick(305000); service.suspend(); service.wake()
+    read = () => fresh(100, Date.now() + 300000)
+    stale.release()
+    await new Promise(resolve => setImmediate(resolve))
+    await tick(0)
+    ok(!sent.length && service.view('a')?.resetAt > Date.now(), '唤醒丢弃睡前在途的额度结果')
+
     for (const [label, invalidate] of [
       ['取消', () => service.cancel('a')], ['用户发送', () => service.cancel('a')],
       ['切供应商', () => service.observe('a', 'different', false)], ['其他入口已接手', () => service.observe('a', provider, true)],
