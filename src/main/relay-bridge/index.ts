@@ -33,6 +33,7 @@ export interface RelayBridgeOptions {
 export class RelayBridge {
   readonly store: RelayBridgeStore
   private link: RelayLink | null = null
+  private linkVersion = 0
   private settings: RelayBridgeSettings = { enabled: false, url: '' }
   private detail: string | null = null
   private readonly sessions = new Set<TunnelSession>()
@@ -87,8 +88,10 @@ export class RelayBridge {
       this.detail = pick('中继地址无效：应为 https://… 开头', 'Invalid relay address: it must start with https://')
       return
     }
+    const version = this.linkVersion
     const hostKey = await this.store.hostKey()
     const secret = await this.store.secret()
+    if (version !== this.linkVersion) return
     this.detail = pick('正在连接中继…', 'Connecting to the relay…')
     this.link = new RelayLink({
       url: next.url,
@@ -166,17 +169,19 @@ export class RelayBridge {
   async resetIdentity(): Promise<string> {
     const wasEnabled = this.settings.enabled && !!this.settings.url
     this.stopLink()
+    const version = this.linkVersion
     for (const s of [...this.sessions]) s.close()
     this.sessions.clear()
     await this.store.resetIdentity()
     this.key = null
-    if (wasEnabled) await this.apply(this.settings)
+    if (wasEnabled && version === this.linkVersion) await this.apply(this.settings)
     else await this.prepare()
     this.opts.log?.(pick('已更换主机身份，旧连接与旧配对全部失效', 'Host identity replaced; old connections and pairings no longer work'))
     return this.identity()
   }
 
   private stopLink(): void {
+    this.linkVersion++
     this.link?.stop()
     this.link = null
     for (const s of [...this.sessions]) {
