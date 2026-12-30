@@ -421,8 +421,9 @@ export class WorkflowService {
 
   private ownedBy(record: WorkflowRecord, context: WorkflowContext): boolean {
     const session = record.context.parentSessionId
-    if (session && context.parentSessionId && session === context.parentSessionId) return true
-    return !!record.context.parentRunId && record.context.parentRunId === context.parentRunId && (session?.startsWith('pending:') ?? true)
+    if (session && !session.startsWith('pending:')) return session === context.parentSessionId
+    return !!record.context.parentRunId && record.context.parentRunId === context.parentRunId &&
+      record.context.parentGeneration !== undefined && record.context.parentGeneration === context.parentGeneration
   }
 
   private dirOf(record: Pick<WorkflowRecord, 'context'>, id: string): string {
