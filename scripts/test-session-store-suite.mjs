@@ -13,6 +13,21 @@ const sessions = [
 ]
 
 await runSuite(import.meta.url, async (ok, compile, { compileInline }) => {
+  {
+    const stale = Promise.withResolvers()
+    let reads = 0
+    const { useStore, restore } = await loadRendererStore({ listSessions: () => ++reads === 1 ? stale.promise : [sessions[1]] })
+    try {
+      const first = useStore.getState().refreshSessions()
+      useStore.getState().applyPush({ ch: 'sessions-changed', payload: null })
+      await sleep(0)
+      stale.resolve(sessions)
+      await first
+      assert.deepEqual(useStore.getState().sessions.map(s => s.id), ['sess-b'])
+      ok(true, '远端删除后，旧目录晚到不能恢复已删除的会话')
+    } finally { restore() }
+  }
+
   // 1. session-stats-isolation & session-switch (shared single store instance!)
   {
     const peekDelays = new Map(), selectDelays = new Map(), selected = []

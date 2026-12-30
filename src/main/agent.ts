@@ -1349,7 +1349,8 @@ export class AgentController extends EventEmitter {
         : null
       if (retry && this.rpc === rpc && !this.stopping) {
         this.pendingExtensionSkip = retry
-        return this.start(opts)
+        // 重试仍属于当前启动任务；再进 start 会等自己完成。
+        return this.startImpl(opts)
       }
       const failure = piStartFailureText({ spawnFailure: this.spawnFailure, running: rpc.running, stderr: this.startupStderr })
       const msg = skipLaunch ? piExtensionSkipRetryFailure(skipLaunch.skip, failure) : failure

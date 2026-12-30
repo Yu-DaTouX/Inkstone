@@ -89,6 +89,16 @@ await runSuite(import.meta.url, async (ok) => {
     }, () => true)
     ok(recovered === 'snapshot' && reads === 2, '重同步仅在传输失败时补读一次')
     const sync = new W.RemoteRefresh()
+    const signal = { channel: 'todos', runtime: { sessionId: 'background' }, payload: {} }
+    const readsFor = []
+    assert.equal(sync.accept(signal, 'background', scope => readsFor.push(scope)), false)
+    assert.deepEqual(readsFor, ['history'], '查看电脑后台会话时，脱敏计划通知触发按会话补读')
+    const finishPlan = sync.beginHistory('background')
+    const full = { ...signal, payload: [{ text: '后台计划' }] }
+    sync.accept(full, 'background')
+    sync.accept({ ...full, runtime: { sessionId: 'other' } }, 'other')
+    assert.deepEqual(finishPlan(), [full], '历史迟到时只重放同会话计划')
+    assert.equal(sync.accept({ ...full, runtime: undefined }, null), false, '无归属的计划数组不能套用到当前会话')
     const prior = { messages: [{ id: 'old' }, { id: 'm' }], hasMore: true, nextBefore: 'old' }
     const fresh = { messages: [{ id: 'm', text: 'new' }], hasMore: true, nextBefore: 'm' }
     const merged = W.mergeHistoryTail(prior, fresh)
@@ -288,14 +298,19 @@ await runSuite(import.meta.url, async (ok) => {
 
         // 保留 WebSocket 的打开状态，只丢弃旧连接的下行帧，模拟短时锁屏后半开连接。
         let opens = 0
-        const titles = []
+        const titles = [], refreshes = []
         const resumed = Promise.withResolvers()
+        const directory = Promise.withResolvers()
         const resumeStream = new W.RemoteEventStream(conn, {
           onEvent: event => {
+            if (event.channel === 'sessions-changed') {
+              sync.accept(event, null, scope => { refreshes.push(scope); directory.resolve() })
+            }
             if (event.channel !== 'session-title') return
             titles.push(event.payload.title)
             if (titles.length === 1) {
               tunnel.ws.onmessage = () => {}
+              server.publish({ ch: 'sessions-changed', payload: null })
               server.publish({ ch: 'session-title', payload: { sessionId: 's1', title: '锁屏期间' } })
               resumeStream.wake()
             } else resumed.resolve()
@@ -304,11 +319,16 @@ await runSuite(import.meta.url, async (ok) => {
           onResync: () => resumed.reject(new Error('unexpected resync')),
           onUnauthorized: () => resumed.reject(new Error('unexpected unauthorized'))
         })
-        const deadline = setTimeout(() => resumed.reject(new Error('短时假死未及时恢复')), 7000)
+        const deadline = setTimeout(() => {
+          const error = new Error('短时假死未及时恢复或漏掉目录变更')
+          resumed.reject(error)
+          directory.reject(error)
+        }, 7000)
         try {
           resumeStream.start()
-          await resumed.promise
+          await Promise.all([resumed.promise, directory.promise])
           assert.deepEqual(titles, ['新标题', '锁屏期间'])
+          assert.deepEqual(refreshes, ['sessions'], '重连后补收断线期间的目录变更，即使当前未打开会话')
           ok(opens === 2 && tunnel.ws !== healthy && !tunnel.probeTimer, '假死探活超时后只重连一次，从旧游标补齐事件')
         } finally {
           clearTimeout(deadline)

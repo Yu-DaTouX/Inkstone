@@ -186,6 +186,7 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
     parse: (body) => {
       if (!validSessionId(body.sessionId)) return BAD_SESSION
       if (body.before !== undefined && (typeof body.before !== 'string' || !body.before || body.before.length > 2000 || /[\r\n]/.test(body.before))) return pick('历史游标无效', 'Invalid history cursor')
+      if (body.planOnly === true) return { sessionId: body.sessionId, planOnly: true }
       const limit = Number(body.limit ?? 200)
       return {
         sessionId: body.sessionId,
@@ -196,6 +197,7 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
       }
     },
     run: async (ctx, args) => {
+      if (args.planOnly) return ctx.handlers.history(args.sessionId, 1, undefined, undefined, false, true)
       // 在读历史前固定范围，读期间刚结束的新任务不能被旧页面标为已读。
       const unread = ctx.device && !args.before ? ctx.handlers.unreadRuns?.(args.sessionId).slice(-64) : undefined
       const result = await ctx.handlers.history(args.sessionId, args.limit ?? 200, args.before, ctx.sequence, args.liveOnly)

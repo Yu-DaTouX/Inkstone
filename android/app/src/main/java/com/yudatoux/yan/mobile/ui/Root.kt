@@ -358,7 +358,7 @@ private fun SessionMenu(model: AppModel, s: SessionItem, nav: Nav, wide: Boolean
     var ask by remember { mutableStateOf<Confirm?>(null) }
     var picking by remember { mutableStateOf(false) }
     var leveling by remember { mutableStateOf(false) }
-    val running = model.runners.any { it.sessionId == s.id && it.running }
+    val running = model.runners.any { it.sessionId == s.id && (it.busy || it.waiting) }
     ask?.let { ConfirmDialog(it, onClose); return }
     if (renaming) { Rename(model, s, onClose); return }
     if (picking) { ModelSheet(model, onClose); return }

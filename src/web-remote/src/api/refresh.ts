@@ -50,6 +50,7 @@ export async function settleQuestion(
 function needsHistoryRead(event: RemoteEventEnvelope): boolean {
   const p = event.payload as Record<string, unknown> | null
   switch (event.channel) {
+    case 'todos': return !Array.isArray(event.payload)
     case 'queue': return !p?.items
     case 'msg-add': return !p?.id || !p.role
     case 'msg-update': return !p?.id || !p.patch
@@ -68,6 +69,7 @@ export class RemoteRefresh {
     this.delay = success ? 500 : Math.min(8000, this.delay * 2)
   }
 
+  private directoryTimer?: ReturnType<typeof setTimeout>
   private snapshot?: RemoteEventEnvelope[]
   private history?: { sid: string; events: RemoteEventEnvelope[] }
   private cursor?: { sid: string; seq: number }
@@ -78,6 +80,8 @@ export class RemoteRefresh {
   }
 
   reset(): void {
+    clearTimeout(this.directoryTimer)
+    this.directoryTimer = undefined
     this.delay = 500
     this.snapshot = undefined
     this.history = undefined
@@ -106,16 +110,27 @@ export class RemoteRefresh {
     }
   }
 
-  accept(event: RemoteEventEnvelope, sid: string | null, invalidate?: () => void): boolean {
+  accept(event: RemoteEventEnvelope, sid: string | null, invalidate?: (scope: 'sessions' | 'history') => void): boolean {
+    if (event.channel === 'todos' && !sid) return false
+    if (event.channel === 'sessions-changed') {
+      // 重连时目录变更会整批重放，不能让快照请求耗尽隧道的并发名额。
+      if (invalidate && this.directoryTimer === undefined) {
+        this.directoryTimer = setTimeout(() => {
+          this.directoryTimer = undefined
+          invalidate('sessions')
+        }, 250)
+      }
+      return false
+    }
     if (needsHistoryRead(event)) {
-      invalidate?.()
+      invalidate?.('history')
       return false
     }
     if (event.channel === 'session-title' || event.channel === 'runners') this.snapshot?.push(event)
     const message = messageChannels.has(event.channel)
     if (sequencedChannels.has(event.channel) && this.cursor?.sid === sid && event.seq <= this.cursor.seq) return false
     // 网页端按 messageSeq 重放，不需要长期持有每个实时消息的写入时间。
-    if (this.history && this.history.sid === sid && (message || event.channel === 'state' || event.channel === 'queue' || event.channel === 'status')) {
+    if (this.history && this.history.sid === sid && (message || event.channel === 'state' || event.channel === 'queue' || event.channel === 'todos' || event.channel === 'status')) {
       this.history.events.push(event)
     }
     return true

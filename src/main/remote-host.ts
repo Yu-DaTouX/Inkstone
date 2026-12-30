@@ -50,6 +50,7 @@ import type { GitChangeEntry } from '../shared/git'
 import type { AssistantArtifact, ExtensionUiRequest, ModelInfo, QueueItem, QueueState, RunnerStatus, SessionStats, SessionState, SessionSummary, SessionTodo, SubagentRun, UIToolCall } from '../shared/ipc'
 import type { RunSnapshot } from '../shared/runs'
 import { SessionEntriesLite } from './session-entries-lite'
+import { sessionResumeError } from './session-reader'
 import { readTaskPlanLog, taskPlanLogPath } from './task-plan-store'
 import { sameVersion } from './session-file-version'
 import { taskPlanLogEntry } from '../shared/task-plan'
@@ -71,7 +72,14 @@ let host: RemoteHost
 const changingSpeed = new Set<string>()
 
 const REMOTE_SESSIONS_TTL_MS = 2000
+let sessionsRevision = 0
 let sessionsCache: { at: number; limit: number; list: SessionSummary[] } | null = null
+
+export function notifySessionsChanged(target: Pick<SessionHost, 'push'>): void {
+  sessionsRevision++
+  sessionsCache = null
+  target.push({ ch: 'sessions-changed', payload: null })
+}
 
 export function withDesktopTitles(list: SessionSummary[], manual: Record<string, string>, generated: Record<string, string>): SessionSummary[] {
   return list.map((summary) => {
@@ -85,9 +93,10 @@ export async function remoteSessions(limit: number, fresh = false): Promise<Sess
   let list: SessionSummary[]
   if (!fresh && sessionsCache && sessionsCache.limit === limit && now - sessionsCache.at < REMOTE_SESSIONS_TTL_MS) list = sessionsCache.list
   else {
+    const revision = sessionsRevision
     const settings = await getSettings()
     list = await listSessions(limit, settings.projects)
-    sessionsCache = { at: now, limit, list }
+    if (revision === sessionsRevision) sessionsCache = { at: now, limit, list }
   }
   const [manual, generated] = await Promise.all([manualTitles().catch(() => ({})), cachedTitles().catch(() => ({}))])
   return withDesktopTitles(list, manual, generated)
@@ -752,7 +761,12 @@ function settledCall(call: UIToolCall, live: UIToolCall | undefined): UIToolCall
   return { ...call, cancelled: undefined, status: live.status, output: live.output, ...(live.denied ? { denied: true } : {}) }
 }
 
-export async function remoteHistory(sessionId: string, limit: number, before?: string, sequence?: () => number, liveOnly = false): Promise<RemoteOperationResult> {
+export async function remoteHistory(sessionId: string, limit: number, before?: string, sequence?: () => number, liveOnly = false, planOnly = false): Promise<RemoteOperationResult> {
+  if (planOnly) {
+    const summary = (await remoteSessionsWith(sessionId)).find(item => item.id === sessionId)
+    if (!summary && !unsavedSessionSummary(sessionId)) return { ok: false, status: 404, error: pick('找不到目标会话，可能已被删除', 'Session not found. It may have been deleted') }
+    return { ok: true, data: { plan: summary ? await remotePlan(summary.path, sessionId) : undefined } }
+  }
   // SSE 只发变化信号。按会话读正在生成的文字，不为每个增量扫描磁盘、历史和计划；已结束则返回正常尾页。
   if (liveOnly && !before) {
     const messageSeq = sequence?.()
@@ -926,9 +940,6 @@ export async function withRemoteSession(sessionId: string, operation: (agent: Ag
   if (!selected.ok || !selected.id) {
     return { ok: false, status: 409, error: selected.error ?? pick('无法为目标会话准备后台运行实例', 'Cannot prepare a background runtime for the session') }
   }
-  if (registry.blocksConcurrentRun(cwdResult.cwd, selected.id)) {
-    return { ok: false, status: 409, error: pick('同一工作目录的另一个运行实例正在工作，暂不向目标会话发送以避免并发写入', 'Another runtime in the same working folder is busy. Not sending to avoid concurrent writes') }
-  }
   const agent = registry.agentOf(selected.id)
   const generation = selected.generation
   const current = () => host.runners() === registry && registry.agentOf(selected.id!) === agent &&
@@ -936,6 +947,16 @@ export async function withRemoteSession(sessionId: string, operation: (agent: Ag
     agent?.getState()?.sessionId === summary.id && selected.sessionId === summary.id
   const changed = { ok: false, status: 409, error: pick('目标会话运行实例已变化，请刷新后重试', 'The session\'s runtime changed. Refresh and retry') }
   if (!agent || !current() || generation === undefined) return changed
+  // 命中就绪实例不会经过 start/switchSession；预览后文件可能已损坏。
+  if (selected.via === 'hit') {
+    const file = agent.getState()?.sessionFile || summary.path
+    const error = file && await sessionResumeError(file)
+    if (!current()) return changed
+    if (error) return { ok: false, status: 409, error }
+  }
+  if (registry.blocksConcurrentRun(cwdResult.cwd, selected.id)) {
+    return { ok: false, status: 409, error: pick('同一工作目录的另一个运行实例正在工作，暂不向目标会话发送以避免并发写入', 'Another runtime in the same working folder is busy. Not sending to avoid concurrent writes') }
+  }
   const admission = reserve ? registry.admitExecute(selected.id) : null
   if (admission && !admission.ok) return { ok: false, status: 409, error: admission.error }
   try {
@@ -1262,9 +1283,8 @@ export async function remoteSetSessionFlag(sessionId: string, flags: { pinned?: 
   } catch (error) {
     return { ok: false, status: 500, error: error instanceof Error ? error.message : String(error) }
   }
-  sessionsCache = null
+  notifySessionsChanged(host)
   host.pushRunners()
-  host.push({ ch: 'sessions-changed', payload: null })
   return { ok: true, data: { sessionId: summary.id, ...flags } }
 }
 
@@ -1275,7 +1295,7 @@ export async function remoteDeleteSession(sessionId: string): Promise<RemoteOper
     return { ok: false, status: 409, error: pick('会话正在运行，不能删除', 'Session is running and cannot be deleted') }
   }
   const result = await deleteSessionChain(host, resolved.summary.path)
-  sessionsCache = null
+  if (result.ok || result.undoToken) notifySessionsChanged(host)
   return result.ok ? { ok: true, data: { sessionId: resolved.summary.id } } : { ok: false, status: 409, error: result.error ?? pick('删除失败', 'Delete failed') }
 }
 

@@ -23,7 +23,7 @@ import { archiveSessionsBatch, getSessionLayout, moveSessionLayout, setSessionFl
 import { resolveSessionOpenTarget } from '../session-open-target'
 import { beginSessionMove, restoreSessionHeaderCwd, rewriteSessionCwd, sessionMoveInProgress } from '../session-move'
 import { AUTO_ARCHIVE_FIRST_SWEEP_MS, AUTO_ARCHIVE_SWEEP_INTERVAL_MS, runAutoArchiveSweep } from '../session-auto-archive'
-import { filterChainRepresentatives } from '../remote-host'
+import { filterChainRepresentatives, notifySessionsChanged } from '../remote-host'
 import { effectiveAutoArchiveDays } from '../../shared/session-archive'
 import { translateText } from '../translate'
 import { archivedCompressionStatus, compressArchivedSessions, COMPRESS_SWEEP_INTERVAL_MS } from '../session-compress'
@@ -189,7 +189,9 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
     const forgetMemoryIds = Array.isArray(raw?.forgetMemoryIds)
       ? raw.forgetMemoryIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0).slice(0, 100)
       : undefined
-    return deleteSessionChain(host, path, forgetMemoryIds?.length ? { forgetMemoryIds } : undefined)
+    const result = await deleteSessionChain(host, path, forgetMemoryIds?.length ? { forgetMemoryIds } : undefined)
+    if (result.ok || result.undoToken) notifySessionsChanged(host)
+    return result
   })
   handle('yan:restoreSession', async (undoToken: string) => {
     try {
@@ -198,7 +200,11 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
         .map((item) => item.trim())
         .filter(Boolean)
       if (!tokens.length) return { ok: false, error: pick('没有可撤销的删除', 'Nothing to undo') }
-      for (const token of tokens) await restoreSession(token)
+      try {
+        for (const token of tokens) await restoreSession(token)
+      } finally {
+        notifySessionsChanged(host)
+      }
       return { ok: true }
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) }
@@ -428,6 +434,7 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
           busyFiles: (host.runners()?.statuses() ?? []).map((runner) => runner.sessionFile),
           archive: async (ids) => {
             const changed = await archiveSessionsBatch(ids)
+            if (changed) notifySessionsChanged(host)
             await closeBrowserForSessions(ids, { skip: sessionBusy })
             return changed
           }
@@ -468,6 +475,7 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
     if (!target) return { ok: false, error: pick('找不到这条会话', 'Session not found') }
     try {
       await setSessionFlags({ sessionId, sessionFile: target.path, cwd: target.cwd }, flags)
+      if (flags.pinned !== undefined || flags.archived !== undefined) notifySessionsChanged(host)
       if (flags.archived === true) await closeBrowserForSessions([sessionId], { skip: sessionBusy })
       return { ok: true }
     } catch (error) {

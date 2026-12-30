@@ -141,17 +141,19 @@ private fun Activity(model: AppModel, client: RemoteClient, sid: String, onPatch
                         Note(statusName(a.status), Modifier.alignByBaseline(), if (a.status == "error") c.fail else c.fg3)
                         if (diff != null) { Note("${diff.files} 个文件", Modifier.alignByBaseline()); Box(Modifier.alignByBaseline()) { Counts(diff.additions, diff.deletions) } }
                     }) { if (live) Btn("停止", kind = Kind.Danger) { act { it.stopSubagent(sid, a.id) } } }
-                    if (diff != null) FlowRow(Modifier.fillMaxWidth().padding(top = 10.dp), Arrangement.spacedBy(8.dp, Alignment.End), Arrangement.spacedBy(8.dp)) {
-                        Btn("查看改动") { onPatch(a) }
-                        if (!live && a.review == "pending") {
+                    if (diff != null || (!live && (a.canMerge || a.canDiscard))) FlowRow(Modifier.fillMaxWidth().padding(top = 10.dp), Arrangement.spacedBy(8.dp, Alignment.End), Arrangement.spacedBy(8.dp)) {
+                        if (diff != null) Btn("查看改动") { onPatch(a) }
+                        if (!live && a.canMerge) {
                             Btn("合并", kind = Kind.Primary) { ask = Confirm("合并改动", "把「${a.title ?: "子 Agent"}」的改动合并到当前工作区？", "合并", danger = false) { act { it.reviewSubagent(sid, a.id, "merge") } } }
+                        }
+                        if (!live && a.canDiscard) {
                             Btn("放弃", kind = Kind.Danger) { ask = Confirm("放弃改动", "放弃后，「${a.title ?: "子 Agent"}」的改动找不回来。", "放弃改动") { act { it.reviewSubagent(sid, a.id, "discard") } } }
                         }
                     }
                 }
             }
             if (data.jobs.isNotEmpty()) Head("后台命令")
-            data.jobs.forEach { j -> Card { Text(j.command, style = T.mono, maxLines = 3, overflow = TextOverflow.Ellipsis); Foot({ if (j.live) Spinner(13.dp); Note(statusName(j.state)) }) { if (j.live) Btn("停止", kind = Kind.Danger) { act { it.stopJob(sid, j.id) } } } } }
+            data.jobs.forEach { j -> Card { Text(j.command, style = T.mono, maxLines = 3, overflow = TextOverflow.Ellipsis); Foot({ if (j.live) Spinner(13.dp); Note(statusName(j.state)) }) { if (j.canStop) Btn("停止", kind = Kind.Danger) { act { it.stopJob(sid, j.id) } } } } }
             if (data.flows.isNotEmpty()) Head("工作流")
             data.flows.forEach { w ->
                 Card {

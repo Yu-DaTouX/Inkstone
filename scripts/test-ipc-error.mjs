@@ -1,7 +1,23 @@
 import { runSuite } from './lib/test-suite.mjs'
 
-await runSuite(import.meta.url, async (ok, compile) => {
+await runSuite(import.meta.url, async (ok, compile, { compileInline }) => {
   runIpcErrorTests(ok, await compile('src/shared/ipc-error.ts', { platform: 'neutral' }))
+  const { createIpcRegistrar, ipcMain } = await compileInline(`
+    export { createIpcRegistrar } from './src/main/ipc/registrar'
+    export { ipcMain } from 'electron'
+  `, { electron: 'export const ipcMain = new Map(); ipcMain.handle = ipcMain.set' })
+  const ipc = createIpcRegistrar(() => true)
+  const path = 'D:/中文 工作树/笔记 & 资料.md'
+  const message = `读取 ${path} 失败：Bearer syntheticFixture123`
+  ipc.handle('normal', () => { throw new Error(message) })
+  ipc.rawHandle('raw', async () => { throw '请求失败 ?token=syntheticFixture123' })
+  ipc.handle('file', () => { throw new Error(`ENOENT: no such file or directory, open '${path}'`) })
+  const [normal, raw, file] = await Promise.allSettled(['normal', 'raw', 'file'].map((id) => ipcMain.get(id)({})))
+  ok(
+    normal.reason?.message === `读取 ${path} 失败：[redacted]` && raw.reason === '请求失败 ?[redacted]' &&
+      file.reason?.message.includes(path) && !file.reason.message.includes('ENOENT'),
+    '两类 IPC 异常都遮蔽凭据，普通路径和系统错误翻译不变'
+  )
 })
 
 export function runIpcErrorTests(ok, mod) {

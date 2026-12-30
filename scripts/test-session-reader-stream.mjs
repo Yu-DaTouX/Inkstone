@@ -147,6 +147,10 @@ try {
   await writeFile(damaged, header + a)
   assert.equal(await mod.sessionResumeError(damaged), undefined, '修复后的版本可以重新打开')
 
+  await writeFile(damaged, header + msg('long', 'x'.repeat(256 * 1024)))
+  const beforeCheck = reads
+  assert.equal(await mod.sessionResumeError(damaged), undefined)
+  assert.equal(reads - beforeCheck, 1, '复用实例续聊只需核对首条有效记录，不扫描后续长消息')
   await writeFile(damaged, header + a + b.slice(0, -6))
   afterRead = async () => { afterRead = null; await appendFile(damaged, b.slice(-6)) }
   assert.equal(await mod.sessionResumeError(damaged), undefined, '激活复核期间末行写完，复核新版本后放行')

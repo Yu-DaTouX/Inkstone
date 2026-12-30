@@ -41,7 +41,7 @@ await writeFile(
     `export { AUTO_ARCHIVE_FIRST_SWEEP_MS } from '${sourceOf('../src/main/session-auto-archive.ts')}'`,
     `export { sessionActionAgent } from '${sourceOf('../src/main/ipc/session-action-target.ts')}'`,
     `export { setSessionBrowserCloser, registerSessionBrowserCleanup } from '${sourceOf('../src/main/session-browser-cleanup.ts')}'`,
-    `export { configureRemoteHost, remoteSetSessionFlag } from '${sourceOf('../src/main/remote-host.ts')}'`
+    `export { configureRemoteHost, remoteSetSessionFlag, remoteSessions, remoteDeleteSession } from '${sourceOf('../src/main/remote-host.ts')}'`
   ].join('\n')
 )
 await bundleTest({
@@ -52,7 +52,7 @@ await bundleTest({
 })
 
 try {
-  const { registerSessionIpc, AUTO_ARCHIVE_FIRST_SWEEP_MS, configureRemoteHost, sessionActionAgent, remoteSetSessionFlag, setSessionBrowserCloser, registerSessionBrowserCleanup } = await import(pathToFileURL(outfile).href)
+  const { registerSessionIpc, AUTO_ARCHIVE_FIRST_SWEEP_MS, configureRemoteHost, sessionActionAgent, remoteSetSessionFlag, remoteSessions, remoteDeleteSession, setSessionBrowserCloser, registerSessionBrowserCleanup } = await import(pathToFileURL(outfile).href)
   await writeSession('old-1.jsonl', { id: 'old-1', timestamp: new Date(old).toISOString(), cwd: 'C:/layout-cwd' })
   await Promise.all(Array.from({ length: 205 }, async (_, index) => {
     const file = await writeSession(`recent-${index}.jsonl`, { id: `recent-${index}`, timestamp: new Date().toISOString(), cwd: 'C:/layout-cwd' })
@@ -61,10 +61,11 @@ try {
   }))
 
   const sessionChains = { load: async () => undefined, chains: () => [], chainOf: () => null, representativeOf: () => undefined, forget: async () => true, reconcileSessions: async () => false }
+  const signals = []
   const host = {
     runners: () => null,
     ac: () => null,
-    push: () => undefined,
+    push: event => signals.push(event),
     pushRunners: () => undefined,
     pushRunnerSnapshot: async () => undefined,
     validateCwd: async (cwd) => ({ ok: true, cwd }),
@@ -149,6 +150,31 @@ try {
     const entry = await entryOf('old-1')
     assert.equal(entry?.pinned, true)
     assert.equal(entry?.cwd, 'C:/layout-cwd', '布局缓存优先：不应改成会话头里的新工作目录')
+  })
+
+  await check('桌面和远程改目录后推送无正文信号，下一次读绕过旧缓存', async () => {
+    const view = async () => (await remoteSessions(500)).find(row => row.id === 'recent-4')
+    assert.ok(await view())
+    const changed = async (work) => {
+      signals.length = 0
+      const result = await work()
+      assert.ok(result.ok, result.error)
+      assert.deepEqual(signals.filter(e => e.ch === 'sessions-changed'), [{ ch: 'sessions-changed', payload: null }])
+      return result
+    }
+    await changed(() => handlers.get('yan:setSessionPinned')('recent-4', true))
+    assert.equal((await view()).pinned, true)
+    await changed(() => handlers.get('yan:setSessionArchived')('recent-4', true))
+    assert.ok((await view()).archivedAt)
+    await changed(() => remoteSetSessionFlag('recent-4', { archived: false }))
+    assert.equal((await view()).archivedAt, undefined)
+    const path = (await view()).path
+    const { undoToken } = await changed(() => handlers.get('yan:deleteSession')(path))
+    assert.equal(await view(), undefined)
+    await changed(() => handlers.get('yan:restoreSession')(undoToken))
+    assert.ok(await view())
+    await changed(() => remoteDeleteSession('recent-4'))
+    assert.equal(await view(), undefined)
   })
 
   const actions = []

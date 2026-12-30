@@ -103,6 +103,9 @@ class RemoteClient(val connection: Connection) {
         call(action, buildJsonObject(args), newKey(), timeoutMs)
 
     suspend fun snapshot(): Snapshot = read("status")
+    suspend fun plan(sid: String): Plan? = read<HistoryPage>("session.history") {
+        put("sessionId", sid); put("limit", 1); put("planOnly", true)
+    }.plan
     suspend fun history(sid: String, limit: Int, before: String? = null, liveOnly: Boolean = false, outlineOnly: Boolean = false): HistoryPage =
         read("session.history") {
             put("sessionId", sid); put("limit", limit)

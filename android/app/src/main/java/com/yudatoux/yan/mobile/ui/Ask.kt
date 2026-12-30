@@ -136,7 +136,7 @@ private fun Ask(q: Question, busy: Boolean, hasComposer: Boolean, run: (suspend 
         }
         else -> {
             q.options.orEmpty().forEachIndexed { i, option ->
-                Choice(option, null, false, !busy, if (q.protectedKind == null) Mark.One else Mark.None) { run { client -> if (q.protectedKind == "package") client.protectedAnswer(q) { put("kind", "package"); put("index", i); put("confirmed", true) } else client.answer(q, buildJsonObject { put("value", option) }) } }
+                Choice(option, q.optionDescription(i), false, !busy, if (q.protectedKind == null) Mark.One else Mark.None) { run { client -> if (q.protectedKind == "package") client.protectedAnswer(q) { put("kind", "package"); put("index", i); put("confirmed", true) } else client.answer(q, buildJsonObject { put("value", option) }) } }
             }
             if (q.answersInComposer && q.options.isNullOrEmpty()) {
                 if (hasComposer) Note("在下方输入框回答") else {

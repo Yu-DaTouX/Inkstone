@@ -56,7 +56,7 @@ function contentSearchOptions(value: Record<string, unknown> | undefined): Pick<
   }
 }
 
-const watchIdsBySender = new Map<number, Set<string>>()
+const watchesBySender = new WeakMap<Electron.WebContents, Map<string, symbol>>()
 const unsavedSenders = new Set<number>()
 const searchControllers = new Map<string, AbortController>()
 const searchSenderIds = new Set<number>()
@@ -86,16 +86,19 @@ function releaseSearchController(sender: Electron.WebContents, scope: string, co
   if (searchControllers.get(key) === controller) searchControllers.delete(key)
 }
 
-function watchIdsFor(sender: Electron.WebContents): Set<string> {
-  const existing = watchIdsBySender.get(sender.id)
+function watchesFor(sender: Electron.WebContents): Map<string, symbol> {
+  const existing = watchesBySender.get(sender)
   if (existing) return existing
-  const ids = new Set<string>()
-  watchIdsBySender.set(sender.id, ids)
-  sender.once('destroyed', () => {
-    watchIdsBySender.delete(sender.id)
-    for (const id of ids) filesWatcher.release(id)
-  })
-  return ids
+  const watches = new Map<string, symbol>()
+  watchesBySender.set(sender, watches)
+  const clear = (): void => {
+    for (const id of watches.keys()) filesWatcher.release(id)
+    watches.clear()
+  }
+  sender.on('did-navigate', clear)
+  sender.on('render-process-gone', clear)
+  sender.once('destroyed', clear)
+  return watches
 }
 
 export interface FilesIpcDeps {
@@ -235,22 +238,38 @@ export function registerFilesIpc(ipc: IpcRegistrar, deps: FilesIpcDeps): void {
 
   rawHandle('yan:files:watch', async (event, rawId: unknown, rawDirs: unknown, rawContext: unknown) => {
     const watchId = typeof rawId === 'string' ? rawId : ''
-    if (!watchId) return { dirs: [], dropped: [] }
-    const s = await getSettings()
-    const context = isObject(rawContext) ? rawContext : undefined
-    const requestedCwd = context && typeof context.cwd === 'string' ? context.cwd : s.cwd
-    const resolved = await resolveFileContext(s, requestedCwd, context)
-    if (!resolved.ok) {
-      filesWatcher.release(watchId)
-      return { dirs: [], dropped: [] }
+    const sender = event.sender
+    if (!watchId || sender.isDestroyed()) return { dirs: [], dropped: [] }
+    const watches = watchesFor(sender)
+    const release = (): void => {
+      if (watches.delete(watchId)) filesWatcher.release(watchId)
     }
     const dirs = Array.isArray(rawDirs) ? rawDirs.filter((dir): dir is string => typeof dir === 'string') : []
-    const sender = event.sender
-    watchIdsFor(sender).add(watchId)
-    return filesWatcher.set(watchId, resolved.context.cwd, dirs, (dir) => {
-      if (sender.isDestroyed()) return
-      sender.send('yan:files-changed', { watchId, dir })
-    })
+    if (!dirs.length) {
+      release()
+      return { dirs: [], dropped: [] }
+    }
+    // FilesWatcher 的代次从 set 才开始；解析工作区时也可能已收到退订或新请求。
+    const request = Symbol()
+    watches.set(watchId, request)
+    try {
+      const s = await getSettings()
+      const context = isObject(rawContext) ? rawContext : undefined
+      const requestedCwd = context && typeof context.cwd === 'string' ? context.cwd : s.cwd
+      const resolved = await resolveFileContext(s, requestedCwd, context)
+      if (watches.get(watchId) !== request) return { dirs: [], dropped: [], superseded: true }
+      if (!resolved.ok) {
+        release()
+        return { dirs: [], dropped: [] }
+      }
+      return await filesWatcher.set(watchId, resolved.context.cwd, dirs, (dir) => {
+        if (sender.isDestroyed()) return
+        sender.send('yan:files-changed', { watchId, dir })
+      })
+    } catch (error) {
+      if (watches.get(watchId) === request) release()
+      throw error
+    }
   })
 
   rawHandle('yan:files:unsaved', (event, rawPaths: unknown) => {

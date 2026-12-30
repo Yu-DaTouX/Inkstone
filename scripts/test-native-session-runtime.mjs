@@ -1,5 +1,7 @@
 import './lib/test-isolate.mjs'
 import { existsSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { withTestDir } from './lib/test-env.mjs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -30,6 +32,14 @@ async function loadRuntime() {
 }
 
 async function run() {
+  await withTestDir('native-no-bundle-', async cwd => {
+    const child = spawnSync(process.execPath, [join(process.cwd(), 'scripts/test-native-session-live.mjs')], {
+      cwd, windowsHide: true, encoding: 'utf8', timeout: 10_000,
+      env: { ...process.env, APPDATA: cwd, PATH: '', HOME: cwd, USERPROFILE: cwd }
+    })
+    ok(child.status === 1 && /缺少随包 pi/.test(child.stderr) && /resources[\\/]pi-runtime/.test(child.stderr) &&
+      /全局 pi/.test(child.stderr), '缺失运行时须在启动前明确报错，不回退全局 pi 或静默跳过')
+  })
   const runtime = await loadRuntime()
 
   console.log('NativeSessionRuntime 原生 RPC 调度')

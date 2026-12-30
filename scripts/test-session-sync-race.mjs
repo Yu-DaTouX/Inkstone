@@ -566,13 +566,15 @@ export async function runSessionSyncRaceTests(ok) {
       ok(otherPath['file:a']?.draft === 'A 的草稿' && otherPath['sess-c'] === undefined, '不同路径不迁移')
 
       const pendingMap = {
-        'pending:r1': snapshot('pending:r1', { runId: 'r1', generation: 1, draft: 'pending 草稿' }),
+        'pending:r1': snapshot('pending:r1', { runId: 'r1', generation: 1, draft: 'pending 草稿', draftAttachments: [img('pending-img')] }),
         'pending:r9': snapshot('pending:r9', { runId: 'r9', generation: 1, draft: '旧代次草稿' })
       }
       const sameGen = runtimeMod.migrateSessionRuntime(pendingMap, { sessionId: 'sess-x', runId: 'r1', generation: 1 })
-      ok(sameGen['sess-x']?.draft === 'pending 草稿' && sameGen['pending:r1'], '同实例同代次：pending 草稿迁到稳定键', JSON.stringify(sameGen['sess-x']?.draft))
+      ok(sameGen['sess-x']?.draft === 'pending 草稿' && sameGen['sess-x'].draftAttachments[0]?.id === 'pending-img', '同实例同代次：文字和附件一起迁到稳定键')
+      ok(!Object.hasOwn(sameGen, 'pending:r1') && pendingMap['pending:r1'].draft === 'pending 草稿', '迁移后只删除新映射中的临时键，保留输入快照')
+      ok(sameGen['pending:r9'] === pendingMap['pending:r9'], '不影响其他运行实例')
       const newGen = runtimeMod.migrateSessionRuntime(pendingMap, { sessionId: 'sess-y', runId: 'r9', generation: 2 })
-      ok(newGen['sess-y'] === undefined || newGen['sess-y']?.draft === '', '代次不同（实例被复用）：旧 pending 草稿不迁到新会话', JSON.stringify(newGen['sess-y']?.draft))
+      ok(newGen === pendingMap && newGen['sess-y'] === undefined, '代次不同（实例被复用）：旧 pending 草稿不迁到新会话', JSON.stringify(newGen['sess-y']?.draft))
     }
 
     section('缓存裁剪：冷草稿数量有限')

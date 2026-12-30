@@ -272,6 +272,33 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const organizerDeps = wiring.slice(wiring.indexOf('new MemoryOrganizer({'), wiring.indexOf('checkQuota: (provider)'))
     ok([messengerDeps, organizerDeps].every((part) => part.includes('remoteSessions(Number.MAX_SAFE_INTEGER)')), '历史搜索与自动整理都看全部会话，不只最近 500 个')
 
+    const damagedFile = join(sessionsDir, 'damaged.jsonl')
+    const quote = '以后每次用中文写修复说明'
+    await writeSession(damagedFile, 's-damaged', 'C:/proj-a', [
+      msg('before', null, 'user', '保留损坏前的上下文'),
+      '{"type":"message","id":"bad","message":',
+      msg('after', 'before', 'user', quote)
+    ])
+    summaries.push({ id: 's-damaged', title: '部分损坏', path: damagedFile, cwd: 'C:/proj-a', projectId: 'proj-a', updatedAt: Date.now() })
+    const original = await readFile(damagedFile, 'utf8')
+    const found = await runSessionMessageCommand(makeHost(), 'session.search', { query: '中文写修复说明' })
+    const hit = found.data.results.find(row => row.id === 's-damaged')?.hits[0]
+    assert.equal(hit?.message, 'after')
+    const window = await runSessionMessageCommand(makeHost(), 'session.read', { id: 's-damaged', around: hit.message, window: 2 })
+    const { readSessionMessages, sessionResumeError } = await compile('src/main/session-reader.ts')
+    const { verifyUserQuoteInSession } = await compile('src/main/memory/memory-history.ts', { electron: true })
+    const { withSessionHeaderCwd } = await compile('src/main/session-move.ts', { electron: true })
+    const history = await readSessionMessages(damagedFile)
+    assert.equal(history.damaged, 'partial')
+    assert.equal(await sessionResumeError(damagedFile), undefined)
+    assert.deepEqual(window.data.messages.map(m => m.message), ['before', 'after'])
+    assert.deepEqual(history.messages.map(m => m.text), ['保留损坏前的上下文', quote])
+    assert.equal((await verifyUserQuoteInSession(damagedFile, quote))?.entryId, hit.message)
+    const moved = withSessionHeaderCwd(original, 'C:/proj-b')
+    assert.equal(moved.slice(moved.indexOf('\n')), original.slice(original.indexOf('\n')))
+    assert.equal(await readFile(damagedFile, 'utf8'), original)
+    ok(true, '损坏行后的历史搜索、分支读取与记忆原话指向同一条消息，移动只改头部')
+
     index.close()
   } finally {
     await rm(base, { recursive: true, force: true })

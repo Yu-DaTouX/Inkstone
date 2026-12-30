@@ -55,7 +55,14 @@ fun clampLevel(level: String, levels: List<String>): String {
 ) { val at get() = lastActivityAt?.takeIf { it > 0 } ?: updatedAt; val label get() = title?.ifBlank { null } ?: "未命名会话" }
 @Serializable data class Reply(val text: String = "")
 @Serializable data class Project(val id: String, val name: String = "")
-@Serializable data class Runner(val taskId: String? = null, val runId: String = "", val sessionId: String? = null, val running: Boolean = false, val waiting: Boolean = false)
+@Serializable data class Retry(val attempt: Int = 0, val maxAttempts: Int = 0)
+@Serializable data class Runner(
+    val taskId: String? = null, val runId: String = "", val sessionId: String? = null, val running: Boolean = false, val waiting: Boolean = false,
+    val compacting: Boolean = false, val retry: Retry? = null
+) {
+    val busy get() = running || compacting || retry != null
+    val phase get() = if (compacting) "正在压缩上下文…" else retry?.let { "重试 ${it.attempt}/${it.maxAttempts}" }
+}
 @Serializable data class AgentInfo(val activeSessionId: String? = null, val runners: List<Runner> = emptyList())
 @Serializable data class Snapshot(
     val agent: AgentInfo? = null, val sessions: List<SessionItem> = emptyList(), val projects: List<Project> = emptyList(), val questions: List<Question>? = null,
@@ -91,9 +98,15 @@ fun clampLevel(level: String, levels: List<String>): String {
     val sessionName: String? = null, val model: Model? = null, val thinkingLevel: String? = null, val availableThinkingLevels: List<String>? = null,
     val isStreaming: Boolean = false, val isAgentRunning: Boolean = false, val isCompacting: Boolean = false, val pendingModelChange: JsonElement? = null, val cwdName: String? = null
 )
-@Serializable data class QueueItem(val id: String, val text: String = "", val digest: String? = null)
+@Serializable data class QueueItem(val id: String, val text: String = "", val digest: String? = null, val images: Int = 0) {
+    val label get() = if (images > 0) "图片 × $images  $text".trimEnd() else text
+}
 @Serializable data class QueueItems(val steering: List<QueueItem> = emptyList(), val followUp: List<QueueItem> = emptyList())
-@Serializable data class Queue(val items: QueueItems? = null)
+@Serializable data class Queue(
+    val steering: List<String> = emptyList(), val followUp: List<String> = emptyList(),
+    val items: QueueItems? = if (steering.isEmpty() && followUp.isEmpty()) null else
+        QueueItems(steering.map { QueueItem("", it) }, followUp.map { QueueItem("", it) })
+)
 @Serializable data class Todo(val text: String = "", val done: Boolean = false, val status: String? = null) { val state get() = status ?: if (done) "done" else "pending" }
 /** stale：清单是更早某一轮留下的，和眼下的任务无关 */
 @Serializable data class Plan(val todos: List<Todo> = emptyList(), val stale: Boolean = false)
@@ -115,11 +128,13 @@ fun clampLevel(level: String, levels: List<String>): String {
         }
     }
 }
+@Serializable data class OptionDetail(val label: String, val description: String? = null)
 @Serializable data class Question(
     val id: String, val sessionId: String? = null, val runId: String = "", val method: String = "input", val title: String = "", val message: String = "",
-    val options: List<String>? = null, val form: List<Field>? = null, val placeholder: String? = null, val sensitive: Boolean = false,
+    val options: List<String>? = null, val optionDetails: List<OptionDetail>? = null, val form: List<Field>? = null, val placeholder: String? = null, val sensitive: Boolean = false,
     val approvalDigest: String? = null, val protectedKind: String? = null, val deadline: Double = 0.0, val silent: Boolean = false
 ) {
+    fun optionDescription(index: Int) = optionDetails?.getOrNull(index)?.takeIf { it.label == options?.getOrNull(index) }?.description
     val isApproval get() = sensitive && method == "confirm"
     /** 和电脑端一致：没给标题时，一行的说明或唯一一项的问题就是标题。审批的 message 是 JSON，不能拿来当标题 */
     val heading get() = title.ifBlank { if (isApproval) "确认操作" else message.takeIf { it.isNotBlank() && '\n' !in it } ?: form?.singleOrNull()?.label ?: "Agent 提问" }
@@ -152,11 +167,14 @@ private const val OUTSIDE = "写入项目之外的路径："
 @Serializable data class Diff(val files: Int = 0, val additions: Int = 0, val deletions: Int = 0)
 @Serializable data class Subagent(
     val id: String, val title: String? = null, val task: String? = null, val status: String = "", val review: String? = null, val diff: Diff? = null,
-    val latestActivity: String? = null, val summary: String? = null, val error: String? = null
+    val latestActivity: String? = null, val summary: String? = null, val error: String? = null,
+    val canMerge: Boolean = false, val canDiscard: Boolean = false
 )
 @Serializable data class Subagents(val runs: List<Subagent> = emptyList())
 @Serializable data class Patch(val patch: String = "", val truncated: Boolean = false)
-@Serializable data class Job(val id: String, val command: String = "", val state: String = "", val live: Boolean = false)
+@Serializable data class Job(val id: String, val command: String = "", val state: String = "", val live: Boolean = false) {
+    val canStop get() = live && (state == "running" || state == "timeout")
+}
 @Serializable data class Jobs(val jobs: List<Job> = emptyList())
 @Serializable data class WorkflowProgress(val total: Int = 0, val done: Int = 0)
 @Serializable data class Workflow(

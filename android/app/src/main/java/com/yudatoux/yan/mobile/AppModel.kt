@@ -147,24 +147,26 @@ class AppModel(private val app: Application) {
 
     private var stream: EventStream? = null
     private val refresh = Refresh()
+    private val backgroundPlans = BackgroundPlans(scope)
     private var questionVersion = 0
     // 重连会把错过的事件一口气补发，每条都触发重读；上一次没读完就作废，不然同时在途的请求超过电脑端上限会被拒
     private var questionsRead: Job? = null
     private var historyRead: Job? = null
     private var pendingRead: Job? = null
+    private var titleRead: Job? = null
     private var stallTimer: Job? = null
     private var known: Set<String>? = null
 
     val connection get() = client?.connection
     val session get() = sessions.find { it.id == sessionId }
-    val runner get() = runners.find { it.sessionId == sessionId && it.running }
-    val running get() = runner != null || sessionState?.isStreaming == true || sessionState?.isAgentRunning == true
+    val runner get() = runners.find { it.sessionId == sessionId && it.busy }
+    val running get() = runner != null || sessionState?.isStreaming == true || sessionState?.isAgentRunning == true || sessionState?.isCompacting == true
     val here get() = questions.filter { it.sessionId == null || it.sessionId == sessionId }
     val elsewhere get() = questions.filter { it.sessionId != null && it.sessionId != sessionId }
 
     fun mark(s: SessionItem): Mark = when {
         questions.any { it.sessionId == s.id } -> Mark.Ask
-        runners.any { it.sessionId == s.id && it.running } -> Mark.Running
+        runners.any { it.sessionId == s.id && it.busy } -> Mark.Running
         s.id in unread -> Mark.Unread
         else -> Mark.None
     }
@@ -206,8 +208,10 @@ class AppModel(private val app: Application) {
 
     private fun open(next: Connection?) {
         stream?.stop()
+        titleRead?.cancel()
         stream = null
         liveIndex = false
+        backgroundPlans.reset()
         gap = true; plans.clear(); since.clear(); liveHidden = false
         disconnected = false
         refresh.reset()
@@ -303,6 +307,7 @@ class AppModel(private val app: Application) {
         if (client !== c) return
         unauthorized = true
         refresh.reset()
+        backgroundPlans.reset()
         sessions = emptyList(); projects = emptyList(); questions = emptyList(); runners = emptyList()
         setSession(null)
         if (!upgrade) forget(c.connection.id)
@@ -350,6 +355,7 @@ class AppModel(private val app: Application) {
                 if (!current(c)) return@launch
                 liveIndex = true
                 sessions = snap.sessions; projects = snap.projects; track(snap.agent?.runners.orEmpty())
+                if (gap) runningIds(runners).forEach(::requestPlan)
                 gap = false
                 tracksUnread = snap.unreadSessions != null
                 unread = snap.unreadSessions.orEmpty().toSet()
@@ -373,13 +379,22 @@ class AppModel(private val app: Application) {
         }
     }
 
+    private fun requestPlan(sid: String) {
+        val c = client ?: return
+        if (sid == sessionId || sid !in runningIds(runners)) return
+        backgroundPlans.request(sid, c::plan) { id, steps ->
+            if (current(c) && id != sessionId && id in runningIds(runners)) plans[id] = steps
+        }
+    }
+
     private fun track(next: List<Runner>) {
         val before = runningIds(runners)
         val now = runningIds(next)
-        (before - now).forEach { since.remove(it); plans.remove(it) }
+        (before - now).forEach { since.remove(it); plans.remove(it); backgroundPlans.forget(it) }
         if (!gap) (now - before).forEach { since[it] = System.currentTimeMillis() }
         if (now.isEmpty()) liveHidden = false
         runners = next
+        (now - before).forEach(::requestPlan)
         syncedAt = System.currentTimeMillis()
     }
 
@@ -415,7 +430,10 @@ class AppModel(private val app: Application) {
 
     fun setSession(id: String?) {
         if (id == sessionId && id != null) return
+        val previous = sessionId
         sessionId = id
+        id?.let(backgroundPlans::forget)
+        previous?.let(::requestPlan)
         val mine = ++selection
         cached = false; livePage = false; point = null; pointReady = false
         unreadRuns = emptyList()
@@ -566,7 +584,7 @@ class AppModel(private val app: Application) {
         historyRead = scope.launch {
             try {
                 val page = readTwice(c) { c.history(sid, if (tailOnly) 8 else 150, liveOnly = liveOnly && tailOnly && livePage) }
-                val events = finish(page.messageSeq) ?: return@launch
+                val events = finish(page.messageSeq, page.liveOnly) ?: return@launch
                 if (!current(c, sid)) return@launch
                 history = if (cached && !tailOnly) page else mergeTail(history, page, refresh.ledger)
                 if (page.liveOnly) {
@@ -703,9 +721,18 @@ class AppModel(private val app: Application) {
 
     private var tailDue = false
     private fun onEvent(event: Envelope) {
-        val sid = event.sessionId ?: sessionId
+        val sid = event.sessionId ?: if (event.channel == "todos") null else sessionId
         val accepted = refresh.accept(event, sid) {
-            if (sid != null && sid == sessionId) {
+            if (event.channel == "ui-deadline") loadQuestions(event.silent)
+            else if (event.channel == "session-title" || event.channel == "sessions-changed") {
+                val c = client ?: return@accept
+                if (titleRead?.isActive != true) titleRead = scope.launch {
+                    delay(250)
+                    if (current(c)) loadSnapshot()
+                }
+            } else if (event.channel == "todos" && sid != null && sid != sessionId) {
+                requestPlan(sid)
+            } else if (sid != null && sid == sessionId) {
                 // 同一批里只要有新增消息、工具或队列变化，就不能只补正在生成的文字。
                 if (event.channel != "msg-update") tailDue = true
                 if (pendingRead?.isActive != true) pendingRead = scope.launch {
@@ -723,18 +750,18 @@ class AppModel(private val app: Application) {
             "session-seen" -> {
                 val read = event.sessionId ?: return
                 connection?.let { Notifier.read(app, it.id, read) }
-                if (sessionId == read) unreadRuns = emptyList()
-                unread = unread - read
+                apply(event)
             }
             "fast-mode" -> if (sid != null && sid == sessionId) loadModels(sid)
             "turn-settled", "agent-error" -> {
                 if (sid != null && sid == sessionId) loadHistory(sid)
-                val reason = event.body?.str("reason")
-                if (tracksUnread && isTurnCompletionEvent(reason) && event.body?.str("outcome") != "stopped") event.sessionId?.let { unread = unread + it }
-                if (isTurnCompletionEvent(reason) && event.body?.str("outcome") != "stopped" && stream?.replaying != true &&
+                // agent-error 之后还可能自动重试，只有 turn-settled 才确认本轮结束。
+                if (event.channel != "turn-settled") return
+                apply(event)
+                if (isTurnCompletionEvent(event.body?.str("reason")) && event.body?.str("outcome") != "stopped" && stream?.replaying != true &&
                     reminders?.shouldNotify(Reminder.Done, foreground, event.silent) == true) {
                     val owner = connection?.id ?: return
-                    Notifier.done(app, owner, event.sessionId ?: return, sessions.find { it.id == sid }?.label, failed = event.channel == "agent-error" || event.body?.str("outcome") == "failed")
+                    Notifier.done(app, owner, event.sessionId ?: return, sessions.find { it.id == sid }?.label, failed = event.body?.str("outcome") == "failed")
                 }
             }
             "subagent", "terminal-jobs" -> { val c = client; if (c != null && sid != null && sid == sessionId) loadHelpers(c, sid, 0) }
@@ -755,6 +782,15 @@ class AppModel(private val app: Application) {
         val here = sessionId != null && event.sessionId.let { it == null || it == sessionId }
         val p = event.body
         when (event.channel) {
+            "session-seen" -> {
+                val read = event.sessionId ?: return
+                if (sessionId == read) unreadRuns = emptyList()
+                unread = unread - read
+            }
+            "turn-settled" -> if (tracksUnread && isTurnCompletionEvent(p?.str("reason"))) {
+                val ended = event.sessionId ?: return
+                unread = if (p?.str("outcome") == "stopped") unread - ended else unread + ended
+            }
             "msg-add" -> if (here) decode<Message>(p)?.let { m -> if (history.messages.none { it.id == m.id }) history = history.copy(messages = history.messages + m) }
             "msg-update" -> if (here && p != null) {
                 val patch = p["patch"] as? JsonObject ?: return
@@ -803,8 +839,10 @@ class AppModel(private val app: Application) {
             // 别的扩展也用这个频道，只认自己的 key；没写明是哪个会话的不猜
             "status" -> if (p?.str("key") == SUGGESTION_KEY && event.owner != null && event.owner == sessionId) suggestion = p.str("text")
             "todos" -> decode<List<Todo>>(event.payload)?.let { next ->
+                val owner = event.sessionId ?: return
+                backgroundPlans.forget(owner)
                 if (here) todos = next
-                (event.sessionId ?: sessionId)?.let { plans[it] = next }
+                if (here || owner in runningIds(runners)) plans[owner] = next
             }
             "runners" -> decode<List<Runner>>(event.payload as? JsonArray ?: p?.get("runners"))?.let(::track)
             "session-title" -> {
@@ -832,7 +870,13 @@ class AppModel(private val app: Application) {
         cache.delete(it.connection.id, id)
     }
     private fun loadSnapshot0() = loadSnapshot()
-    suspend fun rename(id: String, name: String) { val c = client ?: return; c.rename(id, name); sessions = sessions.map { if (it.id == id) it.copy(title = name) else it }; loadSnapshot() }
+    suspend fun rename(id: String, name: String) {
+        val c = client ?: return
+        c.rename(id, name)
+        if (!current(c)) return
+        sessions = sessions.map { if (it.id == id) it.copy(title = name) else it }
+        loadSnapshot()
+    }
 
     fun compact(id: String) {
         if (compacting != null) return
@@ -934,7 +978,7 @@ class AppModel(private val app: Application) {
                         val now = drafts.remove(key) ?: sent; key = "${c.connection.id}|$id|"; drafts[key] = now.copy(sending = true)
                         if (current(c) && sessionId == null) setSession(id)
                     } ?: throw RemoteException(409, "没有可用的会话")
-                    journal.send(c, sid, sent.text, sent.images, mode, runners.find { it.sessionId == sid && it.running }?.taskId) { item ->
+                    journal.send(c, sid, sent.text, sent.images, mode, runners.find { it.sessionId == sid && it.busy }?.taskId) { item ->
                         drafts[key]?.let { drafts[key] = it.copy(unconfirmed = item.key) }
                     }
                     if (current(c)) loadSnapshot()
