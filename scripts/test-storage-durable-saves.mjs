@@ -44,6 +44,61 @@ await withTestDir('inkstone-sync-', async root => {
     })
   }
   const { open, writeFile } = fs
+  async function assertSingleFlush(save) {
+    let writes = 0
+    let flushes = 0
+    fs.open = async (...args) => {
+      const handle = await open(...args)
+      const write = handle.writeFile.bind(handle)
+      const sync = handle.sync.bind(handle)
+      handle.writeFile = (...params) => {
+        writes++
+        return write(...params)
+      }
+      handle.sync = () => {
+        flushes++
+        return sync()
+      }
+      return handle
+    }
+    fs.writeFile = (file, data, options) => {
+      writes++
+      if (options?.flush) flushes++
+      return writeFile(file, data, options)
+    }
+    syncBuiltinESMExports()
+    try {
+      await save()
+      assert.deepEqual({ writes, flushes }, { writes: 1, flushes: 1 })
+    } finally {
+      Object.assign(fs, { open, writeFile })
+      syncBuiltinESMExports()
+    }
+  }
+  await check('同轮排队 20 次只写入并刷盘一次，保留末版', async () => {
+    const save = (_, i) => stores.saveQueue({ sessionId: 'burst', followUp: [String(i)] })
+    await assertSingleFlush(() => Promise.all(Array.from({ length: 20 }, save)))
+    const saved = JSON.parse(await fs.readFile(join(root, 'queue-recovery', 'burst.json'), 'utf8'))
+    assert.deepEqual(saved.followUp, ['19'])
+  })
+  await check('批量清理多会话的子代理只刷一次账目，重复清理不再写入', async () => {
+    const dir = join(root, 'batch')
+    const history = new stores.SubagentHistory(dir)
+    const ids = ['sub-a', 'sub-b', 'sub-c']
+    for (const id of ids) {
+      await history.save({
+        id, parentSessionId: id === 'sub-c' ? 'b' : 'a', usage: { totalTokens: 10 },
+        status: 'done', task: id, startedAt: 1, transcript: []
+      }, root)
+    }
+    await assertSingleFlush(async () => {
+      await history.forget(ids)
+      await history.forget(ids)
+    })
+    const ledger = JSON.parse(await fs.readFile(join(dir, 'cleared-usage.json'), 'utf8'))
+    assert.deepEqual(Object.fromEntries(ledger.usage.map(item => [item.parentSessionId, item.tokens])), { a: 20, b: 10 })
+  })
+
   let syncAttempts = 0
   const fail = () => { syncAttempts++; throw Object.assign(new Error('sync failed'), { code: 'EIO' }) }
   fs.open = async (...args) => {
