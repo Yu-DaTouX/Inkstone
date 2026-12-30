@@ -195,15 +195,20 @@ await runSuite(import.meta.url, async (ok, compile, { compileInline }) => {
       } }]
     })
     const handlers = new Map(), pushes = [], reloads = [], details = []
+    let awakeSyncs = 0
     const remote = registerSettingsIpc({ handle: (n, fn) => handlers.set(n, fn) }, {
       refreshPackageProjectRoots() {}, push: (m) => pushes.push(m),
       runners: () => ({ reloadMcpServers: async (r) => reloads.push(r) }),
+      syncKeepAwake: async () => { awakeSyncs++ },
       setResponseDetail: (v) => details.push(v), reportMainError: (_, e) => { throw e }
     })
     const widen = { key: 'permissionMode', expected: 'danger', value: 'all' }
     for (const bad of [widen, { ...widen, confirmed: true, remoteAccess: {} }, { key: 'guardOutsideWrites', expected: true, value: false }, { key: 'guardAllowRoots', expected: false, value: true, confirmed: true }, { key: '__proto__', expected: false, value: true }, { key: 'checkpointsEnabled', expected: true, value: 'false' }]) {
       assert.equal((await remote(bad)).status, 400)
     }
+    assert.equal((await remote()).data.keepAwake, false)
+    assert.equal((await remote({ key: 'keepAwake', expected: false, value: true })).data.keepAwake, true)
+    assert.equal(awakeSyncs, 1)
     const opened = await remote({ ...widen, confirmed: true })
     assert.equal(opened.data.permissionMode, 'all')
     assert.deepEqual(pushes.at(-1), { ch: 'remote-preferences', payload: opened.data })

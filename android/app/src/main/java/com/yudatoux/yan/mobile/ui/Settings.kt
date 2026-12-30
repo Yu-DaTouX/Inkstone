@@ -127,7 +127,7 @@ private val groups = listOf(
 )
 private val toggles = listOf(
     "checkpointsEnabled" to "文件检查点", "nativeWebSearch" to "原生联网搜索", "visualAnswers" to "可视化回答", "streamLoopAutoContinue" to "流式输出中断后自动继续", "quotaAutoResume" to "额度恢复后自动继续",
-    "promptSuggestions" to "输入建议", "keepAwakeWhileWorking" to "任务运行时防止电脑休眠", "keepAwakeOnBattery" to "使用电池时也保持唤醒"
+    "promptSuggestions" to "输入建议", "keepAwake" to "保持唤醒", "keepAwakeWhileWorking" to "任务运行时防止电脑休眠", "keepAwakeOnBattery" to "使用电池时也保持唤醒"
 )
 private val modes = listOf("danger" to "有疑问就问我", "all" to "只拦危险操作", "open" to "全部放开")
 
@@ -181,7 +181,11 @@ private fun HostPreferences(model: AppModel, client: RemoteClient) {
             if (on) save("guardOutsideWrites", JsonPrimitive(true), false) else ask = Confirm("关闭询问", "关闭后，砚写入项目外文件时不再单独询问。", "确认关闭") { save("guardOutsideWrites", JsonPrimitive(false), true) }
         }
         groups.forEach { (key, name, options) -> Note(name, label); Segmented(options, now.str(key), inset, !busy) { save(key, JsonPrimitive(it), false) } }
-        toggles.forEach { (key, name) -> val usable = key != "keepAwakeOnBattery" || flag("keepAwakeWhileWorking"); ToggleRow(name, on = usable && flag(key), enabled = !busy && usable) { save(key, JsonPrimitive(it), false) }
+        // 旧版电脑端不返回新开关，点了也存不下
+        toggles.filter { (key, _) -> key in now }.forEach { (key, name) ->
+            val covered = key == "keepAwakeWhileWorking" && flag("keepAwake")
+            val usable = key != "keepAwakeOnBattery" || flag("keepAwake") || flag("keepAwakeWhileWorking")
+            ToggleRow(name, if (key == "keepAwake") "砚开着时电脑不睡" else null, on = covered || (usable && flag(key)), enabled = !busy && usable && !covered) { save(key, JsonPrimitive(it), false) }
             if (key == "promptSuggestions" && flag(key)) now.str("suggestionInk")?.let { InkRow(it, !busy) { next -> save("suggestionInk", JsonPrimitive(next), false) } }
         }
     }
