@@ -43,6 +43,16 @@
     font-size: 0.4375rem;
     line-height: 1;
   }
+  .t3-provider-icon__badge--account {
+    right: -0.25rem;
+    bottom: -0.25rem;
+    border-radius: var(--r-full);
+    background: var(--fg);
+    color: var(--bg);
+    font-size: 0.625rem;
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+  }
   .t3-provider-icon__badge--flat {
     box-shadow: none;
   }

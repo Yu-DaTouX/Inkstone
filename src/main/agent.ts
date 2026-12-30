@@ -4142,7 +4142,7 @@ export class AgentController extends EventEmitter {
 
   async nativeSetScopedModels(modelIds: string[]): Promise<void> {
     if (!this.nativeRuntime) throw new Error(pick('pi 原生桥尚未就绪', 'The pi native bridge is not ready'))
-    await this.nativeRuntime.saveScopedModels(modelIds)
+    await this.nativeRuntime.saveScopedModels([...new Set(modelIds.map(nativeModelLabel))])
   }
 
   async nativeProjectTrust(): Promise<ProjectTrustSnapshot> {

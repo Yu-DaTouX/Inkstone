@@ -79,7 +79,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const triggerLabel = selectedModel
     ? `${getDisplayModelName(selectedModel)}${selectedModel.isUnavailable ? t("composer.t3.picker.unavailableSuffix") : ""}`
     : triggerTitle;
-  const showInstanceBadge = activeEntry !== null && shouldShowInstanceBadge();
+  const showInstanceBadge = activeEntry !== null && shouldShowInstanceBadge(activeEntry.driverKind);
   const antigravity = activeEntry?.driverKind === ANTIGRAVITY_PROVIDER;
 
   const setIsMenuOpen = (open: boolean) => {
@@ -125,7 +125,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         >
           {switchingLabel ? (
             <Spinner size="xs" />
-          ) : activeEntry && props.triggerLabel === undefined && (!props.isComposerOwned || antigravity) ? (
+          ) : activeEntry && props.triggerLabel === undefined && (!props.isComposerOwned || antigravity || showInstanceBadge) ? (
             <span data-chat-provider-model-picker-icon className="t3-model-trigger__icon">
               <ProviderInstanceIcon
                 driverKind={activeEntry.driverKind}

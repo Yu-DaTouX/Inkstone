@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactElement } from 'react'
 import { ChevronRight, Eye, Search, Star } from '../../../ui/icons'
 import { useT } from '../../../i18n'
 import { useStore } from '../../../state/store'
+import { codexNumber, nativeProvider } from '../../../../../shared/codex-provider'
 import { modelKey } from '../../../../../shared/model-selection'
 import type { ModelInfo } from '../../../../../shared/ipc'
 import { Button, Input, SettingsCard, SettingsEmpty, SettingsLine, SettingsSwitch } from '../coss/kit'
@@ -115,7 +116,7 @@ export function ModelVisibilityGroup(): ReactElement {
                 onClick={() => toggleProvider(provider)}
               >
                 <ChevronRight className={open ? 'size-3.5 rotate-90 text-muted-foreground transition-transform motion-reduce:transition-none' : 'size-3.5 text-muted-foreground transition-transform motion-reduce:transition-none'} aria-hidden="true" />
-                {provider}
+                {nativeProvider(provider)}{codexNumber(provider) && <sup>{codexNumber(provider)}</sup>}
               </button>
             }
             description={<span className="ps-5">{summary}</span>}

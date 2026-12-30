@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { Brain, CheckIcon, ChevronDown, SearchIcon, Star, X } from '@icons'
+import { codexNumber, nativeProvider } from '@shared/codex-provider'
 import { buildGroupedEntries } from '@shared/model-picker-groups'
 import { rankModelPickerSearch } from '@shared/model-picker-search'
 import { formatContextWindow, modelKey, type ModelChoice } from '@shared/model-selection'
@@ -14,8 +15,13 @@ interface PickerProps {
   onSelectModel: (model: RemoteModel) => Promise<void>
 }
 
+function accountMark(provider?: string | null): ReactElement | null {
+  const number = codexNumber(provider)
+  return number ? <sup className="rw-account-mark">{number}</sup> : null
+}
+
 function providerName(id: string): string {
-  switch (id) {
+  switch (nativeProvider(id)) {
     case 'openai-codex': return 'Codex'
     case 'openai': return 'OpenAI'
     case 'azure-openai-responses': return 'Azure OpenAI'
@@ -96,7 +102,7 @@ function ModelSheet({ models, favorites, currentModel, disabled, onSelectModel, 
 
   const filter = (id: string | null, label: string): ReactElement => (
     <button type="button" key={JSON.stringify(id)} aria-pressed={selected === id} onClick={() => { setScope(id); setExpanded(false) }}>
-      {id === '' && <Star size={15} />}{label}
+      {id === '' && <Star size={15} />}{label}{accountMark(id)}
     </button>
   )
   return (
@@ -141,9 +147,9 @@ function ModelSheet({ models, favorites, currentModel, disabled, onSelectModel, 
               const label = m.name || m.id
               const detail = [!selected && m.instanceDisplayName, m.showId && m.id, m.contextWindow && `${formatContextWindow(m.contextWindow)} 上下文`].filter(Boolean).join(' · ')
               return (
-                <button key={m.key} type="button" aria-label={[label, m.showId && m.id, m.instanceDisplayName].filter(Boolean).join(' · ')} title={`${m.provider}/${m.id}`} aria-pressed={m.key === active} disabled={disabled}
+                <button key={m.key} type="button" aria-label={[label, m.showId && m.id, m.instanceDisplayName].filter(Boolean).join(' · ')} title={`${nativeProvider(m.provider)}/${m.id}`} aria-pressed={m.key === active} disabled={disabled}
                   onClick={() => { close(); if (m.key !== active) void onSelectModel(m) }}>
-                  <span className="rw-model-text">{label}{detail && <small>{detail}</small>}</span>
+                  <span className="rw-model-text">{label}{accountMark(m.provider)}{detail && <small>{detail}</small>}</span>
                   {m.reasoning && <Brain size={15} aria-label="支持推理" />}
                   {keys.has(m.key) && <Star size={15} aria-label="已收藏" />}
                   <span className="rw-model-check">{m.key === active && <CheckIcon size={18} />}</span>
@@ -167,7 +173,7 @@ export function ModelPicker(props: PickerProps): ReactElement {
       <button type="button" className="ui-bare-btn t3-ctl t3-ctl--sm t3-model-trigger t3-model-trigger--owned" aria-label="选择模型"
         aria-description={currentModel ? `${currentModel.provider} ${label}` : undefined}
         aria-haspopup="dialog" aria-expanded={open} disabled={disabled} onClick={() => setOpen(true)}>
-        <span className="t3-model-trigger__row"><span className="t3-model-trigger__label">{label}</span><ChevronDown size={13} /></span>
+        <span className="t3-model-trigger__row"><span className="t3-model-trigger__label">{label}{accountMark(currentModel?.provider)}</span><ChevronDown size={13} /></span>
       </button>
       {open && <ModelSheet {...props} close={() => setOpen(false)} />}
     </>

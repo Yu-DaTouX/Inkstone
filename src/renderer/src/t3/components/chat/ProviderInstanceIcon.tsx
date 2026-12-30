@@ -1,3 +1,4 @@
+import { codexNumber } from "../../../../../shared/codex-provider";
 import { memo } from "react";
 
 import { ANTIGRAVITY_PROVIDER } from "../../../../../shared/antigravity";
@@ -28,6 +29,7 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
   indicatorBackground?: string;
   iconSize?: number;
 }) {
+  const number = codexNumber(props.driverKind);
   const antigravity = props.driverKind === ANTIGRAVITY_PROVIDER;
   const model = antigravity ? props.model : undefined;
   const id = model?.slug ?? props.driverKind;
@@ -59,16 +61,17 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
       ) : (
         <ModelBot brand={brand} mood="icon" size={iconSize} className={cx(props.iconClassName)} />
       )}
-      {props.showBadge ? (
+      {number || props.showBadge ? (
         <span
           className={cx(
             "t3-provider-icon__badge",
+            number && "t3-provider-icon__badge--account",
             props.badgeClassName,
           )}
           style={{ borderColor: props.indicatorBackground ?? "var(--surface)" }}
           aria-hidden
         >
-          {providerInitials(props.displayName)}
+          {number ?? providerInitials(props.displayName)}
         </span>
       ) : null}
     </span>

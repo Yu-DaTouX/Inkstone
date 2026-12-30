@@ -13,6 +13,12 @@ export function nativeProvider(provider: string): string {
   return isCodexProvider(provider) ? CODEX : provider
 }
 
+export function resolveLegacyChoice<T extends { provider: string }>(choice: T, models: readonly { provider: string; accountDefault?: boolean }[]): T {
+  if (choice.provider !== CODEX) return choice
+  const active = models.find((m) => m.accountDefault && codexNumber(m.provider))
+  return active ? { ...choice, provider: active.provider } : choice
+}
+
 export function nativeModelLabel(label: string): string {
   const slash = label.indexOf('/')
   return slash > 0 ? nativeProvider(label.slice(0, slash)) + label.slice(slash) : label

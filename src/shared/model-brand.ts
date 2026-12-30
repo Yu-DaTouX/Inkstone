@@ -1,3 +1,5 @@
+import { nativeProvider } from './codex-provider'
+
 export const MODEL_BRANDS = ['claude', 'codex', 'deepseek', 'qwen', 'gemini', 'kimi', 'glm', 'grok', 'pi'] as const
 
 export type ModelBrand = (typeof MODEL_BRANDS)[number]
@@ -41,7 +43,7 @@ const ID_BRANDS: BrandTable = [
 
 export function modelBrand(ref: ModelRef): ModelBrand {
   const { provider, id } = splitModelRef(ref)
-  const direct = provider ? matchFirst(PROVIDER_BRANDS, provider) : null
+  const direct = provider ? matchFirst(PROVIDER_BRANDS, nativeProvider(provider)) : null
   if (direct) return direct
   const segments = id.split('/').filter(Boolean)
   for (const segment of segments.slice(0, -1)) {

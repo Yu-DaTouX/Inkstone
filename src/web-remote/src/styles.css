@@ -900,6 +900,7 @@ button.rw-set-row:focus-visible { outline: 2px solid var(--accent); outline-offs
 .rw-model-content nav button[aria-pressed=true] { color: var(--fg); background: var(--hover); }
 .rw-model-content .rw-picker-list { flex: 1; min-width: 0; min-height: 0; }
 .rw-model-content .rw-picker-list button { line-height: 1.4; font-weight: 500; }
+.rw-account-mark { display: inline-grid; place-items: center; vertical-align: super; margin-inline-start: 3px; min-width: 14px; height: 14px; padding: 0 2px; border-radius: 999px; background: var(--fg); color: var(--bg); font-size: 10px; line-height: 1; font-weight: 700; }
 .rw-model-content .rw-model-text { flex: 1; min-width: 0; }
 .rw-model-content .rw-model-check { display: flex; flex: 0 0 18px; }
 .rw-model-content :is(.rw-legacy, .rw-model-text small, button > svg) { font-weight: 400; color: var(--fg3); }

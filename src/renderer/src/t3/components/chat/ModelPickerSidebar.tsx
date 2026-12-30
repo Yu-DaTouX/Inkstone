@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useRef, useState, type HTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactElement } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactElement } from "react";
 import { StarIcon } from "../../../ui/icons";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { BareButton, Focusable, Toolbar, Tooltip, TooltipHint, TooltipTrigger } from "../../../ui";
@@ -45,6 +45,17 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
   onReorderInstances?: (next: ProviderInstanceId[]) => void;
 }) {
   const t = useT();
+  const [accountHints, setAccountHints] = useState<Map<string, string>>(new Map());
+  const multi = props.instanceEntries.some(entry => shouldShowInstanceBadge(entry.driverKind));
+  useEffect(() => {
+    if (!multi) return;
+    let live = true;
+    void window.yan?.codexAccounts?.().then(accounts => {
+      if (live) setAccountHints(new Map(accounts.flatMap(a => a.instance && (a.label || a.email)
+        ? [[a.instance, a.label || a.email!] as const] : [])));
+    }).catch(() => undefined);
+    return () => { live = false; };
+  }, [multi, props.instanceEntries]);
   const sidebarScrollRef = useRef<HTMLDivElement>(null);
   const sidebarContentRef = useRef<HTMLDivElement>(null);
   const reorder = useProviderSidebarReorder(
@@ -128,11 +139,11 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
               (isUnavailable && !unavailableSelectionIsReachable) || isContextDisabled;
             const isSelected = props.selectedInstanceId === entry.instanceId;
             const isHovered = hoveredInstanceId === entry.instanceId;
-            const showInstanceBadge = shouldShowInstanceBadge();
+            const showInstanceBadge = shouldShowInstanceBadge(entry.driverKind);
 
             const tooltip = isContextDisabled
               ? (props.getDisabledInstanceTooltip?.(entry) ?? entry.displayName)
-              : entry.displayName;
+              : accountHints.get(entry.instanceId) ?? entry.displayName;
 
             const button = (
               <BareButton

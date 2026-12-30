@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react'
+import { nativeProvider } from '../../../../../shared/codex-provider'
 import { subscriptionDefaults, subscriptionSchedule, subscriptions, type DailyRequest } from '../../../../../shared/subscription-schedule'
 import { useI18n } from '../../../i18n'
 import { useStore } from '../../../state/store'
@@ -30,7 +31,7 @@ export function SubscriptionRequests(): ReactElement {
         const preset = subscriptionDefaults[provider]
         const choices = new Map([[preset.model, preset.label]])
         for (const model of models) {
-          if (model.provider === provider && !choices.has(model.id)) choices.set(model.id, model.name || model.id)
+          if (nativeProvider(model.provider) === provider && !choices.has(model.id)) choices.set(model.id, model.name || model.id)
         }
         if (!choices.has(row.model)) choices.set(row.model, row.model)
         const update = (patch: Partial<DailyRequest> | ((latest: DailyRequest) => Partial<DailyRequest>)): void => {
