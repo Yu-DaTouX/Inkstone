@@ -336,6 +336,26 @@ await runSuite(import.meta.url, async (ok, _compile, { tempDir, withEnv, compile
       await ctl.stop()
     }
 
+    {
+      const aborting = deferred(), ack = deferred()
+      const { ctl, pushed } = makeCtl({ commands: { abort: () => { aborting.resolve(); return ack.promise } } })
+      ctl.refreshState = ctl.refreshStats = ctl.attachLiveEntryIds = async () => {}
+      ctl.handleEvent({ type: 'agent_start' })
+      const taskId = ctl.state.taskId
+      const stopping = ctl.abort(1, taskId)
+      await aborting.promise
+      ctl.handleEvent({ type: 'agent_end', willRetry: false })
+      ctl.handleEvent({ type: 'agent_settled', aborted: false })
+      const blocked = await ctl.send('回执前')
+      ack.resolve({ success: true })
+      const result = await stopping
+      const settled = channels(pushed, 'turn-settled')
+      ok(!blocked.ok && !result.error && settled.length === 1 && settled[0].payload.taskId === taskId &&
+        settled[0].payload.outcome === 'stopped' && (await ctl.send('回执后')).ok,
+        '停止与自然完成交错：仅结算一次停止，收到停止回执后才能发下一条')
+      await ctl.stop()
+    }
+
     // 2. agent-compact-admission
     {
       const armed = (c) => c.executionAdmissionTimer !== undefined
