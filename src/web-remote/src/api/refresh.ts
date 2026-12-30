@@ -106,9 +106,13 @@ export class RemoteRefresh {
     }
   }
 
-  accept(event: RemoteEventEnvelope, sid: string | null, invalidate?: () => void): boolean {
+  accept(event: RemoteEventEnvelope, sid: string | null, invalidate?: (scope: 'sessions' | 'history') => void): boolean {
+    if (event.channel === 'sessions-changed') {
+      invalidate?.('sessions')
+      return false
+    }
     if (needsHistoryRead(event)) {
-      invalidate?.()
+      invalidate?.('history')
       return false
     }
     if (event.channel === 'session-title' || event.channel === 'runners') this.snapshot?.push(event)

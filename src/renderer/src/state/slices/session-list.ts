@@ -27,13 +27,16 @@ function rememberDeletedTitles(token: string, kept: DeletedTitles): void {
 export type SessionListSlice = Pick<Store, 'sessions' | 'titles' | 'manualTitles' | 'refreshSessions' | 'pickProjectSession' | 'moveSession' | 'setSessionArchived' | 'setSessionPinned' | 'setSessionSnoozed' | 'setSessionMarkedUnread' | 'renameSession' | 'setManualTitle' | 'regenerateTitle' | 'deleteSession' | 'restoreDeletedSession'>
 
 export function createSessionListSlice({ set, get }: SliceContext): SessionListSlice {
+  let listRead = 0
   return {
   sessions: [],
   titles: {},
   manualTitles: {},
   refreshSessions: async () => {
     try {
+      const read = ++listRead
       const listed = await window.yan.listSessions()
+      if (read !== listRead) return
       const sessions = reuseSessionSummaries(get().sessions, Array.isArray(listed) ? listed : [])
       if (sessions !== get().sessions) set({ sessions })
     } catch {

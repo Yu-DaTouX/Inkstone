@@ -72,7 +72,14 @@ let host: RemoteHost
 const changingSpeed = new Set<string>()
 
 const REMOTE_SESSIONS_TTL_MS = 2000
+let sessionsRevision = 0
 let sessionsCache: { at: number; limit: number; list: SessionSummary[] } | null = null
+
+export function notifySessionsChanged(target: Pick<SessionHost, 'push'>): void {
+  sessionsRevision++
+  sessionsCache = null
+  target.push({ ch: 'sessions-changed', payload: null })
+}
 
 export function withDesktopTitles(list: SessionSummary[], manual: Record<string, string>, generated: Record<string, string>): SessionSummary[] {
   return list.map((summary) => {
@@ -86,9 +93,10 @@ export async function remoteSessions(limit: number, fresh = false): Promise<Sess
   let list: SessionSummary[]
   if (!fresh && sessionsCache && sessionsCache.limit === limit && now - sessionsCache.at < REMOTE_SESSIONS_TTL_MS) list = sessionsCache.list
   else {
+    const revision = sessionsRevision
     const settings = await getSettings()
     list = await listSessions(limit, settings.projects)
-    sessionsCache = { at: now, limit, list }
+    if (revision === sessionsRevision) sessionsCache = { at: now, limit, list }
   }
   const [manual, generated] = await Promise.all([manualTitles().catch(() => ({})), cachedTitles().catch(() => ({}))])
   return withDesktopTitles(list, manual, generated)
@@ -1270,9 +1278,8 @@ export async function remoteSetSessionFlag(sessionId: string, flags: { pinned?: 
   } catch (error) {
     return { ok: false, status: 500, error: error instanceof Error ? error.message : String(error) }
   }
-  sessionsCache = null
+  notifySessionsChanged(host)
   host.pushRunners()
-  host.push({ ch: 'sessions-changed', payload: null })
   return { ok: true, data: { sessionId: summary.id, ...flags } }
 }
 
@@ -1283,7 +1290,7 @@ export async function remoteDeleteSession(sessionId: string): Promise<RemoteOper
     return { ok: false, status: 409, error: pick('会话正在运行，不能删除', 'Session is running and cannot be deleted') }
   }
   const result = await deleteSessionChain(host, resolved.summary.path)
-  sessionsCache = null
+  if (result.ok || result.undoToken) notifySessionsChanged(host)
   return result.ok ? { ok: true, data: { sessionId: resolved.summary.id } } : { ok: false, status: 409, error: result.error ?? pick('删除失败', 'Delete failed') }
 }
 

@@ -739,7 +739,11 @@ export function App(): ReactElement {
 
   const applyEvent = useCallback((event: RemoteEventEnvelope): void => {
     const sid = eventSessionId(event) ?? activeSessionRef.current
-    if (!refresh.accept(event, sid, () => {
+    if (!refresh.accept(event, sid, scope => {
+      if (scope === 'sessions') {
+        if (client) void loadSnapshot(client)
+        return
+      }
       if (!client || !sid || sid !== activeSessionRef.current || pendingRead.current !== undefined) return
       // Coalesce bursts without superseding an in-flight read on every streamed token.
       const read = (): void => {
@@ -777,7 +781,7 @@ export function App(): ReactElement {
       default:
         applyDataEvent(event)
     }
-  }, [client, loadHistory, readSettled, loadHelpers, dropUnread, refresh, applyDataEvent, refreshQuestions])
+  }, [client, loadHistory, loadSnapshot, readSettled, loadHelpers, dropUnread, refresh, applyDataEvent, refreshQuestions])
 
   useEffect(() => {
     if (!connection || !client) return undefined

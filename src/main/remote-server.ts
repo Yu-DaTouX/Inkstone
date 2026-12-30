@@ -238,6 +238,7 @@ const REMOTE_CHANNELS = new Set([
   'stats',
   'queue',
   'todos',
+  'sessions-changed',
   'session-title',
   'proc',
   'runners',

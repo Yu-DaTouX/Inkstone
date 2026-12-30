@@ -288,14 +288,18 @@ await runSuite(import.meta.url, async (ok) => {
 
         // 保留 WebSocket 的打开状态，只丢弃旧连接的下行帧，模拟短时锁屏后半开连接。
         let opens = 0
-        const titles = []
+        const titles = [], refreshes = []
         const resumed = Promise.withResolvers()
         const resumeStream = new W.RemoteEventStream(conn, {
           onEvent: event => {
+            if (event.channel === 'sessions-changed') {
+              sync.accept(event, null, scope => refreshes.push(scope))
+            }
             if (event.channel !== 'session-title') return
             titles.push(event.payload.title)
             if (titles.length === 1) {
               tunnel.ws.onmessage = () => {}
+              server.publish({ ch: 'sessions-changed', payload: null })
               server.publish({ ch: 'session-title', payload: { sessionId: 's1', title: '锁屏期间' } })
               resumeStream.wake()
             } else resumed.resolve()
@@ -309,6 +313,7 @@ await runSuite(import.meta.url, async (ok) => {
           resumeStream.start()
           await resumed.promise
           assert.deepEqual(titles, ['新标题', '锁屏期间'])
+          assert.deepEqual(refreshes, ['sessions'], '重连后补收断线期间的目录变更，即使当前未打开会话')
           ok(opens === 2 && tunnel.ws !== healthy && !tunnel.probeTimer, '假死探活超时后只重连一次，从旧游标补齐事件')
         } finally {
           clearTimeout(deadline)

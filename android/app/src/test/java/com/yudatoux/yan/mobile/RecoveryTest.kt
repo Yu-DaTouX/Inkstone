@@ -64,6 +64,14 @@ class RecoveryTest {
         assertNull(q.optionDescription(2))
     }
 
+    @Test fun `会话目录变化不依赖已打开的会话或消息正文`() {
+        val refresh = Refresh()
+        var reads = 0
+        val changed = Envelope(6, "sessions-changed", AppJson.parseToJsonElement("{}"))
+        assertFalse(refresh.accept(changed, null) { reads++ })
+        assertEquals(1, reads)
+    }
+
     @Test fun `脱敏标题只带会话标识时应刷新目录`() {
         val refresh = Refresh()
         var reads = 0

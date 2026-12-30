@@ -708,7 +708,7 @@ class AppModel(private val app: Application) {
         val sid = event.sessionId ?: sessionId
         val accepted = refresh.accept(event, sid) {
             if (event.channel == "ui-deadline") loadQuestions(event.silent)
-            else if (event.channel == "session-title") {
+            else if (event.channel == "session-title" || event.channel == "sessions-changed") {
                 val c = client ?: return@accept
                 if (titleRead?.isActive != true) titleRead = scope.launch {
                     delay(250)
