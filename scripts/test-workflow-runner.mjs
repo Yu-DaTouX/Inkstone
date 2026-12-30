@@ -271,6 +271,31 @@ await runSuite(import.meta.url, async (ok, compile) => {
       ok(result.status === 'done' && result.json === '"early"' && runner.agents[0]?.status === 'stopped' && !fake.started.length && !fake.stopped.length, '脚本先结束时取消尚未派活的子代理，不调用 host.stop', JSON.stringify({ result, started: fake.started, stopped: fake.stopped }))
     }
 
+    {
+      const started = Promise.withResolvers()
+      const fake = fakeController({ answer: () => 'hang' })
+      const launch = fake.host.start
+      const stop = fake.host.stop
+      fake.host.start = async params => {
+        const id = await launch(params)
+        if (fake.started.length === 2) started.resolve()
+        return id
+      }
+      const attempts = []
+      fake.host.stop = async id => {
+        attempts.push(id)
+        if (id === fake.started[0].id) throw new Error('stop RPC failed')
+        await stop(id)
+      }
+      const { runner, outcome } = start({ fake, body: `return await parallel([agent('A'), agent('B')])` })
+      await started.promise
+      await Promise.all([runner.stop(), runner.stop()])
+      const result = await outcome
+      ok(attempts.length === 2 && new Set(attempts).size === 2 && fake.stopped[0] === fake.started[1].id &&
+        fake.running() === 1 && result.status === 'failed' && /未确认停止/.test(result.resumeError),
+        '重复取消时一个子代理停止失败：仍停止另一项且各停一次，未确认停止的工作流禁止续跑', JSON.stringify({ attempts, result }))
+    }
+
     for (const timeout of [false, true]) {
       const fake = fakeController({ answer: () => 'hang' })
       const hostStart = fake.host.start
