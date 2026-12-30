@@ -29,6 +29,14 @@ export async function runSessionHistoryTests(ok, history, chainService) {
 
   try {
     const chains = new chainService.SessionChainStore({ root: join(root, 'data') })
+    const lost = join(sessions, 'lost.jsonl')
+    await writeFile(lost, Buffer.alloc(8192))
+    const intact = await writeSession('intact.jsonl', 'intact', ['后续可读'])
+    await chains.link(lost, intact, 'damage')
+    const recovered = await history.readChainMessages(intact, chains)
+    ok(recovered.damaged === 'partial' && recovered.messages.length === 1 && recovered.messages[0].text === '后续可读', '旧段损坏仍保留后续内容和损坏提示')
+    await chains.forget(lost)
+
     const single = await writeSession('single.jsonl', 's-single', ['只有这一段'], 'C:\\workspace\\single')
 
     const one = await history.readChainMessages(single, chains)

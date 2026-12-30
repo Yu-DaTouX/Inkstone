@@ -15,7 +15,7 @@ const head = id => line({ type: 'session', version: 3, id, cwd: 'C:/synthetic' }
 const msg = (id, text) => line({ type: 'message', id, message: { role: 'user', content: [{ type: 'text', text }] } })
 try {
   const moduleFile = join(dir, 'reader.mjs')
-  await build({ stdin: { contents: "export { readSessionMessages, clearSessionReadCache } from './src/main/session-reader'; export { readChainMessages } from './src/main/session-history'; export { SessionChainStore } from './src/main/session-chain-service'", resolveDir: process.cwd(), sourcefile: 'reader-fixture.ts', loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', outfile: moduleFile })
+  await build({ stdin: { contents: "export { readSessionMessages, clearSessionReadCache, sessionResumeError } from './src/main/session-reader'; export { readChainMessages } from './src/main/session-history'; export { SessionChainStore } from './src/main/session-chain-service'", resolveDir: process.cwd(), sourcefile: 'reader-fixture.ts', loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', outfile: moduleFile })
   fsp.open = async (...args) => {
     const handle = await originalOpen(...args); opens++
     const read = handle.read.bind(handle), close = handle.close.bind(handle)
@@ -96,6 +96,64 @@ try {
   assert.equal(malformed.sessionId, undefined); assert.equal(malformed.total, 1)
   assert.equal(malformed.messages[0].entryId, 'u')
   assert.equal(await readSessionMessages(join(dir, 'missing')), null)
+
+  const damaged = join(dir, 'damaged.jsonl')
+  const a = msg('a', '前文'), b = msg('b', '后文'), header = head('damaged')
+  const zeros = '\0'.repeat(70_000)
+  for (const [name, raw, expected] of [
+    ['empty', '', []], ['all NUL', zeros, []], ['invalid', 'broken\n{bad}', []],
+    ['leading', zeros + a + b, ['前文', '后文']],
+    ['middle', header + a + zeros + b, ['前文', '后文']],
+    ['trailing', header + a.trimEnd() + zeros, ['前文']],
+    ['bad record', header + a + '{bad}\n' + b, ['前文', '后文']],
+    ['cut', header + a + b.slice(0, -6), ['前文']],
+    ['broken ancestry', header + line({ type: 'message', id: 'a', parentId: null, message: { role: 'user', content: '前文' } }) +
+      zeros + '\n' + line({ type: 'message', id: 'b', parentId: 'lost', message: { role: 'assistant', content: [{ type: 'text', text: '后文' }] } }), ['前文', '后文']]
+  ]) {
+    await writeFile(damaged, raw)
+    const result = await mod.readChainMessages(damaged, null)
+    const blocked = ['empty', 'all NUL', 'invalid', 'leading'].includes(name)
+    const issue = blocked ? 'header' : name === 'cut' ? 'tail' : ['middle', 'trailing', 'broken ancestry'].includes(name) ? 'gap' : 'partial'
+    assert.equal(Boolean(await mod.sessionResumeError(damaged)), blocked, name)
+    assert.equal(result?.damaged, issue, name)
+    assert.deepEqual(result.messages.map(m => m.text), expected, name)
+    const beforeCheck = opens
+    assert.equal(Boolean(await mod.sessionResumeError(damaged)), blocked, name)
+    assert.equal(opens, beforeCheck, '同版本激活检查不重复打开文件')
+    assert.equal(await readFile(damaged, 'utf8'), raw, name)
+  }
+  for (const [prefix, blocked] of [
+    ['{bad}\n', false], [zeros + '\n', false], ['{}\n', true], [zeros, true], ['\uFEFF', true],
+    [a, true], [line({ type: 'session', id: 42 }), true], ['null\n', false]
+  ]) {
+    const raw = prefix + header + a
+    await writeFile(damaged, raw)
+    assert.equal(Boolean(await mod.sessionResumeError(damaged)), blocked, '首条可解析的物理记录决定是否允许激活')
+    assert.equal((await readSessionMessages(damaged)).damaged === 'header', blocked)
+    assert.equal(await readFile(damaged, 'utf8'), raw)
+  }
+  await writeFile(damaged, header + a + b.slice(0, -6))
+  afterRead = async () => { afterRead = null; await appendFile(damaged, b.slice(-6)) }
+  const growing = await readSessionMessages(damaged)
+  assert.equal(growing.damaged, undefined, '读取时仍在追加的半行不报损坏')
+  assert.deepEqual((await readSessionMessages(damaged)).messages.map(m => m.text), ['前文', '后文'])
+  for (const raw of [header, header + a + b.trimEnd(), header + msg('escaped', '合法\\0\0字符')]) {
+    await writeFile(damaged, raw)
+    assert.equal((await readSessionMessages(damaged)).damaged, undefined)
+    assert.equal(await mod.sessionResumeError(damaged), undefined)
+  }
+  await writeFile(damaged, zeros)
+  assert.ok(await mod.sessionResumeError(damaged), '预览后被替换，启动前重新核对版本')
+  await writeFile(damaged, header + a)
+  assert.equal(await mod.sessionResumeError(damaged), undefined, '修复后的版本可以重新打开')
+
+  await writeFile(damaged, header + a + b.slice(0, -6))
+  afterRead = async () => { afterRead = null; await appendFile(damaged, b.slice(-6)) }
+  assert.equal(await mod.sessionResumeError(damaged), undefined, '激活复核期间末行写完，复核新版本后放行')
+  assert.equal(await readFile(damaged, 'utf8'), header + a + b)
+  await writeFile(damaged, header + a)
+  afterRead = async () => { afterRead = null; await writeFile(damaged, zeros) }
+  assert.ok(await mod.sessionResumeError(damaged), '复核中改成缺头文件仍禁止续写')
 
   const crossChunk = join(dir, 'type-across-chunk.jsonl')
   const crossHead = head('cross')

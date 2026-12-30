@@ -1,6 +1,7 @@
 import { open, type FileHandle } from 'node:fs/promises'
 
-const MESSAGE_MARK = Buffer.from('"type":"message"')
+const MESSAGE_TEXT = '"type":"message"'
+const MESSAGE_MARK = Buffer.from(MESSAGE_TEXT)
 const COUNT_MAX_BYTES = 8 * 1024 * 1024
 const COUNT_CHUNK = 1024 * 1024
 const COUNT_ANCHOR = 64
@@ -35,9 +36,16 @@ async function tallyStillValid(fh: FileHandle, tally: MessageTally, size: number
 const counting = new Map<string, Promise<number>>()
 
 // 同一文件的计数排队执行：后一次接着前一次记下的位置往后数，不再从头重复读取
-export function countSessionMessages(path: string): Promise<number> {
+export function countSessionMessages(path: string, completeLines?: readonly string[]): Promise<number> {
   const prior = counting.get(path)
-  const run = (prior ? prior.then(() => undefined, () => undefined) : Promise.resolve()).then(() => countNow(path))
+  const run = (prior ? prior.then(() => undefined, () => undefined) : Promise.resolve()).then(() => {
+    if (!completeLines) return countNow(path)
+    messageTallies.delete(path)
+    // 和流式计数一致：按行认标记，包含未写完的末行，不要求 JSON 有效。
+    let count = 0
+    for (const line of completeLines) if (line.includes(MESSAGE_TEXT)) count++
+    return count
+  })
   counting.set(path, run)
   return run.finally(() => {
     if (counting.get(path) === run) counting.delete(path)

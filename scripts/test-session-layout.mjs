@@ -1,7 +1,23 @@
 import { runSuite } from './lib/test-suite.mjs'
 
 await runSuite(import.meta.url, async (ok, compile) => {
-  await runSessionLayoutTests(ok, await compile('src/main/session-layout.ts'))
+  const api = await compile('src/main/session-layout.ts', {
+    plugins: [{ name: 'count-layout-paths', setup(build) {
+      build.onResolve({ filter: /^\.\.\/shared\/session-path$/ }, () => ({ path: 'counter', namespace: 'paths' }))
+      build.onLoad({ filter: /.*/, namespace: 'paths' }, () => ({
+        resolveDir: process.cwd(),
+        contents: `import { normalizeLayoutPath as normalize } from './src/shared/session-path'
+          export function normalizeLayoutPath(path) { normalizeLayoutPath.calls++; return normalize(path) }
+          normalizeLayoutPath.calls = 0`
+      }))
+    } }]
+  })
+  await runSessionLayoutTests(ok, api)
+  const batch = Array.from({ length: 300 }, (_, i) => ({ id: `bulk-${i}`, path: `C:/sessions/${i}.jsonl`, cwd: 'C:/bulk', createdAt: 1 }))
+  api.normalizeLayoutPath.calls = 0
+  const listed = await api.decorateSessions(batch, [])
+  ok(listed.every((row, i) => row.id === batch[i].id && row.scope === 'global'), '批量迁移保持原顺序与归属')
+  ok(api.normalizeLayoutPath.calls <= batch.length * 5, `批量迁移不重复扫描已有路径（实际 ${api.normalizeLayoutPath.calls} 次）`)
 })
 
 export async function runSessionLayoutTests(ok, api) {
@@ -90,5 +106,16 @@ export async function runSessionLayoutTests(ok, api) {
   ok((await api.archiveSessionsBatch(['flag-b'])) === 0, '已归档的再批量归档不重复写入')
   const afterBatch = (await api.getSessionLayout()).entries.find((e) => e.sessionId === 'flag-a')
   ok(afterBatch.pinned === true && !!afterBatch.archivedAt, '批量归档不动其他标记')
+
+  await api.setSessionFlags({ sessionId: 'flag-a', sessionFile: base.sessionFile, cwd: base.cwd }, { markedUnread: true })
+  const migrated = await api.decorateSessions([
+    summary('flag-b', base.sessionFile, base.cwd),
+    summary('new-a', base.sessionFile.toUpperCase(), base.cwd),
+    summary('new-a', 'C:/moved.jsonl', base.cwd),
+    summary('flag-a', base.sessionFile, base.cwd),
+    summary('new-c', 'C:/MOVED.jsonl', base.cwd)
+  ], projects)
+  ok(!migrated[0].pinned && migrated[1].pinned && migrated[1].markedUnread, 'ID 优先于同路径，路径冲突按原顺序取第一条')
+  ok(migrated[2].archivedAt && !migrated[3].pinned && migrated[3].archivedAt && migrated[4].pinned, '同批迁移立即释放旧 ID 与旧路径，保留置顶归档')
 }
 

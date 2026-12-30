@@ -20,8 +20,14 @@ function shareTextBlocks(result: PeekResult): PeekResult {
     if (typeof text !== 'string' || text.length < 4096 || scanned + text.length > 32 * 1024 * 1024) return
     scanned += text.length
     const refs: number[] = []
-    for (let offset = 0; offset < text.length; offset += 4096) {
-      const block = text.slice(offset, offset + 4096)
+    for (let offset = 0; offset < text.length;) {
+      let block = text.slice(offset, offset + 4096)
+      // 工具日志的行首常因前缀长度错位。只在块内找换行，超长单行仍按固定长度切。
+      if (typeof field === 'number' && block.length === 4096) {
+        const end = block.lastIndexOf('\n') + 1
+        if (end >= 2048) block = block.slice(0, end)
+      }
+      offset += block.length
       let id = ids.get(block)
       if (id === undefined) {
         id = blocks.length
@@ -84,9 +90,12 @@ export async function historyPreviewVersion(path: string, chains: SessionChainSt
 export function createSessionPreview(
   read: (path: string) => Promise<PeekResult | null>,
   revision: (path: string) => Promise<string | undefined>,
-  readTail?: (path: string) => Promise<PeekResult | null>
+  readTail?: (path: string) => Promise<PeekResult | null>,
+  running?: (path: string) => boolean
 ) {
   const baselines = new Map<string, SyncBaseline>()
+  const visible = (path: string, result: PeekResult | null, changing = false) =>
+    result?.damaged === 'tail' && (changing || running?.(path)) ? { ...result, damaged: undefined } : result
   return async (path: string, opts?: PeekOptions): Promise<PeekResult | { unchanged: true } | null> => {
     // A passive pane must not prepare or consume the foreground runner's
     // delta baseline. A partial preview is never a reusable full snapshot.
@@ -95,7 +104,7 @@ export function createSessionPreview(
         const tail = await readTail(path).catch(() => null)
         if (tail?.messages.length) return { ...tail, partialTail: true }
       }
-      const complete = await read(path)
+      const complete = visible(path, await read(path))
       return complete && opts.shareTextBlocks ? shareTextBlocks(complete) : complete
     }
     const conditional = opts?.ifVersion === null || typeof opts?.ifVersion === 'string'
@@ -109,8 +118,11 @@ export function createSessionPreview(
         return { unchanged: true }
       }
     }
-    const result = await read(path)
-    const version = before && before === await revision(path) ? before : undefined
+    const raw = await read(path)
+    const changing = !!before && before !== await revision(path)
+    const result = visible(path, raw, changing)
+    // 运行状态可能先于文件版本变化，半行预览不能复用上次的提示。
+    const version = changing || raw?.damaged === 'tail' ? undefined : before
     if (result?.messages.length && trackSync) {
       if (version) {
         const baseline = syncBaselineOf(result.messages)

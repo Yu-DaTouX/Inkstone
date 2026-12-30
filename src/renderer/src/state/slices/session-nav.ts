@@ -183,6 +183,7 @@ export function createSessionNavSlice({ set, get }: SliceContext): SessionNavSli
     })
 
     markSwitchTiming('start')
+    let recoveredId: string | undefined
     try {
       const cachedPeek = previews.get(path)
       const options = { trackSync: !cachedMessages?.length, ifVersion: cachedPeek?.version ?? null }
@@ -200,7 +201,21 @@ export function createSessionNavSlice({ set, get }: SliceContext): SessionNavSli
         const stableId = peek.sessionId ?? sum?.id
         const before = get()
         const migrated = migratePathDraft(before.sessionRuntimes, path, stableId)
-        if (peek.messages.length) {
+        if (peek.damaged) {
+          recoveredId = peek.sessionId
+          // 先以磁盘恢复结果替换旧快照；只有 pi 无法认出文件头时才停止激活。
+          set({
+            messages: peek.messages,
+            session: null,
+            peekedPath: path,
+            peekedSessionId: stableId ?? null,
+            peekNote: { damaged: peek.damaged, truncated: peek.truncated, total: peek.total },
+            pendingActivation: null,
+            switchLoading: false,
+            ...(migrated !== before.sessionRuntimes ? { sessionRuntimes: migrated } : {})
+          })
+          if (peek.damaged === 'header') return
+        } else if (peek.messages.length) {
           set({
             messages: mergePeekedHistory(peek.messages, before.messages),
             peekedPath: path,
@@ -232,8 +247,9 @@ export function createSessionNavSlice({ set, get }: SliceContext): SessionNavSli
       ? undefined
       : (sum?.projectId ?? settings?.projects.find((project) => project.cwd.toLowerCase() === cwd.toLowerCase())?.id)
     const scope = sum?.scope ?? (projectId ? 'project' : 'global')
+    const targetId = recoveredId ?? sum?.id
     const res = await piCall(() =>
-      window.yan.selectSession({ sessionFile: sum?.path ?? path, sessionId: sum?.id, projectId, scope, cwd, preview: true })
+      window.yan.selectSession({ sessionFile: sum?.path ?? path, sessionId: targetId, projectId, scope, cwd, preview: true })
     )
     if (gate !== nav.gate) return
     markSwitchTiming('selected')
@@ -254,9 +270,9 @@ export function createSessionNavSlice({ set, get }: SliceContext): SessionNavSli
     }
     if (res.deferred) {
       set({
-        pendingActivation: { sessionFile: sum?.path ?? path, sessionId: res.sessionId ?? sum?.id, projectId, scope, cwd, ...(res.selection ? { selection: res.selection } : {}) },
+        pendingActivation: { sessionFile: sum?.path ?? path, sessionId: res.sessionId ?? targetId, projectId, scope, cwd, ...(res.selection ? { selection: res.selection } : {}) },
         peekedPath: path,
-        peekedSessionId: res.sessionId ?? sum?.id ?? null,
+        peekedSessionId: res.sessionId ?? targetId ?? null,
         ...(res.deferredReason !== 'stopping' ? {} : {
           notices: pushNotice(
             get().notices,
@@ -271,7 +287,7 @@ export function createSessionNavSlice({ set, get }: SliceContext): SessionNavSli
     const runId = res.runId ?? res.id
     const snapshot = findRuntimeSnapshot(
       get().sessionRuntimes,
-      res.sessionId ?? sum?.id,
+      res.sessionId ?? targetId,
       runId
     )
     const usable = snapshotForView(get(), snapshot)
@@ -294,7 +310,7 @@ export function createSessionNavSlice({ set, get }: SliceContext): SessionNavSli
     for (let i = 0; i < 8 && nav.switchInFlight; i += 1) {
       await nav.switchInFlight.done
     }
-    if (nav.switchInFlight) return false
+    if (nav.switchInFlight || get().peekNote?.damaged === 'header') return false
     const pending = get().pendingActivation
     if (!pending) return true
     if (expected && hasComposerIdentity(expected) && !sameComposerView(get(), expected)) return false

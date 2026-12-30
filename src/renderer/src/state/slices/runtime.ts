@@ -128,7 +128,10 @@ export function switchToRuntimeSnapshot(snapshot: SessionRuntimeSnapshot): Parti
 export function projectSnapshotKeepingHistory(state: Store, snapshot: SessionRuntimeSnapshot): Partial<Store> {
   const projection = projectRuntimeSnapshot(snapshot)
   if (projection.messages) projection.messages = reuseIfSame(state.messages, projection.messages) as typeof state.messages
-  if (snapshot.messagesLoaded === false && state.messages.length > 0) {
+  // 延迟激活时实例缓存可能还停在文件损坏或修复前，不能拿旧快照覆盖刚读到的历史。
+  const preview = state.peekedPath && (state.pendingActivation || state.peekNote?.damaged)
+  if ((snapshot.messagesLoaded === false && state.messages.length > 0) ||
+      (preview && (state.peekNote?.damaged || snapshot.messages.length < state.messages.length))) {
     delete projection.messages
   }
   if (snapshot.models.length === 0 && state.models.length > 0) delete projection.models

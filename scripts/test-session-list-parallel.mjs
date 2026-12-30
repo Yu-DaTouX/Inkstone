@@ -46,6 +46,7 @@ export async function open(path, flags) {
   probe.opens?.set(target, (probe.opens.get(target) ?? 0) + 1)
   const wrapped = Object.create(fh)
   wrapped.read = async (...args) => {
+    if (probe.maxLength !== undefined) probe.maxLength = Math.max(probe.maxLength, args[2])
     probe.inFlight += 1
     if (probe.inFlight > probe.peak) probe.peak = probe.inFlight
     try {
@@ -336,13 +337,37 @@ try {
     await seed(6, 'dup')
     const probe = resetProbe(2)
     probe.opens = new Map()
+    probe.maxLength = 0
     const [a, b] = await Promise.all([probed.listSessions(500), probed.listSessions(500)])
     const perFile = [...probe.opens.entries()].filter(([path]) => path.includes('dup-')).map(([, count]) => count)
     delete probe.opens
     assert.equal(perFile.length, 6)
-    assert.ok(perFile.every((count) => count === 3), `每个文件只开头部、尾部、计数各一次：${perFile.join(',')}`)
+    assert.ok(perFile.every((count) => count === 1), `短会话的头部、尾部、计数共用一次打开：${perFile.join(',')}`)
+    assert.ok(probe.maxLength > 0 && probe.maxLength < 1024, '小文件不按头部上限分配读取窗口')
+    delete probe.maxLength
+    assert.ok(a.every((item) => item.messageCount === 3 && item.lastReply?.text.includes('回复')))
     assert.deepEqual(a.map((item) => item.path), b.map((item) => item.path))
     for (let i = 0; i < a.length; i++) assert.equal(a[i], b[i])
+  })
+
+  await check('头部容量内外的尾部、模型和未换行计数一致，含跨块回复与坏行', async () => {
+    await seed(0, 'boundary')
+    for (const size of [96 * 1024 - 1, 96 * 1024, 96 * 1024 + 1]) {
+      const head = sessionText({ id: `s-${size}`, ts: BASE, messages: [{ role: 'user', text: '开头' }] })
+      const tail = JSON.stringify({ type: 'message', id: 'answer', timestamp: new Date(BASE + 2000).toISOString(), message: { role: 'assistant', model: 'demo', content: '答复' + 'a'.repeat(66000) } })
+      const broken = '\r\n{"type":"message","nested":{"type":"message"}'
+      const pad = size - Buffer.byteLength(head + '\n' + tail + broken)
+      await writeSession(`s-${size}.jsonl`, { ts: BASE + size, text: head + ' '.repeat(pad) + '\n' + tail + broken })
+    }
+    const rows = await probed.listSessions(500)
+    assert.equal(rows.length, 3)
+    for (const row of rows) {
+      assert.equal(row.title, '开头')
+      assert.equal(row.lastReply?.text, '答复' + 'a'.repeat(178))
+      assert.equal(row.model, 'demo')
+      assert.equal(row.lastActivityAt, BASE + 2000)
+      assert.equal(row.messageCount, 3)
+    }
   })
 
   await check('归档候选只读头部与尾部，不计消息数也不写摘要缓存', async () => {
@@ -353,7 +378,7 @@ try {
     const perFile = [...probe.opens.entries()].filter(([path]) => path.includes('arc-')).map(([, count]) => count)
     delete probe.opens
     assert.equal(candidates.length, 5)
-    assert.ok(perFile.every((count) => count === 2), `每个文件只开两次：${perFile.join(',')}`)
+    assert.ok(perFile.every((count) => count === 1), `归档头尾只开一次：${perFile.join(',')}`)
     assert.ok(candidates.every((item) => item.messageCount === undefined))
     const summaries = await probed.listSessions(500, [])
     for (const item of candidates) {

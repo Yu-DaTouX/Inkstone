@@ -89,6 +89,34 @@ async function writeSession(file, { id, cwd }) {
   await writeFile(file, `${JSON.stringify({ type: 'session', version: 3, id, cwd })}\n{"type":"message","id":"m1","parentId":null,"message":{"role":"user","content":"hi"}}\n`, 'utf8')
 }
 
+{
+  const bad = join(root, 'damaged.jsonl')
+  const raw = Buffer.alloc(4096)
+  await writeFile(bad, raw)
+  const commands = []
+  const { ctl } = controller({ sessionId: 'before', cwd: root }, type => {
+    commands.push(type)
+    return { success: false }
+  })
+  const result = await ctl.switchSession(bad)
+  assert.equal(result.ok, false)
+  assert.match(result.error, /损坏|damaged/i)
+  assert.deepEqual(commands, [], '坏文件不交给运行中的 pi')
+  for (const fragment of ['\0\0\n', '{bad}\n', '{"type":']) {
+    const partial = join(root, 'partial.jsonl')
+    const text = '{"type":"session","id":"ok","version":3}\n' + fragment
+    await writeFile(partial, text)
+    commands.length = 0
+    await ctl.switchSession(partial)
+    assert.deepEqual(commands, ['switch_session'], '有合法头的坏行交给 pi 续聊')
+    assert.equal(await readFile(partial, 'utf8'), text)
+  }
+  ctl.rpc = null
+  ctl.ensureCapability = () => { throw new Error('不应进入启动流程') }
+  assert.match((await ctl.start({ sessionFile: bad })).error, /损坏|damaged/i)
+  assert.deepEqual(await readFile(bad), raw)
+}
+
 console.log('--- A1 切换会话后核对目标身份 ---')
 {
   const oldFile = join(root, 'old.jsonl')

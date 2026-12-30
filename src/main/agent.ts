@@ -91,7 +91,7 @@ import { projectPackageDirs } from './packages'
 import { applyTurnTimings, readTurnTimings, timingKey } from './turn-timing-store'
 import { mergeCommandDescriptors } from './command-registry'
 import { cachedTitles, fallbackTitle, generateTitle, manualTitleOf, setManualTitle } from './title'
-import { readSessionMessages, type ReadResult } from './session-reader'
+import { readSessionMessages, sessionResumeError, type ReadResult } from './session-reader'
 import { SessionEntriesLite } from './session-entries-lite'
 import { withTrailingEntryIds } from './live-entry-ids'
 import { localizeImage } from './image-store'
@@ -1126,7 +1126,12 @@ export class AgentController extends EventEmitter {
   private async startImpl(opts?: { sessionFile?: string }): Promise<{ ok: boolean; error?: string; openedSessionFile?: string }> {
     if (this.rpc?.running) return { ok: true }
 
+    const initialSessionFile = opts?.sessionFile?.trim() || undefined
     this.stopping = false
+    if (initialSessionFile) {
+      const error = await sessionResumeError(initialSessionFile)
+      if (error) return { ok: false, error }
+    }
     this.queue.reset()
     this.loopGuard.clear()
     this.autoContinue.restart()
@@ -1138,7 +1143,6 @@ export class AgentController extends EventEmitter {
     this.nativeWitnessPending = null
 
     const probe = resolvePi({ override: this.piBin })
-    const initialSessionFile = typeof opts?.sessionFile === 'string' && opts.sessionFile.trim() ? opts.sessionFile.trim() : undefined
     const [, userSkillArgs, version, bashAvailable, desktopSettings, capture, directSessionFile] = await Promise.all([
       this.ensureCapability(),
       this.userSkills ? this.userSkills().catch(() => [] as string[]) : Promise.resolve([] as string[]),
@@ -3866,6 +3870,8 @@ export class AgentController extends EventEmitter {
   async switchSession(path: string): Promise<{ ok: boolean; error?: string }> {
     if (!this.rpc) return { ok: false, error: pick('pi 尚未就绪', 'pi is not ready') }
     return this.changeSessionScope(async (changed) => {
+      const error = await sessionResumeError(path)
+      if (error) return { ok: false, error }
       const res = await this.requireRpc().command('switch_session', { sessionPath: path })
       if (!res.success) return { ok: false, error: res.error }
       if ((res.data as { cancelled?: boolean } | undefined)?.cancelled) {
