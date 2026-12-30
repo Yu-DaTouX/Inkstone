@@ -8,6 +8,7 @@ import { QuotaResumes } from './quota-resume'
 import { bindQuotaResumes } from './quota-resume-link'
 import { resolveChainSession, withRemoteSession } from './remote-host'
 import { isSafeSessionId } from './session-id'
+import { isSessionArchived } from './session-layout'
 import { getSettings } from './settings'
 
 export function quotaTail(messages: UIMessage[], rate = false): number | undefined {
@@ -27,6 +28,7 @@ export function createQuotaHost(file: string, push: (msg: MainPush) => void, err
       push({ ch: 'sessions-changed', payload: null })
     },
     error,
+    isArchived: isSessionArchived,
     quota,
     async resume(target, claim, pending) {
       const { sessionId, errorAt, provider } = target
@@ -79,7 +81,7 @@ export function createQuotaHost(file: string, push: (msg: MainPush) => void, err
         const snapshot = await quota(provider)
         if (snapshot.staleError || !blockedQuotaWindows(snapshot.windows ?? []).length) return false
       }
-      if (agent.getState() !== state || quotaTail(await agent.getMessages(), true) !== errorAt) return false
+      if (await isSessionArchived(id) || quotaTail(await agent.getMessages(), true) !== errorAt || agent.getState() !== state) return false
       return service.arm({ sessionId: id, provider, errorAt }, true)
     }
   }

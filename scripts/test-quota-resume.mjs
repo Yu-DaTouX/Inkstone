@@ -19,6 +19,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     beforeClaim = undefined
     service = new QuotaResumes({
       error: e => failures.push(e), save: json => { disk = json }, publish: () => {},
+      isArchived: async () => false,
       quota: async p => { checked.push(p); return read() },
       resume: async (w, claim) => {
         await beforeClaim?.()

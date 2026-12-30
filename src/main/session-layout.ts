@@ -184,6 +184,11 @@ export async function getSessionLayout(): Promise<SessionLayoutDocument> {
   return cloneDocument(await readFromDisk())
 }
 
+export async function isSessionArchived(sessionId: string): Promise<boolean> {
+  await writeTail
+  return (await readFromDisk()).entries.some(entry => entry.sessionId === sessionId && !!entry.archivedAt)
+}
+
 function findEntryIndex(entries: SessionLayoutEntry[], sessionId: string, sessionFile?: string): number {
   const byId = entries.findIndex((entry) => entry.sessionId === sessionId)
   if (byId >= 0) return byId

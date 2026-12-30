@@ -20,6 +20,7 @@ interface Wait extends QuotaTarget {
 interface Ports {
   save(json: string): void
   publish(waits: QuotaResumeWait[]): void
+  isArchived(sessionId: string): Promise<boolean>
   quota(provider: string): Promise<ProviderQuota>
   resume(target: QuotaTarget & { manual: boolean }, claim: () => boolean, pending: () => boolean): Promise<void>
   error(error: unknown): void
@@ -168,6 +169,10 @@ export class QuotaResumes {
   private async check(w: Wait): Promise<void> {
     const epoch = this.epoch
     const pending = () => this.current(w) && epoch === this.epoch
+    // 归档可能先于换号失败回执；不能等额度恢复后才发现会话已归档。
+    const archived = await this.ports.isArchived(w.sessionId)
+    if (!pending()) return
+    if (archived) return this.cancel(w.sessionId)
     const snapshot = await this.ports.quota(w.provider)
     if (!pending()) return
     const fresh = () => {
