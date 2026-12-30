@@ -1,5 +1,7 @@
 import './lib/test-isolate.mjs'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import fs from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { runSuite } from './lib/test-suite.mjs'
@@ -52,6 +54,26 @@ await runSuite(import.meta.url, async (ok, compile) => {
       ok((await m.listIncompleteRestores(registry)).length === 1, '成功的恢复不进未完成清单，也不影响已有记录')
     } finally {
       rmSync(fine, { recursive: true, force: true })
+    }
+
+    const write = fs.writeFile
+    let interrupted
+    fs.writeFile = async (path, ...rest) => {
+      if (!String(path).endsWith('restored.json')) return write(path, ...rest)
+      interrupted = dirname(path)
+      throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+    }
+    syncBuiltinESMExports()
+    try {
+      const failure = await m.restoreDataBackup(good2.path, out, [], hooks).then(() => null, error => error)
+      ok(interrupted && failure?.message.includes('disk full') && failure.message.includes(interrupted), '完成记录写满磁盘时报告失败及保留目录')
+      ok(!existsSync(join(interrupted, 'restored.json')), '完成记录写入前失败不留下成功标记')
+      const entries = await m.listIncompleteRestores(registry)
+      ok(entries.some(item => item.path === interrupted && item.error === 'disk full'), '捕获完成记录写入错误后，未完成清单可定位失败目录')
+      await m.forgetIncompleteRestore(registry, interrupted)
+    } finally {
+      fs.writeFile = write
+      syncBuiltinESMExports()
     }
 
     const warnings = []
