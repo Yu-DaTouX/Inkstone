@@ -50,7 +50,7 @@
     height: 0.875rem;
     padding-inline: 0.125rem;
     font-size: 0.625rem;
-    font-weight: 700;
+    font-weight: var(--w-bold);
   }
   .t3-provider-icon .t3-provider-icon__badge--account[data-custom] {
     position: relative;
