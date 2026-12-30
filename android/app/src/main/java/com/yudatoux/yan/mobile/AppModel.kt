@@ -152,6 +152,7 @@ class AppModel(private val app: Application) {
     private var questionsRead: Job? = null
     private var historyRead: Job? = null
     private var pendingRead: Job? = null
+    private var titleRead: Job? = null
     private var stallTimer: Job? = null
     private var known: Set<String>? = null
 
@@ -206,6 +207,7 @@ class AppModel(private val app: Application) {
 
     private fun open(next: Connection?) {
         stream?.stop()
+        titleRead?.cancel()
         stream = null
         liveIndex = false
         gap = true; plans.clear(); since.clear(); liveHidden = false
@@ -706,7 +708,13 @@ class AppModel(private val app: Application) {
         val sid = event.sessionId ?: sessionId
         val accepted = refresh.accept(event, sid) {
             if (event.channel == "ui-deadline") loadQuestions(event.silent)
-            else if (sid != null && sid == sessionId) {
+            else if (event.channel == "session-title") {
+                val c = client ?: return@accept
+                if (titleRead?.isActive != true) titleRead = scope.launch {
+                    delay(250)
+                    if (current(c)) loadSnapshot()
+                }
+            } else if (sid != null && sid == sessionId) {
                 // 同一批里只要有新增消息、工具或队列变化，就不能只补正在生成的文字。
                 if (event.channel != "msg-update") tailDue = true
                 if (pendingRead?.isActive != true) pendingRead = scope.launch {
@@ -842,7 +850,13 @@ class AppModel(private val app: Application) {
         cache.delete(it.connection.id, id)
     }
     private fun loadSnapshot0() = loadSnapshot()
-    suspend fun rename(id: String, name: String) { val c = client ?: return; c.rename(id, name); sessions = sessions.map { if (it.id == id) it.copy(title = name) else it }; loadSnapshot() }
+    suspend fun rename(id: String, name: String) {
+        val c = client ?: return
+        c.rename(id, name)
+        if (!current(c)) return
+        sessions = sessions.map { if (it.id == id) it.copy(title = name) else it }
+        loadSnapshot()
+    }
 
     fun compact(id: String) {
         if (compacting != null) return

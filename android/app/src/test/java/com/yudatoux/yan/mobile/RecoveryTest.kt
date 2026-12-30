@@ -7,6 +7,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RecoveryTest {
+    @Test fun `脱敏标题只带会话标识时应刷新目录`() {
+        val refresh = Refresh()
+        var reads = 0
+        val changed = Envelope(4, "session-title", AppJson.parseToJsonElement("""{"sessionId":"other"}"""))
+        assertFalse(refresh.accept(changed, "other") { reads++ })
+        assertEquals(1, reads)
+        val full = changed.copy(seq = 5, payload = AppJson.parseToJsonElement("""{"sessionId":"other","title":"新标题"}"""))
+        assertTrue(refresh.accept(full, "other") { fail() })
+    }
+
     @Test fun `正在停止的命令仍计入活动但不能再次停止`() {
         val stopping = Job("j", state = "stopping", live = true)
         assertTrue(stopping.live)
