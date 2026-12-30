@@ -315,6 +315,17 @@ await runSuite(import.meta.url, async (ok) => {
     const refused = await profiles.applyPiProfile('builtin:deep-dev', 'global', '', dirs)
     ok(!refused.ok && await readFile(join(agentDir, 'settings.json'), 'utf8') === '{ broken' && await readFile(join(agentDir, 'APPEND_SYSTEM.md'), 'utf8') === globalAppend && !(await active()).global, '全局 settings.json 损坏时拒绝套用，两个文件都不动')
 
+    await reset()
+    const appendOnly = { id: 'user:append-only', name: '补充', description: '', appendSystem: '只补充指令' }
+    ok((await profiles.savePiProfile(appendOnly, dataDir)).ok, '保存纯追加预设')
+    ok((await profiles.applyPiProfile(appendOnly.id, 'project', projectDir, dirs)).ok, '先启用纯追加预设')
+    ok((await profiles.applyPiProfile('user:sec-audit', 'project', projectDir, dirs)).ok, '成功切换至同时更改设置的预设')
+    ok((await active()).project?.id === 'user:sec-audit' && !(await readFile(appendFile, 'utf8')).includes(appendOnly.appendSystem),
+      '只保留新预设的激活状态和追加内容')
+    await profiles.cancelPiProfile('project', projectDir, dirs)
+    ok(await readFile(appendFile, 'utf8') === own && !(await active()).project, '取消切换后的预设不复活前一个预设')
+    assertEqual(ok, await readSettings(), settingsBefore, '取消后回到最初设置')
+
     ok((await profiles.deletePiProfile('user:sec-audit', dataDir)).ok, 'deletePiProfile 删除自定义预设')
   })
 })
