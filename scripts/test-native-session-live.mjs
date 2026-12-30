@@ -1,5 +1,6 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
+import { statSync } from 'node:fs'
 import { mkdtemp, mkdir, open, writeFile, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -8,6 +9,10 @@ import { build } from 'esbuild'
 import { importTestBundle } from './lib/test-bundle.mjs'
 import { selectedPiRuntime } from './lib/pi-runtime-location.mjs'
 
+const piBin = join(selectedPiRuntime(resolve('resources/pi-runtime')), 'dist/bundle/cli.js')
+if (!statSync(piBin, { throwIfNoEntry: false })?.isFile()) {
+  throw new Error(`原生会话测试缺少随包 pi：${piBin}。请先为当前工作树提供匹配的 resources/pi-runtime；不能用全局 pi 代替，后者可能不支持 navigate_tree。`)
+}
 const root = await mkdtemp(join(tmpdir(), 'inkstone-native-live-'))
 await mkdir('out/test', { recursive: true })
 const compiledDir = await mkdtemp(resolve('out/test/.inkstone-native-live-'))
@@ -41,7 +46,7 @@ try {
   const { AgentController } = await import(pathToFileURL(outfile).href)
   const { exportSessionJsonl, importSessionJsonl } = await importTestBundle({ entryPoints: ['src/main/native-session-io.ts'] })
   const create = (persistBranch = false) => {
-    const controller = new AgentController({ cwd:root, piBin:join(selectedPiRuntime(resolve('resources/pi-runtime')),'dist/bundle/cli.js'), push:()=>{},
+    const controller = new AgentController({ cwd:root, piBin, push:()=>{},
       ...(persistBranch ? { branchSelectionExtension: resolve('resources/pi-extensions/branch-selection.js') } : {}) })
     controller.maybeGenerateTitle = async () => null
     return controller
@@ -186,7 +191,9 @@ try {
   }
   console.log(`native-session-live: ${checks} checks passed (real pi, no model/network)`)
 } catch (error) {
-  console.error(error)
+  if (error instanceof Error && error.message.includes('Unknown command: navigate_tree')) {
+    throw new Error(`当前 pi 运行时不支持 navigate_tree：${piBin}。请核对 resources/pi-runtime/current.json，使用与本提交匹配的砚随包 pi。`, { cause: error })
+  }
   throw error
 } finally {
   await agent?.stop().catch(()=>{})
