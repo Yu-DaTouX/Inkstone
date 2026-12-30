@@ -1,5 +1,6 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { atomicWriteFileSync } from './atomic-write'
+import { backupCorruptFileSync } from './persisted-document'
 import type { SessionMessageKind, SessionReplyStatus } from '../shared/session-message'
 
 export interface MailParty {
@@ -78,27 +79,35 @@ export function pruneMailbox(state: MailboxState, now: number): MailboxState {
 }
 
 export function createMailboxStore(file: string, now: () => number = Date.now): MailboxStore {
+  let needsBackup = false
   return {
     load() {
+      needsBackup = false
       try {
         const parsed = JSON.parse(readFileSync(file, 'utf8')) as { version?: unknown; state?: Partial<Record<keyof MailboxState, unknown>> }
         const list = (value: unknown): unknown[] => Array.isArray(value) ? value : []
-        if (parsed?.version !== 1) return { letters: [], stopped: [], words: [] }
+        if (parsed?.version !== 1 || !parsed.state || typeof parsed.state !== 'object' || Array.isArray(parsed.state)) {
+          needsBackup = true
+          return { letters: [], stopped: [], words: [] }
+        }
+        needsBackup = !Array.isArray(parsed.state.letters) || !Array.isArray(parsed.state.stopped) || !Array.isArray(parsed.state.words)
         return pruneMailbox({
           letters: list(parsed.state?.letters).filter(isLetter),
           stopped: list(parsed.state?.stopped).filter((id): id is string => typeof id === 'string'),
           words: list(parsed.state?.words).filter(isWords)
         }, now())
-      } catch {
+      } catch (error) {
+        needsBackup = (error as NodeJS.ErrnoException).code !== 'ENOENT'
         return { letters: [], stopped: [], words: [] }
       }
     },
     save(state) {
-      const temp = `${file}.${process.pid}.tmp`
       try {
-        mkdirSync(dirname(file), { recursive: true })
-        writeFileSync(temp, JSON.stringify({ version: 1, state: pruneMailbox(state, now()) }), 'utf8')
-        renameSync(temp, file)
+        if (needsBackup) {
+          backupCorruptFileSync(file)
+          needsBackup = false
+        }
+        atomicWriteFileSync(file, JSON.stringify({ version: 1, state: pruneMailbox(state, now()) }))
       } catch (error) {
         console.warn('[session-mailbox] 会话消息没能写盘', error)
       }

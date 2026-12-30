@@ -1,4 +1,4 @@
-import { constants } from 'node:fs'
+import { constants, copyFileSync } from 'node:fs'
 import { copyFile, readFile } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { pick } from '../shared/ui-lang'
@@ -20,8 +20,16 @@ export function validatePersistedDocument(value: unknown, fields: Record<string,
   return document
 }
 
+function corruptPath(file: string): string {
+  return `${file}.corrupt-${Date.now()}-${randomBytes(3).toString('hex')}`
+}
+
+export function backupCorruptFileSync(file: string): void {
+  copyFileSync(file, corruptPath(file), constants.COPYFILE_EXCL)
+}
+
 export async function backupCorruptFile(file: string): Promise<string> {
-  const target = `${file}.corrupt-${Date.now()}-${randomBytes(3).toString('hex')}`
+  const target = corruptPath(file)
   await copyFile(file, target, constants.COPYFILE_EXCL)
   return target
 }

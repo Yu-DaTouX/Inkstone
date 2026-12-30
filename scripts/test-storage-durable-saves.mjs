@@ -14,6 +14,8 @@ await withTestDir('inkstone-sync-', async root => {
   const stores = await importTestOutput({
     stdin: {
       contents: `
+        export { createMailboxStore } from './src/main/session-mailbox-store'
+        export { createSubagentNoticeStore } from './src/main/subagent-notice-store'
         export { SubagentHistory } from './src/main/subagent-history'
         export { RemoteDeviceStore } from './src/main/remote-devices'
         export { ArtifactStore } from './src/main/artifacts'
@@ -25,6 +27,21 @@ await withTestDir('inkstone-sync-', async root => {
     },
     outfile: join(root, 'stores.mjs')
   })
+  for (const make of [stores.createMailboxStore, stores.createSubagentNoticeStore]) {
+    await check(make.name + ' 重建前保留坏文件', async () => {
+      for (const [i, raw] of ['\0'.repeat(32), '', '{"version":1,', '[]', '{"version":1,"state":[]}'].entries()) {
+        const name = make.name + i + '.json'
+        const file = join(root, name)
+        await fs.writeFile(file, raw)
+        const store = make(file)
+        store.save(store.load())
+        const copy = (await fs.readdir(root)).find(entry => entry.startsWith(name + '.corrupt-'))
+        assert(copy)
+        assert.equal(await fs.readFile(join(root, copy), 'utf8'), raw)
+        assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).version, 1)
+      }
+    })
+  }
   const { open, writeFile } = fs
   const fail = () => { throw Object.assign(new Error('sync failed'), { code: 'EIO' }) }
   fs.open = async (...args) => {
