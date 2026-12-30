@@ -85,6 +85,7 @@ import { installLocalServerControl } from './browser/local-server-owner'
 import { installSessionPermissionBoundary, trustedFrameTrust } from './browser/permission-boundary'
 import { choiceFromResponse, needsQuitConfirm, parseProbeChoice, quitPrompt, quitReasons, type ExitChoice, type QuitActivity } from './quit-guard'
 import { runShutdownSteps } from './shutdown'
+import { diskFlush } from './disk-flush'
 import { piTreeRegistry } from './process-tree'
 import { createIpcRegistrar } from './ipc/registrar'
 import { discoverAntigravityModels, knownAntigravityModels, registerAntigravityIpc } from './ipc/antigravity-ipc'
@@ -1379,7 +1380,8 @@ async function runShutdown(): Promise<void> {
       { name: 'usage-stats-worker', run: () => disposeUsageStatsWorker() },
       { name: 'session-search', run: () => disposeSessionSearch() },
       { name: 'git-read-host', run: () => disposeGitReadHost() },
-      { name: 'content-search', run: () => disposeContentSearch() }
+      { name: 'content-search', run: () => disposeContentSearch() },
+      { name: 'disk-flush', run: () => diskFlush.drain() }
     ],
     (outcome) => reportMainError(`shutdown-${outcome.name}`, outcome.timedOut ? new Error('退出步骤超时') : outcome.error)
   )

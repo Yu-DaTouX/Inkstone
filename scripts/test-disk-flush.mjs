@@ -115,6 +115,33 @@ console.log('\n--- 刷盘节流 ---')
   check(errors.join() === 'EIO', '文件不存在不上报，磁盘错误上报', errors.join())
 }
 
+console.log('\n--- 退出前刷盘 ---')
+{
+  const files = []
+  const { promise, resolve } = Promise.withResolvers()
+  const flusher = new DiskFlusher({ delayMs: 5, sync: async file => {
+    files.push(file)
+    if (files.length === 1) await promise
+  } })
+  flusher.touch('first')
+  assert(await pollFor(() => files.length === 1, 2000))
+  flusher.touch('first')
+  const done = flusher.drain()
+  flusher.touch('last')
+  check(files.length === 1, '退出复用在途刷盘而非并行刷')
+  resolve()
+  await done
+  check(files.join() === 'first,first,last', '退出在最后一次追加刷完才返回')
+  const failing = new DiskFlusher({ delayMs: 60_000, sync: async file => {
+    if (file === 'bad') throw Object.assign(new Error('sync'), { code: 'EIO' })
+    files.push(file)
+  } })
+  failing.touch('bad')
+  failing.touch('good')
+  await assert.rejects(failing.drain(), { code: 'EIO' })
+  check(files.at(-1) === 'good', '刷盘失败不影响其他文件且退出能获知错误')
+}
+
 console.log('\n--- 真实文件 ---')
 {
   const file = join(root, 'append.jsonl')

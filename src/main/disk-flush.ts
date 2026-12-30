@@ -31,7 +31,7 @@ export interface DiskFlusherOptions {
 export class DiskFlusher {
   private dirty = new Set<string>()
   private timer: NodeJS.Timeout | undefined
-  private flushing = false
+  private flushing?: Promise<void>
   private readonly delayMs: number
   private readonly sync: (file: string) => Promise<void>
   private readonly onError: (error: unknown) => void
@@ -52,24 +52,47 @@ export class DiskFlusher {
     if (this.timer || this.flushing || !this.dirty.size) return
     this.timer = setTimeout(() => {
       this.timer = undefined
-      void this.flush()
+      void this.flush().catch(() => undefined)
     }, this.delayMs)
     this.timer.unref()
   }
 
-  private async flush(): Promise<void> {
+  async drain(): Promise<void> {
+    let failure: unknown
+    while (this.flushing || this.dirty.size) {
+      if (this.timer) clearTimeout(this.timer)
+      this.timer = undefined
+      try {
+        await (this.flushing ?? this.flush())
+      } catch (error) {
+        failure ??= error
+      }
+    }
+    if (failure) throw failure
+  }
+
+  private flush(): Promise<void> {
     const files = this.dirty
     this.dirty = new Set()
-    this.flushing = true
+    this.flushing = this.syncBatch(files).finally(() => {
+      this.flushing = undefined
+      this.arm()
+    })
+    return this.flushing
+  }
+
+  private async syncBatch(files: Set<string>): Promise<void> {
+    let failure: unknown
     for (const file of files) {
       try {
         await this.sync(file)
       } catch (error) {
-        if (!EXPECTED_CODES.has((error as NodeJS.ErrnoException)?.code ?? '')) this.onError(error)
+        if (EXPECTED_CODES.has((error as NodeJS.ErrnoException)?.code ?? '')) continue
+        failure ??= error
+        this.onError(error)
       }
     }
-    this.flushing = false
-    this.arm()
+    if (failure) throw failure
   }
 }
 
