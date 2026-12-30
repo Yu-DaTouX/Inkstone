@@ -240,7 +240,8 @@ await runSuite(import.meta.url, async (ok, compile) => {
         imports: [[/^\.\/atomic-write$/, 'atomic']],
         load: () => ({
             loader: 'js',
-            contents: "import { writeFile } from 'node:fs/promises'\nexport const atomicWriteFile = async (file, text) => { if (globalThis.__failModelsWrite) throw new Error('disk full'); await writeFile(file, text) }"
+            resolveDir: process.cwd(),
+            contents: "export { atomicWriteFileSync } from './src/main/atomic-write.ts'\nimport { writeFile } from 'node:fs/promises'\nexport const atomicWriteFile = async (file, text) => { if (globalThis.__failModelsWrite) throw new Error('disk full'); await writeFile(file, text) }"
           })
       })]
     })
