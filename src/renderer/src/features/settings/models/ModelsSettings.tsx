@@ -35,6 +35,7 @@ const EMPTY: never[] = []
 export function ModelsSettings(): ReactElement {
   const t = useT()
   const text = useModelsText()
+  const codexBadges = useStore(s => s.settings?.codexBadges)
   const accountFailover = useStore((s) => s.settings?.accountFailover === true)
   const keyFailover = useStore((s) => s.settings?.apiKeyFailover === true)
   const patchSettings = useStore((s) => s.patchSettings)
@@ -440,6 +441,8 @@ export function ModelsSettings(): ReactElement {
                   provider={p.id === 'openai-codex' ? 'codex' : p.id}
                   name={providerName(p)}
                   accounts={accounts}
+                  badges={codexBadges}
+                  onBadge={(id, badge) => patchSettings({ codexBadges: { [id]: badge } })}
                   disabled={locked || !!pendingRemove}
                   onSwitch={(account) => void actOnAccount(p.id, account, 'switch')}
                   onRemove={(account) => void actOnAccount(p.id, account, 'remove')}

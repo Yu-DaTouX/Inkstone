@@ -2,6 +2,7 @@ import { hourCycleOption } from '../../lib/time-format'
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import { ChevronDown, RefreshCw, Settings, Ticket } from '../../ui/icons'
 import { currentLang, useT, type MessageKey, type TFunc } from '../../i18n'
+import { AccountBadge } from '../../patterns/AccountBadge'
 import { nativeProvider } from '../../../../shared/codex-provider'
 import { useStore } from '../../state/store'
 import { LIVE_QUOTA_MIN_GAP_MS, LIVE_QUOTA_POLL_MS, publishAccountQuotaReport } from '../../state/live-quota'
@@ -316,6 +317,7 @@ export function QuotaCard({
   ).join(' · '))
   const nameLine = (
     <span className="wb-quota-name" title={tip || undefined}>
+      {card.instance && <AccountBadge instance={card.instance} />}
       {email ? (
         <QuotaEmail key={visible ? email : ''} email={email} alias={alias} />
       ) : (

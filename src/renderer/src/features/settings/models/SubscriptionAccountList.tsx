@@ -1,5 +1,7 @@
 import { useState, type ReactElement } from 'react'
 import type { OAuthAccountView } from '../../../../../shared/oauth-accounts'
+import type { CodexBadge, CodexBadges } from '../../../../../shared/codex-badge'
+import { AccountBadgeEditor } from './AccountBadgeEditor'
 import { useT } from '../../../i18n'
 import { Badge, Button } from '../coss/kit'
 import { CredentialList, CredentialRename, CredentialRow, CredentialRowActions } from './credential-list'
@@ -8,12 +10,15 @@ import { PrivateText } from '../../../ui-coss/private-mask'
 
 interface Account extends OAuthAccountView {
   plan?: string
+  instance?: string
 }
 
 interface SubscriptionAccountListProps {
   provider: string
   name: string
   accounts: Account[]
+  badges?: CodexBadges
+  onBadge(instance: string, badge: CodexBadge): Promise<void>
   disabled: boolean
   onSwitch(account: Account): void
   onRemove(account: Account): void
@@ -24,7 +29,7 @@ function accountAlias(account: Account): string {
   return account.label && !account.label.includes('@') ? account.label : ''
 }
 
-export function SubscriptionAccountList({ provider, name, accounts, disabled, onSwitch, onRemove, onRename }: SubscriptionAccountListProps): ReactElement {
+export function SubscriptionAccountList({ provider, name, accounts, badges, onBadge, disabled, onSwitch, onRemove, onRename }: SubscriptionAccountListProps): ReactElement {
   const t = useT()
   const text = useModelsText()
   const [deleting, setDeleting] = useState<string | null>(null)
@@ -50,6 +55,10 @@ export function SubscriptionAccountList({ provider, name, accounts, disabled, on
             />
           ) : (
             <>
+              {provider === 'codex' && accounts.length > 1 && account.instance ? (
+                <AccountBadgeEditor instance={account.instance} badge={badges?.[account.instance]} disabled={disabled}
+                  onSave={badge => onBadge(account.instance!, badge)} />
+              ) : null}
               <span className="min-w-0 truncate text-foreground text-sm">
                 {accountAlias(account) || (account.email
                   ? <PrivateText value={account.email} showLabel={t('quota.showEmail')} hideLabel={t('quota.hideEmail')} />

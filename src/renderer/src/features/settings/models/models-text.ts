@@ -5,6 +5,14 @@ export type ModelsTextKey = keyof typeof EN
 
 const [ZH, EN] = defineLabels({
   title: ['模型服务', 'Model services'],
+  editBadge: ['编辑角标', 'Edit badge'],
+  badgeText: ['角标文字', 'Badge text'],
+  badgeColor: ['角标底色', 'Badge color'],
+  badge_default: ['默认', 'Default'],
+  badge_blue: ['蓝色', 'Blue'],
+  badge_green: ['绿色', 'Green'],
+  badge_amber: ['琥珀色', 'Amber'],
+  badge_red: ['红色', 'Red'],
   removeTitle: ['移除凭证？', 'Remove credential?'],
   removeBody: ['将移除这个模型服务的本机凭证；相关模型需重新连接后才可用。', 'Removes this model service’s local credential; connect again to use its models.'],
   removeConfirm: ['移除', 'Remove'],
