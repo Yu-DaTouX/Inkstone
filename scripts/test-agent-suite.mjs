@@ -357,6 +357,33 @@ await runSuite(import.meta.url, async (ok, _compile, { tempDir, withEnv, compile
       await ctl.stop()
     }
 
+    {
+      const a = 'openai-codex-1-' + '1'.repeat(24), b = 'openai-codex-2-' + '2'.repeat(24)
+      const switching = deferred(), switched = deferred(), entered = deferred(), release = deferred()
+      const prompts = [], waits = new Map([['s', a]])
+      const quotaResume = { cancel: id => waits.delete(id), exhausted: (id, provider) => waits.set(id, provider) }
+      const { ctl } = makeCtl({ quotaResume, commands: { prompt: payload => {
+        prompts.push(payload.message)
+        return { success: true, data: { disposition: 'started' } }
+      } } })
+      ctl.refreshState = ctl.refreshStats = ctl.attachLiveEntryIds = async () => {}
+      ctl.state.model = { provider: a, id: 'quota' }
+      ctl.switchSpareAccount = async () => { switching.resolve(); await switched.promise; return { slot: b, switched: true, label: 'B' } }
+      ctl.handleEvent({ type: 'agent_start' })
+      ctl.pendingModelError = { text: 'usage limit has been reached', retried: false }
+      ctl.handleEvent({ type: 'agent_settled' })
+      const continuation = ctl.loopGuard.continueTask
+      await switching.promise
+      ctl.terminalNotices.flushHeld = async () => { entered.resolve(); await release.promise }
+      const timer = ctl.send('timer', undefined, undefined, undefined, 1, undefined, () => waits.get('s') === a)
+      await entered.promise
+      const user = ctl.send('user')
+      switched.resolve(); release.resolve()
+      await Promise.all([continuation, timer, user])
+      ok(prompts.join() === 'user' && !waits.size && ctl.state.model.provider === a, '定时续跑、编号账号切换和用户发送竞争，只提交用户消息')
+      await ctl.stop()
+    }
+
     for (const duringSwitch of ['重复结算', '切会话', '手动发送']) {
       const switched = deferred(), switching = deferred()
       const prompts = []

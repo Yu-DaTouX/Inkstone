@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { readFile, writeFile } from 'node:fs/promises'
 import { makeRunnerAgent } from './lib/runner-test-fixture.mjs'
@@ -5,16 +6,17 @@ import { remoteHostElectronStub } from './lib/electron-test-fixtures.mjs'
 import { runSuite } from './lib/test-suite.mjs'
 
 await runSuite(import.meta.url, async (ok, _, { compileInline, tempDir, withEnv }) => {
-  const dir = await tempDir(), id = 'background', provider = 'fixture'
+  const dir = await tempDir(), id = 'background', native = 'openai-codex'
   const file = join(dir, 'background.jsonl'), disk = join(dir, 'waits.json'), fixture = join(dir, 'quota.json')
   const errorAt = Date.now() - 400000
   const head = { type: 'session', id, cwd: dir, timestamp: new Date(errorAt).toISOString() }
   const user = { type: 'message', id: 'm1', parentId: null, message: { role: 'user', content: 'task', timestamp: errorAt - 1 } }
-  const failed = { type: 'message', id: 'm2', parentId: 'm1', message: { role: 'assistant', provider, model: 'm', content: [], stopReason: 'error', errorMessage: 'usage limit has been reached', timestamp: errorAt } }
+  const failed = { type: 'message', id: 'm2', parentId: 'm1', message: { role: 'assistant', provider: native, model: 'm', content: [], stopReason: 'error', errorMessage: 'usage limit has been reached', timestamp: errorAt } }
   await writeFile(file, [head, user, failed].map(x => JSON.stringify(x)).join('\n') + '\n')
-  await writeFile(fixture, JSON.stringify([{ provider, windows: [{ id: '5h', used: 1, total: 100 }] }]))
   await withEnv({ YAN_USER_DATA: dir, YAN_PROBE: '1', YAN_DEBUG_QUOTA_FIXTURE: fixture, YAN_SESSIONS_DIR: dir, YAN_DATA_DIR: join(dir, 'data'), YAN_PI_DIR: join(dir, 'pi') }, async () => {
     const M = await compileInline(`
+      export { CodexRpc } from './src/main/codex-rpc'
+      export { installCodexLogin, codexInstances, removeCodexAccount } from './src/main/codex-accounts'
       export { RunnerRegistry } from './src/main/runners'
       export { configureRemoteHost } from './src/main/remote-host'
       export { readSessionMessages } from './src/main/session-reader'
@@ -23,6 +25,16 @@ await runSuite(import.meta.url, async (ok, _, { compileInline, tempDir, withEnv 
       export { modelErrorNotice } from './src/shared/model-errors'
       export { QUOTA_RESUME_PROMPT } from './src/shared/quota-resume'
     `, { plugins: [remoteHostElectronStub()] })
+    const account = name => ({ type: 'oauth', accountId: name, expires: Date.now() + 3600000, refresh: 'fake',
+      access: 'test.' + Buffer.from(JSON.stringify({ 'https://api.openai.com/auth': { chatgpt_account_id: name, chatgpt_user_id: name } })).toString('base64url') + '.sig' })
+    const signal = new AbortController().signal
+    await M.installCodexLogin(account('B'), signal)
+    await M.installCodexLogin(account('A'), signal)
+    const slots = await M.codexInstances()
+    const [provider, primary] = slots.keys()
+    await M.codexInstances({ sessionId: id, provider })
+    await writeFile(fixture, JSON.stringify([{ provider, windows: [{ id: '5h', used: 1, total: 100 }] },
+      { provider: primary, windows: [{ id: '5h', used: 100, total: 100, resetAt: Date.now() + 3600000 }] }]))
     const history = (await M.readSessionMessages(file)).messages
     ok(M.quotaTail(history) === errorAt, '重读 pi 错误历史可定位到原任务')
     for (const raw of ['HTTP 429 too many requests', '401 unauthorized', '402 insufficient balance']) {
@@ -31,14 +43,24 @@ await runSuite(import.meta.url, async (ok, _, { compileInline, tempDir, withEnv 
     const sent = [], errors = [], pushes = []
     const foreground = makeRunnerAgent({ state: { sessionId: 'visible', cwd: dir } })
     let messages = history
+    const bridge = new M.CodexRpc([], true)
     const background = makeRunnerAgent({
-      state: { sessionId: id, cwd: dir, sessionFile: file, model: { provider, id: 'm' } },
-      async start() { return { ok: true, openedSessionFile: file } },
+      state: { sessionId: id, cwd: dir, sessionFile: file, model: { provider: native, id: 'm' } },
+      async start() {
+        const restored = await bridge.command('get_state', {}, async () => ({ success: true, data: { ...this.state, hostCodex: true } }))
+        this.state = restored.data
+        return { ok: true, openedSessionFile: file }
+      },
       async getMessages() { return messages },
       async send(prompt, images, mode, scope, generation, task, claim) {
         if (!claim()) return { ok: false }
-        sent.push({ prompt, generation, id: this.state.sessionId })
-        return { ok: true }
+        const result = await bridge.command('prompt', { message: prompt }, async () => {
+          const grant = await bridge.grant({ sessionId: id })
+          assert.equal(grant === account('B').access, true)
+          sent.push({ prompt, generation, id: this.state.sessionId })
+          return { success: true }
+        })
+        return { ok: result.success }
       }
     })
     let first = true
@@ -78,6 +100,12 @@ await runSuite(import.meta.url, async (ok, _, { compileInline, tempDir, withEnv 
       service.waits.get(id).resetAt = errorAt; service.lastStart = -Infinity
       await check()
       ok(sent.length === 1 && !service.view(id), '历史已有新任务时不续跑')
+      messages = history
+      await M.removeCodexAccount(slots.get(provider))
+      service.arm({ sessionId: id, provider, errorAt })
+      service.waits.get(id).resetAt = errorAt; service.lastStart = -Infinity
+      await check()
+      ok(sent.length === 1 && !errors.length, '即使删除前查到额度充足，删号后也不能向主号投递')
     } finally {
       service.stop(); await registry.stopAll()
     }

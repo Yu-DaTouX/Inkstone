@@ -53,6 +53,19 @@ await runSuite(import.meta.url, async (ok, compile) => {
     boot(true, disk); await tick(600000)
     ok(!sent.length && !service.snapshot().length, '再次重启不会重发')
 
+    boot()
+    const other = 'openai-codex-1-0123456789abcdef01234567'
+    const otherReset = Date.now() + 60000, ownReset = Date.now() + 3600000
+    read = () => fresh(100, ownReset)
+    service.arm(target())
+    await tick(0)
+    await tick(65000)
+    ok(!sent.length && service.view('a').resetAt === ownReset && checked.every(p => p !== other && p === provider),
+      '两号用尽后只核验原绑定号，另一账号先恢复不触发换号或发送')
+    read = () => fresh()
+    await tick(ownReset - otherReset)
+    ok(sent.join() === 'a', '原号重置且读数恢复后只续跑一次')
+
     boot(false)
     ok(!service.arm(target()) && service.arm(target(), true), '开关关闭仅允许手动登记')
     boot(false, disk); await tick(305000)
