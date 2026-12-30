@@ -157,14 +157,14 @@ class AppModel(private val app: Application) {
 
     val connection get() = client?.connection
     val session get() = sessions.find { it.id == sessionId }
-    val runner get() = runners.find { it.sessionId == sessionId && it.running }
-    val running get() = runner != null || sessionState?.isStreaming == true || sessionState?.isAgentRunning == true
+    val runner get() = runners.find { it.sessionId == sessionId && it.busy }
+    val running get() = runner != null || sessionState?.isStreaming == true || sessionState?.isAgentRunning == true || sessionState?.isCompacting == true
     val here get() = questions.filter { it.sessionId == null || it.sessionId == sessionId }
     val elsewhere get() = questions.filter { it.sessionId != null && it.sessionId != sessionId }
 
     fun mark(s: SessionItem): Mark = when {
         questions.any { it.sessionId == s.id } -> Mark.Ask
-        runners.any { it.sessionId == s.id && it.running } -> Mark.Running
+        runners.any { it.sessionId == s.id && it.busy } -> Mark.Running
         s.id in unread -> Mark.Unread
         else -> Mark.None
     }
@@ -944,7 +944,7 @@ class AppModel(private val app: Application) {
                         val now = drafts.remove(key) ?: sent; key = "${c.connection.id}|$id|"; drafts[key] = now.copy(sending = true)
                         if (current(c) && sessionId == null) setSession(id)
                     } ?: throw RemoteException(409, "没有可用的会话")
-                    journal.send(c, sid, sent.text, sent.images, mode, runners.find { it.sessionId == sid && it.running }?.taskId) { item ->
+                    journal.send(c, sid, sent.text, sent.images, mode, runners.find { it.sessionId == sid && it.busy }?.taskId) { item ->
                         drafts[key]?.let { drafts[key] = it.copy(unconfirmed = item.key) }
                     }
                     if (current(c)) loadSnapshot()

@@ -55,7 +55,14 @@ fun clampLevel(level: String, levels: List<String>): String {
 ) { val at get() = lastActivityAt?.takeIf { it > 0 } ?: updatedAt; val label get() = title?.ifBlank { null } ?: "未命名会话" }
 @Serializable data class Reply(val text: String = "")
 @Serializable data class Project(val id: String, val name: String = "")
-@Serializable data class Runner(val taskId: String? = null, val runId: String = "", val sessionId: String? = null, val running: Boolean = false, val waiting: Boolean = false)
+@Serializable data class Retry(val attempt: Int = 0, val maxAttempts: Int = 0)
+@Serializable data class Runner(
+    val taskId: String? = null, val runId: String = "", val sessionId: String? = null, val running: Boolean = false, val waiting: Boolean = false,
+    val compacting: Boolean = false, val retry: Retry? = null
+) {
+    val busy get() = running || compacting || retry != null
+    val phase get() = if (compacting) "正在压缩上下文…" else retry?.let { "重试 ${it.attempt}/${it.maxAttempts}" }
+}
 @Serializable data class AgentInfo(val activeSessionId: String? = null, val runners: List<Runner> = emptyList())
 @Serializable data class Snapshot(
     val agent: AgentInfo? = null, val sessions: List<SessionItem> = emptyList(), val projects: List<Project> = emptyList(), val questions: List<Question>? = null,

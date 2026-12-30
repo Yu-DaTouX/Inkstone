@@ -7,6 +7,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RecoveryTest {
+    @Test fun `单独压缩与重试也属于活动任务并随快照结束`() {
+        val active = AppJson.decodeFromString<List<Runner>>("""[{"sessionId":"a","running":false,"compacting":true},{"sessionId":"b","retry":{"attempt":1,"maxAttempts":3}},{"sessionId":"c","running":false}]""")
+        assertEquals(setOf("a", "b"), runningIds(active))
+        assertEquals("重试 1/3", active[1].phase)
+        assertEquals("正在压缩上下文…", liveTask(active, emptyList(), emptyList(), emptyMap(), emptyMap())?.step)
+        assertEquals(1, liveTask(active, emptyList(), emptyList(), emptyMap(), emptyMap())?.more)
+        assertNull(liveTask(active.takeLast(1), emptyList(), emptyList(), emptyMap(), emptyMap()))
+    }
+
     @Test fun `冲突子代理的放弃权限独立于合并和文件数`() {
         val run = AppJson.decodeFromString<Subagent>("""{"id":"a","review":"conflict","canDiscard":true}""")
         val json = AppJson.encodeToString(run)
