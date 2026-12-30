@@ -21,6 +21,25 @@ async function test(name, action) {
 try {
   const { createDataBackup, readDataBackup } = require('../src/main/data-backup.ts')
   const { restoreDataBackup } = require('../src/main/data-restore.ts')
+  await test('data root pointer survives a partial disk-full write', async () => {
+    const { dataRootPointerFile, writeDataRootPointer, readDataRootPointer } = require('../src/main/paths.ts')
+    const control = join(run, 'control')
+    writeDataRootPointer(run, control)
+    const fs = require('node:fs')
+    const original = fs.writeFileSync
+    fs.writeFileSync = (file, data, options) => {
+      if (!String(file).startsWith(dataRootPointerFile(control))) return original(file, data, options)
+      original(file, data.slice(0, 4), options)
+      throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+    }
+    try {
+      assert.throws(() => writeDataRootPointer(join(run, 'new'), control), { code: 'ENOSPC' })
+    } finally {
+      fs.writeFileSync = original
+    }
+    assert.equal(readDataRootPointer(control), run)
+    assert.deepEqual(readdirSync(control), ['data-root.json'])
+  })
   await test('session quote backup checksums and restore attachment path rebasing', async () => {
     const source = join(run, 'backup-source')
     const sessions = join(source, 'sessions')

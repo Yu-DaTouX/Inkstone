@@ -139,12 +139,31 @@ await check('回收与同时到达的新快照不串：归档旧草稿，保留�
 })
 
 process.stdout.write('\n▌坏文件自愈\n')
-await check('非法 JSON 读回 null 并删除坏文件', async () => {
+await check('非法 JSON 读回 null 并移开坏文件', async () => {
   await mkdir(QUEUE_RECOVERY_DIR, { recursive: true })
   const target = fileOf('session-broken')
   await writeFile(target, '{ not json')
   assert.equal(await loadQueue('session-broken'), null)
   assert.equal(existsSync(target), false)
+})
+
+await check('损坏队列先保留原件，移不开时不允许保存或清除覆盖', async () => {
+  for (const [i, raw] of ['\0'.repeat(64), '', '{"items":', '[]', '{"version":2,"sessionId":"broken4","items":false}'].entries()) {
+    const id = 'broken' + i
+    await writeFile(fileOf(id), raw)
+    assert.equal(await loadQueue(id), null)
+    await saveQueue({ sessionId: id, steering: ['新'] })
+    const copies = (await readdir(QUEUE_RECOVERY_DIR)).filter(name => name.startsWith(id + '.json.corrupt-'))
+    assert.equal(copies.length, 1)
+    assert.equal(await readFile(join(QUEUE_RECOVERY_DIR, copies[0]), 'utf8'), raw)
+  }
+  const id = 'blocked'
+  await mkdir(fileOf(id))
+  await assert.rejects(loadQueue(id))
+  await assert.rejects(clearQueueFile(id))
+  await assert.rejects(saveQueue({ sessionId: id, steering: ['新'] }))
+  await rm(fileOf(id), { recursive: true })
+  await saveQueue({ sessionId: id, steering: ['可重试'] })
 })
 
 await check('版本或会话不匹配时不采用', async () => {

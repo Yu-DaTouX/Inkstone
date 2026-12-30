@@ -21,6 +21,24 @@ export const DEFAULT_TOTAL_TIMEOUT_MS = 90_000
 const MIN_STEP_TIMEOUT_MS = 500
 
 let activeRun: Promise<ShutdownOutcome[]> | undefined
+const pendingWrites = new Set<Promise<unknown>>()
+let writeFailure: { error: unknown } | undefined
+
+// 跟踪整笔操作，不能只等已经打开文件的那一步：前面可能还有排队、读盘或校验。
+export function trackPendingWrite<T>(task: Promise<T>): Promise<T> {
+  pendingWrites.add(task)
+  const settled = (): void => { pendingWrites.delete(task) }
+  void task.then(settled, error => {
+    if (activeRun) writeFailure ??= { error }
+    settled()
+  })
+  return task
+}
+
+async function drainWrites(): Promise<void> {
+  while (pendingWrites.size) await Promise.allSettled(pendingWrites)
+  if (writeFailure) throw writeFailure.error
+}
 
 function reportTimeout(name: string, limitMs: number): void {
   try {
@@ -60,12 +78,14 @@ async function runAll(
   const defaultTimeoutMs = options?.defaultTimeoutMs ?? DEFAULT_STEP_TIMEOUT_MS
   const deadline = Date.now() + (options?.totalTimeoutMs ?? DEFAULT_TOTAL_TIMEOUT_MS)
   const outcomes: ShutdownOutcome[] = []
-  for (const step of steps) {
+  const run = async (step: ShutdownStep): Promise<void> => {
     const limitMs = Math.min(step.timeoutMs ?? defaultTimeoutMs, Math.max(MIN_STEP_TIMEOUT_MS, deadline - Date.now()))
     const outcome = await runStep(step, limitMs)
     outcomes.push(outcome)
     if (!outcome.ok) report?.(outcome)
   }
+  for (const step of steps) await run(step)
+  if (pendingWrites.size || writeFailure) await run({ name: 'pending-writes', run: drainWrites })
   return outcomes
 }
 
@@ -79,6 +99,7 @@ export function runShutdownSteps(
   options?: ShutdownOptions
 ): Promise<ShutdownOutcome[]> {
   if (activeRun) return activeRun
+  writeFailure = undefined
   const task = runAll(steps, report, options)
   activeRun = task
   void task.finally(() => {

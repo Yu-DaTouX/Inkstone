@@ -108,7 +108,15 @@ console.log('▌没有更新控制：直接跳过')
   const outcomes = await runShutdownSteps([{ name: 'runners', run: () => {} }])
   const result = await prepareUpdateAfterWriters(outcomes, null)
   ok(result.install === false && result.skipped === 'no-control', '没有控制器时不安装', result)
-  ok(UPDATE_WRITER_STEPS.join(',') === 'runners,subagents,terminals,pi-process-trees', '写入者步骤名单包含 pi-process-trees')
+  ok(UPDATE_WRITER_STEPS.includes('pi-process-trees'), '写入者步骤名单包含 pi-process-trees')
+  const failed = await prepareUpdateAfterWriters([{ name: 'pending-writes', ok: false }], {
+    prepare: async () => ({ install: true, reason: 'unexpected' }), cancel() {}
+  }, { warn() {} })
+  ok(failed.skipped === 'writers-unconfirmed', '设置和会话写入失败不能继续安装')
+  const blocked = await prepareUpdateAfterWriters([{ name: 'disk-flush', ok: false, timedOut: true }], {
+    prepare: async () => ({ install: true, reason: 'unexpected' }), cancel() {}
+  }, { warn() {} })
+  ok(blocked.skipped === 'writers-unconfirmed', '最后一次刷盘超时不能继续备份和安装')
 
   const treeOutcomes = await runShutdownSteps([
     { name: 'runners', run: () => {} },

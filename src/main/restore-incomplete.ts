@@ -1,7 +1,7 @@
-import { readFile, rm, writeFile } from 'node:fs/promises'
+import { readFile, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { atomicWriteFile } from './atomic-write'
-import { readPersistedJson } from './persisted-document'
+import { readPersistedJson, validatePersistedDocument } from './persisted-document'
 
 export const RESTORE_INCOMPLETE_MARKER = 'restore-incomplete.json'
 
@@ -31,9 +31,11 @@ function serial<T>(job: () => Promise<T>): Promise<T> {
 }
 
 function parseRegistry(value: unknown): RegistryEntry[] {
-  const list = value && typeof value === 'object' ? (value as { entries?: unknown }).entries : undefined
-  if (!Array.isArray(list)) return []
-  return list.filter((item): item is RegistryEntry => !!item && typeof (item as RegistryEntry).path === 'string' && Number.isFinite((item as RegistryEntry).at))
+  const list = validatePersistedDocument(value, { entries: 'array' }).entries as unknown[]
+  if (!list.every((item): item is RegistryEntry => !!item && typeof (item as RegistryEntry).path === 'string' && Number.isFinite((item as RegistryEntry).at))) {
+    throw new Error('Invalid incomplete restore entry')
+  }
+  return list
 }
 
 function readRegistry(file: string): Promise<RegistryEntry[]> {
@@ -41,7 +43,7 @@ function readRegistry(file: string): Promise<RegistryEntry[]> {
 }
 
 function writeRegistry(file: string, entries: RegistryEntry[]): Promise<void> {
-  return atomicWriteFile(file, JSON.stringify({ version: 1, entries }, null, 2))
+  return atomicWriteFile(file, JSON.stringify({ version: 1, entries }, null, 2), { durable: true, strictReplace: true })
 }
 
 const restoring = new Set<string>()
@@ -57,7 +59,7 @@ function isRestoring(dir: string): boolean {
 export async function writeIncompleteMarker(dir: string, info: { source: string; startedAt: string; error?: string }): Promise<void> {
   if (info.error) stopRestoring(dir)
   else restoring.add(resolve(dir))
-  await writeFile(join(dir, RESTORE_INCOMPLETE_MARKER), JSON.stringify({ format: 'inkstone-restore-incomplete', version: 1, ...info }, null, 2), { mode: 0o600 })
+  await atomicWriteFile(join(dir, RESTORE_INCOMPLETE_MARKER), JSON.stringify({ format: 'inkstone-restore-incomplete', version: 1, ...info }, null, 2), { mode: 0o600, durable: true, strictReplace: true })
 }
 
 export async function clearIncompleteMarker(dir: string): Promise<void> {

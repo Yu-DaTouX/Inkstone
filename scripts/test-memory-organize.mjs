@@ -1,5 +1,5 @@
 import './lib/test-isolate.mjs'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runSuite } from './lib/test-suite.mjs'
@@ -27,6 +27,23 @@ await runSuite(import.meta.url, async (ok, compile) => {
     )
 
   try {
+    for (const [i, raw] of ['\0'.repeat(128), '', '{"candidates":[', '[]', '{"version":1,"candidates":false,"dismissed":[]}'].entries()) {
+      const dir = join(base, 'corrupt-' + i)
+      await mkdir(dir)
+      const file = join(dir, 'candidates.json')
+      await writeFile(file, raw)
+      const store = new ProjectMemory({ root: dir, sessions, readonly: false }).candidates
+      await store.status()
+      ok((await readdir(dir)).length === 1, '只读取状态不产生备份')
+      await store.recordRun({ attempted: true })
+      const copies = (await readdir(dir)).filter(name => name.startsWith('candidates.json.corrupt-'))
+      ok(copies.length === 1 && await readFile(join(dir, copies[0]), 'utf8') === raw, '重建候选记忆前保留完整原件 ' + i)
+    }
+    const blocked = join(base, 'blocked')
+    await mkdir(join(blocked, 'candidates.json'), { recursive: true })
+    const store = new ProjectMemory({ root: blocked, sessions, readonly: false }).candidates
+    ok(await store.recordRun({ attempted: true }).then(() => false, () => true), '读取故障不能当成空候选表写回')
+
     // 1. 语料清洗：去代码块、丢弃 >1500 字长粘贴
     ok(cleanUtteranceForOrganize('请先给方案\n```ts\nconst a = 1\n```\n再改代码') === '请先给方案 再改代码', '语料清洗自动剥离 fenced code block')
     ok(cleanUtteranceForOrganize('长'.repeat(1600)) === null, '超过 1500 字的长粘贴被跳过')

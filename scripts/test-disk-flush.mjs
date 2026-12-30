@@ -24,10 +24,14 @@ const wait = (ms) => new Promise((done) => setTimeout(done, ms))
 
 const outfile = join(process.cwd(), 'out', 'test', 'disk-flush.mjs')
 await mkdir(dirname(outfile), { recursive: true })
-const { DiskFlusher, diskFlush, syncFile, writesSession, AgentController, SubagentController } = await importTestOutput({
+const { DiskFlusher, diskFlush, syncFile, writesSession, AgentController, SubagentController, shutdown, patchSettings, rememberSession, saveQueue, QUEUE_RECOVERY_DIR } = await importTestOutput({
   stdin: {
     contents: `
       export { DiskFlusher, diskFlush, syncFile, writesSession } from './src/main/disk-flush'
+      export * as shutdown from './src/main/shutdown'
+      export { patchSettings } from './src/main/settings'
+      export { rememberSession } from './src/main/session-layout'
+      export { saveQueue, QUEUE_RECOVERY_DIR } from './src/main/queue-persistence'
       export { AgentController } from './src/main/agent'
       export { SubagentController } from './src/main/subagents'
     `,
@@ -113,6 +117,53 @@ console.log('\n--- 刷盘节流 ---')
   for (const file of ['ENOENT', 'EIO', 'ok']) flusher.touch(file)
   check(await pollFor(() => synced.length === 1, 2000), '前面的文件失败不影响后面的')
   check(errors.join() === 'EIO', '文件不存在不上报，磁盘错误上报', errors.join())
+}
+
+console.log('\n--- 退出前刷盘 ---')
+{
+  const files = []
+  const { promise, resolve } = Promise.withResolvers()
+  const flusher = new DiskFlusher({ delayMs: 5, sync: async file => {
+    files.push(file)
+    if (files.length === 1) await promise
+  } })
+  flusher.touch('first')
+  assert(await pollFor(() => files.length === 1, 2000))
+  flusher.touch('first')
+  const done = flusher.drain()
+  flusher.touch('last')
+  check(files.length === 1, '退出复用在途刷盘而非并行刷')
+  resolve()
+  await done
+  check(files.join() === 'first,first,last', '退出在最后一次追加刷完才返回')
+  const failing = new DiskFlusher({ delayMs: 60_000, sync: async file => {
+    if (file === 'bad') throw Object.assign(new Error('sync'), { code: 'EIO' })
+    files.push(file)
+  } })
+  failing.touch('bad')
+  failing.touch('good')
+  await assert.rejects(failing.drain(), { code: 'EIO' })
+  check(files.at(-1) === 'good', '刷盘失败不影响其他文件且退出能获知错误')
+}
+
+{
+  const writes = Promise.all([
+    patchSettings({ lang: 'en' }),
+    patchSettings({ lang: 'zh-CN' }),
+    rememberSession({ sessionId: 'during-quit', cwd: root, pinned: true }),
+    saveQueue({ sessionId: 'during-quit', followUp: ['last'] })
+  ])
+  const results = await shutdown.runShutdownSteps([])
+  const json = async path => JSON.parse(await readFile(path, 'utf8'))
+  check(results.some(step => step.name === 'pending-writes' && step.ok), '退出流程等待已入队的持久化任务')
+  check((await json(join(process.env.YAN_DATA_DIR, 'desktop.json'))).lang === 'zh-CN', '退出时最后一笔设置已落盘')
+  check((await json(join(process.env.YAN_DATA_DIR, 'session-layout.json'))).entries[0].pinned, '退出时会话标记已落盘')
+  check((await json(join(QUEUE_RECOVERY_DIR, 'during-quit.json'))).followUp[0] === 'last', '退出时排队消息已落盘')
+  await writes
+  const failed = Promise.withResolvers()
+  shutdown.trackPendingWrite(failed.promise)
+  const outcomes = await shutdown.runShutdownSteps([{ name: 'stop', run: () => { failed.reject(new Error('disk')) } }])
+  check(outcomes.some(step => step.name === 'pending-writes' && !step.ok), '在其他退出步骤中提前失败的写入也会被记录')
 }
 
 console.log('\n--- 真实文件 ---')

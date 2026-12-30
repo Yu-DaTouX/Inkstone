@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, open, readFile, readdir, realpath, rename, rm, stat, writeFile, copyFile, unlink } from 'node:fs/promises'
 import { extname, join, relative, resolve, sep } from 'node:path'
 import type { AssistantArtifact, UIMessage } from '../shared/ipc'
+import { atomicWriteFile } from './atomic-write'
 import { withBundledLibs } from './artifact-libs'
 import { usesArtifactLibs } from '../shared/html-artifact-libs'
 import { HTML_ARTIFACT_MAX_BYTES } from '../shared/html-artifact-preview'
@@ -167,15 +168,7 @@ async function readManifestFile(file: string): Promise<ArtifactManifestItem[]> {
 }
 
 async function writeManifestFile(dir: string, items: ArtifactManifestItem[]): Promise<void> {
-  const target = join(dir, MANIFEST)
-  const temp = `${target}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`
-  try {
-    await writeFile(temp, JSON.stringify(items, null, 2), { encoding: 'utf8', flag: 'wx' })
-    await rename(temp, target)
-  } catch (error) {
-    await unlink(temp).catch(() => undefined)
-    throw error
-  }
+  await atomicWriteFile(join(dir, MANIFEST), JSON.stringify(items, null, 2), { durable: true, strictReplace: true })
 }
 
 function rebind(dir: string, item: ArtifactManifestItem): ArtifactManifestItem {
@@ -190,6 +183,23 @@ export async function isUsableFile(path: string): Promise<boolean> {
     return info.isFile() && info.size > 0
   } catch {
     return false
+  }
+}
+
+async function matchesBytes(path: string, bytes: Buffer): Promise<boolean> {
+  const handle = await open(path, 'r').catch(() => null)
+  if (!handle) return false
+  try {
+    const info = await handle.stat()
+    if (!info.isFile() || info.size !== bytes.length) return false
+    let offset = 0
+    for await (const chunk of handle.createReadStream({ autoClose: false })) {
+      if (!bytes.subarray(offset, offset + chunk.length).equals(chunk)) return false
+      offset += chunk.length
+    }
+    return offset === bytes.length
+  } finally {
+    await handle.close()
   }
 }
 
@@ -286,23 +296,26 @@ export class ArtifactStore {
       const repeat = items.find(
         (item) => item.messageId === input.messageId && item.artifact.sourceId === sourceId && item.artifact.sha256 === sha256
       )
-      if (repeat && (await isUsableFile(repeat.artifact.path))) {
-        if (input.inline && !repeat.artifact.inline) {
-          repeat.artifact = { ...repeat.artifact, inline: true }
-          await writeManifestFile(root, items)
-        }
-        return repeat.artifact
-      }
       let path: string | null = null
-      for (const item of items) {
-        if (item.artifact.sha256 === sha256 && (mediaType !== 'text/html' || item.artifact.filename === filename) && (await isUsableFile(item.artifact.path))) {
-          path = item.artifact.path
+      const checked = new Set<string>()
+      for (const { artifact } of items) {
+        if (artifact.sha256 !== sha256 || (mediaType === 'text/html' && artifact.filename !== filename) || checked.has(artifact.path)) continue
+        checked.add(artifact.path)
+        if (await matchesBytes(artifact.path, bytes)) {
+          path = artifact.path
           break
         }
       }
       if (!path) {
         path = join(root, `${id}-${filename}`)
-        await writeFile(path, bytes, { flag: 'wx' })
+        await writeFile(path, bytes, { flag: 'wx', flush: true })
+      }
+      if (repeat) {
+        if (repeat.artifact.path !== path || (input.inline && !repeat.artifact.inline)) {
+          repeat.artifact = { ...repeat.artifact, path, ...(input.inline ? { inline: true } : {}) }
+          await writeManifestFile(root, items)
+        }
+        return repeat.artifact
       }
       const siblings = items.filter((item) => item.artifact.sourceId === sourceId)
       const latest = siblings.reduce<AssistantArtifact | null>(

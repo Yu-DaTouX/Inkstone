@@ -1,7 +1,9 @@
 import { RemoteSendReceipts } from './remote-send-receipts'
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto'
-import { mkdir, readFile, rename, unlink, writeFile, copyFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { readFile, copyFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { atomicWriteFile } from './atomic-write'
+import { trackPendingWrite } from './shutdown'
 import {
   REMOTE_PAIRING_CODE_RE,
   REMOTE_PAIRING_TTL_MS,
@@ -70,7 +72,7 @@ export class RemoteDeviceStore {
   }
 
   private enqueue<T>(task: () => Promise<T>): Promise<T> {
-    const next = this.queue.then(task, task)
+    const next = trackPendingWrite(this.queue.then(task, task))
     this.queue = next.then(
       () => undefined,
       () => undefined
@@ -116,17 +118,8 @@ export class RemoteDeviceStore {
 
   private save(candidate: StoredDevice[]): Promise<void> {
     const snapshot: DeviceFile = { version: 1, devices: candidate }
-    const run = async (): Promise<void> => {
-      await mkdir(dirname(this.file), { recursive: true })
-      const temporary = `${this.file}.${process.pid}.${randomUUID()}.tmp`
-      try {
-        await writeFile(temporary, `${JSON.stringify(snapshot, null, 2)}\n`, 'utf8')
-        await rename(temporary, this.file)
-      } catch (error) {
-        await unlink(temporary).catch(() => undefined)
-        throw error
-      }
-    }
+    const run = (): Promise<void> =>
+      atomicWriteFile(this.file, `${JSON.stringify(snapshot, null, 2)}\n`, { durable: true, strictReplace: true })
     const next = this.writing.then(run, run)
     this.writing = next.then(
       () => undefined,

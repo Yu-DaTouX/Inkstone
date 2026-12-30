@@ -4,6 +4,7 @@ import { YAN_DIR } from './paths'
 import { readSessionId } from './artifacts'
 import { isRestoredReadonly } from './restored-readonly'
 import { atomicWriteFile } from './atomic-write'
+import { trackPendingWrite } from './shutdown'
 import { readPersistedJson, validatePersistedDocument } from './persisted-document'
 import {
   SESSION_CHAIN_FILE_NAME,
@@ -198,7 +199,7 @@ export class SessionChainStore {
   private enqueue<T>(job: () => Promise<T>): Promise<T> {
     const next = this.tail.then(job, job)
     this.tail = next.catch(() => {})
-    return next
+    return trackPendingWrite(next)
   }
 
   private async persist(): Promise<void> {

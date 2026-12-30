@@ -35,6 +35,7 @@ import { normalizeBrowserZoom, normalizeSearchEngine } from '../shared/browser-n
 import { electronGuardSealStore, guardFieldsOf, sameGuardFields, trustedGuardFields, type GuardFields } from './settings-guard-seal'
 import { subscriptionSchedule } from '../shared/subscription-schedule'
 import { atomicWriteFile } from './atomic-write'
+import { trackPendingWrite } from './shutdown'
 
 const DIR = YAN_DIR
 const FILE = join(DIR, 'desktop.json')
@@ -530,13 +531,13 @@ export async function updateSettings(fn: (current: AppSettings) => Partial<AppSe
     const cur = await getSettings()
     return applyPatch(fn(cur), cur)
   }
-  const task = writeQueue.then(run, run)
+  const task = trackPendingWrite(writeQueue.then(run, run))
   writeQueue = task.catch(() => undefined)
   return task
 }
 
 export async function patchSettings(patch: Partial<AppSettings>): Promise<AppSettings> {
-  const task = writeQueue.then(() => applyPatch(patch), () => applyPatch(patch))
+  const task = trackPendingWrite(writeQueue.then(() => applyPatch(patch), () => applyPatch(patch)))
   writeQueue = task.catch(() => undefined)
   return task
 }

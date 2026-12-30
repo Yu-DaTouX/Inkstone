@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { MemoryCandidate, MemoryCategory, MemoryEvidenceRef, MemoryOrganizeStatus, MemoryScope } from '../../shared/project-memory'
 import { atomicWriteFile } from '../atomic-write'
+import { trackPendingWrite } from '../shutdown'
+import { backupCorruptFile, parsePersistedDocument } from '../persisted-document'
 import { resolveEvidenceQuotes } from './memory-history'
 import { similarText, usableText } from './memory-index'
 
@@ -96,12 +97,16 @@ export class CandidateStore {
     this.now = options.now ?? Date.now
   }
 
-  private async loadRaw(): Promise<CandidateStoreFile> {
-    if (!existsSync(this.file)) {
+  private async loadRaw(forWrite = false): Promise<CandidateStoreFile> {
+    let text: string
+    try {
+      text = await readFile(this.file, 'utf8')
+    } catch (error) {
+      if (forWrite && (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
       return { version: 1, candidates: [], dismissed: [] }
     }
     try {
-      const parsed = JSON.parse(await readFile(this.file, 'utf8')) as Partial<CandidateStoreFile>
+      const parsed = parsePersistedDocument(text, { candidates: 'array', dismissed: 'array' }) as Partial<CandidateStoreFile>
       return {
         version: 1,
         candidates: Array.isArray(parsed.candidates) ? parsed.candidates : [],
@@ -112,6 +117,7 @@ export class CandidateStore {
         ...(typeof parsed.lastSkippedReason === 'string' ? { lastSkippedReason: parsed.lastSkippedReason } : {})
       }
     } catch {
+      if (forWrite) await backupCorruptFile(this.file)
       return { version: 1, candidates: [], dismissed: [] }
     }
   }
@@ -127,14 +133,14 @@ export class CandidateStore {
   private transaction<T>(update: (state: CandidateStoreFile) => Promise<T> | T): Promise<T> {
     const result = this.chain.then(async () => {
       if (this.options.readonly) throw new Error('Read-only profile')
-      const state = await this.loadRaw()
+      const state = await this.loadRaw(true)
       this.prune(state)
       const value = await update(state)
-      await atomicWriteFile(this.file, JSON.stringify(state), { strictReplace: true })
+      await atomicWriteFile(this.file, JSON.stringify(state), { strictReplace: true, durable: true })
       return value
     })
     this.chain = result.then(() => undefined, () => undefined)
-    return result
+    return trackPendingWrite(result)
   }
 
   async status(): Promise<MemoryOrganizeStatus> {

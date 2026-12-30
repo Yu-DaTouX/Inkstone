@@ -18,6 +18,12 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const yan = join(root, 'src', 'yan')
     const out = join(root, 'out')
     const registry = join(root, 'incomplete-restores.json')
+    const damaged = join(root, 'damaged.json')
+    for (const raw of ['[]', '{"entries":false}', '{"entries":[null]}']) {
+      put(damaged, raw)
+      const refused = await m.registerIncompleteRestore(damaged, out).then(() => false, () => true)
+      ok(refused && readFileSync(damaged, 'utf8') === raw, '恢复清单结构错误时拒绝用空表覆盖')
+    }
     mkdirSync(out)
     put(join(sessions, 'p', 'a.jsonl'), '{"type":"session","id":"a"}\n')
     put(join(yan, 'desktop.json'), '{broken json')
