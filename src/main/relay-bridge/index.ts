@@ -91,11 +91,13 @@ export class RelayBridge {
     const version = this.linkVersion
     const hostKey = await this.store.hostKey()
     const secret = await this.store.secret()
+    const roomId = await roomIdFor(secret)
     if (version !== this.linkVersion) return
     this.detail = pick('正在连接中继…', 'Connecting to the relay…')
     this.link = new RelayLink({
       url: next.url,
       secret,
+      roomId,
       WebSocket: this.opts.WebSocket,
       log: (text) => this.opts.log?.(text),
       onState: (connected, detail) => {
