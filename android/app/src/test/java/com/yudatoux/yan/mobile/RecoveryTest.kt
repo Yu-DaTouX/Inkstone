@@ -7,6 +7,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RecoveryTest {
+    @Test fun `纯图片队列不能出现空行且结构化条目优先`() {
+        val current = AppJson.decodeFromString<Queue>("""{"followUp":["旧"],"items":{"followUp":[{"id":"i","text":"","images":2,"digest":"d"}]}}""")
+        val item = current.items!!.followUp.single()
+        assertEquals("i", item.id)
+        assertTrue(AppJson.encodeToString(item).contains(""""images":2"""))
+        assertEquals("图片 × 2", item.label)
+        assertEquals("图片 × 2  说明", item.copy(text = "说明").label)
+    }
+
     @Test fun `旧队列文本可见但不可操作`() {
         val old = AppJson.decodeFromString<Queue>("""{"steering":["引导"],"followUp":["排队"]}""")
         assertEquals("引导", old.items?.steering?.single()?.text)

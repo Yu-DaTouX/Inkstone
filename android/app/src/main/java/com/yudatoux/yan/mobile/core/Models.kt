@@ -91,7 +91,9 @@ fun clampLevel(level: String, levels: List<String>): String {
     val sessionName: String? = null, val model: Model? = null, val thinkingLevel: String? = null, val availableThinkingLevels: List<String>? = null,
     val isStreaming: Boolean = false, val isAgentRunning: Boolean = false, val isCompacting: Boolean = false, val pendingModelChange: JsonElement? = null, val cwdName: String? = null
 )
-@Serializable data class QueueItem(val id: String, val text: String = "", val digest: String? = null)
+@Serializable data class QueueItem(val id: String, val text: String = "", val digest: String? = null, val images: Int = 0) {
+    val label get() = if (images > 0) "图片 × $images  $text".trimEnd() else text
+}
 @Serializable data class QueueItems(val steering: List<QueueItem> = emptyList(), val followUp: List<QueueItem> = emptyList())
 @Serializable data class Queue(
     val steering: List<String> = emptyList(), val followUp: List<String> = emptyList(),
