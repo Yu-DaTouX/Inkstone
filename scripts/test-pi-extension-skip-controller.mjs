@@ -19,7 +19,8 @@ const models = JSON.stringify({ providers: { fixture: { baseUrl: 'http://127.0.0
 await writeFile(join(piDir, 'models.json'), models)
 await writeFile(join(piDir, 'settings.json'), JSON.stringify({ defaultProvider: 'fixture', defaultModel: 'native' }))
 
-const outDir = await mkdtemp(resolve('node_modules/.inkstone-test-build-'))
+await mkdir('out/test', { recursive: true })
+const outDir = await mkdtemp(resolve('out/test/.inkstone-test-build-'))
 const electronStub = { name: 'electron-stub', setup(b) {
   b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'fixture' }))
   b.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({
@@ -81,8 +82,13 @@ try {
   const userSettings = JSON.stringify({ defaultProvider: 'fixture', defaultModel: 'native', extensions: [join(namedDir, 'named-user.js')] })
   await writeFile(join(piDir, 'settings.json'), userSettings)
   await withController({}, async ({ controller, starts, conns }) => {
-    const started = await controller.start()
+    let timeout
+    const [started, joined] = await Promise.race([
+      Promise.all([controller.start(), controller.start()]),
+      new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('跳过坏扩展时启动任务未完成')), 45_000) })
+    ]).finally(() => clearTimeout(timeout))
     ok(started.ok === true, '跳过坏扩展后会话照常启动', started.error ?? '')
+    ok(joined === started, '并发启动共享重试后的最终结果')
     ok(starts() === 2 && !conns().includes('error') && !conns().includes('exited'), '只重试一次，过程中不闪出错误或退出状态', JSON.stringify(conns()))
     const skip = controller.extensionSkip()
     ok(skip?.mode === 'some' && skip.extensions.length === 1 && skip.extensions[0].name === 'broken-user.js' && skip.extensions[0].reason.includes('fixture-broken-extension'), '记下跳过的是哪个扩展与原因', JSON.stringify(skip))
