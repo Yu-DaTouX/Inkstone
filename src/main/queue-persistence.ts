@@ -120,7 +120,7 @@ export function saveQueue(input: QueueToPersist): Promise<void> {
   entry.done = serialize(sessionId, async () => {
     if (pendingSaves.get(sessionId) === entry) pendingSaves.delete(sessionId)
     await beforeReplace(sessionId)
-    await atomicWriteFile(queueFile(sessionId), `${JSON.stringify(entry.record)}\n`)
+    await atomicWriteFile(queueFile(sessionId), `${JSON.stringify(entry.record)}\n`, { durable: true, strictReplace: true })
   }, true)
   return entry.done
 }

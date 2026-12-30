@@ -135,7 +135,7 @@ export class CandidateStore {
       const state = await this.loadRaw(true)
       this.prune(state)
       const value = await update(state)
-      await atomicWriteFile(this.file, JSON.stringify(state), { strictReplace: true })
+      await atomicWriteFile(this.file, JSON.stringify(state), { strictReplace: true, durable: true })
       return value
     })
     this.chain = result.then(() => undefined, () => undefined)
