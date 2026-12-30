@@ -93,7 +93,11 @@ fun clampLevel(level: String, levels: List<String>): String {
 )
 @Serializable data class QueueItem(val id: String, val text: String = "", val digest: String? = null)
 @Serializable data class QueueItems(val steering: List<QueueItem> = emptyList(), val followUp: List<QueueItem> = emptyList())
-@Serializable data class Queue(val items: QueueItems? = null)
+@Serializable data class Queue(
+    val steering: List<String> = emptyList(), val followUp: List<String> = emptyList(),
+    val items: QueueItems? = if (steering.isEmpty() && followUp.isEmpty()) null else
+        QueueItems(steering.map { QueueItem("", it) }, followUp.map { QueueItem("", it) })
+)
 @Serializable data class Todo(val text: String = "", val done: Boolean = false, val status: String? = null) { val state get() = status ?: if (done) "done" else "pending" }
 /** stale：清单是更早某一轮留下的，和眼下的任务无关 */
 @Serializable data class Plan(val todos: List<Todo> = emptyList(), val stale: Boolean = false)

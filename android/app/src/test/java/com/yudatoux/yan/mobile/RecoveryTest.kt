@@ -7,6 +7,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RecoveryTest {
+    @Test fun `旧队列文本可见但不可操作`() {
+        val old = AppJson.decodeFromString<Queue>("""{"steering":["引导"],"followUp":["排队"]}""")
+        assertEquals("引导", old.items?.steering?.single()?.text)
+        assertNull(old.items?.followUp?.single()?.digest)
+    }
+
     @Test fun `问题开始计时或续时需要重读全局提问列表`() {
         var reads = 0
         val signal = Envelope(12, "ui-deadline", AppJson.parseToJsonElement("{}"))
