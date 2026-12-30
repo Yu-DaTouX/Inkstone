@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { Brain, CheckIcon, ChevronDown, SearchIcon, Star, X } from '@icons'
+import { badgeStyle, type CodexBadge } from '@shared/codex-badge'
 import { codexNumber, nativeProvider } from '@shared/codex-provider'
 import { buildGroupedEntries } from '@shared/model-picker-groups'
 import { rankModelPickerSearch } from '@shared/model-picker-search'
@@ -8,16 +9,16 @@ import type { RemoteModel } from '@shared/remote-protocol'
 import { useOverlayBack } from '../useOverlayBack'
 
 interface PickerProps {
-  models: readonly (RemoteModel & { accountHint?: string })[]
+  models: readonly (RemoteModel & { accountBadge?: CodexBadge })[]
   favorites: readonly ModelChoice[]
   currentModel: RemoteModel | null
   disabled: boolean
   onSelectModel: (model: RemoteModel) => Promise<void>
 }
 
-function accountMark(provider?: string | null): ReactElement | null {
+function accountMark(provider?: string | null, badge?: CodexBadge): ReactElement | null {
   const number = codexNumber(provider)
-  return number ? <sup className="rw-account-mark">{number}</sup> : null
+  return number ? <sup className="rw-account-mark" style={badgeStyle(badge?.color)}>{badge?.text || number}</sup> : null
 }
 
 function providerName(id: string): string {
@@ -102,11 +103,10 @@ function ModelSheet({ models, favorites, currentModel, disabled, onSelectModel, 
   }, [selected, query])
 
   const filter = (id: string | null, label: string): ReactElement => (
-    <button type="button" key={JSON.stringify(id)} aria-pressed={selected === id} onClick={() => { setScope(id); setExpanded(false) }}
-      title={multi && codexNumber(id) ? models.find(m => m.provider === id)?.accountHint : undefined}>
+    <button type="button" key={JSON.stringify(id)} aria-pressed={selected === id} onClick={() => { setScope(id); setExpanded(false) }}>
       {id === '' && <Star size={15} />}
       {multi && codexNumber(id)
-        ? <span className="rw-codex-icon" aria-label={`${label} ${codexNumber(id)}`} role="img">{accountMark(id)}</span>
+        ? <span className="rw-codex-icon" aria-label={`${label} ${codexNumber(id)}`} role="img">{accountMark(id, models.find(m => m.provider === id)?.accountBadge)}</span>
         : label}
     </button>
   )
@@ -154,7 +154,7 @@ function ModelSheet({ models, favorites, currentModel, disabled, onSelectModel, 
               return (
                 <button key={m.key} type="button" aria-label={[label, m.showId && m.id, m.instanceDisplayName].filter(Boolean).join(' · ')} title={`${nativeProvider(m.provider)}/${m.id}`} aria-pressed={m.key === active} disabled={disabled}
                   onClick={() => { close(); if (m.key !== active) void onSelectModel(m) }}>
-                  <span className="rw-model-text">{label}{multi && accountMark(m.provider)}{detail && <small>{detail}</small>}</span>
+                  <span className="rw-model-text">{label}{multi && accountMark(m.provider, m.accountBadge)}{detail && <small>{detail}</small>}</span>
                   {m.reasoning && <Brain size={15} aria-label="支持推理" />}
                   {keys.has(m.key) && <Star size={15} aria-label="已收藏" />}
                   <span className="rw-model-check">{m.key === active && <CheckIcon size={18} />}</span>
@@ -179,7 +179,7 @@ export function ModelPicker(props: PickerProps): ReactElement {
       <button type="button" className="ui-bare-btn t3-ctl t3-ctl--sm t3-model-trigger t3-model-trigger--owned" aria-label="选择模型"
         aria-description={currentModel ? `${currentModel.provider} ${label}` : undefined}
         aria-haspopup="dialog" aria-expanded={open} disabled={disabled} onClick={() => setOpen(true)}>
-        <span className="t3-model-trigger__row"><span className="t3-model-trigger__label">{label}{multi && accountMark(currentModel?.provider)}</span><ChevronDown size={13} /></span>
+        <span className="t3-model-trigger__row"><span className="t3-model-trigger__label">{label}</span>{multi && accountMark(currentModel?.provider, props.models.find(m => m.provider === currentModel?.provider)?.accountBadge)}<ChevronDown size={13} /></span>
       </button>
       {open && <ModelSheet {...props} close={() => setOpen(false)} />}
     </>

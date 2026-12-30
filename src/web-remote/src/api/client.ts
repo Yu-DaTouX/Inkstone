@@ -453,7 +453,7 @@ export class RemoteClient {
   }
 
   /** sessionId 为空是新任务：还没建会话，只查可选的模型和各自的起始速度、档位 */
-  models(sessionId: string | null): Promise<{ accountHints?: Record<string, string>; providerOrder?: string[]; speed?: RemoteSpeed | null; models: RemoteModel[]; current: RemoteModel | null; thinking?: { level: string; levels: string[] } | null; pending?: boolean; favorites?: Array<{ provider: string; id: string }> }> {
+  models(sessionId: string | null): Promise<{ accountBadges?: import('@shared/codex-badge').CodexBadges; providerOrder?: string[]; speed?: RemoteSpeed | null; models: RemoteModel[]; current: RemoteModel | null; thinking?: { level: string; levels: string[] } | null; pending?: boolean; favorites?: Array<{ provider: string; id: string }> }> {
     return this.call('session.models', sessionId === null ? { draft: true } : { sessionId })
   }
 

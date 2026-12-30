@@ -65,7 +65,7 @@ export interface RemoteServerHandlers {
   history(sessionId: string, limit: number, before?: string, sequence?: () => number, liveOnly?: boolean, planOnly?: boolean): Promise<RemoteOperationResult>
   unreadRuns?(sessionId: string): string[]
   markRunSeen?(id: string): void
-  models?(sessionId?: string, accountHints?: boolean): Promise<RemoteOperationResult>
+  models?(sessionId?: string, includeBadges?: boolean): Promise<RemoteOperationResult>
   subagents?(sessionId: string): Promise<RemoteOperationResult>
   insight?(sessionId: string): Promise<RemoteOperationResult>
   diff?(sessionId: string): Promise<RemoteOperationResult>
@@ -233,6 +233,7 @@ const REMOTE_CHANNELS = new Set([
   'msg-add',
   'msg-update',
   'fast-mode',
+  'codex-badges-changed',
   'tool',
   'state',
   'stats',
