@@ -1,4 +1,5 @@
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { atomicWriteFileSync } from './atomic-write'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 
@@ -58,9 +59,8 @@ export function readDataRootPointer(controlDir = inkstoneControlDir()): string |
 
 export function writeDataRootPointer(root: string, controlDir = inkstoneControlDir()): void {
   const target = resolve(root)
-  mkdirSync(controlDir, { recursive: true })
   const file = dataRootPointerFile(controlDir)
-  writeFileSync(file, `${JSON.stringify({ version: 1, root: target, updatedAt: Date.now() }, null, 2)}\n`, 'utf8')
+  atomicWriteFileSync(file, `${JSON.stringify({ version: 1, root: target, updatedAt: Date.now() }, null, 2)}\n`, { durable: true })
 }
 
 export function clearDataRootPointer(controlDir = inkstoneControlDir()): void {

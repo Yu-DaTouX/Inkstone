@@ -131,11 +131,11 @@ export async function atomicWriteFile(file: string, content: string | AsyncItera
   if (options.syncDir) await syncDirectory(file)
 }
 
-export function atomicWriteFileSync(file: string, content: string): void {
+export function atomicWriteFileSync(file: string, content: string, options: Pick<AtomicWriteOptions, 'durable'> = {}): void {
   mkdirSync(dirname(file), { recursive: true })
   const temp = `${file}.${process.pid}.${randomUUID()}.tmp`
   try {
-    writeFileSync(temp, content, { encoding: 'utf8', flag: 'wx' })
+    writeFileSync(temp, content, { encoding: 'utf8', flag: 'wx', flush: options.durable })
     renameSyncWithRetry(temp, file)
   } catch (error) {
     try {
