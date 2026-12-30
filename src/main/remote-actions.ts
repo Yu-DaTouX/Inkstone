@@ -235,7 +235,7 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
   'session.approvals': sessionRead((h) => h.approvals),
   'session.models': {
     parse: body => body.draft === true && body.sessionId === undefined ? { draft: true } : session(body),
-    run: (ctx, args) => ctx.handlers.models?.('sessionId' in args ? args.sessionId : undefined) ?? unsupported()
+    run: (ctx, args) => ctx.handlers.models?.('sessionId' in args ? args.sessionId : undefined, !!ctx.device && !ctx.device.agent && ctx.device.kind !== 'viewer') ?? unsupported()
   },
   'session.new': {
     idempotency: { required: false, fingerprint: (args) => `project:${args.projectId ?? ''}${args.worktree ? ':worktree' : ''}` },

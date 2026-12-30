@@ -29,6 +29,7 @@ export interface ResetCreditResult {
 }
 
 export interface AccountQuotaCard {
+  sessionIds?: string[]
   key: string
   source: AccountQuotaSource
   provider: string
@@ -57,6 +58,7 @@ export interface AccountQuotaReport {
 }
 
 export interface CodexAccountView {
+  instance?: string
   key: string
   email?: string
   plan?: string

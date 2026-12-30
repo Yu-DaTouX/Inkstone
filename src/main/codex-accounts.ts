@@ -3,14 +3,15 @@ import { constants as fsConstants } from 'node:fs'
 import { copyFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { YAN_DIR } from './paths'
-import { readAuthEntry, updateAuthFile } from './credentials'
+import { codexSlots, promoteCodexKey } from './codex-bindings'
+import { CODEX as PROVIDER, codexNumber } from '../shared/codex-provider'
+import { updateAuthFile } from './credentials'
 import { readCredentialFile, writeCredentialFile } from './credential-vault'
-import { refreshCodexCredential, type CodexOAuthCredential } from './oauth'
-import { isCodexCredential } from './codex-token'
+import { NODE_USER_AGENT } from './net-identity'
+import { isCodexCredential, refreshCodexCredential, type CodexOAuthCredential } from './codex-token'
 import { chatGptIdentity, type ChatGptIdentity, type CodexAccountView } from '../shared/account-quota'
 
 const STORE_FILE = join(YAN_DIR, 'codex-accounts.json')
-const PROVIDER = 'openai-codex'
 const EXPIRY_MARGIN_MS = 60_000
 
 interface StoredAccount {
@@ -94,64 +95,76 @@ function upsert(store: Store, credential: CodexOAuthCredential, saved?: StoredAc
   const existing = store.accounts.find((a) => a.key === id.key || sameAccount(a, credential))
   const savedAt = saved?.savedAt ?? Date.now()
   if (!existing) {
-    store.accounts.push({ key: id.key, email: id.email ?? saved?.email, plan: id.plan ?? saved?.plan, credential, savedAt })
-    return { key: id.key, changed: true }
+    const key = !id.userId && saved?.key.startsWith(`chatgpt:${id.accountId}:`) ? saved.key : id.key
+    store.accounts.push({ key, email: id.email ?? saved?.email, plan: id.plan ?? saved?.plan, credential, savedAt })
+    return { key, changed: true }
   }
   let changed = false
   if ((existing.credential.access !== credential.access || existing.credential.refresh !== credential.refresh) &&
       (Number(credential.expires) > Number(existing.credential.expires) ||
        (Number(credential.expires) === Number(existing.credential.expires) && savedAt >= existing.savedAt))) {
-    Object.assign(existing, { key: id.key, email: id.email ?? saved?.email ?? existing.email, plan: id.plan ?? saved?.plan ?? existing.plan, credential, savedAt })
+    Object.assign(existing, { key: id.userId ? id.key : existing.key, email: id.email ?? saved?.email ?? existing.email, plan: id.plan ?? saved?.plan ?? existing.plan, credential, savedAt })
     changed = true
   }
   return { key: existing.key, changed }
 }
 
-async function activeCredential(): Promise<CodexOAuthCredential | undefined> {
-  const entry = await readAuthEntry(PROVIDER)
-  return isCodexCredential(entry) ? entry : undefined
+function withPool<T>(run: (store: Store, active: StoredAccount | undefined, auth: Record<string, unknown>) => Promise<T>): Promise<T> {
+  return serial(() => updateAuthFile(async (auth) => {
+    const store = await readStore()
+    const current = auth[PROVIDER]
+    const saved = isCodexCredential(current) ? upsert(store, current) : undefined
+    const active = store.accounts.find((a) => a.key === saved?.key)
+    if (saved?.changed) await writeStore(store, true)
+    const result = await run(store, active, auth)
+    return { write: auth[PROVIDER] !== current, result }
+  }))
 }
 
 export function captureActiveCodexAccount(): Promise<string | undefined> {
-  return serial(async () => {
-    const current = await activeCredential()
-    if (!current) return undefined
-    const store = await readStore()
-    const saved = upsert(store, current)
-    if (saved.changed) await writeStore(store, true)
-    return saved.key
-  })
+  return withPool(async (_, active) => active?.key)
 }
 
 export function findActiveCodexAccountKey(): Promise<string | undefined> {
-  return serial(async () => {
-    const current = await activeCredential()
-    if (!current) return undefined
-    const id = identityOf(current)
-    if (!id.key) return undefined
-    return (await readStore()).accounts.find((a) => a.key === id.key || sameAccount(a, current))?.key
-  })
+  return captureActiveCodexAccount()
 }
 
 export function listCodexAccounts(labels: Record<string, string> = {}): Promise<CodexAccountView[]> {
-  return serial(async () => {
-    const current = await activeCredential()
-    const store = await readStore()
-    const saved = current ? upsert(store, current) : undefined
-    if (saved?.changed) await writeStore(store, true)
-    return store.accounts.map((a) => ({ key: a.key, email: a.email, plan: a.plan, label: labels[a.key], active: a.key === saved?.key }))
+  return withPool(async (store, active) => store.accounts.map((a) => ({
+    key: a.key, email: a.email, plan: a.plan, label: labels[a.key], active: a === active
+  })))
+}
+
+export function codexInstances(selection?: { sessionId: string; provider?: string }): Promise<Map<string, string>> {
+  return withPool(async (store) => codexSlots(store.accounts.map((a) => a.key), selection))
+}
+
+export async function installCodexLogin(credential: CodexOAuthCredential, signal: AbortSignal): Promise<void> {
+  await withPool(async (store, active, auth) => {
+    if (signal.aborted) throw new Error('Cancelled')
+    const current = auth[PROVIDER]
+    if (active && isCodexCredential(current)) {
+      active.credential = current
+      await writeStore(store)
+    }
+    auth[PROVIDER] = credential
   })
 }
 
 export function switchCodexAccount(key: string): Promise<{ ok: boolean; error?: string }> {
   return serial(async () => {
     try {
-      const store = await readStore()
-      if (!store.accounts.some((a) => a.key === key)) return { ok: false, error: pick('没有找到这个账号，可能已被移除', 'Account not found; it may have been removed') }
       await updateAuthFile(async (auth) => {
+        const store = await readStore()
+        if (!store.accounts.some((a) => a.key === key)) throw new Error(pick('没有找到这个账号，可能已被移除', 'Account not found; it may have been removed'))
         const current = auth[PROVIDER]
         if (isCodexCredential(current)) {
-          if (upsert(store, current).changed) await writeStore(store)
+          const saved = upsert(store, current)
+          const active = store.accounts.find((a) => a.key === saved.key)
+          if (active) {
+            active.credential = current
+            await writeStore(store)
+          }
         }
         const target = store.accounts.find((a) => a.key === key)!
         auth[PROVIDER] = target.credential
@@ -168,8 +181,8 @@ export function removeCodexAccount(key: string): Promise<{ ok: boolean; wasActiv
   return serial(async () => {
     let wasActive = false
     try {
-      const store = await readStore()
       await updateAuthFile(async (auth) => {
+        const store = await readStore()
         const current = auth[PROVIDER]
         if (isCodexCredential(current)) upsert(store, current)
         const target = store.accounts.find((a) => a.key === key)
@@ -204,40 +217,55 @@ export function clearCodexAccounts(): Promise<{ ok: boolean; error?: string }> {
   })
 }
 
-export function codexAccountTargets(): Promise<CodexAccountTarget[]> {
-  return serial(async () => {
-    const current = await activeCredential()
-    const store = await readStore()
-    const saved = current ? upsert(store, current) : undefined
-    let changed = saved?.changed ?? false
-    const activeKey = saved?.key
-    const targets: CodexAccountTarget[] = []
-    for (const account of store.accounts) {
-      const active = account.key === activeKey
-      const base = { key: account.key, email: account.email, plan: account.plan, active }
-      if (active) {
-        targets.push(current && !isExpired(current) ? { ...base, credential: current } : { ...base, problem: 'expired', refreshable: !!current?.refresh })
-        continue
-      }
-      if (!isExpired(account.credential)) {
-        targets.push({ ...base, credential: account.credential })
-        continue
-      }
-      try {
-        account.credential = await refreshCodexCredential(account.credential.refresh, account.credential.accountId)
-        const identity = identityOf(account.credential)
-        account.key = identity.key ?? account.key
-        account.email = identity.email ?? account.email
-        account.plan = identity.plan ?? account.plan
-        account.savedAt = Date.now()
-        changed = true
-        await writeStore(store, true)
-        targets.push({ ...base, key: account.key, email: account.email, plan: account.plan, credential: account.credential })
-      } catch (e) {
-        targets.push({ ...base, problem: e instanceof Error ? e.message : String(e) })
-      }
-    }
-    if (changed) await writeStore(store, true)
-    return targets
+// The pool copy of the active slot is a rollback snapshot, never a refresh source.
+async function fresh(account: StoredAccount, active: StoredAccount | undefined, store: Store, auth: Record<string, unknown>): Promise<CodexOAuthCredential> {
+  const current = account === active ? auth[PROVIDER] : account.credential
+  if (!isCodexCredential(current)) throw new Error('Account unavailable')
+  if (!isExpired(current)) return current
+  const { net } = await import('electron')
+  const next = await refreshCodexCredential(current.refresh, current.accountId, (input, init) =>
+    net.fetch(input, { ...init, headers: { ...(init.headers as Record<string, string>), 'User-Agent': NODE_USER_AGENT } }))
+  if (next.accountId !== current.accountId || (identityOf(current).userId && identityOf(next).userId !== identityOf(current).userId)) {
+    throw new Error('ChatGPT identity changed')
+  }
+  if (account === active) auth[PROVIDER] = next
+  else {
+    const previous = account.key
+    account.credential = next
+    account.key = identityOf(next).key ?? previous
+    account.savedAt = Date.now()
+    await writeStore(store)
+    await promoteCodexKey(previous, account.key)
+  }
+  return next
+}
+
+export function codexAccess(provider: string): Promise<{ access: string; accountId: string } | undefined> {
+  return withPool(async (store, active, auth) => {
+    const key = codexNumber(provider) ? (await codexSlots(store.accounts.map((a) => a.key))).get(provider) : undefined
+    const account = provider === PROVIDER ? active : store.accounts.find((a) => a.key === key)
+    if (!account) return undefined
+    const { access, accountId } = await fresh(account, active, store, auth)
+    return { access, accountId }
   })
+}
+
+export async function codexAccountTargets(): Promise<CodexAccountTarget[]> {
+  const accounts = await listCodexAccounts()
+  return Promise.all(accounts.map((view) => withPool(async (store, active, auth): Promise<CodexAccountTarget> => {
+    const account = store.accounts.find((a) => a.key === view.key)
+    const base = { ...view, active: !!account && account === active }
+    if (!account) return { ...base, problem: 'expired' }
+    if (account === active) {
+      const current = auth[PROVIDER]
+      return isCodexCredential(current) && !isExpired(current) ? { ...base, credential: current }
+        : { ...base, problem: 'expired', refreshable: isCodexCredential(current) && !!current.refresh }
+    }
+    try {
+      const credential = await fresh(account, active, store, auth)
+      return { ...base, key: account.key, credential }
+    } catch {
+      return { ...base, problem: 'expired' }
+    }
+  })))
 }

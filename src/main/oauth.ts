@@ -4,8 +4,8 @@ import { net, shell } from 'electron'
 import type { CodexLoginResult } from '../shared/ipc'
 import { encodeBase64Url } from '../shared/base64url'
 import { escapeHtml } from '../shared/escape'
-import { mergeAuthEntry } from './credentials'
-import { CLIENT_ID, TOKEN_URL, extractAccountId, refreshCodexCredential as refreshWith, type CodexOAuthCredential, type TokenFetch } from './codex-token'
+import { installCodexLogin } from './codex-accounts'
+import { CLIENT_ID, TOKEN_URL, extractAccountId, type TokenFetch } from './codex-token'
 import { NODE_USER_AGENT } from './net-identity'
 import { pick } from '../shared/ui-lang'
 
@@ -13,10 +13,6 @@ export type { CodexOAuthCredential } from './codex-token'
 
 // Node's global fetch ignores the system proxy; net.fetch goes through the default session like the app's other main-process requests.
 const sessionFetch: TokenFetch = (input, init) => net.fetch(input, { ...init, headers: { ...(init.headers as Record<string, string>), 'User-Agent': NODE_USER_AGENT } })
-
-export function refreshCodexCredential(refresh: string, storedAccountId?: string): Promise<CodexOAuthCredential> {
-  return refreshWith(refresh, storedAccountId, sessionFetch)
-}
 
 const AUTH_BASE_URL = 'https://auth.openai.com'
 const AUTHORIZE_URL = `${AUTH_BASE_URL}/oauth/authorize`
@@ -114,14 +110,12 @@ async function exchangeCode(code: string, verifier: string, signal: AbortSignal,
   if (!accountId) return { ok: false, error: pick('无法从 token 里取到 accountId，登录未完成', 'Cannot get accountId from the token; sign-in incomplete') }
 
   if (signal.aborted) return { ok: false, error: pick('已取消登录', 'Sign-in canceled') }
-  const written = await mergeAuthEntry('openai-codex', {
-    type: 'oauth',
-    access: json.access_token,
-    refresh: json.refresh_token,
-    expires: Date.now() + json.expires_in * 1000,
-    accountId
-  }, signal)
-  if (!written.ok) return { ok: false, error: written.error ?? pick('写入 auth.json 失败', 'Failed to write auth.json') }
+  try {
+    await installCodexLogin({ type: 'oauth', access: json.access_token, refresh: json.refresh_token,
+      expires: Date.now() + json.expires_in * 1000, accountId }, signal)
+  } catch {
+    return { ok: false, error: pick('写入 auth.json 失败', 'Failed to write auth.json') }
+  }
   return { ok: true, accountId }
 }
 

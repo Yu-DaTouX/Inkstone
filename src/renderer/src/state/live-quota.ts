@@ -1,3 +1,4 @@
+import { nativeProvider } from '../../../shared/codex-provider'
 import { create } from 'zustand'
 import type { ProviderQuota } from '../../../shared/ipc'
 import type { AccountQuotaReport } from '../../../shared/account-quota'
@@ -24,7 +25,7 @@ const inflight = new Map<string, Promise<ProviderQuota | null>>()
 const revisions = new Map<string, number>()
 
 export function liveQuotaSupported(provider: string): boolean {
-  return LIVE_QUOTA_PROVIDERS.has(provider)
+  return LIVE_QUOTA_PROVIDERS.has(nativeProvider(provider))
 }
 
 export function mergeLiveQuota(prior: ProviderQuota | null | undefined, next: ProviderQuota): ProviderQuota {

@@ -22,6 +22,9 @@ import { setSessionSpeed } from './session-speed'
 import { activeSpeed, fastModeSupported, sessionSpeed } from '../shared/fast-mode'
 import { autoCompactAt, DEFAULT_AUTO_COMPACT_TOKENS } from '../shared/context-limits'
 import { modelKey } from '../shared/model-selection'
+import { codexInstances, listCodexAccounts } from './codex-accounts'
+import { codexNumber, nativeProvider, resolveLegacyChoice } from '../shared/codex-provider'
+import { boundCodex } from './codex-bindings'
 import { clampThinkingLevel } from '../shared/model-capabilities'
 import { readInitialThinkingLevel } from './pi-runtime-prefs'
 import { listSessions } from './sessions'
@@ -968,7 +971,7 @@ export async function withRemoteSession(sessionId: string, operation: (agent: Ag
   }
 }
 
-export async function remoteModels(sessionId?: string): Promise<RemoteOperationResult> {
+export async function remoteModels(sessionId?: string, accountHints = false): Promise<RemoteOperationResult> {
   const resolved = sessionId === undefined ? null : await resolveChainSession(sessionId, { allowUnsaved: true })
   if (resolved && !resolved.ok) return resolved
   const summary = resolved?.summary
@@ -980,26 +983,38 @@ export async function remoteModels(sessionId?: string): Promise<RemoteOperationR
   const initialLevel = summary ? undefined : await readInitialThinkingLevel()
   const draftThinking = (model: ModelInfo): RemoteThinking | null => {
     const supported = model.thinkingLevels ?? []
-    return initialLevel && supported.length > 1 ? { level: clampThinkingLevel(initialLevel(model.provider, model.id), supported), levels: supported } : null
+    return initialLevel && supported.length > 1 ? { level: clampThinkingLevel(initialLevel(nativeProvider(model.provider), model.id), supported), levels: supported } : null
   }
-  const remembered = settings.lastMainModel
+  const remembered = settings.lastMainModel && resolveLegacyChoice(settings.lastMainModel, all)
+  const bound = summary && !status ? await boundCodex(summary.id).catch(() => undefined) : undefined
   const current = !summary ? all.find(model => remembered && modelKey(model) === modelKey(remembered))
-    : status ? agent.getState()?.model : all.find((model) => summary.model === model.id || summary.model === `${model.provider}/${model.id}` || summary.model === `${model.provider}:${model.id}`)
+    : status ? agent.getState()?.model : all.find((model) => (!bound || model.provider === bound) &&
+      (summary.model === model.id || summary.model === `${nativeProvider(model.provider)}/${model.id}` || summary.model === `${nativeProvider(model.provider)}:${model.id}`))
   const thinking = status && levels.length > 1 ? { level: agent.getState()?.thinkingLevel ?? 'off', levels } : current ? draftThinking(current as ModelInfo) : null
   const pending = status ? !!agent.getState()?.pendingModelChange : false
   // Same list the desktop picker shows: hidden models drop out unless in use; favorites only for models still offered.
   const hidden = new Set((settings.modelHidden ?? []).map(modelKey))
   const models = all.filter((model) => !hidden.has(modelKey(model)) || (current && modelKey(current) === modelKey(model)))
   const providers = new Set(models.map(model => model.provider))
+  const hints = new Map<string, string>()
+  if (accountHints && [...providers].filter(codexNumber).length > 1) {
+    const slots = await codexInstances()
+    for (const account of await listCodexAccounts()) {
+      const slot = [...slots].find(([, key]) => key === account.key)?.[0]
+      const hint = account.label || account.email
+      if (slot && hint) hints.set(slot, hint)
+    }
+  }
   const providerOrder = (settings.modelProviderOrder ?? []).filter(id => providers.has(id))
   const offered = new Set(models.map(modelKey))
-  const favorites = (settings.modelFavorites ?? []).filter((choice) => offered.has(modelKey(choice))).map(({ provider, id }) => ({ provider, id }))
+  const favorites = (settings.modelFavorites ?? []).map(choice => resolveLegacyChoice(choice, all)).filter((choice) => offered.has(modelKey(choice))).map(({ provider, id }) => ({ provider, id }))
   const ultrafastSupported = current?.ultrafastSupported === true
   const speed = fastModeSupported(current) ? { value: activeSpeed(summary ? sessionSpeed(settings.sessionSpeeds, summary.id) : settings.defaultSessionSpeed, ultrafastSupported), ultrafastSupported } : null
   return {
     ok: true,
     data: {
       pending, speed, favorites, providerOrder, thinking,
+      ...(hints.size ? { accountHints: Object.fromEntries(hints) } : {}),
       models: models.map((model) => ({ model, draft: draftThinking(model) })).map(({ model: { id, provider, name, input, contextWindow, contextWindowAssumed, reasoning, ultrafastSupported }, draft }) => ({
         id, provider, name, input,
         ...(draft ? { draftThinking: draft } : {}),

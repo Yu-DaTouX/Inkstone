@@ -378,7 +378,7 @@ export interface SubagentOptions {
 
 export interface SubagentQuotaWatch {
   activeAccount?(provider: string): Promise<string | undefined>
-  switchAccount?(run: SubagentRun, failedKey?: string): Promise<string | null>
+  switchAccount?(run: SubagentRun, failedKey?: string): Promise<string | { slot: string; label: string } | null>
   check(model: string): Promise<{ windows: QuotaWindow[]; accounts: number } | null>
   waiting(run: SubagentRun): void
 }
@@ -2841,7 +2841,18 @@ export class SubagentController {
     logModelEvent('account-switch', { reason: 'quota', outcome: label ? 'continuing' : 'none', model: run.model, subagent: run.id })
     if (!this.quotaRecoveryIsLive(run, recovery)) return true
     if (!label) return false
-    await this.resumeAfterQuota(run, { label })
+    if (typeof label !== 'string') {
+      if (!run.model || subagentQuotaProvider(run.model) !== recovery.provider) return false
+      const modelId = run.model.slice(run.model.indexOf('/') + 1)
+      const result = await run.rpc.command('set_model', { provider: label.slot, modelId }).catch(() => null)
+      if (!this.quotaRecoveryIsLive(run, recovery)) return true
+      if (!result?.success) return false
+      run.model = `${label.slot}/${modelId}`
+      if (run.forkSource) run.forkSource = { ...run.forkSource, model: run.model }
+      await this.writeMetadata(run)
+      if (!this.quotaRecoveryIsLive(run, recovery)) return true
+    }
+    await this.resumeAfterQuota(run, { label: typeof label === 'string' ? label : label.label })
     return true
   }
 

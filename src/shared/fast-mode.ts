@@ -1,3 +1,5 @@
+import { isCodexProvider } from './codex-provider'
+
 export type FastMode = boolean | 'ultrafast'
 export type SpeedMode = 'standard' | 'fast' | 'ultrafast'
 
@@ -39,5 +41,5 @@ export function activeSpeed(mode: FastMode | undefined, ultrafastSupported: bool
 const FAST_CODEX_MODEL = /^gpt-6(?:\.\d+)?-(?:sol|terra|astra|luna)(?:$|-)/
 
 export function fastModeSupported(model: { provider?: string; id?: string } | null | undefined): boolean {
-  return model?.provider === 'openai-codex' && FAST_CODEX_MODEL.test(String(model.id ?? ''))
+  return isCodexProvider(model?.provider) && FAST_CODEX_MODEL.test(String(model?.id ?? ''))
 }

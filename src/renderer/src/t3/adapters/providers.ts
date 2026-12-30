@@ -1,3 +1,4 @@
+import { CODEX, codexNumber, nativeProvider } from "../../../../shared/codex-provider";
 import type { AuthProviderInfo, ModelInfo } from "../../../../shared/ipc";
 import type { ProviderInstanceEntry } from "./contracts";
 
@@ -47,9 +48,12 @@ export function providerInstanceEntries(input: {
     const named = info.id === provider ? info : current;
     byId.set(provider, ready && named.status !== "ready" ? { ...named, status: "ready" } : named);
   }
+  const slots = [...new Set(input.models.map((model) => model.provider).filter((id) => codexNumber(id)))];
+  const subscription = byId.get(CODEX);
+  if (slots.length) byId.delete(CODEX);
   const seen = new Set<string>();
   const ids: string[] = [];
-  for (const provider of input.order) {
+  for (const provider of input.order.flatMap(id => id === CODEX && slots.length ? slots : [id])) {
     if (byId.has(provider) || input.models.some((m) => m.provider === provider)) {
       if (!seen.has(provider)) {
         seen.add(provider);
@@ -72,9 +76,15 @@ export function providerInstanceEntries(input: {
   if (ids.length === 0) return EMPTY_ENTRIES;
   const availableProviders = new Set(input.models.map((model) => model.provider));
   const localProviders = new Set(input.models.filter((model) => model.local).map((model) => model.provider));
-  return ids.map((provider) =>
-    entryFrom(provider, byId.get(provider), availableProviders.has(provider), input.setupMessage, localProviders.has(provider)),
-  );
+  return ids.map((provider) => {
+    const slot = codexNumber(provider);
+    const entry = entryFrom(provider, slot ? subscription : byId.get(provider), availableProviders.has(provider), input.setupMessage, localProviders.has(provider));
+    if (slot) {
+      entry.displayName = subscription?.name || "ChatGPT";
+      if (slots.length === 1) entry.driverKind = nativeProvider(provider);
+    }
+    return entry;
+  });
 }
 
 export function isProviderInstancePickerReady(entry: ProviderInstanceEntry): boolean {
@@ -85,6 +95,6 @@ export function isProviderInstancePickerVisible(entry: ProviderInstanceEntry): b
   return entry.enabled;
 }
 
-export function shouldShowInstanceBadge(): boolean {
-  return false;
+export function shouldShowInstanceBadge(provider?: string): boolean {
+  return !!codexNumber(provider);
 }

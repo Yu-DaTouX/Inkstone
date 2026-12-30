@@ -25,7 +25,7 @@ async function runCodexAuthIpcTests(ok, build) {
     'listAuthProviders', 'setApiKey', 'addApiKey', 'clearApiKeys', 'listApiKeyPools', 'removeApiKey', 'renameApiKey',
     'switchApiKey', 'detectToolchain', 'detectLocalModelServers', 'cancelCodexLogin', 'startCodexLogin',
     'answerOAuthPrompt', 'cancelOAuthLogin', 'startOAuthLogin', 'accountQuotaReport', 'invalidateAccountQuotaReport',
-    'captureActiveCodexAccount', 'clearCodexAccounts', 'listCodexAccounts', 'removeCodexAccount', 'switchCodexAccount',
+    'captureActiveCodexAccount', 'clearCodexAccounts', 'codexInstances', 'listCodexAccounts', 'removeCodexAccount', 'switchCodexAccount',
     'captureActiveApiKey', 'captureActiveOAuthAccount', 'clearOAuthAccounts', 'listOAuthAccounts', 'removeOAuthAccount',
     'renameOAuthAccount', 'switchOAuthAccount', 'consumeResetCredit', 'detectLocalLauncher', 'listLocalLaunchers',
     'renameLocalModel', 'saveLocalLauncher', 'addLocalModel', 'removeLocalModel', 'credentialBackupProgress', 'removeCredentialBackups', 'syncCustomProviderModelsNow', 'checkProviderKey',
@@ -53,6 +53,7 @@ async function runCodexAuthIpcTests(ok, build) {
   const reset = (results = {}) => { state.calls = []; state.results = { getSettings: {}, resolvePi: { args: ['fixture.js'] }, ...results } }
   const called = (name) => state.calls.filter((entry) => entry[0] === name)
   registerAuthIpc({ handle: (name, fn) => handlers.set(name, fn) }, {
+    codexSessions: () => [{ provider: 'slot-a', id: 'one' }, { provider: 'slot-b', id: 'two' }],
     restartAgent: async (reason) => { state.calls.push(['restartAgent', reason]) }, sendOAuthEvent: () => {}
   })
   try {
@@ -78,6 +79,11 @@ async function runCodexAuthIpcTests(ok, build) {
     reset({ listCodexAccounts: views })
     ok(await handlers.get('yan:codexAccounts')() === views, 'IPC：账号管理读取安全账号列表')
 
+    reset({ listCodexAccounts: [...views, { key: 'b', active: false }], codexInstances: async () => new Map([['slot-a', views[0].key], ['slot-b', 'b']]),
+      accountQuotaReport: { cards: [{ key: 'b' }, { key: views[0].key }] } })
+    const accounts = await handlers.get('yan:codexAccounts')()
+    const report = await handlers.get('yan:accountQuota')()
+    ok(accounts[0].instance === 'slot-a' && report.cards[0].sessionIds.join() === 'two' && report.cards[1].sessionIds.join() === 'one', 'IPC：额度卡按绑定列出会话而非按顺序匹配')
     reset()
     let r = await handlers.get('yan:clearAuth')('openai-codex')
     ok(r.ok && called('clearCodexAccounts').length === 1 && called('clearAuth').length === 0, 'IPC：移除 ChatGPT 服务走账号池清理，不只删除当前登录')
@@ -276,6 +282,14 @@ export async function runAccountQuotaTests(ok) {
     list = await m.listCodexAccounts()
     ok(list.length === 2 && list.find((x) => x.email === 'b@example.com').active && !list.find((x) => x.email === 'a@example.com').active, '副本：登录第二个账号后两个都在，当前是新账号')
 
+    const slots = await m.codexInstances()
+    const [slotA, slotB] = [...slots.keys()]
+    ok(slots.size === 2 && !/acct-|user-|@/.test(slotA + slotB) && slotA !== slotB, '双账号：供应商标识不暴露身份')
+    await m.codexInstances({ sessionId: 'session-b', provider: slotB })
+    const again = await m.codexInstances()
+    ok(again.get(slotA) === slots.get(slotA) && again.get(slotB) === slots.get(slotB), '双账号：重复初始化不改号')
+    const pair = await Promise.all([m.codexAccess(slotA), m.codexAccess(slotB)])
+    ok(pair[0]?.access === A1.access && pair[1]?.access === B1.access && !('refresh' in pair[0]), '双账号：精确取短期访问凭据')
     const B2 = credential({ account: 'acct-b', user: 'user-b', email: 'b@example.com', tag: '2', expires: Date.now() + 2 * 86_400_000 })
     await writeAuth({ 'openai-codex': B2, deepseek: { type: 'api_key', key: 'sk-test' } })
     let r = await m.switchCodexAccount('chatgpt:acct-a:user-a')
@@ -311,7 +325,8 @@ export async function runAccountQuotaTests(ok) {
       fetchCalls.push({ url: String(url), body: String(init?.body ?? '') })
       return new Response(JSON.stringify({ access_token: B3.access, refresh_token: B3.refresh, expires_in: 864000 }), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }
-    const targets = await m.codexAccountTargets()
+    const [targets, access1, access2] = await Promise.all([m.codexAccountTargets(), m.codexAccess(slotB), m.codexAccess(slotB)])
+    ok(access1?.access === B3.access && access2?.access === B3.access, '双账号：并发刷新共享轮换结果')
     const ta = targets.find((x) => x.key === 'chatgpt:acct-a:user-a'), tb = targets.find((x) => x.key === 'chatgpt:acct-b:user-b')
     ok(ta.active && !ta.credential && ta.problem === 'expired', '额度：当前账号过期时不抢 pi 的刷新')
     ok(tb.credential?.access === B3.access, '额度：非当前账号过期时由砚刷新')
@@ -324,6 +339,7 @@ export async function runAccountQuotaTests(ok) {
     auth = await readAuth()
     ok(r.ok && r.wasActive && !('openai-codex' in auth) && auth.deepseek?.key === 'sk-test', '移除：当前账号从 auth.json 退出，其它服务保留')
     list = await m.listCodexAccounts()
+    ok(!(await m.codexAccess(slotA)) && (await m.codexAccess(slotB))?.access === B3.access, '双账号：移除 A 不重绑旧会话，B 仍可用')
     ok(list.length === 1 && list[0].email === 'b@example.com' && !list[0].active, '移除：列表只剩另一个账号，且不是当前账号')
     ok(!(await m.removeCodexAccount('chatgpt:missing:x')).ok && (await m.listCodexAccounts()).length === 1, '移除：过时或不存在的账号请求报错，不影响其他账号')
     r = await m.removeCodexAccount('chatgpt:acct-b:user-b')

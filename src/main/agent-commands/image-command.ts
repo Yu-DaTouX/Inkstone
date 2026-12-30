@@ -1,3 +1,4 @@
+import { imageCredentialsFor } from '../image-credentials'
 import { randomUUID } from 'node:crypto'
 import { pick } from '../../shared/ui-lang'
 import type { AssistantArtifact, ImageGenerationProgress, MainPush, UIMessage } from '../../shared/ipc'
@@ -66,6 +67,7 @@ function imageFailureDetail(error: unknown): string {
 export interface ImageCommandDeps {
   cwd: string
   artifactDir: string
+  modelProvider?: string
   sessionFile: () => string | undefined
   latestAssistantMessageId: () => string
   findMessage: (id: string) => UIMessage | undefined
@@ -124,7 +126,8 @@ export async function runImageCommand(
 
   publishProgress('queued', pick('已加入当前回合', 'Added to the current turn'))
   try {
-    const availability = await waitForImage(detectImageProviders(), controller.signal)
+    const credentials = imageCredentialsFor(deps.modelProvider)
+    const availability = await waitForImage(detectImageProviders(credentials), controller.signal)
     checkCancelled()
     const resolved = resolveImageProvider(request.provider, availability)
     provider = resolved === 'unavailable' ? undefined : resolved
@@ -139,7 +142,7 @@ export async function runImageCommand(
       startedAt = Date.now()
     }
     const result = await generateImage({ ...request, prompt, ...(provider ? { provider } : {}) }, {
-      cwd, availability, sessionFile, messageId,
+      cwd, availability, credentials, sessionFile, messageId,
       artifactDir: deps.artifactDir,
       signal: controller.signal,
       onProgress: (stage, detail) => { if (stage !== 'done') publishProgress(stage, detail) }

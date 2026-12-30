@@ -1,0 +1,130 @@
+import type { RpcResponse } from '../shared/ipc'
+import { CODEX, codexNumber, nativeModelLabel, nativeProvider } from '../shared/codex-provider'
+import { pick } from '../shared/ui-lang'
+import { boundCodex } from './codex-bindings'
+import { codexAccess, codexInstances, listCodexAccounts } from './codex-accounts'
+
+type Payload = Record<string, unknown>
+type Send = (payload: Payload) => Promise<RpcResponse>
+const sends = new Set(['prompt', 'steer', 'follow_up', 'compact', 'resume', 'retry', 'continue', 'navigate_tree'])
+const missing = (): string => pick('此会话的 ChatGPT 账号不可用，请重新登录或在模型选择器中重选账号。', 'Sign in again or select a ChatGPT account in the model picker.')
+
+// One instance per child. Only main sessions write the binding index; jobs use their own model label.
+export class CodexRpc {
+  private session = ''
+  private supported = false
+  private binding?: string
+  private defaultSlot?: string
+  get hasInstances(): boolean { return !!(this.binding || this.defaultSlot) }
+  private inherit?: string
+  private model?: string
+  private blocked = false
+  private changing = false
+  private epoch = 0
+  readonly args: string[]
+
+  constructor(args: string[], private readonly persistent: boolean) {
+    this.args = args.map((arg, index) => {
+      if (args[index - 1] !== '--model') return arg
+      const provider = arg.split('/')[0]
+      if (codexNumber(provider)) this.binding = provider
+      return nativeModelLabel(arg)
+    })
+  }
+
+  get explicit(): boolean { return !!this.binding }
+
+  async grant(event: Payload): Promise<string | undefined> {
+    if (!this.supported || !this.session || this.session !== event.sessionId || this.blocked || this.changing) return
+    const epoch = this.epoch
+    const provider = this.binding ?? this.defaultSlot ?? CODEX
+    if (this.persistent && (await boundCodex(this.session)) !== this.binding) return
+    const auth = await codexAccess(provider)
+    return !this.changing && this.epoch === epoch ? auth?.access : undefined
+  }
+
+  private async catalog() {
+    const slots = await codexInstances()
+    const active = (await listCodexAccounts()).find((a) => a.active)
+    const instances = [...slots].map(([provider, key]) => ({ provider, accountDefault: active?.key === key }))
+    this.defaultSlot = slots.size > 1 ? instances.find((s) => s.accountDefault)?.provider : undefined
+    return { slots, active, instances }
+  }
+
+  private async restore(state: Payload): Promise<void> {
+    const id = typeof state.sessionId === 'string' ? state.sessionId : ''
+    this.supported = state.hostCodex === true
+    if (id && this.session !== id) {
+      this.epoch++
+      this.session = id
+      if (this.persistent) {
+        this.blocked = true
+        try {
+          this.binding = await boundCodex(id) ?? this.inherit
+          if (this.supported) await this.catalog()
+          if (this.inherit && this.binding === this.inherit) await codexInstances({ sessionId: id, provider: this.binding })
+          this.blocked = false
+        } catch { /* A damaged index must never be interpreted as an unbound session. */ }
+        this.inherit = undefined
+      }
+    }
+    const model = state.model as Payload | undefined
+    this.model = typeof model?.provider === 'string' ? model.provider : undefined
+    if (model && this.model === CODEX) model.provider = this.binding ?? this.defaultSlot ?? CODEX
+  }
+
+  private async select(payload: Payload, send: Send): Promise<RpcResponse> {
+    const provider = String(payload.provider)
+    const target = codexNumber(provider) ? provider : undefined
+    const fail = (): RpcResponse => ({ type: 'response', command: 'set_model', success: false, error: missing() })
+    if (this.changing || (target && (!this.supported || !this.session))) return fail()
+    if (!target && !this.binding && !this.blocked) {
+      const result = await send(payload)
+      if (result.success) this.model = provider
+      return result
+    }
+    this.changing = true
+    this.epoch++
+    try {
+      if (target && !(await codexAccess(target).catch(() => undefined))) return fail()
+      const result = await send({ ...payload, provider: nativeProvider(provider) })
+      if (!result.success) return result
+      this.blocked = true
+      if (this.persistent) await codexInstances({ sessionId: this.session, provider: target })
+      this.binding = target
+      this.model = nativeProvider(provider)
+      this.blocked = false
+      return result
+    } finally { this.changing = false }
+  }
+
+  async command(type: string, payload: Payload, send: Send): Promise<RpcResponse> {
+    if (type === 'set_model') return this.select(payload, send)
+    if (sends.has(type) && (this.binding || this.blocked || (this.defaultSlot && this.model === CODEX))) {
+      if (this.blocked || this.changing || !this.supported || this.model !== CODEX ||
+        !(await codexAccess(this.binding ?? this.defaultSlot ?? CODEX).catch(() => undefined)) ||
+        (this.persistent && (await boundCodex(this.session).catch(() => null)) !== this.binding)) {
+        return { type: 'response', command: type, success: false, error: missing() }
+      }
+    }
+    const result = await send(payload)
+    if (!result.success) return result
+    const data = result.data as Payload | undefined
+    if (type === 'get_state' && data) await this.restore(data)
+    if (['fork', 'clone', 'new_session', 'switch_session'].includes(type) && !data?.cancelled) {
+      this.inherit = type === 'fork' || type === 'clone' ? this.binding : undefined
+      this.epoch++
+    }
+    if (type === 'get_available_models' && this.supported && Array.isArray(data?.models)) {
+      const { slots, active, instances } = await this.catalog()
+      const multi = slots.size > 1
+      data.models = (data.models as Payload[]).flatMap((model) => {
+        if (model.provider !== CODEX) return [model]
+        if (!slots.size) return []
+        if (!multi && active && !slots.has(this.binding ?? '')) return [model]
+        return instances.map((slot) => ({ ...model, ...slot }))
+      })
+    }
+    return result
+  }
+}

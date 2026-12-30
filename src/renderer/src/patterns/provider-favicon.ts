@@ -27,8 +27,10 @@ const ALIASES: ReadonlyArray<readonly [RegExp, string]> = [
   [/(^|[-_])openrouter([-_]|$)/, 'openrouter']
 ]
 
+import { nativeProvider } from '../../../shared/codex-provider'
+
 export function providerFavicon(provider: string, local = false): string | null {
-  const id = provider.trim().toLowerCase()
+  const id = nativeProvider(provider.trim().toLowerCase())
   if (!id) return null
   if (local && id !== 'local') return providerFavicon(id) ?? URLS.get('local') ?? null
   const direct = URLS.get(id)

@@ -68,6 +68,12 @@ await runSuite(import.meta.url, async (ok, compile, { compileInline }) => {
     const xai = entries.find((entry) => entry.instanceId === 'xai')
     ok(xai?.isAvailable === true && xai.displayName === 'xAI', '只配了 key 时归并后的供应商仍可用，名称取订阅项', JSON.stringify(xai))
     ok(ids.includes('openai-codex'), '没有 authKey 的订阅按自身 id 保留')
+    const slots = [1, 2].map(i => 'openai-codex-' + i + '-' + String(i).repeat(24))
+    const picker = models => providers.providerInstanceEntries({ models: models.map(provider => ({ provider, id: 'm' })),
+      providers: [info('openai-codex', 'subscription', 'ready', '', 'ChatGPT')], order: ['openai-codex'], setupMessage: () => '' })
+    const dual = picker(slots)
+    ok(dual.length === 2 && dual.every((e, i) => e.instanceId === slots[i] && e.displayName === 'ChatGPT' && providers.shouldShowInstanceBadge(e.driverKind)), '两个 ChatGPT 账号分别展示，不额外保留空的原生供应商')
+    ok(!providers.shouldShowInstanceBadge(picker(['openai-codex'])[0].driverKind) && !providers.shouldShowInstanceBadge(picker(slots.slice(1))[0].driverKind), '单账号及删除后只剩一号时不加角标')
     const groups = await compile('src/shared/model-picker-groups.ts')
     const vendor = groups.modelVendor('~anthropic/claude-opus-latest')
     ok(vendor?.key === 'anthropic' && vendor.label === 'Anthropic', 'OpenRouter 的 ~ 别名归到正确厂商', JSON.stringify(vendor))

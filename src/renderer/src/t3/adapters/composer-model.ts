@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
+import { resolveLegacyChoice } from '../../../../shared/codex-provider'
 import { ANTIGRAVITY_PROVIDER } from '../../../../shared/antigravity'
 import type { AuthProviderInfo, ModelInfo } from '../../../../shared/ipc'
 import { modelKey, type ModelChoice } from '../../../../shared/model-selection'
@@ -100,7 +101,8 @@ export function useComposerModelAdapter(): ComposerModelAdapter {
   const provider = useStore((s) => s.session?.model?.provider ?? '') || (split > 0 ? remembered.slice(0, split) : '')
   const id = useStore((s) => s.session?.model?.id ?? '') || (split > 0 ? remembered.slice(split + 1) : '')
   const activeModelName = useStore((s) => s.session?.model?.provider === ANTIGRAVITY_PROVIDER ? s.session.model.name : undefined)
-  const favorites = useStore((s) => s.settings?.modelFavorites) ?? EMPTY_CHOICES
+  const storedFavorites = useStore((s) => s.settings?.modelFavorites) ?? EMPTY_CHOICES
+  const favorites = useMemo(() => storedFavorites.map(c => resolveLegacyChoice(c, models)), [storedFavorites, models])
   const hidden = useStore((s) => s.settings?.modelHidden) ?? EMPTY_CHOICES
   const savedOrder = useStore((s) => s.settings?.modelProviderOrder) ?? EMPTY_ORDER
   // 设置写回要走一趟主进程；松手后先按新顺序显示，免得图标先跳回原位再跳过去。
@@ -166,7 +168,8 @@ export function useComposerModelAdapter(): ComposerModelAdapter {
   }, [])
 
   const toggleFavorite = useCallback((nextProvider: ProviderInstanceId, nextModel: string) => {
-    const current = useStore.getState().settings?.modelFavorites ?? []
+    const stored = useStore.getState().settings?.modelFavorites ?? []
+    const current = stored.map(c => resolveLegacyChoice(c, useStore.getState().models))
     const name = optionsRef.current.get(nextProvider)?.find((option) => option.slug === nextModel)?.name
       ?? useStore.getState().models.find((model) => model.provider === nextProvider && model.id === nextModel)?.name
     const next = toggleFavoriteChoice(current, {
@@ -192,7 +195,7 @@ export function useComposerModelAdapter(): ComposerModelAdapter {
   }, [])
 
   return {
-    activeInstanceId: provider,
+    activeInstanceId: resolveLegacyChoice({ provider }, models).provider,
     model: id,
     activeModelName,
     switching: pending && pending.runId === activeRunnerId ? pending.name : null,

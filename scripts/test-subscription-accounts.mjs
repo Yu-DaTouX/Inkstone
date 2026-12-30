@@ -26,7 +26,7 @@ state.ping = async (...args) => {
 const stubs = {
   './auth-blip': 'export const providerUsesOAuth = async () => true',
   './claude-usage': 'export const claudeUsage = async (access) => ({ five_hour: { utilization: 7, resets_at: null }, access })',
-  './codex-accounts': 'const s = globalThis.__subscriptionFixture; export const codexAccountTargets = async () => s.accounts; export const listCodexAccounts = async () => s.accounts',
+  './codex-accounts': 'const s = globalThis.__subscriptionFixture; export const codexInstances = async () => new Map([["openai-codex-2-aaaaaaaaaaaaaaaaaaaaaaaa","spare"]]); export const codexAccountTargets = async () => s.accounts; export const listCodexAccounts = async () => s.accounts',
   './oauth-accounts': 'const s = globalThis.__subscriptionFixture; export const freshClaudeAccount = async (key) => s.accounts.find((a) => key ? a.key === key : a.active); export const listOAuthAccounts = async () => ({ anthropic: s.accounts })',
   './plugin-completion': 'export const completePluginText = (...args) => globalThis.__subscriptionFixture.ping(...args)',
   './quota': 'export const providerQuota = async () => ({ windows: ["current"] }); export const fetchCodexUsage = async (access, id) => ({ windows: [access, id] })'
@@ -61,8 +61,9 @@ assert.ok(!existsSync(sent.dir), '用完删除临时目录')
 
 state.fail = true
 await assert.rejects(api.sendSubscriptionPing('openai-codex', 'openai-codex/m', signal, 'spare'))
-assert.equal(JSON.parse(pings.at(-1).auth)['openai-codex'].accountId, 'spare-id')
-assert.ok(!existsSync(pings.at(-1).dir), '发送失败也删除临时目录')
+assert.equal(pings.at(-1).model, 'openai-codex-2-aaaaaaaaaaaaaaaaaaaaaaaa/m')
+assert.equal(pings.at(-1).dir, undefined, '指定 ChatGPT 账号的定时请求通过宿主授权，不把凭据写进临时目录')
+await assert.rejects(api.sendSubscriptionPing('openai-codex', 'openai-codex/m', signal, 'gone'), /account unavailable/)
 state.fail = false
 const count = pings.length
 await assert.rejects(api.sendSubscriptionPing('anthropic', 'anthropic/m', signal, 'gone'))

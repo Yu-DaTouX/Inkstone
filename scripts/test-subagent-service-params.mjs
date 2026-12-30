@@ -45,6 +45,17 @@ try {
   }
   await assert.rejects(service.run('subagent.start', { task: 'x', isolation: 'worktre', fork: true }, context), { code: 'subagent_isolation_invalid' })
   assert.equal(starts.length, 3, '写错 isolation 时不启动子代理，也不退回共享目录')
+  const selected = []
+  let allocated = 'slot-b/model'
+  const routing = new SubagentService({ allocateModel: async () => allocated })
+  routing.get = async () => ({ setContext() {}, start: async (_task, model) => {
+    selected.push(model)
+    return { ok: true, run: { id: 'sub-a1b2c3d4', status: 'running', transcript: [], task: 't' } }
+  } })
+  const parent = { ...context, model: 'slot-a/model' }
+  const start = (model) => routing.run('subagent.start', { task: 'x', model, isolation: 'none' }, parent)
+  await start('slot-c/model'); await start(); allocated = undefined; await start()
+  assert.deepEqual(selected, ['slot-c/model', 'slot-b/model', 'slot-a/model'], '显式账号优先，未指定时使用分配结果，未分配跟主')
   const levels = []
   const briefs = []
   service.get = async () => ({

@@ -1,5 +1,6 @@
 import type { JSX } from 'react'
 import { ModelBot, type BotMood } from '../../patterns/ModelBot'
+import { codexNumber } from '../../../../shared/codex-provider'
 import { modelBrand } from '../../../../shared/model-brand'
 import type { SubagentRun } from '../../../../shared/ipc'
 import type { RunSnapshot } from '../../../../shared/runs'
@@ -37,7 +38,8 @@ function subagentBotMood(model: Pick<SubagentLineModel, 'phase' | 'outcomeKey'>)
 
 export function SubagentBot({ run, snapshot, model, size = 28 }: { run: SubagentRun; snapshot?: RunSnapshot; model: SubagentLineModel; size?: number }): JSX.Element {
   const mood = subagentBotMood(model)
-  return (
+  const number = codexNumber(run.model?.split('/')[0])
+  const bot = (
     <ModelBot
       brand={modelBrand(snapshot?.model ?? run.model)}
       mood={mood}
@@ -47,4 +49,5 @@ export function SubagentBot({ run, snapshot, model, size = 28 }: { run: Subagent
       className="v3-subagent-bot"
     />
   )
+  return number ? <span className="t3-provider-icon">{bot}<span className="t3-provider-icon__badge t3-provider-icon__badge--account">{number}</span></span> : bot
 }

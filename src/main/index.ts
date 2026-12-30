@@ -169,6 +169,8 @@ import { readAntigravityPreference } from './antigravity-preferences'
 import { buildSubagentOvertimeNotice } from '../shared/subagent-notice'
 import { createSubagentPushBatch } from './subagent-push-batch'
 import { createSubagentQuotaWatch } from './subagent-quota-watch'
+import { codexNumber } from '../shared/codex-provider'
+import { allocateCodex, routeCodex } from './codex-routing'
 import { activeAccountKey, switchToSpareAccount, type SpareAccountOptions } from './account-autoswitch'
 import { botIconDirs, botIconFile, notificationBotMood, type NotificationBotKind } from './bot-icon'
 import type { ModelRef } from '../shared/model-brand'
@@ -495,6 +497,11 @@ function noteUserStop(agent: AgentController | null): void {
 }
 
 async function switchSpareAccount(provider: string, options?: SpareAccountOptions) {
+  if (codexNumber(provider)) {
+    if (options?.refreshFailed) return null
+    const slot = await routeCodex(provider, true)
+    return slot ? { key: slot, label: `ChatGPT ${codexNumber(slot)}`, switched: true, slot } : null
+  }
   const account = await switchToSpareAccount(provider, options)
   if (account && !shuttingDown) void subagentService.current()?.quotaAccountChanged(provider, account).catch((error) => reportMainError('subagent-quota', error))
   return account
@@ -559,6 +566,7 @@ const subagentService: SubagentService = new SubagentService({
     if (!selected) throw new Error(`来源会话中指定模型 ${label} 已不可用`)
     return selected.api
   },
+  allocateModel: allocateCodex,
   resolveModelLabel: async (requested, context) => {
     const parent = (context.parentRunId ? runners?.agentOf(context.parentRunId) : null) ??
       (context.parentSessionId ? runners?.agentForSession(context.parentSessionId) : null) ?? null
@@ -2577,6 +2585,11 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
   })
 
   registerAuthIpc(ipc, {
+    codexSessions: () => (runners?.agents() ?? []).flatMap(agent => {
+      const state = agent.getState()
+      const provider = state?.model?.provider
+      return state?.sessionId && provider && codexNumber(provider) ? [{ provider, id: state.sessionId }] : []
+    }),
     restartAgent: (reason: string) => {
       if (!shuttingDown && (reason === 'ChatGPT 账号已切换' || reason === '订阅账号已切换')) {
         const provider = reason === 'ChatGPT 账号已切换' ? 'openai-codex' : undefined

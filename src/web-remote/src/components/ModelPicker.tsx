@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { Brain, CheckIcon, ChevronDown, SearchIcon, Star, X } from '@icons'
+import { codexNumber, nativeProvider } from '@shared/codex-provider'
 import { buildGroupedEntries } from '@shared/model-picker-groups'
 import { rankModelPickerSearch } from '@shared/model-picker-search'
 import { formatContextWindow, modelKey, type ModelChoice } from '@shared/model-selection'
@@ -7,15 +8,20 @@ import type { RemoteModel } from '@shared/remote-protocol'
 import { useOverlayBack } from '../useOverlayBack'
 
 interface PickerProps {
-  models: readonly RemoteModel[]
+  models: readonly (RemoteModel & { accountHint?: string })[]
   favorites: readonly ModelChoice[]
   currentModel: RemoteModel | null
   disabled: boolean
   onSelectModel: (model: RemoteModel) => Promise<void>
 }
 
+function accountMark(provider?: string | null): ReactElement | null {
+  const number = codexNumber(provider)
+  return number ? <sup className="rw-account-mark">{number}</sup> : null
+}
+
 function providerName(id: string): string {
-  switch (id) {
+  switch (nativeProvider(id)) {
     case 'openai-codex': return 'Codex'
     case 'openai': return 'OpenAI'
     case 'azure-openai-responses': return 'Azure OpenAI'
@@ -52,6 +58,7 @@ function ModelSheet({ models, favorites, currentModel, disabled, onSelectModel, 
   const active = currentModel && modelKey(currentModel)
   const keys = useMemo(() => new Set(favorites.map(modelKey)), [favorites])
   const providers = useMemo(() => [...new Set(models.map(m => m.provider))], [models])
+  const multi = providers.filter(codexNumber).length > 1
   const items = useMemo(() => {
     const names = new Map<string, number>()
     for (const model of models) {
@@ -95,8 +102,12 @@ function ModelSheet({ models, favorites, currentModel, disabled, onSelectModel, 
   }, [selected, query])
 
   const filter = (id: string | null, label: string): ReactElement => (
-    <button type="button" key={JSON.stringify(id)} aria-pressed={selected === id} onClick={() => { setScope(id); setExpanded(false) }}>
-      {id === '' && <Star size={15} />}{label}
+    <button type="button" key={JSON.stringify(id)} aria-pressed={selected === id} onClick={() => { setScope(id); setExpanded(false) }}
+      title={multi && codexNumber(id) ? models.find(m => m.provider === id)?.accountHint : undefined}>
+      {id === '' && <Star size={15} />}
+      {multi && codexNumber(id)
+        ? <span className="rw-codex-icon" aria-label={`${label} ${codexNumber(id)}`} role="img">{accountMark(id)}</span>
+        : label}
     </button>
   )
   return (
@@ -141,9 +152,9 @@ function ModelSheet({ models, favorites, currentModel, disabled, onSelectModel, 
               const label = m.name || m.id
               const detail = [!selected && m.instanceDisplayName, m.showId && m.id, m.contextWindow && `${formatContextWindow(m.contextWindow)} 上下文`].filter(Boolean).join(' · ')
               return (
-                <button key={m.key} type="button" aria-label={[label, m.showId && m.id, m.instanceDisplayName].filter(Boolean).join(' · ')} title={`${m.provider}/${m.id}`} aria-pressed={m.key === active} disabled={disabled}
+                <button key={m.key} type="button" aria-label={[label, m.showId && m.id, m.instanceDisplayName].filter(Boolean).join(' · ')} title={`${nativeProvider(m.provider)}/${m.id}`} aria-pressed={m.key === active} disabled={disabled}
                   onClick={() => { close(); if (m.key !== active) void onSelectModel(m) }}>
-                  <span className="rw-model-text">{label}{detail && <small>{detail}</small>}</span>
+                  <span className="rw-model-text">{label}{multi && accountMark(m.provider)}{detail && <small>{detail}</small>}</span>
                   {m.reasoning && <Brain size={15} aria-label="支持推理" />}
                   {keys.has(m.key) && <Star size={15} aria-label="已收藏" />}
                   <span className="rw-model-check">{m.key === active && <CheckIcon size={18} />}</span>
@@ -162,12 +173,13 @@ export function ModelPicker(props: PickerProps): ReactElement {
   const [open, setOpen] = useState(false)
   const { currentModel, disabled } = props
   const label = currentModel?.name || currentModel?.id || '模型'
+  const multi = new Set(props.models.map(m => m.provider).filter(codexNumber)).size > 1
   return (
     <>
       <button type="button" className="ui-bare-btn t3-ctl t3-ctl--sm t3-model-trigger t3-model-trigger--owned" aria-label="选择模型"
         aria-description={currentModel ? `${currentModel.provider} ${label}` : undefined}
         aria-haspopup="dialog" aria-expanded={open} disabled={disabled} onClick={() => setOpen(true)}>
-        <span className="t3-model-trigger__row"><span className="t3-model-trigger__label">{label}</span><ChevronDown size={13} /></span>
+        <span className="t3-model-trigger__row"><span className="t3-model-trigger__label">{label}{multi && accountMark(currentModel?.provider)}</span><ChevronDown size={13} /></span>
       </button>
       {open && <ModelSheet {...props} close={() => setOpen(false)} />}
     </>

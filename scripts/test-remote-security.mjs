@@ -31,9 +31,9 @@ try {
   const logs = []
   const store = new RemoteDeviceStore(dir)
   await store.list()
-  const pairDevice = async (name) => {
+  const pairDevice = async (name, agent = false) => {
     const pairing = store.startPairing()
-    const result = await store.pair(pairing.code, name)
+    const result = await store.pair(pairing.code, name, undefined, agent)
     assert.ok(result.ok)
     return result
   }
@@ -69,7 +69,7 @@ try {
         return { ok: true, data: {} }
       },
       async search(q) { calls.push(['search', q]); return { ok: true, data: { hits: [] } } },
-      models: async () => ({ ok: true, data: {} }),
+      models: async (_, hints) => ({ ok: true, data: hints ? { hint: 'fixture@example.invalid' } : {} }),
       async questions() { calls.push(['questions']); return [] },
       async answer(id, answer) { calls.push(['answer', id, answer]); return { ok: true, data: {} } },
       async humanApproval(id, answer) { calls.push(['approval', id, answer]); return { ok: true, data: {} } },
@@ -167,6 +167,10 @@ try {
   const badEscape = await call('GET', '/remote/v1/sessions/%E0%A4%A/images/m/0', phone)
   assert.ok(badEscape.status >= 400 && !/URI|decode|C:\\/.test(badEscape.text), `畸形百分号编码：${badEscape.text}`)
 
+  const program = await pairDevice('程序', true)
+  assert.equal((await act('session.models', phone, { draft: true })).body.data.hint, 'fixture@example.invalid')
+  assert.deepEqual((await act('session.models', program, { draft: true, hints: true })).body.data, {}, '程序不能索取账号提示')
+  assert.ok(!JSON.stringify(logs).includes('fixture@example.invalid'))
   const huge = await act('search', phone, { q: 'a'.repeat(5000) })
   assert.equal(huge.status, 200)
   assert.equal(calls.at(-1)[1].length, 200, '搜索词被截断到 200 字符')
