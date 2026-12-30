@@ -1127,11 +1127,7 @@ function pushFrom(runnerId: string, msg: MainPush, expectedRuntime?: RuntimeEnve
   }
   if (expectedRuntime && !RuntimeRef.matches(runtime, expectedRuntime, 'envelope')) return
   runners?.noteActivity(runnerId)
-  if (msg.ch === 'state') {
-    runners?.noteStateChange(runnerId)
-    const state = msg.payload
-    if (state.sessionId === runtime.sessionId) quotaHost.service.observe(state.sessionId, state.model?.provider, !!state.isAgentRunning)
-  }
+  if (msg.ch === 'state') runners?.noteStateChange(runnerId)
   push({
     ...msg,
     ...(runtime ? { runtime } : {}),
@@ -1353,7 +1349,6 @@ const quitAfterShutdown = createQuitAfterShutdown(
 
 async function runShutdown(): Promise<void> {
   shuttingDown = true
-  quotaHost.service.stop()
   for (const stop of stopMaintenance.splice(0)) stop()
   disposeKeepAwake()
   modelsWatcher?.close()
@@ -1993,7 +1988,11 @@ async function doStartAgent(restore?: { sessionFile?: string }): Promise<{ ok: b
     createAgent: (id, cwd, generation) => {
       const agent: AgentController = new AgentController({
         push: (m) => {
-          if (runners?.agentOf(id) === agent) pushFrom(id, m)
+          if (runners?.agentOf(id) !== agent) return
+          if (m.ch === 'state' && m.payload.sessionId === agent.getState()?.sessionId) {
+            quotaHost.service.observe(m.payload.sessionId, m.payload.model?.provider, !!m.payload.isAgentRunning)
+          }
+          pushFrom(id, m)
         },
         observeRun: runsHost?.observerFor({ runnerId: id, generation }) ?? undefined,
         cwd,
@@ -3304,6 +3303,7 @@ app.whenReady().then(async () => {
   const initialSettings = await getSettings()
   if (!HEADLESS_SPEC_FILE && !isRestoredReadonly()) {
     quotaHost.start(initialSettings.quotaAutoResume === true)
+    stopMaintenance.push(() => quotaHost.service.stop())
     powerMonitor.on('suspend', () => quotaHost.service.suspend())
     powerMonitor.on('resume', () => quotaHost.service.wake())
   }
