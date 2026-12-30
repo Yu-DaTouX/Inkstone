@@ -56,6 +56,7 @@ export interface ShellIpcDeps {
   isQuitting(): boolean
   setHotkeyGuardPaused(paused: boolean): void
   setTrayMotionAllowed(allowed: boolean): void
+  setQuotaWaiting(waiting: boolean): void
   refreshTaskbar(force?: boolean): void
   push(msg: MainPush): void
   attentionNotices: AttentionNotices
@@ -85,6 +86,11 @@ export function registerShellIpc(ipc: IpcRegistrar, deps: ShellIpcDeps): void {
     if (!isTrustedIpc(event) || typeof reduced !== 'boolean') return
     deps.setTrayMotionAllowed(!reduced)
     refreshTaskbar()
+  })
+
+  ipcMain.on('yan:quota-waiting', (event, waiting) => {
+    if (!isTrustedIpc(event) || typeof waiting !== 'boolean') return
+    deps.setQuotaWaiting(waiting)
   })
 
   handle('yan:notifyAttention', async (n: AttentionNotify) => {

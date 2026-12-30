@@ -12,6 +12,7 @@ import { useRightPanel } from './state/right-panel'
 import { useSplitView } from './state/split-view'
 import { useUiV3 } from './state/ui-v3'
 import { useWorkflows } from './state/workflows'
+import { installQuotaWaitReporter } from './state/slices/quota-resume'
 import { installAudioUnlock } from './lib/sound'
 import { installRendererMemoryTrim } from './lib/memory-trim'
 import { installMotionPreferenceReporter } from './lib/reduced-motion'
@@ -61,6 +62,8 @@ installRendererMemoryTrim()
 installBrowserPreloadRecovery()
 
 installMotionPreferenceReporter()
+
+installQuotaWaitReporter()
 
 installFrameClock()
 

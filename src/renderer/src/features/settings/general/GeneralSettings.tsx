@@ -21,7 +21,8 @@ export function GeneralSettings(): ReactElement {
   const patchSettings = useStore((s) => s.patchSettings)
   const timeFormat = settings?.timeFormat ?? 'auto'
   const sendKey: SendKeyChoice = settings?.sendKey === 'ctrlEnter' ? 'ctrlEnter' : 'enter'
-  const keepAwake = settings?.keepAwakeWhileWorking !== false
+  const keepAwakeAlways = settings?.keepAwake === true
+  const keepAwake = keepAwakeAlways || settings?.keepAwakeWhileWorking !== false
   const keepAwakeBattery = settings?.keepAwakeOnBattery !== false
 
   return (
@@ -88,6 +89,19 @@ export function GeneralSettings(): ReactElement {
         <LoginStartupSetting />
         <CloseActionSetting />
         <SettingsLine
+          settingId="keep-awake-always"
+          label={general.keepAwakeAlways}
+          description={general.keepAwakeAlwaysDesc}
+          control={
+            <SettingsSwitch
+              label={general.keepAwakeAlways}
+              checked={keepAwakeAlways}
+              onChange={(on) => void patchSettings({ keepAwake: on })}
+              testId="v3-keep-awake-always"
+            />
+          }
+        />
+        <SettingsLine
           settingId="session-keep-awake"
           label={general.sessionKeepAwake}
           description={general.sessionKeepAwakeDesc}
@@ -95,6 +109,7 @@ export function GeneralSettings(): ReactElement {
             <SettingsSwitch
               label={general.sessionKeepAwake}
               checked={keepAwake}
+              disabled={keepAwakeAlways}
               onChange={(on) => void patchSettings({ keepAwakeWhileWorking: on })}
               testId="v3-session-keep-awake"
             />

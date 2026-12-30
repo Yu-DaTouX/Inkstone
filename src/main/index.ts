@@ -48,6 +48,7 @@ import { AUTO_COMPACT_WINDOW_RATIO, DEFAULT_AUTO_COMPACT_TOKENS } from '../share
 import { registerWorkspaceDataIpc } from './ipc/workspace-data-ipc'
 import { getSessionLayout, moveSessionLayout, rememberSession } from './session-layout'
 import { disposeKeepAwake, updateKeepAwake, watchPowerSource } from './keep-awake'
+import { hasKeepAwakeWork } from '../shared/keep-awake'
 import { SessionMoveCoordinator, normalizeCwdForIdentity } from './session-move-coordinator'
 import { WindowMaterialController, initialWindowBackground } from './window-material'
 import type { SessionMoveAnswer, SessionMovePrompt } from './session-move'
@@ -416,6 +417,8 @@ let primaryRestoring = false
 let primaryRestoreFile: string | null = null
 let trayLanguage: string | undefined
 let trayMotionAllowed = false
+let quotaWaiting = false
+let keepAwakeWorking = false
 let attention: AttentionService | null = null
 let auxWindows: AuxWindows | null = null
 let isQuitting = false
@@ -628,6 +631,7 @@ const subagentService: SubagentService = new SubagentService({
     }
     subagentPushBatch.change(run, patch)
     refreshTaskbar()
+    if (keepAwakeWork() !== keepAwakeWorking) void syncKeepAwake()
     workflowService.onSubagentChange()
   },
   onPatch: (patch) => subagentPushBatch.patch(patch),
@@ -1151,7 +1155,7 @@ function pushRunners(): void {
   push({ ch: 'runners', payload: statuses })
   refreshTrayMenu()
   refreshTaskbar()
-  void syncKeepAwake(statuses.some((r) => r.running))
+  void syncKeepAwake()
   adoptSubagentParentSessions(statuses)
   notifySubagentFinished.retry()
   workflowService.adoptSessions(statuses)
@@ -1275,9 +1279,25 @@ function resolveSubagentParentContext(
   return parentContextFromCapture(captured, settings)
 }
 
-async function syncKeepAwake(working: boolean): Promise<void> {
+function keepAwakeWork(): boolean {
+  return hasKeepAwakeWork({
+    sessions: runners?.statuses() ?? [],
+    runningSubagents: subagentService.current()?.runningCount ?? 0,
+    quotaWaiting
+  })
+}
+
+function setQuotaWaiting(waiting: boolean): void {
+  if (waiting === quotaWaiting) return
+  quotaWaiting = waiting
+  void syncKeepAwake()
+}
+
+async function syncKeepAwake(): Promise<void> {
   const s = await getSettings().catch(() => null)
-  updateKeepAwake({ working, whileWorking: s?.keepAwakeWhileWorking, onBatteryAllowed: s?.keepAwakeOnBattery })
+  if (shuttingDown) return
+  keepAwakeWorking = keepAwakeWork()
+  updateKeepAwake({ working: keepAwakeWorking, always: s?.keepAwake, whileWorking: s?.keepAwakeWhileWorking, onBatteryAllowed: s?.keepAwakeOnBattery })
 }
 
 async function pushRunnerSnapshot(id: string, opts: { chainHistory?: boolean; resync?: boolean } = {}): Promise<void> {
@@ -2633,6 +2653,7 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
     isQuitting: () => isQuitting,
     setHotkeyGuardPaused: (paused) => { hotkeyGuardPaused = paused },
     setTrayMotionAllowed: (allowed) => { trayMotionAllowed = allowed },
+    setQuotaWaiting,
     refreshTaskbar,
     push,
     attentionNotices,
@@ -3119,6 +3140,7 @@ function createWindow(initialSettings?: Awaited<ReturnType<typeof getSettings>>)
   win.webContents.on('render-process-gone', (_e, details) => {
     runnerVisibility.reset()
     trayMotionAllowed = false
+    setQuotaWaiting(false)
     refreshTaskbar()
     reportMainError('render-process-gone', new Error(`${details.reason} code=${details.exitCode}`))
     const crashed = win
@@ -3132,6 +3154,7 @@ function createWindow(initialSettings?: Awaited<ReturnType<typeof getSettings>>)
     if (!isMainFrame || isInPlace) return
     runnerVisibility.reset()
     trayMotionAllowed = false
+    setQuotaWaiting(false)
     refreshTaskbar()
   })
   const created = win
@@ -3139,6 +3162,7 @@ function createWindow(initialSettings?: Awaited<ReturnType<typeof getSettings>>)
     if (win === created) win = null
     runnerVisibility.reset()
     trayMotionAllowed = false
+    setQuotaWaiting(false)
   })
 
   if (process.env.ELECTRON_RENDERER_URL) {
@@ -3286,6 +3310,7 @@ app.whenReady().then(async () => {
   ])
   restoreReady.catch(() => undefined)
   watchPowerSource()
+  void syncKeepAwake()
   browser = new BrowserController(() => win, push, askLargeDownloadApproval)
   browser.setDefaultZoom(initialSettings.browserZoom ?? 1)
   const resourcesRoot = app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources')

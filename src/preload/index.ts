@@ -232,7 +232,8 @@ const api: YanBridge = {
   onHotkey: (cb) => listen<{ action: 'cycleModel' | 'cycleModelBack' | 'cycleThinking' }>('yan:hotkey', (p) => cb(p.action)),
   onDeepLink: (cb) => listen<DeepLinkIntent>('yan:deeplink', cb),
   setHotkeyGuard: (paused) => ipcRenderer.send('yan:hotkey-guard', Boolean(paused)),
-  setMotionPreference: (reduced) => ipcRenderer.send('yan:motion-preference', Boolean(reduced))
+  setMotionPreference: (reduced) => ipcRenderer.send('yan:motion-preference', Boolean(reduced)),
+  setQuotaWaiting: (waiting) => ipcRenderer.send('yan:quota-waiting', Boolean(waiting))
 }
 
 const auxApi = {

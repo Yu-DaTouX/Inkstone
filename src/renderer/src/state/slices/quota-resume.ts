@@ -77,6 +77,18 @@ async function runQuotaResumeCheck(gen: number, known?: QuotaWindow[]): Promise<
   await useStore.getState().send(QUOTA_RESUME_PROMPT, undefined, undefined, undefined, [])
 }
 
+export function installQuotaWaitReporter(): () => void {
+  let last: boolean | null = null
+  const report = (): void => {
+    const waiting = useStore.getState().quotaResume !== null
+    if (waiting === last) return
+    last = waiting
+    try { window.yan.setQuotaWaiting(waiting) } catch {}
+  }
+  report()
+  return useStore.subscribe(report)
+}
+
 export type QuotaResumeSlice = Pick<Store, 'quotaResume' | 'armQuotaResume' | 'cancelQuotaResume'>
 
 export function createQuotaResumeSlice({ set, get }: SliceContext): QuotaResumeSlice {

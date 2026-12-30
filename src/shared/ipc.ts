@@ -710,6 +710,7 @@ export interface AppSettings {
   codemode?: 'auto' | 'on' | 'off'
   asciiBackground?: boolean
   autoArchiveDays?: number
+  keepAwake?: boolean
   keepAwakeWhileWorking?: boolean
   visualAnswers?: boolean
   autoCompactTokens?: number
@@ -1859,6 +1860,7 @@ export interface YanBridge {
   onDeepLink(cb: (intent: DeepLinkIntent) => void): () => void
   setHotkeyGuard(paused: boolean): void
   setMotionPreference(reduced: boolean): void
+  setQuotaWaiting(waiting: boolean): void
   getZoom(): Promise<ZoomState>
   setUiScale(v: number): Promise<ZoomState>
   listDir(rel: string, showHidden?: boolean, context?: FileRequestContext): Promise<DirListing>

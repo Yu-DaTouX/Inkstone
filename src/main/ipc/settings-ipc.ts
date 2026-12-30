@@ -36,7 +36,7 @@ export interface SettingsIpcDeps {
   setResponseDetail(detail: Settings['responseDetail']): void
   syncCompactionLines(): Promise<void>
   syncProviderConfig?(): Promise<void>
-  syncKeepAwake(working: boolean): Promise<void>
+  syncKeepAwake(): Promise<void>
   setBrowserZoom?(factor: number): void
   requestExit(options: { relaunch?: boolean; source?: string }): Promise<{ action: 'cancelled' | 'save-and-exit' | 'interrupt-exit' | 'already-exiting' }>
 }
@@ -158,7 +158,7 @@ export function registerSettingsIpc(ipc: IpcRegistrar, deps: SettingsIpcDeps): (
     if ('autoCompactTokens' in patch) void syncCompactionLines()
     if ('thinkingDisplay' in patch || 'nativeWebSearch' in patch) void deps.syncProviderConfig?.()
     if ('browserZoom' in patch) deps.setBrowserZoom?.(next.browserZoom ?? 1)
-    if ('keepAwakeWhileWorking' in patch || 'keepAwakeOnBattery' in patch) void syncKeepAwake((deps.runners()?.statuses() ?? []).some((r) => r.running))
+    if ('keepAwake' in patch || 'keepAwakeWhileWorking' in patch || 'keepAwakeOnBattery' in patch) void syncKeepAwake()
     return next
   }
   handle('yan:patchSettings', (rawPatch: unknown) => applySettings(rawPatch))

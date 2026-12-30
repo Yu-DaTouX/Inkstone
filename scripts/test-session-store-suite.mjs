@@ -178,7 +178,9 @@ await runSuite(import.meta.url, async (ok, compile, { compileInline }) => {
   {
     const calls = { approvals: [], respond: [], abortRetry: 0, quota: 0, send: [] }
     const host = { pending: [], answerThrows: false, answerOk: true, respondResult: { ok: true }, respondThrows: false, windows: [] }
+    const waits = []
     const { useStore, restore } = await loadRendererStore({
+      setQuotaWaiting: (waiting) => { waits.push(waiting) },
       pendingApprovals: async () => host.pending,
       answerApproval: async (id) => { calls.approvals.push(id); if (host.answerThrows) throw new Error('ipc broke'); return { ok: host.answerOk } },
       respondUi: async (res) => { calls.respond.push(res); if (host.respondThrows) throw new Error('ipc broke'); return host.respondResult },
@@ -187,7 +189,7 @@ await runSuite(import.meta.url, async (ok, compile, { compileInline }) => {
       abortRetry: async () => { calls.abortRetry++; return { ok: true } },
       send: async (text) => { calls.send.push(text); return { ok: true } }
     })
-    const { quotaAutoBlocked } = await compileInline("export { quotaAutoBlocked } from './src/renderer/src/state/slices/quota-resume.ts'", { platform: 'neutral' })
+    const { quotaAutoBlocked, installQuotaWaitReporter, useStore: waitStore } = await compileInline("export { useStore } from './src/renderer/src/state/store.ts'; export { quotaAutoBlocked, installQuotaWaitReporter } from './src/renderer/src/state/slices/quota-resume.ts'", { platform: 'neutral' })
     const shared = await compile('src/shared/quota-resume.ts', { platform: 'neutral' })
     const turns = await compile('src/shared/turns.ts', { platform: 'neutral' })
     try {
@@ -214,6 +216,13 @@ await runSuite(import.meta.url, async (ok, compile, { compileInline }) => {
       ok((await useStore.getState().answerUi({ id: 'q1', value: 'a' })) === false && useStore.getState().uiRequests.some((x) => x.id === 'q1'), '提问抛错保留卡片')
       host.respondThrows = false; host.respondResult = { ok: true }; reset({ uiRequests: [req], uiDrafts: { q1: 'answer text' } })
       ok((await useStore.getState().answerUi({ id: 'q1', value: 'a' })) === true && useStore.getState().uiRequests.length === 0 && !('q1' in useStore.getState().uiDrafts), '提问送达清除卡片与草稿')
+
+      const stopReporter = installQuotaWaitReporter()
+      waitStore.setState({ quotaResume: { sessionId: 's1', provider: 'p', armedAt: 1 } })
+      waitStore.setState({ quotaResume: { sessionId: 's1', provider: 'p', armedAt: 1, resetAt: 2 } })
+      waitStore.setState({ quotaResume: null })
+      stopReporter()
+      ok(waits.join() === 'false,true,false', '等额度续跑的开始与结束各上报主进程一次，用于保持唤醒', waits.join())
 
       // A2 manual quota wait + quota-resume guard
       const blocked = [{ label: '5h', total: 100, used: 100, exceeded: true, resetAt: Date.now() + 3_600_000 }]
