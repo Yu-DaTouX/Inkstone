@@ -475,7 +475,7 @@ export class AgentController extends EventEmitter {
   private requestSessionMove?: (request: SessionMovePrompt) => Promise<SessionMoveAnswer>
   private sessionMessenger?: SessionMessenger
   private userSpoke?: (sessionId: string | undefined) => () => void
-  private switchSpareAccount?: (provider: string, opts?: { refreshFailed?: boolean; failedKey?: string }) => Promise<{ key?: string; label: string; switched: boolean } | null>
+  private switchSpareAccount?: (provider: string, opts?: { quotaExhausted?: boolean; refreshFailed?: boolean; failedKey?: string }) => Promise<{ key?: string; label: string; switched: boolean } | null>
   private activeAccountKey?: (provider: string) => Promise<string | undefined>
   private dangerGuardExtension?: string
   private providerExtensions: string[] = []
@@ -888,7 +888,7 @@ export class AgentController extends EventEmitter {
     sessionMessenger?: SessionMessenger
     /** 用户在这个会话里亲自发言；发送失败时调用返回的函数撤回 */
     userSpoke?: (sessionId: string | undefined) => () => void
-    switchSpareAccount?: (provider: string, opts?: { refreshFailed?: boolean; failedKey?: string }) => Promise<{ key?: string; label: string; switched: boolean } | null>
+    switchSpareAccount?: (provider: string, opts?: { quotaExhausted?: boolean; refreshFailed?: boolean; failedKey?: string }) => Promise<{ key?: string; label: string; switched: boolean } | null>
     activeAccountKey?: (provider: string) => Promise<string | undefined>
     dangerGuardExtension?: string
     providerExtensions?: string[]
@@ -2463,7 +2463,7 @@ export class AgentController extends EventEmitter {
         void this.maybeGenerateTitle()
         const failover = keyFailover
           ? () => this.continueAfterKeyFailover(keyFailover.scope, keyFailover.provider)
-            .then((ok) => ok || !keyFailover.quota ? ok : this.continueAfterQuota(keyFailover.scope, keyFailover.provider))
+            .then((ok) => ok || !keyFailover.quota ? ok : this.continueAfterQuota(keyFailover.scope, keyFailover.provider, modelError?.failedAccount))
           : undefined
         const task = continuation ? this.continueAfterLoopGuard(continuation)
           : errorContinuation ? this.continueAfterModelError(errorContinuation)
@@ -3027,10 +3027,12 @@ export class AgentController extends EventEmitter {
     }
   }
 
-  private async continueAfterQuota(scope: AutoContinueScope, provider: string): Promise<boolean> {
+  private async continueAfterQuota(scope: AutoContinueScope, provider: string, failedAccount?: Promise<string | undefined>): Promise<boolean> {
     if (!this.canAutoContinue(scope)) return false
     scope = { ...scope, reason: 'account-switch' }
-    const account = !this.autoContinue.spent ? await this.switchSpareAccount?.(provider).catch(() => null) : null
+    const failedKey = await failedAccount
+    if (!this.canAutoContinue(scope)) return false
+    const account = !this.autoContinue.spent ? await this.switchSpareAccount?.(provider, { quotaExhausted: true, failedKey }).catch(() => null) : null
     if (!this.autoContinue.spent) logModelEvent('account-switch', { provider, reason: 'quota', outcome: account ? (account.switched ? 'switched' : 'recent') : 'none', to: accountLogId(account?.key), session: scope.sessionId })
     if (!account || !this.canAutoContinue(scope)) {
       if (this.canAutoContinue(scope)) this.push({ ch: 'quota-wait', payload: { provider } })
@@ -3053,7 +3055,7 @@ export class AgentController extends EventEmitter {
 
   private failedAccountOf(errorText: string): Promise<string | undefined> | undefined {
     const provider = this.state?.model?.provider
-    if (!provider || !isOAuthRefreshFailure(errorText) || this.requestAccount?.provider !== provider) return undefined
+    if (!provider || (!isOAuthRefreshFailure(errorText) && !isQuotaWaitError(errorText)) || this.requestAccount?.provider !== provider) return undefined
     return this.requestAccount.key
   }
 

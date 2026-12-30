@@ -11,8 +11,8 @@ await runSuite(import.meta.url, async (ok, _compile, { tempDir, withEnv, compile
   await writeFile(join(dataDir, 'desktop.json'), JSON.stringify({ sessionSpeeds: { fast: true } }))
 
   await withEnv({ YAN_DATA_DIR: dataDir, YAN_PI_DIR: piDir, YAN_ATTACHMENTS_DIR: attDir }, async () => {
-    const { AgentController, createRunsHost, remotePushPayload } = await compileInline(
-      "export { AgentController } from './src/main/agent'; export { createRunsHost } from './src/main/runs-host'; export { remotePushPayload } from './src/main/remote-host'",
+    const { AgentController, createRunsHost, remotePushPayload, pickSpareAccount } = await compileInline(
+      "export { AgentController } from './src/main/agent'; export { createRunsHost } from './src/main/runs-host'; export { remotePushPayload } from './src/main/remote-host'; export { pickSpareAccount } from './src/main/account-autoswitch'",
       { electron: true, external: ['@modelcontextprotocol/*'] }
     )
     const file = join(root, 's.jsonl')
@@ -293,6 +293,44 @@ await runSuite(import.meta.url, async (ok, _compile, { tempDir, withEnv, compile
       await c2.ctl.stop()
       ok(runHost.snapshot().runs.every((r) => ['done', 'stopped', 'failed'].includes(r.phase.kind)), 'stop 后无非终态 run')
       await runHost.dispose()
+    }
+
+    {
+      let active = 'A', moves = 0
+      const sent = []
+      const make = () => {
+        const { ctl, pushed } = makeCtl({ activeAccountKey: async () => active })
+        ctl.refreshState = ctl.refreshStats = ctl.attachLiveEntryIds = async () => {}
+        ctl.state.model = { provider: 'openai-codex', id: 'quota' }
+        ctl.send = async () => { sent.push(active); return { ok: true } }
+        ctl.switchSpareAccount = async (provider, opts) => {
+          const cards = ['A', 'B'].map(key => ({ provider, source: 'yan', switchable: true, active: key === active,
+            key, status: 'ok', windows: [{ used: key === 'A' ? 99 : 30, total: 100 }] }))
+          const selected = pickSpareAccount(cards, provider, new Set(), opts?.quotaExhausted ? opts.failedKey : undefined)
+          if (!selected) return null
+          if (!selected.active) moves++
+          active = selected.key
+          return { key: active, label: active, switched: !selected.active }
+        }
+        ctl.handleEvent({ type: 'agent_start' })
+        ctl.handleEvent({ type: 'turn_start' })
+        return { ctl, pushed }
+      }
+      const exhaust = async ({ ctl }) => {
+        const text = 'usage limit has been reached'
+        ctl.pendingModelError = { text, retried: false, failedAccount: ctl.failedAccountOf(text) }
+        ctl.handleEvent({ type: 'agent_settled' })
+        await ctl.loopGuard.continueTask
+      }
+      const first = make(), second = make()
+      await exhaust(first)
+      await exhaust(second)
+      ok(sent.join() === 'B,B' && moves === 1, '额度滞后 99%：两个请求同在 A 撞限，只切一次，第二个直接沿用 B')
+      const last = make()
+      last.ctl.switchSpareAccount = async (_, opts) => opts?.quotaExhausted && opts.failedKey === 'B' ? null : { label: 'B', switched: false }
+      await exhaust(last)
+      ok(sent.length === 2 && channels(last.pushed, 'quota-wait').some(e => !e.payload.cancel), '无可用账号进入等待，不消耗自动续跑次数')
+      for (const { ctl } of [first, second, last]) await ctl.stop()
     }
 
     for (const duringSwitch of ['重复结算', '切会话', '手动发送']) {
