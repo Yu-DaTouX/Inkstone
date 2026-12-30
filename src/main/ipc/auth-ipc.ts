@@ -35,12 +35,21 @@ export interface AuthIpcDeps {
 export function registerAuthIpc(ipc: IpcRegistrar, deps: AuthIpcDeps): void {
   const { handle } = ipc
   const { restartAgent, sendOAuthEvent } = deps
-  const pruneBadges = async (clear = false): Promise<void> => {
-    if (!(await getSettings()).codexBadges) return
-    const slots = clear ? null : await codexInstances()
-    await updateSettings(({ codexBadges }) => ({
-      codexBadges: slots ? Object.fromEntries(Object.entries(codexBadges ?? {}).filter(([id]) => slots.has(id))) : undefined
-    }))
+  const pruneBadges = async (known?: Map<string, string>): Promise<void> => {
+    try {
+      if (isRestoredReadonly()) return
+      const badges = (await getSettings()).codexBadges
+      if (!badges) return
+      const slots = known ?? await codexInstances()
+      const stale = new Set(Object.keys(badges).filter(id => !slots.has(id)))
+      if (!stale.size) return
+      await updateSettings(({ codexBadges }) => {
+        const kept = Object.entries(codexBadges ?? {}).filter(([id]) => !stale.has(id))
+        return { codexBadges: kept.length ? Object.fromEntries(kept) : undefined }
+      })
+    } catch (error) {
+      console.error('[auth] 清理 ChatGPT 账号角标失败', error instanceof Error ? error.name : 'Error')
+    }
   }
   handle('yan:authProviders', async (deep?: boolean) => {
     const s = await getSettings()
@@ -65,7 +74,7 @@ export function registerAuthIpc(ipc: IpcRegistrar, deps: AuthIpcDeps): void {
       invalidateAccountQuotaReport()
       const keys = provider !== 'openai-codex' ? await clearApiKeys(String(provider ?? '')) : { ok: true }
       void restartAgent('凭证已清除').catch((error) => console.error('[auth] 凭证清除后刷新失败', error))
-      if (provider === 'openai-codex') await pruneBadges(true)
+      if (provider === 'openai-codex') await pruneBadges(new Map())
       if (!keys.ok) return keys
     }
     return r
@@ -321,8 +330,9 @@ export function registerAuthIpc(ipc: IpcRegistrar, deps: AuthIpcDeps): void {
   )
   handle('yan:codexAccounts', async () => {
     const accounts = await listCodexAccounts()
-    if (accounts.length < 2) return accounts
-    const slots = await codexInstances()
+    const slots = accounts.length >= 2 ? await codexInstances() : undefined
+    await pruneBadges(slots)
+    if (!slots) return accounts
     return accounts.map(account => ({ ...account, instance: [...slots].find(([, key]) => key === account.key)?.[0] }))
   })
   handle('yan:codexAccountSwitch', async (key: unknown) => {

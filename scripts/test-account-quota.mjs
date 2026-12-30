@@ -104,10 +104,34 @@ async function runCodexAuthIpcTests(ok, build) {
 
     let prefs = { codexBadges: { 'slot-a': { text: '甲', color: 'blue' }, 'slot-b': { text: '乙', color: 'red' } } }
     reset({ getSettings: () => prefs, updateSettings: fn => (prefs = fn(prefs)), codexInstances: async () => new Map([['slot-a', 'current']]), removeCodexAccount: { ok: true, wasActive: false } })
-    await handlers.get('yan:codexAccountRemove')('old')
+    const writePrefs = state.results.updateSettings
+    const logged = [], originalError = console.error
+    state.results.listCodexAccounts = views
+    state.results.updateSettings = async () => { throw new Error('fixture settings write failed') }
+    try {
+      console.error = (...args) => logged.push(args)
+      const removed = await handlers.get('yan:codexAccountRemove')('old')
+      ok(removed.ok && !removed.wasActive && logged.length === 1, '删除成功后角标写失败只记错误，不改变删除回执')
+    } finally { console.error = originalError }
+    state.results.updateSettings = writePrefs
+    state.readonly = true
+    await handlers.get('yan:codexAccounts')()
+    ok(!!prefs.codexBadges['slot-b'], '恢复只读时不补写设置')
+    state.readonly = false
+    await handlers.get('yan:codexAccounts')()
+    await handlers.get('yan:codexAccounts')()
+    ok(called('updateSettings').length === 2, '读取账号列表重试清理，清理成功后不重复写设置')
     ok(called('invalidateAccountQuotaReport').length === 1 && called('restartAgent').length === 0, 'IPC：删除旧账号只刷新额度，不打扰当前登录')
     ok(Object.keys(prefs.codexBadges).join() === 'slot-a', '删除账号只清除对应角标')
-    await handlers.get('yan:clearAuth')('openai-codex')
+    state.results.updateSettings = async () => { throw new Error('fixture settings write failed') }
+    try {
+      console.error = (...args) => logged.push(args)
+      ok((await handlers.get('yan:clearAuth')('openai-codex')).ok && logged.length === 2, '清空账号后角标失败也返回成功')
+    } finally { console.error = originalError }
+    state.results.updateSettings = writePrefs
+    state.results.listCodexAccounts = []
+    state.results.codexInstances = async () => new Map()
+    await handlers.get('yan:codexAccounts')()
     ok(!prefs.codexBadges, '移除服务清除所有角标')
     reset({ removeCodexAccount: { ok: true, wasActive: true } })
     await handlers.get('yan:codexAccountRemove')('current')
