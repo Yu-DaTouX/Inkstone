@@ -52,6 +52,12 @@ try {
     },
     outfile, bundle: true, platform: 'node', format: 'esm', packages: 'external', logLevel: 'silent',
     plugins: [{ name: 'electron-fixture', setup(builder) {
+      builder.onResolve({ filter: /^\.\.\/protocol$/ }, args => args.importer.endsWith('agent-ipc.ts')
+        ? { path: 'protocol', namespace: 'fixture-version' } : undefined)
+      builder.onLoad({ filter: /.*/, namespace: 'fixture-version' }, () => ({ contents: `
+        export const piInfo = async () => ({ bin: 'fixture-bin', version: '1.2.3', source: 'bundled', bundled: true, bundledAvailable: true })
+        export function resetPiVersionCache() {}
+      ` }))
       builder.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'restored-fixture' }))
       builder.onResolve({ filter: /^@sentry\/electron(?:\/.*)?$/ }, () => ({ path: 'sentry', namespace: 'restored-sentry' }))
       builder.onLoad({ filter: /.*/, namespace: 'restored-sentry' }, () => ({ loader: 'js', contents: 'export const IPCMode = { Classic: 1, Protocol: 2 }; export function init() {}; export function captureException() {}; export function captureMessage() {}; export function addBreadcrumb() {}; export function setTag() {}; export function setUser() {}; export function withScope(fn) { fn?.({ setTag() {}, setContext() {}, setExtras() {}, addAttachment() {} }) }; export function getCurrentScope() { return { addAttachment() {} } }' }))
@@ -111,6 +117,9 @@ try {
     process.env[RESTORED_READONLY_ENV] = '0'
     assert.deepEqual(await handlers.get('yan:runBash')('fixture-command'), { ok: true })
     assert.equal(calls.admission, 1)
+    const info = await handlers.get('yan:piInfo')()
+    assert.equal(info.version, '1.2.3')
+    assert.equal(info.bin, 'fixture-bin')
   } finally {
     if (previous === undefined) delete process.env[RESTORED_READONLY_ENV]
     else process.env[RESTORED_READONLY_ENV] = previous
