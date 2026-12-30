@@ -100,6 +100,30 @@ await runSuite(import.meta.url, async (ok, compile) => {
   push('sub-1')
   ok(total(view.subagents, view.clearedSubagentUsage).cost === 3, '重复的删除推送不重复计费')
 
+  await withTestDir('inkstone-live-usage-', async dir => {
+    const ctrl = new SubagentController({ cwd: dir, archiveDir: dir, onChange() {}, pruneHistory: () => false })
+    await ctrl.loadHistory()
+    const run = record('sub-finished', 'pending:r1', 2, {
+      parentRunId: 'r1', parentGeneration: 4, workspace: { rootCwd: dir },
+      reviewDecided: true, worktreeDone: true, userMessages: [], pendingMessages: []
+    })
+    ctrl.runs.set(run.id, run)
+    const view = (id = 'pending:r1') => total(ctrl.list(), ctrl.clearedUsage(), id)
+    ok(view().total === 1 && view().cost === 2, '已结束的任务仍在父会话的列表中')
+    const adopt = parentGeneration => ctrl.adoptParentSession({
+      parentRunId: 'r1', parentGeneration, fromSessionId: 'pending:r1', toSessionId: 'official'
+    })
+    await adopt(5)
+    ok(!view('official').cost && view().cost === 2, '重复使用运行标识的新一代不能认领旧花费')
+    await adopt(4)
+    ok(view('official').cost === 2 && !view().cost, '先转正时未清的花费跟随原父会话')
+    await ctrl.clearFinished([run.id])
+    const settled = view('official')
+    ok(!settled.total && settled.cost === 2 && settled.tokens === 1120, '清除完成时列表消失且用量只计算一次')
+    await adopt(5)
+    ok(view('official').cost === 2 && !view().cost, '陈旧的转正通知不改变已清费用')
+  })
+
   await withTestDir('inkstone-legacy-usage-', async dir => {
     const old = record('sub-legacy', 'a', 0, { hidden: true, usage: { totalTokens: 17, cost: 1.25 } })
     await writeFile(join(dir, 'sub-legacy.json'), JSON.stringify(old))
