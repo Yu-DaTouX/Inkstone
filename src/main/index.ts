@@ -13,6 +13,7 @@ import { disposeSessionSearch, recentUserMessages, searchSessionMessages } from 
 import { accountQuotaReport } from './account-quota'
 import { noteClaudeRuns } from './claude-usage'
 import { providerQuotaWithFallback } from './quota'
+import { createQuotaHost } from './quota-resume-host'
 import { createQuotaCache, readTextHead, remoteJobsFor, remoteQuotaOf, remoteStopJob, remoteSubagentPatch, remoteUsageOf, remoteWorkflowControl, remoteWorkflowsFor } from './remote-activity'
 import { stopTerminalJob } from './terminal-job-stop'
 import { disposeGitReadHost } from './git-read-host'
@@ -507,6 +508,7 @@ async function switchSpareAccount(provider: string, options?: SpareAccountOption
   return account
 }
 
+const quotaHost = createQuotaHost(join(YAN_DIR, 'quota-resume.json'), push, e => reportMainError('quota-resume', e))
 const subagentQuotaWatch = createSubagentQuotaWatch({
   activeAccount: activeAccountKey,
   switchAccount: switchSpareAccount,
@@ -1125,7 +1127,11 @@ function pushFrom(runnerId: string, msg: MainPush, expectedRuntime?: RuntimeEnve
   }
   if (expectedRuntime && !RuntimeRef.matches(runtime, expectedRuntime, 'envelope')) return
   runners?.noteActivity(runnerId)
-  if (msg.ch === 'state') runners?.noteStateChange(runnerId)
+  if (msg.ch === 'state') {
+    runners?.noteStateChange(runnerId)
+    const state = msg.payload
+    if (state.sessionId === runtime.sessionId) quotaHost.service.observe(state.sessionId, state.model?.provider, !!state.isAgentRunning)
+  }
   push({
     ...msg,
     ...(runtime ? { runtime } : {}),
@@ -1347,6 +1353,7 @@ const quitAfterShutdown = createQuitAfterShutdown(
 
 async function runShutdown(): Promise<void> {
   shuttingDown = true
+  quotaHost.service.stop()
   for (const stop of stopMaintenance.splice(0)) stop()
   disposeKeepAwake()
   modelsWatcher?.close()
@@ -2008,6 +2015,7 @@ async function doStartAgent(restore?: { sessionFile?: string }): Promise<{ ok: b
         }, agent),
         switchSpareAccount,
         activeAccountKey,
+        quotaResume: quotaHost.service,
         providerExtensions: launchResources().providers,
         bundledSkills: launchResources().skills,
         userSkills: () => userSkillPaths(),
@@ -2442,6 +2450,10 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
       nativeWebSearch: current.nativeWebSearch === true
     })).catch((e) => reportMainError('模型协议配置', e))
   }
+  ipc.handle('yan:quotaResume', (action, id, armedAt) => {
+    if (isRestoredReadonly() || HEADLESS_SPEC_FILE) return false
+    return quotaHost.command(action, id, armedAt, ac())
+  })
   const send = registerAgentIpc(ipc, {
     runners: () => runners,
     ac,
@@ -3290,6 +3302,11 @@ app.whenReady().then(async () => {
     if (!unlocked) { exitReason = 'credential-lock'; app.exit(0); return }
   }
   const initialSettings = await getSettings()
+  if (!HEADLESS_SPEC_FILE && !isRestoredReadonly()) {
+    quotaHost.start(initialSettings.quotaAutoResume === true)
+    powerMonitor.on('suspend', () => quotaHost.service.suspend())
+    powerMonitor.on('resume', () => quotaHost.service.wake())
+  }
   refreshPackageProjectRoots(initialSettings)
   if (!IS_PORTABLE && !HEADLESS_SPEC_FILE) registerDeepLinkProtocol(app, { isPackaged: app.isPackaged, execPath: process.execPath, appPath: process.argv[1] })
   registerHtmlArtifactProtocol()
@@ -3425,6 +3442,7 @@ app.whenReady().then(async () => {
       primaryRestoring = false
       primaryRestoreFile = null
       agentStartSettled = true
+      quotaHost.service.wake()
     }
     if (modelsChangedWhileStarting) {
       modelsChangedWhileStarting = false

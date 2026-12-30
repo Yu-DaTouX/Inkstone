@@ -1,3 +1,4 @@
+import { quotaResumes } from './quota-resume-link'
 import { parsePersistedDocument } from './persisted-document'
 import { readFile, copyFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
@@ -282,6 +283,7 @@ export async function decorateSessions<T extends DecoratableSession>(
 
 export async function rememberSession(input: RememberSessionInput): Promise<SessionLayoutEntry> {
   if (!input.sessionId.trim()) throw new Error(pick('缺少 sessionId', 'Missing sessionId'))
+  if (input.archived) quotaResumes?.cancel(input.sessionId)
   const result = await update((document) => {
     const entries = [...document.entries]
     const index = entries.findIndex((entry) => entry.sessionId === input.sessionId)
@@ -361,6 +363,7 @@ export async function setSessionFlags(
 export async function archiveSessionsBatch(sessionIds: readonly string[]): Promise<number> {
   const ids = new Set(sessionIds)
   if (!ids.size) return 0
+  for (const id of ids) quotaResumes?.cancel(id)
   let changed = 0
   const at = now()
   await update((document) => {

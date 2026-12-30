@@ -476,6 +476,8 @@ export class AgentController extends EventEmitter {
   private sessionMessenger?: SessionMessenger
   private userSpoke?: (sessionId: string | undefined) => () => void
   private switchSpareAccount?: (provider: string, opts?: { quotaExhausted?: boolean; refreshFailed?: boolean; failedKey?: string }) => Promise<{ key?: string; label: string; switched: boolean; slot?: string } | null>
+  private quotaResume?: Pick<import('./quota-resume').QuotaResumes, 'exhausted' | 'cancel'>
+  private stoppedQuotaTask?: string
   private activeAccountKey?: (provider: string) => Promise<string | undefined>
   private dangerGuardExtension?: string
   private providerExtensions: string[] = []
@@ -889,6 +891,7 @@ export class AgentController extends EventEmitter {
     /** 用户在这个会话里亲自发言；发送失败时调用返回的函数撤回 */
     userSpoke?: (sessionId: string | undefined) => () => void
     switchSpareAccount?: (provider: string, opts?: { quotaExhausted?: boolean; refreshFailed?: boolean; failedKey?: string }) => Promise<{ key?: string; label: string; switched: boolean; slot?: string } | null>
+    quotaResume?: AgentController['quotaResume']
     activeAccountKey?: (provider: string) => Promise<string | undefined>
     dangerGuardExtension?: string
     providerExtensions?: string[]
@@ -951,6 +954,7 @@ export class AgentController extends EventEmitter {
     this.sessionMessenger = opts.sessionMessenger
     this.userSpoke = opts.userSpoke
     this.switchSpareAccount = opts.switchSpareAccount
+    this.quotaResume = opts.quotaResume
     this.activeAccountKey = opts.activeAccountKey
     this.dangerGuardExtension = opts.dangerGuardExtension
     this.providerExtensions = opts.providerExtensions ?? []
@@ -3041,7 +3045,11 @@ export class AgentController extends EventEmitter {
     }
     if (!this.autoContinue.spent) logModelEvent('account-switch', { provider, reason: 'quota', outcome: account ? (account.switched ? 'switched' : 'recent') : 'none', to: accountLogId(account?.key), session: scope.sessionId })
     if (!account || !this.canAutoContinue(scope)) {
-      if (this.canAutoContinue(scope)) this.push({ ch: 'quota-wait', payload: { provider } })
+      if (this.canAutoContinue(scope) && this.state?.model?.provider === provider && (!this.stoppedQuotaTask || this.stoppedQuotaTask !== this.turn.taskId)) {
+        const errorAt = this.messages.findLast(m => m.role === 'assistant')?.timestamp
+        this.quotaResume?.exhausted(scope.sessionId, provider, errorAt ?? Date.now())
+        this.push({ ch: 'quota-wait', payload: { provider } })
+      }
       return false
     }
     this.quotaExhausted = false
@@ -3205,12 +3213,14 @@ export class AgentController extends EventEmitter {
     mode?: 'steer' | 'followUp',
     autoContinue?: AutoContinueScope,
     expectGeneration?: number,
-    expectedTaskId?: string
+    expectedTaskId?: string,
+    quotaClaim?: () => boolean
   ): Promise<{ ok: boolean; error?: string }> {
     if (expectedTaskId && this.state?.taskId !== expectedTaskId) return { ok: false, error: GENERATION_MISMATCH_ERROR }
     if (isRestoredReadonly()) return { ok: false, error: restoredReadonlyMessage() }
     if (!autoContinue) this.autoContinue.invalidate()
     const session = this.state?.sessionId
+    if (!quotaClaim && session && generationMatches(expectGeneration, this.capabilityOpts?.runnerGeneration)) this.quotaResume?.cancel(session)
     if (session && !this.remoteProjectReady() && projectForSession(session)) {
       return { ok: false, error: pick('远程项目工具不可用，已阻止本地执行。', 'Remote project tools unavailable. Local execution blocked.') }
     }
@@ -3218,7 +3228,7 @@ export class AgentController extends EventEmitter {
     const sendToPi = (): Promise<{ ok: boolean; error?: string }> => {
       const sessionId = this.state?.sessionId
       return this.withOperation('send', expectGeneration, () => this.withReadyLocalModel(sessionId,
-        () => this.withExecutionAdmission(() => this.sendAdmitted(text, normalizedImages, mode, autoContinue, expectedTaskId))))
+        () => this.withExecutionAdmission(() => this.sendAdmitted(text, normalizedImages, mode, autoContinue, expectedTaskId, quotaClaim))))
     }
     if (this.acp.connection) {
       if (autoContinue) return { ok: false, error: pick('Antigravity 不支持流式自动续跑。', 'Antigravity does not support automatic stream continuation.') }
@@ -3273,7 +3283,8 @@ export class AgentController extends EventEmitter {
     images?: { data: string; mimeType: string }[],
     mode?: 'steer' | 'followUp',
     autoContinue?: AutoContinueScope,
-    expectedTaskId?: string
+    expectedTaskId?: string,
+    quotaClaim?: () => boolean
   ): Promise<{ ok: boolean; error?: string }> {
     if (this.acp.connection) return { ok: false, error: pick('会话模型已切换，请重新发送。', 'The session model changed. Send the message again.') }
     if (!autoContinue) {
@@ -3332,6 +3343,7 @@ export class AgentController extends EventEmitter {
       await this.terminalNotices.flushHeld()
       if (expectedTaskId && this.state?.taskId !== expectedTaskId) return { ok: false, error: GENERATION_MISMATCH_ERROR }
       if (isSubagentNotice(text) && this.agentRunning && !expectedTaskId) return { ok: false, error: GENERATION_MISMATCH_ERROR }
+      if (quotaClaim && (this.stopping || this.executionActive() || !this.queue.isEmpty() || !quotaClaim())) return { ok: false, error: GENERATION_MISMATCH_ERROR }
       if (!this.executionActive()) this.runFromUser = !automated
       const res = await this.queue.submit('prompt', text, effectiveImages, mode === 'steer' ? 'steering' : 'followUp', payload)
       if (!res.success) return { ok: false, error: res.error }
@@ -3505,6 +3517,8 @@ export class AgentController extends EventEmitter {
   async abort(expectGeneration?: number, expectedTaskId?: string): Promise<QueueSnapshot & { error?: string }> {
     if (expectedTaskId && this.state?.taskId !== expectedTaskId) return { steering: [], followUp: [], error: GENERATION_MISMATCH_ERROR }
     if (!generationMatches(expectGeneration, this.capabilityOpts?.runnerGeneration)) return { steering: [], followUp: [], error: GENERATION_MISMATCH_ERROR }
+    this.stoppedQuotaTask = this.turn.taskId
+    if (this.state?.sessionId) this.quotaResume?.cancel(this.state.sessionId)
     if (this.acp.stopTarget) return this.acp.abort()
     this.pendingAborts += 1
     try {
@@ -4239,6 +4253,7 @@ export class AgentController extends EventEmitter {
 
   async setModel(provider: string, modelId: string): Promise<{ ok: boolean; error?: string }> {
     this.autoContinue.invalidate()
+    if (this.state?.sessionId && this.state.model?.provider !== provider) this.quotaResume?.cancel(this.state.sessionId)
     return this.enqueueCapabilityChange(async () => {
       if (provider === ANTIGRAVITY_PROVIDER || this.acp.connection) {
         if (this.executionActive() || this.state?.pendingMessageCount) return { ok: false, error: pick('等当前回复和队列结束后再切换运行后端。', 'Wait for the current reply and queue to finish before switching backends.') }

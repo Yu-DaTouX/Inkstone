@@ -3,6 +3,12 @@ import { classifyModelError, isQuotaBalanceText } from './model-errors'
 
 export { QUOTA_RESUME_PROMPT } from './host-notice-text'
 
+export interface QuotaResumeWait {
+  sessionId: string
+  armedAt: number
+  resetAt?: number
+}
+
 export const QUOTA_RESUME_POLL_MS = 60_000
 
 export const RESET_GRACE_MS = 5_000

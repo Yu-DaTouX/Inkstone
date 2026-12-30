@@ -1,0 +1,113 @@
+import { mock } from 'node:test'
+import { runSuite, deferred } from './lib/test-suite.mjs'
+
+await runSuite(import.meta.url, async (ok, compile) => {
+  const { QuotaResumes } = await compile('src/main/quota-resume.ts')
+  const base = 1_800_000_000_000
+  const provider = 'openai-codex-2-0123456789abcdef01234567'
+  const target = (sessionId = 'a') => ({ sessionId, provider, errorAt: Date.now() })
+  const tick = async ms => { mock.timers.tick(ms); await new Promise(resolve => setImmediate(resolve)) }
+  mock.timers.enable({ apis: ['Date', 'setTimeout'], now: base })
+  mock.method(performance, 'now', () => Date.now() - base)
+  let service, disk = '', sent, checked, read, beforeClaim, failures
+  const fresh = (used = 0, resetAt) => ({ provider, supported: true, checkedAt: Date.now(), windows: [{ id: '5h', used, total: 100, resetAt }] })
+  const boot = (enabled = true, saved = '') => {
+    service?.stop()
+    sent = []; checked = []; failures = []
+    read = () => fresh()
+    beforeClaim = undefined
+    service = new QuotaResumes({
+      error: e => failures.push(e), save: json => { disk = json }, publish: () => {},
+      quota: async p => { checked.push(p); return read() },
+      resume: async (w, claim) => {
+        await beforeClaim?.()
+        if (claim()) {
+          ok(!JSON.parse(disk).waits.some(x => x.sessionId === w.sessionId), '入队前已持久化消费等待')
+          sent.push(w.sessionId)
+          ok(!claim(), '同一调度不可重复提交')
+        }
+      }
+    })
+    service.start(saved, enabled)
+    return service
+  }
+  try {
+    boot()
+    const reset = Date.now() + 120000
+    read = () => fresh(100, reset)
+    service.arm({ ...target(), text: 'secret', email: 's@example.org', access: 'secret' })
+    service.arm(target('b'))
+    await tick(0)
+    ok(service.snapshot().length === 2 && checked.every(p => p === provider), '后台两会话独立登记，读取编号账号而非默认账号')
+    ok(!disk.includes('secret') && !disk.includes('@') && !disk.includes('text'), '仅落盘白名单字段')
+    boot(true, disk)
+    await tick(0)
+    ok(!sent.length && service.view('a').resetAt === reset, '重启后低读数不抢跑')
+    service.suspend()
+    await tick(180000)
+    ok(!sent.length, '睡眠期间不发送')
+    service.wake(); await tick(0)
+    ok(sent.join() === 'a' && service.view('b'), '唤醒重新检查，只发第一个')
+    await tick(9999); ok(sent.length === 1, '同时到点不并发')
+    await tick(1); ok(sent.join() === 'a,b', '错峰后第二个会话正常发送')
+    boot(true, disk); await tick(600000)
+    ok(!sent.length && !service.snapshot().length, '再次重启不会重发')
+
+    boot(false)
+    ok(!service.arm(target()) && service.arm(target(), true), '开关关闭仅允许手动登记')
+    boot(false, disk); await tick(305000)
+    ok(sent.length === 1, '手动等待重启后仍有效')
+    boot(); service.arm(target()); service.setEnabled(false); await tick(400000)
+    ok(!sent.length && JSON.parse(disk).waits.length === 0, '关开关即清空磁盘及内存')
+    for (const json of ['', 'bad', '{"version":1,"waits":[null,{},true]}', '{"version":2,"waits":[]}']) {
+      ok(!boot(true, json).snapshot().length, '缺失、损坏、不同版本均忽略')
+    }
+    boot(); service.arm(target())
+    let deadline = Date.now() + 600000
+    read = () => fresh(99, deadline)
+    await tick(0)
+    ok(service.view('a').resetAt === deadline, '99% 滞后读数至少等到重置')
+    deadline += 300000; await tick(60000)
+    ok(service.view('a').resetAt === deadline, '服务商推迟重置')
+    deadline = Date.now() + 90000; await tick(60000)
+    ok(service.view('a').resetAt === deadline, '服务商提前重置')
+    read = () => { throw new Error('offline') }; await tick(35000)
+    read = () => ({ ...fresh(), staleError: 'stale' }); await tick(60000)
+    read = () => ({ ...fresh(), windows: [] }); await tick(60000)
+    read = () => fresh(100, deadline); await tick(60000)
+    ok(!sent.length && failures.length === 1 && checked.length === 7, '断网、缓存、空窗口和重置后仍满时只轮询，不提前发送或忙等')
+    read = () => fresh(); await tick(60000)
+    ok(sent.length === 1, '拿到新鲜可用读数后发送')
+
+    for (const [label, invalidate] of [
+      ['取消', () => service.cancel('a')], ['用户发送', () => service.cancel('a')],
+      ['切供应商', () => service.observe('a', 'different', false)], ['其他入口已接手', () => service.observe('a', provider, true)],
+      ['关闭', () => service.setEnabled(false)]
+    ]) {
+      boot(); service.arm(target())
+      const gate = deferred(); beforeClaim = () => gate.promise
+      await tick(305000); invalidate(); gate.release(); await tick(60000)
+      ok(!sent.length && !service.view('a'), label + '与入队竞争，旧任务不得发送')
+    }
+    boot(); service.arm(target())
+    const gate = deferred(); read = async () => { await gate.promise; return fresh() }
+    await tick(305000); service.cancel('a'); service.arm(target()); gate.release(); await tick(0)
+    ok(!sent.length && service.view('a'), '取消后重新登记，旧查询不能消费新等待')
+    boot(); service.arm(target()); await tick(0)
+    const until = service.view('a').resetAt
+    mock.timers.setTime(Date.now() - 3600000); service.wake(); await tick(0)
+    ok(!sent.length && service.view('a').resetAt === until, '系统时钟回拨不提前发送')
+    mock.timers.setTime(until + 5000); service.wake(); await tick(0)
+    ok(sent.length === 1, '时钟快进重新核验')
+    boot()
+    for (const minutes of [5, 10, 20]) {
+      const now = Date.now()
+      service.arm(target()); await tick(0)
+      ok(service.view('a').resetAt === now + minutes * 60000, '连续失败退避 ' + minutes + ' 分钟')
+      await tick(minutes * 60000 + 5000)
+    }
+    ok(sent.length === 3 && !service.arm(target()), '三次失败后停止自动续跑')
+  } finally {
+    service?.stop(); mock.timers.reset(); mock.restoreAll()
+  }
+})

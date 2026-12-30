@@ -1,3 +1,4 @@
+import { quotaResumes } from './quota-resume-link'
 import { pick } from '../shared/ui-lang'
 import { resolve } from 'node:path'
 import type { SessionHost } from './session-host'
@@ -45,6 +46,7 @@ export async function deleteSessionChain(
     if (current && affectedKeys.has(pathKey(current))) {
       return { ok: false, error: pick('不能删除当前正在使用的会话', 'Cannot delete the session in use') }
     }
+    for (const id of sessionIds) quotaResumes?.cancel(id)
     for (const target of affected) await host.runners()?.stopBySessionFile(target)
     const forgetIds = options?.forgetMemoryIds ?? []
     let archivedMemoryIds: string[] = []
