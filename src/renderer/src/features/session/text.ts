@@ -258,6 +258,7 @@ const [ZH, EN] = defineLabels({
   processAgent: ['派出 {n} 个子 Agent', 'Sent out {n} subagents'],
   processQuestion1: ['提问 1 次', 'Asked 1 question'],
   processQuestion: ['提问 {n} 次', 'Asked {n} questions'],
+  processMcpServer: ['使用 {server}', 'Used {server}'],
   processOther1: ['调用 1 次工具', 'Called 1 tool'],
   processOther: ['调用 {n} 次工具', 'Called {n} tools'],
   processKindJoin: ['、', ', '],

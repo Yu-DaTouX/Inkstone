@@ -1,4 +1,5 @@
 import type { UIMessage, UIToolCall } from '../../../../shared/ipc'
+import { mcpTarget } from '../../../../shared/mcp-approval'
 import type { AssistantTurn, TurnSegment, TurnThinking } from '../../../../shared/turns'
 import { countedWorkCalls, isWebTool, normalizeToolPath, subagentStartCount, summarizeToolRun, toolCategory } from './tool-run-model'
 import { callPath, collectTurnChanges, readAntigravityDiffs, readFileDiff, readPiDiff, readPrimaryFileDiff, type TurnChanges, type TurnFileChange } from './turn-changes'
@@ -471,6 +472,7 @@ export interface ProcessSummary {
   fetches: number
   agents: number
   questions: number
+  mcpServers: string[]
   other: number
 }
 
@@ -564,6 +566,7 @@ export function processSummary(process: readonly TurnSegment[]): ProcessSummary 
   const reads = new Set<string>()
   const edits = new Map<string, ProcessFileChange>()
   const creates = new Map<string, ProcessFileChange>()
+  const mcpServers = new Set<string>()
   for (const call of counted) {
     if (isHistoryQuestionCall(call)) {
       if (call.status === 'running' || call.status === 'pending') questions += 1
@@ -591,6 +594,10 @@ export function processSummary(process: readonly TurnSegment[]): ProcessSummary 
       const key = normalizeToolPath(readPrimaryFileDiff(call.details)?.path || callPath(call))
       const created = creates.has(key) || (category === 'create' && !edits.has(key))
       addFileChange(created ? creates : edits, call)
+    } else if (call.name.startsWith('mcp__')) {
+      const server = mcpTarget(call.name).server
+      if (server) mcpServers.add(server)
+      else other += 1
     } else {
       other += 1
     }
@@ -611,8 +618,35 @@ export function processSummary(process: readonly TurnSegment[]): ProcessSummary 
     fetches,
     agents,
     questions,
+    mcpServers: [...mcpServers],
     other
   }
+}
+
+const LIVE_CAPTION_MAX = 72
+
+function clipCaption(raw: string): string {
+  const clean = raw.replace(/\s+/g, ' ').trim()
+  if (!clean) return ''
+  return clean.length > LIVE_CAPTION_MAX ? `${clean.slice(0, LIVE_CAPTION_MAX - 1).trimEnd()}…` : clean
+}
+
+/** 零成本运行中阶段标题：优先取实时思考里的最新加粗小标题，其次取当前进行中的任务条，否则回退通用状态文案。 */
+export function liveProcessCaption(segments: readonly TurnSegment[], activeTodoText?: string | null): string | null {
+  for (let i = segments.length - 1; i >= 0; i -= 1) {
+    const segment = segments[i]
+    if (!segment.thinkingLive) continue
+    const parts = rawThinkingParts(segment)
+    for (let k = parts.length - 1; k >= 0; k -= 1) {
+      const heading = extractGeminiProgressHeadings(parts[k].text).at(-1)
+      if (heading) return clipCaption(heading)
+    }
+  }
+  if (activeTodoText) {
+    const todo = clipCaption(activeTodoText)
+    if (todo) return todo
+  }
+  return null
 }
 
 export function processFailuresAlert(turn: Pick<AssistantTurn, 'terminalReason' | 'error' | 'errorRecovered'>, streaming: boolean): boolean {

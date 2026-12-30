@@ -15,9 +15,16 @@ const abs = (rel) => normalize(resolve(ROOT, rel))
 const { report: reportCounts, ok } = createTestReport()
 async function loadModule() {
   return withTestDir('v3-turn-process-', async (outdir) => {
+    const entry = join(outdir, 'entry.ts')
+    const session = posix(abs('src/renderer/src/features/session'))
+    await writeFile(entry, [
+      `export * from '${session}/turn-process.ts'`,
+      `export { buildProcessFindableText } from '${session}/process-findable.ts'`,
+      `export { settleHeldActivity } from '${session}/live-activity.ts'`
+    ].join('\n'))
     const outfile = join(outdir, 'turn-process.mjs')
     await bundleNeutralTest({
-      entryPoints: [abs('src/renderer/src/features/session/turn-process.ts')],
+      entryPoints: [entry],
       write: true,
       outfile,
       logLevel: 'silent'
@@ -46,7 +53,7 @@ function seg(id, { commentary = [], tools = [], artifacts, response = null, thin
 }
 
 const mod = await loadModule()
-const { splitTurnProcess, spreadProcess, spreadEndsInGroup, processGroupArtifacts, inlineProcessArtifactIds, mergeQuietSegments, pickLiveSegments, segmentSteps, processSummary, processFailuresAlert, lineDelta, estimateCallLines } = mod
+const { splitTurnProcess, spreadProcess, spreadEndsInGroup, processGroupArtifacts, inlineProcessArtifactIds, mergeQuietSegments, pickLiveSegments, segmentSteps, processSummary, liveProcessCaption, processFailuresAlert, lineDelta, estimateCallLines, buildProcessFindableText, settleHeldActivity } = mod
 
 group('只有回复：没有过程行，行为与原来一致')
 {
@@ -349,8 +356,45 @@ group('过程摘要：按工具类型归类并带改动行数')
   ok(nested.failed === 1, '内部调用的失败计入外层', nested.failed)
   const web = processSummary([seg('w0', { tools: [tool('ws', 'web_search', 'ok', { args: { query: 'float rounding' } })] })])
   ok(web.web === 1 && web.other === 0, '单独一次联网搜索记为联网搜索，不算其他操作', web)
-  const fetched = processSummary([seg('w1', { tools: [tool('wf', 'web_fetch', 'ok', { args: { url: 'https://example.com' } }), tool('ls', 'ls', 'ok', { args: { path: '.' } }), tool('mc', 'mcp__srv__thing', 'ok')] })])
-  ok(fetched.fetches === 1 && fetched.lists === 1 && fetched.other === 1, '网页抓取与列目录各自计数，MCP 仍归其他', fetched)
+  const fetched = processSummary([seg('w1', { tools: [tool('wf', 'web_fetch', 'ok', { args: { url: 'https://example.com' } }), tool('ls', 'ls', 'ok', { args: { path: '.' } }), tool('mc1', 'mcp__codegraph__search', 'ok'), tool('mc2', 'mcp__codegraph__read', 'ok'), tool('mc3', 'mcp__github__issues', 'ok'), tool('oth', 'custom_tool', 'ok')] })])
+  ok(fetched.fetches === 1 && fetched.lists === 1 && fetched.other === 1, '网页抓取、列目录与其他工具各自计数', fetched)
+  ok(JSON.stringify(fetched.mcpServers) === JSON.stringify(['codegraph', 'github']), 'MCP 按服务名去重保序提取，不再混入通用工具计数', fetched.mcpServers)
+}
+
+group('运行中阶段短句、折叠可查找文本与落稳缓冲')
+{
+  const liveThought = [seg('lt', { thinking: '**分析旧架构**\n细看细节\n\n**梳理消息流差异**\n对比项', thinkingLive: true })]
+  ok(liveProcessCaption(liveThought, '检查现有组件') === '梳理消息流差异', '实时思考含加粗标题时优先取最新标题', liveProcessCaption(liveThought, '检查现有组件'))
+  const plainSeg = [seg('ps', { tools: [tool('t1', 'bash', 'running')] })]
+  ok(liveProcessCaption(plainSeg, '查看参考软件的界面结构') === '查看参考软件的界面结构', '无实时思考标题时采用当前进行中的任务条', liveProcessCaption(plainSeg, '查看参考软件的界面结构'))
+  ok(liveProcessCaption(plainSeg, null) === null, '既无实时思考标题也无进行中任务时回退状态文案')
+
+  const findable = buildProcessFindableText([
+    seg('f1', {
+      commentary: [text('n1', '先核对折叠屏截图警告')],
+      thinking: 'The prompt says biometric auth is needed',
+      tools: [
+        tool('t1', 'bash', 'ok', { args: { command: 'adb shell screencap -p' } }),
+        tool('t2', 'read', 'error', { args: { path: 'src/TurnProcess.tsx' }, output: 'ENOENT: missing file' })
+      ]
+    })
+  ])
+  ok(findable.includes('先核对折叠屏截图警告') && findable.includes('biometric auth') && findable.includes('adb shell screencap -p') && findable.includes('src/TurnProcess.tsx') && findable.includes('ENOENT'), '折叠可查找文本汇总旁白、思考、工具命令/路径与错误输出', findable)
+  ok(buildProcessFindableText([seg('cap', { thinking: 'A'.repeat(200) })], 40).length <= 40, '可查找文本遵循字符上限')
+
+  const actRead = { kind: 'tool', group: 'read', vars: { file: 'a.ts' } }
+  const actBash = { kind: 'tool', group: 'command', vars: { command: 'ls' } }
+  const s1 = settleHeldActivity(null, actRead, 1000)
+  ok(s1.state.value === actRead && s1.wakeAt === null, '首次活跃立即生效')
+  // 已经运行 3000ms 后请求落稳，仍应从请求落稳起额外守住 650ms（fallHoldMs）
+  const s2 = settleHeldActivity(s1.state, null, 4000)
+  ok(s2.state.value === actRead && s2.wakeAt === 4650, '长工具结束瞬间进入 650ms 落稳缓冲，防止连发工具间隙闪跳', s2)
+  // 缓冲期内新工具到来，立刻切换且重置落稳计时
+  const s3 = settleHeldActivity(s2.state, actBash, 4200)
+  ok(s3.state.value === actBash && s3.state.restSince === null, '落稳缓冲内新工具到来立即切换', s3)
+  // 缓冲期满后正式落稳
+  const s4 = settleHeldActivity(s2.state, null, 4650)
+  ok(s4.state.value === null && s4.wakeAt === null, '落稳期满后清回空闲态', s4)
 }
 
 group('插话与排队：同一次运行内的分段')

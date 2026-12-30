@@ -233,7 +233,18 @@
   .v3-think-head { width: fit-content; max-width: 100%; }
   .v3-think-label, .v3-step-time, .v3-steps-badge, .v3-steps-label, .v3-steps-stats { flex-shrink: 0; white-space: nowrap; }
   .v3-step-target { flex: 1 1 auto; }
-  .v3-think-peek { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg3); text-align: left; }
+  .v3-think-peek {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: clip;
+    white-space: nowrap;
+    padding-inline-end: 10px;
+    mask-image: linear-gradient(to right, #000 calc(100% - 10px), transparent 100%);
+    color: var(--fg3);
+    text-align: left;
+  }
+  .v3-process-findable { height: 0; overflow: hidden; user-select: none; white-space: pre-line; }
   .v3-think-body {
     max-height: 25vh;
     overflow: hidden auto;

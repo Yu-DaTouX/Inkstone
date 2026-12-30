@@ -1,11 +1,11 @@
 import { prefersReducedMotion } from '../lib/reduced-motion'
 import { driveAnimation } from '../lib/frame-clock'
 
-export const SHIMMER_WINDOW_PX = 44
-const SWEEP_MS = 1100
-const REST_MS = 1200
+export const SHIMMER_WINDOW_PX = 72
+const SWEEP_MS = 1450
+const REST_MS = 850
 const HIDDEN_RECHECK_MS = 500
-const EASING = 'linear'
+const SWEEP_EASING = 'cubic-bezier(0.714, 0.121, 0.211, 0.888)'
 
 const members = new Set<HTMLElement>()
 const owned = new WeakMap<HTMLElement, Animation[]>()
@@ -65,10 +65,26 @@ function measure(el: HTMLElement): SweepPlan | null {
 function apply({ el, win, hi, width, hiWidth: nextWidth }: SweepPlan, startTime: CSSNumberish | null): Animation[] {
   cancelOwned(el)
   hi.style.width = nextWidth
-  const timing = { duration: SWEEP_MS, easing: EASING }
+  const timing = { duration: SWEEP_MS }
   const animations = [
-    win.animate([{ transform: `translateX(${-SHIMMER_WINDOW_PX}px)` }, { transform: `translateX(${width}px)` }], timing),
-    hi.animate([{ transform: `translateX(${SHIMMER_WINDOW_PX}px)` }, { transform: `translateX(${-width}px)` }], timing)
+    win.animate(
+      [
+        { offset: 0, transform: `translateX(${-SHIMMER_WINDOW_PX}px)` },
+        { offset: 0.15, transform: `translateX(${-SHIMMER_WINDOW_PX}px)`, easing: SWEEP_EASING },
+        { offset: 0.85, transform: `translateX(${width}px)` },
+        { offset: 1, transform: `translateX(${width}px)` }
+      ],
+      timing
+    ),
+    hi.animate(
+      [
+        { offset: 0, transform: `translateX(${SHIMMER_WINDOW_PX}px)` },
+        { offset: 0.15, transform: `translateX(${SHIMMER_WINDOW_PX}px)`, easing: SWEEP_EASING },
+        { offset: 0.85, transform: `translateX(${-width}px)` },
+        { offset: 1, transform: `translateX(${-width}px)` }
+      ],
+      timing
+    )
   ]
   if (startTime !== null) for (const animation of animations) animation.startTime = startTime
   for (const animation of animations) driveAnimation(animation)
@@ -123,5 +139,5 @@ export function joinShimmer(el: HTMLElement): () => void {
 
 export function sweepOnce(el: HTMLElement): void {
   if (reducedMotion() || document.visibilityState !== 'visible') return
-  driveAnimation(el.animate([{ transform: 'translateX(-100%)' }, { transform: 'translateX(300%)' }], { duration: 650, easing: EASING }))
+  driveAnimation(el.animate([{ transform: 'translateX(-100%)' }, { transform: 'translateX(300%)' }], { duration: 650, easing: SWEEP_EASING }))
 }

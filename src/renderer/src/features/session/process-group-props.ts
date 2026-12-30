@@ -10,6 +10,7 @@ export interface ProcessGroupCompareProps {
   alertFailures: boolean
   showFailures: boolean
   view: string
+  sessionId: string | null
   approvalIds: ReadonlySet<string>
   glowId?: string | null
   compactionAfter: { messageId: string; toolId: string | null } | null
