@@ -352,7 +352,7 @@ export interface SubagentOptions {
     signal?: AbortSignal
   ): Promise<boolean | SubagentDangerAnswer>
   approveAntigravity?(request: { detail: string; title: string }, cwd: string, origin: SubagentApprovalOrigin, signal: AbortSignal): Promise<boolean>
-  dangerPrefs?(): Promise<{ mode: PermissionMode; outsideWrites: boolean; allowRoots: string[] }>
+  dangerPrefs?(): Promise<{ mode: PermissionMode; outsideWrites: boolean; allowRoots: string[]; sshHosts?: string[] | null }>
   recordDangerReview?(review: ModelReviewReceiptInput, origin?: SubagentApprovalOrigin): void
   resolveModelApi?(label: string, origin: { sessionId?: string; runId?: string }): Promise<string | undefined>
   pruneHistory?(): boolean | Promise<boolean>

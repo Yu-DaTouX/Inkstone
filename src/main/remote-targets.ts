@@ -12,6 +12,16 @@ export function remoteController(): RemoteComputers {
   return controller
 }
 
+/** 设置里添加的 Linux 主机，给危险命令守卫认；名单读不出来时给 null，守卫会把每个 ssh 目标都当远端判断 */
+export async function guardedSshHosts(): Promise<string[] | null> {
+  if (!controller) return []
+  try {
+    return (await controller.list()).flatMap(view => view.linuxHost ? [view.linuxHost.toLowerCase()] : [])
+  } catch {
+    return null
+  }
+}
+
 export const linuxSshOptions = ['BatchMode=yes', 'StrictHostKeyChecking=yes', 'ForwardAgent=no', 'ForwardX11=no', 'ClearAllForwardings=yes', 'ControlMaster=no', 'ControlPath=none', 'ConnectTimeout=15']
 
 export async function remoteTargets(computers = remoteController()) {
