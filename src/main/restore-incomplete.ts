@@ -1,7 +1,7 @@
 import { readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { atomicWriteFile } from './atomic-write'
-import { readPersistedJson } from './persisted-document'
+import { readPersistedJson, validatePersistedDocument } from './persisted-document'
 
 export const RESTORE_INCOMPLETE_MARKER = 'restore-incomplete.json'
 
@@ -31,9 +31,11 @@ function serial<T>(job: () => Promise<T>): Promise<T> {
 }
 
 function parseRegistry(value: unknown): RegistryEntry[] {
-  const list = value && typeof value === 'object' ? (value as { entries?: unknown }).entries : undefined
-  if (!Array.isArray(list)) return []
-  return list.filter((item): item is RegistryEntry => !!item && typeof (item as RegistryEntry).path === 'string' && Number.isFinite((item as RegistryEntry).at))
+  const list = validatePersistedDocument(value, { entries: 'array' }).entries as unknown[]
+  if (!list.every((item): item is RegistryEntry => !!item && typeof (item as RegistryEntry).path === 'string' && Number.isFinite((item as RegistryEntry).at))) {
+    throw new Error('Invalid incomplete restore entry')
+  }
+  return list
 }
 
 function readRegistry(file: string): Promise<RegistryEntry[]> {
