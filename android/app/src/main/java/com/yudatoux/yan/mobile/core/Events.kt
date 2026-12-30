@@ -220,14 +220,16 @@ class Refresh {
 
     fun accept(e: Envelope, sid: String?, invalidate: () -> Unit): Boolean {
         if (needsRead(e)) { invalidate(); return false }
-        if (e.channel == "session-title" || e.channel == "runners") snapshot?.add(e)
+        when (e.channel) {
+            "session-title", "runners", "turn-settled", "session-seen" -> snapshot?.add(e)
+        }
         val message = e.channel in MESSAGE_CHANNELS
         cursor?.let { (id, seq) -> if (e.channel in PAGED_CHANNELS && id == sid && e.seq <= seq) return false }
         if (message) {
             val id = e.body?.str("id") ?: e.body?.str("msgId")
             if (!id.isNullOrBlank()) ledger.markLiveWrite(id)
         }
-        history?.let { (id, events) -> if (id == sid && (e.channel in PAGED_CHANNELS || e.channel == "state" || e.channel == "queue" || e.channel == "todos")) events += e }
+        history?.let { (id, events) -> if (id == sid && (e.channel in PAGED_CHANNELS || e.channel == "state" || e.channel == "queue" || e.channel == "todos" || e.channel == "session-seen")) events += e }
         return true
     }
 }

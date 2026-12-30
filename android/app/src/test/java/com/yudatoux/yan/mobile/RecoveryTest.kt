@@ -7,6 +7,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RecoveryTest {
+    @Test fun `快照请求期间完成和已读按顺序重放且中间报错不算结束`() {
+        val refresh = Refresh()
+        val finish = refresh.beginSnapshot()
+        val history = refresh.beginHistory("s")
+        val channels = listOf("agent-error", "turn-settled", "session-seen")
+        channels.forEachIndexed { i, ch ->
+            refresh.accept(Envelope(i.toLong() + 1, ch, AppJson.parseToJsonElement("""{"sessionId":"s"}""")), "s") {}
+        }
+        assertEquals(channels.drop(1), finish()!!.map { it.channel })
+        assertEquals(listOf("session-seen"), history(4)!!.map { it.channel })
+    }
+
     @Test fun `脱敏的计划通知必须补读而不能当空清单`() {
         val refresh = Refresh()
         var reads = 0

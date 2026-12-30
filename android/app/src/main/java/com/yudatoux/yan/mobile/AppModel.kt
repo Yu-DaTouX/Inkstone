@@ -723,18 +723,18 @@ class AppModel(private val app: Application) {
             "session-seen" -> {
                 val read = event.sessionId ?: return
                 connection?.let { Notifier.read(app, it.id, read) }
-                if (sessionId == read) unreadRuns = emptyList()
-                unread = unread - read
+                apply(event)
             }
             "fast-mode" -> if (sid != null && sid == sessionId) loadModels(sid)
             "turn-settled", "agent-error" -> {
                 if (sid != null && sid == sessionId) loadHistory(sid)
-                val reason = event.body?.str("reason")
-                if (tracksUnread && isTurnCompletionEvent(reason) && event.body?.str("outcome") != "stopped") event.sessionId?.let { unread = unread + it }
-                if (isTurnCompletionEvent(reason) && event.body?.str("outcome") != "stopped" && stream?.replaying != true &&
+                // agent-error 之后还可能自动重试，只有 turn-settled 才确认本轮结束。
+                if (event.channel != "turn-settled") return
+                apply(event)
+                if (isTurnCompletionEvent(event.body?.str("reason")) && event.body?.str("outcome") != "stopped" && stream?.replaying != true &&
                     reminders?.shouldNotify(Reminder.Done, foreground, event.silent) == true) {
                     val owner = connection?.id ?: return
-                    Notifier.done(app, owner, event.sessionId ?: return, sessions.find { it.id == sid }?.label, failed = event.channel == "agent-error" || event.body?.str("outcome") == "failed")
+                    Notifier.done(app, owner, event.sessionId ?: return, sessions.find { it.id == sid }?.label, failed = event.body?.str("outcome") == "failed")
                 }
             }
             "subagent", "terminal-jobs" -> { val c = client; if (c != null && sid != null && sid == sessionId) loadHelpers(c, sid, 0) }
@@ -755,6 +755,15 @@ class AppModel(private val app: Application) {
         val here = sessionId != null && event.sessionId.let { it == null || it == sessionId }
         val p = event.body
         when (event.channel) {
+            "session-seen" -> {
+                val read = event.sessionId ?: return
+                if (sessionId == read) unreadRuns = emptyList()
+                unread = unread - read
+            }
+            "turn-settled" -> if (tracksUnread && isTurnCompletionEvent(p?.str("reason"))) {
+                val ended = event.sessionId ?: return
+                unread = if (p?.str("outcome") == "stopped") unread - ended else unread + ended
+            }
             "msg-add" -> if (here) decode<Message>(p)?.let { m -> if (history.messages.none { it.id == m.id }) history = history.copy(messages = history.messages + m) }
             "msg-update" -> if (here && p != null) {
                 val patch = p["patch"] as? JsonObject ?: return
