@@ -37,7 +37,7 @@ internal class EventCursor {
     fun reset(seq: Long) { last = seq; replayThrough = 0L; replaying = false }
     fun accept(seq: Long, resync: () -> Unit): Boolean {
         if (seq <= last) return false
-        val gap = last > 0 && seq > last + 1
+        val gap = (last > 0 || replayThrough == 0L) && seq > last + 1
         last = seq
         replaying = seq <= (replayThrough ?: 0L)
         if (gap) { resync(); return false }

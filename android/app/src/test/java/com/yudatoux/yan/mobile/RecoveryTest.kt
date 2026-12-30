@@ -7,6 +7,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RecoveryTest {
+    @Test fun `刚连空流时首个事件跳号仍须补读`() {
+        val cursor = EventCursor()
+        cursor.ready("s", 0)
+        var gaps = 0
+        assertFalse(cursor.accept(2) { gaps++ })
+        assertEquals(1, gaps)
+        assertFalse(cursor.accept(2) { fail() })
+        assertTrue(cursor.accept(3) { fail() })
+    }
+
     @Test fun `长会话重复流式正文不复制整张消息表`() {
         val last = Message("tail", "assistant", text = "生成中", model = "m")
         val previous = HistoryPage(List(5000) { Message(it.toString()) } + last, messageSeq = 12)
