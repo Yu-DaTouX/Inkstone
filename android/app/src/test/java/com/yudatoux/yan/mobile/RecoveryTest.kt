@@ -7,6 +7,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RecoveryTest {
+    @Test fun `问题开始计时或续时需要重读全局提问列表`() {
+        var reads = 0
+        val signal = Envelope(12, "ui-deadline", AppJson.parseToJsonElement("{}"))
+        assertFalse(Refresh().accept(signal, null) { reads++ })
+        assertEquals(1, reads)
+    }
+
     @Test fun `快照请求期间完成和已读按顺序重放且中间报错不算结束`() {
         val refresh = Refresh()
         val finish = refresh.beginSnapshot()

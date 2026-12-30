@@ -705,7 +705,8 @@ class AppModel(private val app: Application) {
     private fun onEvent(event: Envelope) {
         val sid = event.sessionId ?: sessionId
         val accepted = refresh.accept(event, sid) {
-            if (sid != null && sid == sessionId) {
+            if (event.channel == "ui-deadline") loadQuestions(event.silent)
+            else if (sid != null && sid == sessionId) {
                 // 同一批里只要有新增消息、工具或队列变化，就不能只补正在生成的文字。
                 if (event.channel != "msg-update") tailDue = true
                 if (pendingRead?.isActive != true) pendingRead = scope.launch {

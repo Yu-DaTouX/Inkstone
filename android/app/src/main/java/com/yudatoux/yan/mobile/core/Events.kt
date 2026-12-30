@@ -211,6 +211,7 @@ class Refresh {
         return when (e.channel) {
             "queue" -> p?.get("items") == null
             "todos" -> e.payload !is JsonArray
+            "ui-deadline" -> true
             "msg-add" -> p?.get("id") == null || p["role"] == null
             "msg-update" -> p?.get("id") == null || p["patch"] == null
             "tool" -> p?.get("msgId") == null || p["call"] == null
