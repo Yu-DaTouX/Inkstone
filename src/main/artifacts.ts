@@ -193,6 +193,23 @@ export async function isUsableFile(path: string): Promise<boolean> {
   }
 }
 
+async function matchesBytes(path: string, bytes: Buffer): Promise<boolean> {
+  const handle = await open(path, 'r').catch(() => null)
+  if (!handle) return false
+  try {
+    const info = await handle.stat()
+    if (!info.isFile() || info.size !== bytes.length) return false
+    let offset = 0
+    for await (const chunk of handle.createReadStream({ autoClose: false })) {
+      if (!bytes.subarray(offset, offset + chunk.length).equals(chunk)) return false
+      offset += chunk.length
+    }
+    return offset === bytes.length
+  } finally {
+    await handle.close()
+  }
+}
+
 async function exists(path: string): Promise<boolean> {
   try {
     await stat(path)
@@ -286,23 +303,26 @@ export class ArtifactStore {
       const repeat = items.find(
         (item) => item.messageId === input.messageId && item.artifact.sourceId === sourceId && item.artifact.sha256 === sha256
       )
-      if (repeat && (await isUsableFile(repeat.artifact.path))) {
-        if (input.inline && !repeat.artifact.inline) {
-          repeat.artifact = { ...repeat.artifact, inline: true }
-          await writeManifestFile(root, items)
-        }
-        return repeat.artifact
-      }
       let path: string | null = null
-      for (const item of items) {
-        if (item.artifact.sha256 === sha256 && (mediaType !== 'text/html' || item.artifact.filename === filename) && (await isUsableFile(item.artifact.path))) {
-          path = item.artifact.path
+      const checked = new Set<string>()
+      for (const { artifact } of items) {
+        if (artifact.sha256 !== sha256 || (mediaType === 'text/html' && artifact.filename !== filename) || checked.has(artifact.path)) continue
+        checked.add(artifact.path)
+        if (await matchesBytes(artifact.path, bytes)) {
+          path = artifact.path
           break
         }
       }
       if (!path) {
         path = join(root, `${id}-${filename}`)
         await writeFile(path, bytes, { flag: 'wx' })
+      }
+      if (repeat) {
+        if (repeat.artifact.path !== path || (input.inline && !repeat.artifact.inline)) {
+          repeat.artifact = { ...repeat.artifact, path, ...(input.inline ? { inline: true } : {}) }
+          await writeManifestFile(root, items)
+        }
+        return repeat.artifact
       }
       const siblings = items.filter((item) => item.artifact.sourceId === sourceId)
       const latest = siblings.reduce<AssistantArtifact | null>(

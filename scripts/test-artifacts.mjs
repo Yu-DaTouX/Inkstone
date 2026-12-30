@@ -169,6 +169,16 @@ async function runVersionAndPortabilityTests(ArtifactStore, project) {
     assert((await readdir(root)).includes('s-sess-0001-abcd'), 'artifacts should be keyed by the session header id')
     assert(!(await readdir(root)).some((name) => /^[0-9a-f]{32}$/.test(name)), 'the legacy directory should be gone after adoption')
 
+    const input = { sessionFile: session, messageId: 'm-retry', sourceId: 'retry', filename: 'retry.txt', bytes: Buffer.from('original') }
+    const initial = await store.save(input)
+    await writeFile(initial.path, Buffer.alloc(input.bytes.length))
+    const repaired = await store.save(input)
+    assert((await readFile(repaired.path)).equals(input.bytes), 'same-size zeroes must not count as a successful repeat save')
+    assert((await readFile(initial.path)).equals(Buffer.alloc(input.bytes.length)), 'preserve damaged bytes for recovery')
+    await writeFile(repaired.path, 'trunc')
+    const reused = await store.save({ ...input, messageId: 'm-other' })
+    assert((await readFile(reused.path)).equals(input.bytes), 'cross-message dedup must not reuse truncated files')
+
     const page = join(project, 'report.html')
     await writeFile(page, '<h1>v1</h1>')
     const v1 = await store.attach({ sessionFile: session, messageId: 'm1', cwd: project, sourcePath: 'report.html' })
