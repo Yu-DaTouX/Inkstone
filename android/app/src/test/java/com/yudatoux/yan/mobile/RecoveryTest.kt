@@ -7,6 +7,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RecoveryTest {
+    @Test fun `额度等待按会话读取且旧快照可缺省`() {
+        val current = AppJson.decodeFromString<SessionItem>("""{"id":"a","quotaResume":{"armedAt":1800000000000,"resetAt":1800000020000}}""")
+        assertEquals(1800000000000L, current.quotaResume?.armedAt)
+        assertEquals(1800000020000L, current.quotaResume?.resetAt)
+        assertNull(AppJson.decodeFromString<SessionItem>("""{"id":"b"}""").quotaResume)
+    }
+
     @Test fun `刚连空流时首个事件跳号仍须补读`() {
         val cursor = EventCursor()
         cursor.ready("s", 0)
