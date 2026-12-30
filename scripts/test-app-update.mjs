@@ -1,5 +1,5 @@
 import './lib/test-isolate.mjs'
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runSuite } from './lib/test-suite.mjs'
@@ -26,6 +26,28 @@ export async function runAppUpdateTests(ok, compile) {
     const readonlyCheck = await readonlyHandlers.get('yan:update:check')()
     const readonlyInstall = await readonlyHandlers.get('yan:update:install')()
     ok(readonlyStatus.automatic === false && readonlyCheck.phase === 'idle' && readonlyInstall.ok === false && model.calls === callsBeforeReadonly, '只读恢复窗口禁用更新检查与安装且不发起网络请求')
+
+    const fixturePrefs = join(directory, 'update-preferences.json')
+    const fixture = () => {
+      const ipc = new Map()
+      registerAppUpdate({ handle: (channel, fn) => ipc.set(channel, fn) }, () => false, async () => false, async () => null)
+      return (name, ...args) => ipc.get('yan:update:' + name)(...args)
+    }
+    for (const raw of ['null', '[]', '{"pending":1}', '{"automatic":"false"}', '\0'.repeat(32), '', '{"pending":']) {
+      await writeFile(fixturePrefs, raw)
+      const call = fixture()
+      await call('status')
+      await call('automatic', false)
+      const names = (await readdir(directory)).filter(name => name.startsWith('update-preferences.json.corrupt-'))
+      ok((await Promise.all(names.map(name => readFile(join(directory, name), 'utf8')))).includes(raw), '更新偏好损坏时仍可启动，写入前留存原件')
+    }
+    await rm(fixturePrefs)
+    await mkdir(fixturePrefs)
+    const blocked = fixture()
+    await blocked('status')
+    ok(await blocked('automatic', true).then(() => false, () => true), '更新偏好读取故障不能当作空文件写回')
+    ok(!(await blocked('status')).automatic, '开启失败后不能在内存中授权自动更新')
+    await rm(fixturePrefs, { recursive: true })
 
     const handlers = new Map(); let busy = false
     const exits = []

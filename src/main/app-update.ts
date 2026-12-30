@@ -12,6 +12,7 @@ import { appLogNote, errorDetail } from './app-log'
 import { SESSIONS_DIR } from './sessions'
 import { AUTO_BACKUPS_DIR, IS_PORTABLE, PI_AGENT_DIR, YAN_DIR } from './paths'
 import { atomicWriteFile } from './atomic-write'
+import { backupCorruptFile } from './persisted-document'
 import { trackPendingWrite } from './shutdown'
 import { pick } from '../shared/ui-lang'
 import { UPDATE_PUBLIC_KEYS } from './update-public-keys'
@@ -261,11 +262,35 @@ export function registerAppUpdate(
     if ('problem' in fetched) return fetched.problem
     return updateFileProblem({ file: update.file, version: update.version, name: update.name, signature: fetched.signature, publicKeys })
   })
-  const readPrefs = async (): Promise<UpdatePreferences> =>
-    readFile(preferences, 'utf8').then((value) => JSON.parse(value) as UpdatePreferences).catch(() => prefs)
+  let prefsReadFailure: unknown
+  const readPrefs = async (): Promise<UpdatePreferences> => {
+    try {
+      const raw = await readFile(preferences, 'utf8')
+      try {
+        const value = JSON.parse(raw) as UpdatePreferences
+        if (!value || typeof value !== 'object' || Array.isArray(value) ||
+          (value.pending !== undefined && typeof value.pending !== 'string') ||
+          (value.automatic !== undefined && typeof value.automatic !== 'boolean') ||
+          (value.autoInstallShown !== undefined && typeof value.autoInstallShown !== 'boolean')) throw new Error('Invalid update preferences')
+        prefsReadFailure = undefined
+        return value
+      } catch {
+        await backupCorruptFile(preferences)
+        prefsReadFailure = undefined
+        return { ...prefs, automatic: false }
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return prefs
+      prefsReadFailure = error
+      return { ...prefs, automatic: false }
+    }
+  }
   let prefsWrite: Promise<void> = Promise.resolve()
   const writePrefs = (): Promise<void> => {
-    const next = prefsWrite.catch(() => undefined).then(() => atomicWriteFile(preferences, JSON.stringify(prefs)))
+    const next = prefsWrite.catch(() => undefined).then(() => {
+      if (prefsReadFailure) throw prefsReadFailure
+      return atomicWriteFile(preferences, JSON.stringify(prefs), { durable: true, strictReplace: true })
+    })
     prefsWrite = trackPendingWrite(next)
     return next
   }
@@ -733,7 +758,15 @@ export function registerAppUpdate(
     if (!automatic && approval?.requiresAutomatic) approval = null
     state.automatic = automatic
     prefs.automatic = state.automatic
-    await writePrefs()
+    try {
+      await writePrefs()
+    } catch (error) {
+      if (automatic) {
+        state.automatic = prefs.automatic = false
+        if (approval?.requiresAutomatic) approval = null
+      }
+      throw error
+    }
     if (state.phase === 'available' && state.automatic) startDownload()
     return snapshot()
   })
