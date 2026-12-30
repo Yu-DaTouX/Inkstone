@@ -174,13 +174,25 @@ function dispositionName(value: string | undefined): string {
 export function createClient(file: string, env: RelayTunnelEnv = nodeTunnelEnv()): InkstoneClient {
   let current: { connection: SavedConnection; tunnel: RelayTunnel } | null = null
 
-  // 每次都看一眼文件：重新配对后不用重启 MCP
-  const open = async (): Promise<{ connection: SavedConnection; tunnel: RelayTunnel }> => {
-    const connection = await loadConnection(file)
-    if (current?.connection.token === connection.token) return current
-    current?.tunnel.close()
-    current = { connection, tunnel: new RelayTunnel(connection.relay, connection.deviceName, env) }
-    return current
+  // 只串行读取配对，不串行请求；旧文件的迟到读不能换回旧隧道。
+  let opening = Promise.resolve()
+  let epoch = 0
+  const open = () => {
+    const version = epoch
+    const next = opening.then(async () => {
+      const connection = await loadConnection(file)
+      if (epoch !== version) throw new InkstoneError(pick('连接已关闭', 'Connection closed'), 'offline')
+      const previous = current?.connection
+      const relay = connection.relay
+      if (current && previous && previous.token === connection.token && previous.deviceName === connection.deviceName &&
+          previous.relay.hostKey === relay.hostKey && previous.relay.clientKey === relay.clientKey &&
+          previous.relay.join === relay.join && JSON.stringify(previous.relay.direct) === JSON.stringify(relay.direct)) return current
+      current?.tunnel.close()
+      current = { connection, tunnel: new RelayTunnel(relay, connection.deviceName, env) }
+      return current
+    })
+    opening = next.then(() => undefined, () => undefined)
+    return next
   }
 
   const request = async (method: 'GET' | 'POST', path: string, init: { body?: string; key?: string; timeoutMs?: number }): Promise<TunnelResponse> => {
@@ -215,6 +227,7 @@ export function createClient(file: string, env: RelayTunnelEnv = nodeTunnelEnv()
       return { bytes: res.bytes, mediaType: res.headers['content-type'] ?? 'application/octet-stream', filename: dispositionName(res.headers['content-disposition']) }
     },
     close() {
+      epoch++
       current?.tunnel.close()
       current = null
     }

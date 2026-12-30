@@ -62,6 +62,7 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
     let queue
     let running = 0
     let sendFailure = null
+    let heldSend
     const approval = S.remoteApprovalQuestion({ id: '00000000-0000-4000-8000-000000000001', sessionId: 's-1', runId: 'r1', kind: 'danger', tool: 'bash', title: '删除目录', detail: 'rm -rf build', reasons: ['危险'], cwd: dir, canRemember: false, createdAt: Date.now() })
     const answered = []
     const old = Array.from({ length: 900 }, (_, i) => ({ id: `old-${i}`, title: `旧会话 ${i}`, projectId: 'p-2', cwdName: 'old', updatedAt: 1_700_000_000_000 - i, messageCount: 4, ...(i % 2 ? { archivedAt: 1_700_000_000_000 } : {}) }))
@@ -100,6 +101,7 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
         if (command.action === 'new') { sessions.push({ id: 's-new', title: '', projectId: command.projectId }); return { ok: true, data: { ok: true, sessionId: 's-new', runId: 'r2' } } }
         if (command.action === 'send') {
           if (sendFailure) return sendFailure
+          if (heldSend) { heldSend.arrived.resolve(); await heldSend.release.promise }
           if (!runner?.running) { runner = { runId: 'r1', taskId: 't-1', sessionId: command.sessionId, running: true, model: models[0], thinkingLevel: 'low' }; running = 2 }
         }
         if (command.action === 'thinking') return { ok: true, data: { level: command.level } }
@@ -349,6 +351,59 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
       const failed = await use('inkstone_send', { text: '新任务' })
       sendFailure = null
       ok(failed.data.sent === false && failed.data.session_id === 's-new' && failed.data.error === '同一目录正忙', '建好会话但没发出去时，说明没发并给出会话 id')
+
+      // 用相同配对切换地址，旧请求已送达但回执还没有返回。
+      const changedFile = join(dir, 'changed.json')
+      const saved = JSON.parse(await readFile(connection, 'utf8'))
+      const save = () => writeFile(changedFile, JSON.stringify(saved))
+      await save()
+      const env2 = S.nodeTunnelEnv(), dials = []
+      let rejectDial = false
+      const changed = S.createClient(changedFile, { ...env2, openSocket(url) {
+        dials.push(url)
+        if (rejectDial) throw new Error('fixture: offline')
+        return env2.openSocket(url)
+      } })
+      const call = S.createTools(changed)
+      try {
+        heldSend = { arrived: Promise.withResolvers(), release: Promise.withResolvers() }
+        const sending = call('inkstone_send', { session_id: 's-1', text: '地址切换在途' }, { agent: 'test' })
+        await heldSend.arrived.promise
+        saved.relay.join = 'wss://127.0.0.1:1/join'
+        await save()
+        await changed.call('info', { agent: true })
+        assert.equal(dials.length, 2, '同一令牌改中继地址也要重连')
+        const interrupted = JSON.parse((await sending).content[0].text)
+        assert.equal(interrupted.sent, 'unknown')
+        assert.ok(interrupted.request_id)
+        heldSend.release.resolve()
+        heldSend = null
+        await changed.call('info', { agent: true })
+        assert.equal(dials.length, 2, '相同配置复用新连接')
+        saved.relay.direct.push('ws://127.0.0.1:1/remote/v1/tunnel')
+        await save()
+        await changed.call('info', { agent: true })
+        assert.ok(dials.length > 2, '直连候选地址变化后重拨')
+        assert.equal(calls.filter(c => c.text === '地址切换在途').length, 1)
+        ok(true, '旧隧道在途发送返回未知结果和原编号，不向新连接重投')
+        for (const key of ['hostKey', 'clientKey']) {
+          const original = saved.relay[key]
+          saved.relay[key] = Buffer.alloc(32, 1).toString('base64url')
+          await save()
+          rejectDial = true
+          const count = dials.length
+          await assert.rejects(changed.call('info', { agent: true }))
+          assert.ok(dials.length > count, key + ' 改变后不复用旧隧道')
+          rejectDial = false
+          saved.relay[key] = original
+          await save()
+          await changed.call('info', { agent: true })
+        }
+      } finally {
+        heldSend?.release.resolve()
+        heldSend = null
+        changed.close()
+      }
 
       // 断线重连、撤销
       const checked = await cli('check')
