@@ -80,7 +80,7 @@ export interface RemoteServerHandlers {
   workflowControl?(sessionId: string, workflowId: string, action: 'pause' | 'resume' | 'stop'): Promise<RemoteOperationResult>
   quota?(): Promise<RemoteOperationResult>
   usage?(range: '7d' | '30d' | 'all'): Promise<RemoteOperationResult>
-  sessionFlags?(sessionId: string, flags: { pinned?: boolean; archived?: boolean }): Promise<RemoteOperationResult>
+  sessionFlags?(sessionId: string, flags: { pinned?: boolean; archived?: boolean; cancelQuotaResume?: number }): Promise<RemoteOperationResult>
   deleteSession?(sessionId: string): Promise<RemoteOperationResult>
   compact?(sessionId: string): Promise<RemoteOperationResult>
   branches?(sessionId: string): Promise<RemoteOperationResult>

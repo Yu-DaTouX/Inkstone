@@ -293,8 +293,13 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
     run: (ctx, args) => ctx.handlers.models ? ctx.handlers.command({ action: 'thinking', ...args }) : unsupported()
   },
   'session.flags': {
-    idempotency: { required: false, fingerprint: (args) => `flags:${args.sessionId}:${JSON.stringify({ pinned: args.pinned, archived: args.archived })}` },
+    idempotency: { required: false, fingerprint: (args) => `flags:${args.sessionId}:${JSON.stringify({ pinned: args.pinned, archived: args.archived, cancelQuotaResume: args.cancelQuotaResume })}` },
     parse: (body) => {
+      if (body.cancelQuotaResume !== undefined) {
+        const at = body.cancelQuotaResume
+        if (typeof at !== 'number' || !Number.isSafeInteger(at) || at <= 0 || body.pinned !== undefined || body.archived !== undefined) return BAD_SESSION
+        return withSession(body, { cancelQuotaResume: at })
+      }
       const flags: { pinned?: boolean; archived?: boolean } = {}
       if (typeof body.pinned === 'boolean') flags.pinned = body.pinned
       if (typeof body.archived === 'boolean') flags.archived = body.archived

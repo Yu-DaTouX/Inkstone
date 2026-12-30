@@ -1063,6 +1063,7 @@ export function App(): ReactElement {
   }
 
   const activeSession = sessions.find((s) => s.id === activeSessionId) ?? null
+  const quotaWait = composing ? undefined : activeSession?.quotaResume
   const activeProjectName =
     (activeSession?.projectId ? projects.find((p) => p.id === activeSession.projectId)?.name : undefined)
     ?? activeSession?.cwdName
@@ -1190,7 +1191,7 @@ export function App(): ReactElement {
     if (activeClient.current === client) setErrorBanner(err instanceof Error ? err.message : String(err))
   }
 
-  const setFlags = (id: string, flags: { pinned?: boolean; archived?: boolean }): void => {
+  const setFlags = (id: string, flags: { pinned?: boolean; archived?: boolean; cancelQuotaResume?: number }): void => {
     if (client) void client.setSessionFlags(id, flags).then(() => loadSnapshot(client)).catch(showError)
   }
 
@@ -1561,6 +1562,12 @@ export function App(): ReactElement {
           onSaveDraft={saveDraft}
           sessionId={activeSessionId}
           notice={<>
+            {quotaWait && activeSessionId ? (
+              <div className="v3w-banner warn" role="status">
+                <span>额度用尽 · {quotaWait.resetAt ? new Date(quotaWait.resetAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' 自动续跑' : '恢复后自动续跑'}</span>
+                <button type="button" className="v3w-btn sm" disabled={cached} onClick={() => setFlags(activeSessionId, { cancelQuotaResume: quotaWait.armedAt })}>取消自动续跑</button>
+              </div>
+            ) : null}
             {compacting === activeSessionId && compacting !== null || sessionState?.isCompacting ? <div className="rw-pending-model" role="status">正在压缩上下文…</div> : null}
             {pendingModel && <div className="rw-pending-model" role="status">模型设置待生效</div>}
           </>}

@@ -468,7 +468,7 @@ export interface RemoteActionArgs {
   'session.model': SessionArgs & { provider: string; modelId: string }
   'session.speed': SessionArgs & { provider: string; modelId: string; speed: RemoteSpeed['value'] }
   'session.thinking': SessionArgs & { level: string }
-  'session.flags': SessionArgs & { pinned?: boolean; archived?: boolean }
+  'session.flags': SessionArgs & { pinned?: boolean; archived?: boolean; cancelQuotaResume?: number }
   'session.delete': SessionArgs & { confirm: true }
   'session.queue': SessionArgs & { op: RemoteQueueOp }
   'session.compact': SessionArgs

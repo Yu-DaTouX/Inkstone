@@ -49,9 +49,11 @@ fun clampLevel(level: String, levels: List<String>): String {
     val speed: Speed? = null, val favorites: List<ModelRef> = emptyList(), val providerOrder: List<String> = emptyList()
 )
 
+@Serializable data class QuotaResume(val armedAt: Long, val resetAt: Long? = null)
 @Serializable data class SessionItem(
     val id: String, val title: String? = null, val cwdName: String? = null, val projectId: String? = null,
-    val lastActivityAt: Double? = null, val updatedAt: Double = 0.0, val pinned: Boolean = false, val archivedAt: Double? = null, val lastReply: Reply? = null
+    val lastActivityAt: Double? = null, val updatedAt: Double = 0.0, val pinned: Boolean = false, val archivedAt: Double? = null, val lastReply: Reply? = null,
+    val quotaResume: QuotaResume? = null
 ) { val at get() = lastActivityAt?.takeIf { it > 0 } ?: updatedAt; val label get() = title?.ifBlank { null } ?: "未命名会话" }
 @Serializable data class Reply(val text: String = "")
 @Serializable data class Project(val id: String, val name: String = "")

@@ -158,6 +158,7 @@ class RemoteClient(val connection: Connection) {
     }
     suspend fun abort(runId: String, taskId: String?) = act("run.abort") { put("runId", runId); if (taskId != null) put("taskId", taskId) }
     suspend fun rename(sid: String, name: String) = act("session.rename") { put("sessionId", sid); put("name", name) }
+    suspend fun cancelQuotaResume(sid: String, at: Long) = act("session.flags") { put("sessionId", sid); put("cancelQuotaResume", at) }
     suspend fun pin(sid: String, on: Boolean) = act("session.flags") { put("sessionId", sid); put("pinned", on) }
     suspend fun archive(sid: String, on: Boolean) = act("session.flags") { put("sessionId", sid); put("archived", on) }
     suspend fun delete(sid: String) = act("session.delete") { put("sessionId", sid); put("confirm", true) }

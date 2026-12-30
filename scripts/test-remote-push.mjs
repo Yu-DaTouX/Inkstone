@@ -26,9 +26,16 @@ process.env.YAN_USER_DATA = join(root, 'electron')
 let disposeSessionSearch
 try {
   const outfile = join(root, 'remote-host.mjs')
-  const host = await importTestOutput({ stdin: { contents: "export * from './src/main/remote-host'; export { disposeSessionSearch } from './src/main/session-search'", resolveDir: process.cwd(), loader: 'ts' }, outfile, logLevel: 'silent', plugins: [remoteHostElectronStub()] })
+  const host = await importTestOutput({ stdin: { contents: "export * from './src/main/remote-host'; export { bindQuotaResumes } from './src/main/quota-resume-link'; export { disposeSessionSearch } from './src/main/session-search'", resolveDir: process.cwd(), loader: 'ts' }, outfile, logLevel: 'silent', plugins: [remoteHostElectronStub()] })
 
   disposeSessionSearch = host.disposeSessionSearch
+  const waits = new Map([['a', { armedAt: 11, resetAt: 22, provider: 'private' }], ['b', { armedAt: 33 }]])
+  host.bindQuotaResumes({ view: id => waits.get(id), cancel: id => waits.delete(id) })
+  assert.deepEqual(host.remoteSessionSummary({ id: 'a', cwd: 'test' }).quotaResume, { armedAt: 11, resetAt: 22 })
+  await host.remoteSetSessionFlag('a', { cancelQuotaResume: 10 })
+  assert.equal(waits.size, 2, '旧页面不能取消新一轮等待')
+  await host.remoteSetSessionFlag('a', { cancelQuotaResume: 11 })
+  assert.deepEqual([...waits.keys()], ['b'], '只取消目标会话')
   const runner = { id: 'run-1', runId: 'r1', sessionId: 's-branch', projectId: 'p1', generation: 1, cwd: 'C:\\Users\\someone\\private-project', running: true, waiting: false, failed: false, conn: 'connected', createdAt: 1, lastActiveAt: 2, isActive: true, sessionFile: 'C:\\Users\\someone\\sessions\\s-branch.jsonl' }
   let agent = null
   const state = { sessionId: 's-branch', cwd: 'C:\\Users\\someone\\private-project', sessionFile: 'C:\\Users\\someone\\sessions\\s-branch.jsonl', thinkingLevel: 'off', availableThinkingLevels: ['off'], isStreaming: false, isCompacting: false, messageCount: 2, pendingMessageCount: 0 }
