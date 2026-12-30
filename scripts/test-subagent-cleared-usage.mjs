@@ -67,6 +67,24 @@ await runSuite(import.meta.url, async (ok, compile) => {
     }
   })
 
+  await withTestDir('inkstone-clear-selection-', async (dir) => {
+    for (const run of [record('sub-11', 'a', 1), record('sub-12', 'a', 2)]) {
+      await writeFile(join(dir, run.id + '.json'), JSON.stringify(run))
+    }
+    const ctrl = new SubagentController({ cwd: dir, archiveDir: dir, onChange() {}, pruneHistory: () => false })
+    await ctrl.loadHistory()
+    const { registerSubagentsIpc } = await compile('src/main/ipc/subagents-ipc.ts', { electron: true })
+    const channels = new Map()
+    registerSubagentsIpc({ handle: (key, handler) => channels.set(key, handler) }, { service: { get: async () => ctrl } })
+    const clear = channels.get('yan:subagents:clear')
+    await clear([])
+    ok(ctrl.list().length === 2, '空选择不清除任何记录')
+    await clear(['sub-11'])
+    ok(ctrl.list().map(run => run.id).join() === 'sub-12', '只隐藏选中的记录')
+    await clear()
+    ok(!ctrl.list().length && total(ctrl.list(), ctrl.clearedUsage()).cost === 3, '省略选择时清除全部并保留花费')
+  })
+
   await withTestDir('inkstone-cleared-bad-', async (dir) => {
     await writeFile(join(dir, 'cleared-usage.json'), '{bad')
     const history = new SubagentHistory(dir)
