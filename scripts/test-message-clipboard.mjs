@@ -1,9 +1,9 @@
+import { runSuite } from './lib/test-suite.mjs'
 import { DOMParser } from 'linkedom'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { runSuite } from './lib/test-suite.mjs'
 
 const stubs = (map) => ({ name: 'stubs', setup(build) {
   build.onResolve({ filter: /.*/ }, (args) => args.path in map ? { path: args.path, namespace: 'stub' } : null)
