@@ -7,6 +7,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RecoveryTest {
+    @Test fun `首条位置相同但条目标识已换不能拼上旧分支前缀`() {
+        val previous = HistoryPage(listOf(Message("1", text = "旧分支"), Message("2", entryId = "old")))
+        val next = HistoryPage(listOf(Message("2", entryId = "new")), hasMore = true, nextBefore = "2")
+        val result = mergeTail(previous, next, ThreadLedger())
+        assertEquals(next.messages, result.messages)
+        assertEquals("2", result.nextBefore)
+        assertTrue(result.hasMore)
+    }
+
     @Test fun `普通选择题保留与选项匹配的说明`() {
         val q = AppJson.decodeFromString<Question>("""{"id":"q","method":"select","options":["甲","乙"],"optionDetails":[{"label":"甲","description":"保留原稿"},{"label":"丙","description":"错位"}]}""")
         assertTrue(AppJson.encodeToString(q).contains("保留原稿"))

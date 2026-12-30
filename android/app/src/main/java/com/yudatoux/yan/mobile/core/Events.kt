@@ -258,7 +258,10 @@ fun mergeTail(previous: HistoryPage, page: HistoryPage, ledger: ThreadLedger? = 
         return previous.copy(messages = messages, messageSeq = page.messageSeq)
     }
     val first = page.messages.firstOrNull()
-    val overlap = if (page.hasMore && first != null) previous.messages.indexOfFirst { it.id == first.id } else -1
+    // 位置 id 可被新分支复用；首条已换时，连它前面的旧分页也不能沿用。
+    val overlap = if (page.hasMore && first != null) previous.messages.indexOfFirst {
+        it.id == first.id && (it.entryId.isNullOrEmpty() || first.entryId.isNullOrEmpty() || it.entryId == first.entryId)
+    } else -1
     val combined = if (overlap >= 0) previous.copy(messages = previous.messages.subList(0, overlap) + page.messages) else page
     if (ledger == null) return combined
     val reconciled = ledger.reconcileSnapshot(previous.messages, combined.messages, ledger.now())
