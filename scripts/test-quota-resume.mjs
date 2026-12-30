@@ -3,6 +3,7 @@ import { runSuite, deferred } from './lib/test-suite.mjs'
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const { QuotaResumes } = await compile('src/main/quota-resume.ts')
+  const { quotaHoldUntil } = await compile('src/shared/quota-resume.ts')
   const base = 1_800_000_000_000
   const provider = 'openai-codex-2-0123456789abcdef01234567'
   const target = (sessionId = 'a') => ({ sessionId, provider, errorAt: Date.now() })
@@ -66,6 +67,37 @@ await runSuite(import.meta.url, async (ok, compile) => {
     await tick(ownReset - otherReset)
     ok(sent.join() === 'a', '原号重置且读数恢复后只续跑一次')
 
+    const hour = 3600000
+    const pair = (short, weekly, start) => [
+      { id: '5h', used: short, total: 100, resetAt: start + 5 * hour },
+      { id: 'week', used: weekly, total: 100, resetAt: start + 96 * hour }
+    ]
+    const after = Date.now()
+    boot(true, JSON.stringify({ version: 1, waits: [{ ...target(), errorAt: after - 6 * hour, manual: false,
+      armedAt: after - 6 * hour, resetAt: after - 60000, attempts: 0 }] }))
+    read = () => ({ ...fresh(), windows: pair(0, 92, after) })
+    await tick(0)
+    ok(sent.join() === 'a', '五小时窗口已重置，本周 92% 不能再推迟 96 小时')
+    for (const [short, week, hours] of [[99, 92, 5], [100, 100, 96], [0, 100, 96], [100, 92, 5]]) {
+      boot(); service.arm(target())
+      const start = Date.now(), windows = pair(short, week, start)
+      read = () => ({ ...fresh(), windows })
+      await tick(0)
+      const expected = start + hours * hour
+      ok(quotaHoldUntil(windows, start, 0) === expected && service.view('a').resetAt === expected && !sent.length,
+        '报错时 5h/周 ' + short + '/' + week + '：核验期限 ' + hours + ' 小时')
+      await tick(305000)
+      ok(short === 99 ? sent.length === 1 : !sent.length && service.view('a').resetAt === expected,
+        '新读数解除疑似滞后，不提前解除真正满额：' + short + '/' + week)
+    }
+    boot(); service.arm(target())
+    const confirmed = Date.now() + 96 * hour
+    read = () => ({ ...fresh(), windows: pair(0, 100, confirmed - 96 * hour) })
+    await tick(0)
+    boot(true, disk)
+    read = () => fresh()
+    await tick(305000)
+    ok(!sent.length && service.view('a').resetAt === confirmed, '重启后一次偏低读数不能抹掉已确认用尽的周窗口')
     boot(false)
     ok(!service.arm(target()) && service.arm(target(), true), '开关关闭仅允许手动登记')
     boot(false, disk); await tick(305000)

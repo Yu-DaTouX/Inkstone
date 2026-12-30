@@ -42,13 +42,19 @@ const BACKOFF_MAX_MS = 60 * 60_000
 
 const NEAR_FULL_RATIO = 0.9
 
-// 刚收到额度 429 时用量读数可能滞后：窗口读数未满也要等到重置时间，读不到重置时间则按失败次数指数退避
+// 真正用尽的窗口必须全部恢复。报错初期的近满读数只是候选，先核验最早的一个。
+export function quotaWindowReset(windows: readonly QuotaWindow[], now: number, suspectLag: boolean): number | undefined {
+  const full = blockedQuotaWindows(windows)
+  const candidates = full.length ? full : suspectLag
+    ? windows.filter(w => !w.informational && w.total > 0 && w.used / w.total >= NEAR_FULL_RATIO)
+    : []
+  const resets = candidates.map(w => w.resetAt).filter((t): t is number => typeof t === 'number' && Number.isSafeInteger(t) && t > now && t < 8.64e15)
+  if (resets.length) return full.length ? Math.max(...resets) : Math.min(...resets)
+}
+
 export function quotaHoldUntil(windows: readonly QuotaWindow[], now: number, failures: number): number {
   const exp = Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** Math.max(0, failures))
-  const nearFull = windows
-    .filter((w) => !w.informational && w.total > 0 && w.used / w.total >= NEAR_FULL_RATIO && typeof w.resetAt === 'number' && w.resetAt > now)
-    .map((w) => w.resetAt as number)
-  return nearFull.length ? Math.max(...nearFull) : now + exp
+  return quotaWindowReset(windows, now, true) ?? now + exp
 }
 
 export function decideQuotaResume(windows: readonly QuotaWindow[], now: number, holdUntil?: number): QuotaResumeDecision {

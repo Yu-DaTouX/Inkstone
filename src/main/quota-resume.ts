@@ -1,5 +1,5 @@
 import type { ProviderQuota } from '../shared/ipc'
-import { blockedQuotaWindows, QUOTA_RESUME_MAX_ATTEMPTS, QUOTA_RESUME_POLL_MS, quotaHoldUntil, RESET_GRACE_MS, type QuotaResumeWait } from '../shared/quota-resume'
+import { blockedQuotaWindows, QUOTA_RESUME_MAX_ATTEMPTS, QUOTA_RESUME_POLL_MS, quotaHoldUntil, quotaWindowReset, RESET_GRACE_MS, type QuotaResumeWait } from '../shared/quota-resume'
 import { isSafeSessionId } from './session-id'
 
 export interface QuotaTarget {
@@ -13,6 +13,7 @@ interface Wait extends QuotaTarget {
   armedAt: number
   attempts: number
   resetAt?: number
+  confirmed?: boolean
   next: number
 }
 
@@ -38,7 +39,7 @@ function restore(json: string): Wait[] {
     if (data?.version !== 1 || !Array.isArray(data.waits)) return []
     return data.waits.filter((w: Wait) => w && valid(w) && typeof w.manual === 'boolean' && time(w.armedAt) &&
       (w.resetAt === undefined || time(w.resetAt)) && Number.isInteger(w.attempts) && w.attempts >= 0 && w.attempts < QUOTA_RESUME_MAX_ATTEMPTS)
-      .map(({ sessionId, provider, errorAt, manual, armedAt, attempts, resetAt }: Wait) => ({ sessionId, provider, errorAt, manual, armedAt, attempts, resetAt, next: 0 }))
+      .map(({ sessionId, provider, errorAt, manual, armedAt, attempts, resetAt, confirmed }: Wait) => ({ sessionId, provider, errorAt, manual, armedAt, attempts, resetAt, confirmed: confirmed === true, next: 0 }))
   } catch { return [] }
 }
 
@@ -179,10 +180,15 @@ export class QuotaResumes {
     if (snapshot.error || snapshot.staleError || !windows?.length) return
     const now = Date.now()
     const blocked = blockedQuotaWindows(windows).length > 0
-    // 接近满额时以服务商最新重置时间为准；单次低读数不能抹掉已知期限。
-    const resets = windows.filter(x => (x.exceeded || x.used >= .9 * x.total) && time(x.resetAt) && x.resetAt > now).map(x => x.resetAt!)
-    const resetAt = resets.length ? Math.max(...resets) : w.resetAt ?? quotaHoldUntil([], w.armedAt, w.attempts)
-    if (w.resetAt !== resetAt) {
+    const backoff = quotaHoldUntil([], w.armedAt, w.attempts)
+    const suspectLag = !w.confirmed && snapshot.checkedAt < quotaHoldUntil([], w.errorAt, 0) &&
+      (!w.resetAt || snapshot.checkedAt < w.resetAt)
+    const previous = w.resetAt ?? backoff
+    const reported = quotaWindowReset(windows, now, suspectLag)
+    const confirmed = !!w.confirmed || (blocked && reported !== undefined)
+    const resetAt = reported ?? (confirmed || suspectLag ? previous : Math.min(previous, backoff))
+    if (w.resetAt !== resetAt || w.confirmed !== confirmed) {
+      w.confirmed = confirmed
       w.resetAt = resetAt
       this.changed()
     }
