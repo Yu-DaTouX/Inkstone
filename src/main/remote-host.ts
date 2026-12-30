@@ -761,7 +761,12 @@ function settledCall(call: UIToolCall, live: UIToolCall | undefined): UIToolCall
   return { ...call, cancelled: undefined, status: live.status, output: live.output, ...(live.denied ? { denied: true } : {}) }
 }
 
-export async function remoteHistory(sessionId: string, limit: number, before?: string, sequence?: () => number, liveOnly = false): Promise<RemoteOperationResult> {
+export async function remoteHistory(sessionId: string, limit: number, before?: string, sequence?: () => number, liveOnly = false, planOnly = false): Promise<RemoteOperationResult> {
+  if (planOnly) {
+    const summary = (await remoteSessionsWith(sessionId)).find(item => item.id === sessionId)
+    if (!summary && !unsavedSessionSummary(sessionId)) return { ok: false, status: 404, error: pick('找不到目标会话，可能已被删除', 'Session not found. It may have been deleted') }
+    return { ok: true, data: { plan: summary ? await remotePlan(summary.path, sessionId) : undefined } }
+  }
   // SSE 只发变化信号。按会话读正在生成的文字，不为每个增量扫描磁盘、历史和计划；已结束则返回正常尾页。
   if (liveOnly && !before) {
     const messageSeq = sequence?.()

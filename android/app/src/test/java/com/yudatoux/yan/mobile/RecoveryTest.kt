@@ -144,6 +144,38 @@ class RecoveryTest {
         assertEquals(listOf("session-seen"), history(4)!!.map { it.channel })
     }
 
+    @Test fun `后台计划合并通知并丢弃旧读和切走任务`() = kotlinx.coroutines.runBlocking {
+        val queue = BackgroundPlans(this)
+        val seen = mutableMapOf<String, List<Todo>>()
+        val started = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val done = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val reads = mutableListOf<String>()
+        fun update(id: String) = queue.request(id, { sid ->
+            reads.add(sid)
+            if (reads.size == 1) { started.complete(Unit); release.await(); Plan(listOf(Todo("旧"))) }
+            else Plan(listOf(Todo(sid)), stale = sid == "c")
+        }) { sid, steps ->
+            seen[sid] = steps
+            if (sid == "b") done.complete(Unit)
+        }
+        repeat(10) { update("b") }
+        update("a"); update("c")
+        started.await()
+        queue.forget("a")
+        update("b")
+        release.complete(Unit)
+        kotlinx.coroutines.withTimeout(2000) { done.await() }
+        assertEquals(listOf("b", "c", "b"), reads)
+        assertEquals(mapOf("b" to listOf(Todo("b")), "c" to emptyList()), seen)
+    }
+
+    @Test fun `无归属的计划数组不能污染当前会话`() {
+        val refresh = Refresh()
+        val unowned = Envelope(4, "todos", AppJson.parseToJsonElement("[]"))
+        assertFalse(refresh.accept(unowned, null) { fail() })
+    }
+
     @Test fun `脱敏的计划通知必须补读而不能当空清单`() {
         val refresh = Refresh()
         var reads = 0

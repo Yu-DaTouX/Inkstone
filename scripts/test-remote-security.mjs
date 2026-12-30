@@ -52,7 +52,10 @@ try {
       async snapshot() { return { sessions: [] } },
       unreadRuns: sid => sid === 's' ? ['ended'] : ['other'],
       markRunSeen(id) { seen.push(id) },
-      async history(sessionId) { calls.push(['history', sessionId]); return { ok: true, data: {} } },
+      async history(sessionId, limit, before, sequence, live, planOnly) {
+        calls.push(['history', sessionId])
+        return { ok: true, data: planOnly ? { plan: { todos: [{ text: sessionId }] } } : {} }
+      },
       async insight(id) { calls.push(['insight', id]); return { ok: true, data: {} } },
       async diff(id) { calls.push(['diff', id]); return { ok: true, data: {} } },
       async stopSubagent(id, run) { calls.push(['stop', id, run]); return { ok: true, data: {} } },
@@ -202,6 +205,8 @@ try {
   assert.equal(msgAgain.body.replayed, true)
   const latest = await act('session.history', phone, { sessionId: 's' })
   assert.deepEqual(latest.body.data.unreadRunIds, ['ended'])
+  const plan = await act('session.history', phone, { sessionId: 'background', planOnly: true })
+  assert.deepEqual(plan.body.data, { plan: { todos: [{ text: 'background' }] } })
   assert.equal((await act('session.history', phone, { sessionId: 's', before: 'm' })).body.data.unreadRunIds, undefined)
   assert.deepEqual(seen, [], '读历史或后台预取不应标记已读')
   assert.equal((await act('session.seen', phone, { sessionId: 's', runIds: ['ended', 'ended', 'other', 'newer'] })).status, 200)

@@ -232,6 +232,7 @@ class Refresh {
     }
 
     fun accept(e: Envelope, sid: String?, invalidate: () -> Unit): Boolean {
+        if (e.channel == "todos" && sid == null) return false
         if (covered(e, sid)) return false
         if (needsRead(e)) { invalidate(); return false }
         when (e.channel) {
@@ -244,6 +245,42 @@ class Refresh {
         }
         history?.let { read -> if (read.sid == sid && (e.channel in PAGED_CHANNELS || e.channel == "state" || e.channel == "queue" || e.channel == "todos" || e.channel == "session-seen")) read.events += e }
         return true
+    }
+}
+
+// 后台只补活动任务的计划。同会话合并，读到一半有新通知时丢弃旧结果再补一次。
+internal class BackgroundPlans(private val scope: CoroutineScope) {
+    private val pending = linkedSetOf<String>()
+    private var reading: String? = null
+    private var job: Job? = null
+
+    fun forget(sid: String) {
+        pending.remove(sid)
+        if (reading == sid) reading = null
+    }
+
+    fun reset() {
+        job?.cancel()
+        job = null
+        reading = null
+        pending.clear()
+    }
+
+    fun request(sid: String, read: suspend (String) -> Plan?, apply: (String, List<Todo>) -> Unit) {
+        pending.add(sid)
+        if (job?.isActive == true) return
+        job = scope.launch {
+            delay(150)
+            while (pending.isNotEmpty()) {
+                val id = pending.first()
+                pending.remove(id)
+                reading = id
+                val plan = try { read(id) } catch (_: RemoteException) { continue }
+                if (coroutineContext[Job]?.isActive != true) return@launch
+                if (reading == id && id !in pending) apply(id, plan?.takeUnless { it.stale }?.todos.orEmpty())
+            }
+            reading = null
+        }
     }
 }
 

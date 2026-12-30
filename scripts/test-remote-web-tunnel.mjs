@@ -89,6 +89,16 @@ await runSuite(import.meta.url, async (ok) => {
     }, () => true)
     ok(recovered === 'snapshot' && reads === 2, '重同步仅在传输失败时补读一次')
     const sync = new W.RemoteRefresh()
+    const signal = { channel: 'todos', runtime: { sessionId: 'background' }, payload: {} }
+    const readsFor = []
+    assert.equal(sync.accept(signal, 'background', scope => readsFor.push(scope)), false)
+    assert.deepEqual(readsFor, ['history'], '查看电脑后台会话时，脱敏计划通知触发按会话补读')
+    const finishPlan = sync.beginHistory('background')
+    const full = { ...signal, payload: [{ text: '后台计划' }] }
+    sync.accept(full, 'background')
+    sync.accept({ ...full, runtime: { sessionId: 'other' } }, 'other')
+    assert.deepEqual(finishPlan(), [full], '历史迟到时只重放同会话计划')
+    assert.equal(sync.accept({ ...full, runtime: undefined }, null), false, '无归属的计划数组不能套用到当前会话')
     const prior = { messages: [{ id: 'old' }, { id: 'm' }], hasMore: true, nextBefore: 'old' }
     const fresh = { messages: [{ id: 'm', text: 'new' }], hasMore: true, nextBefore: 'm' }
     const merged = W.mergeHistoryTail(prior, fresh)

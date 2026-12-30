@@ -50,6 +50,7 @@ export async function settleQuestion(
 function needsHistoryRead(event: RemoteEventEnvelope): boolean {
   const p = event.payload as Record<string, unknown> | null
   switch (event.channel) {
+    case 'todos': return !Array.isArray(event.payload)
     case 'queue': return !p?.items
     case 'msg-add': return !p?.id || !p.role
     case 'msg-update': return !p?.id || !p.patch
@@ -107,6 +108,7 @@ export class RemoteRefresh {
   }
 
   accept(event: RemoteEventEnvelope, sid: string | null, invalidate?: (scope: 'sessions' | 'history') => void): boolean {
+    if (event.channel === 'todos' && !sid) return false
     if (event.channel === 'sessions-changed') {
       invalidate?.('sessions')
       return false
@@ -119,7 +121,7 @@ export class RemoteRefresh {
     const message = messageChannels.has(event.channel)
     if (sequencedChannels.has(event.channel) && this.cursor?.sid === sid && event.seq <= this.cursor.seq) return false
     // 网页端按 messageSeq 重放，不需要长期持有每个实时消息的写入时间。
-    if (this.history && this.history.sid === sid && (message || event.channel === 'state' || event.channel === 'queue' || event.channel === 'status')) {
+    if (this.history && this.history.sid === sid && (message || event.channel === 'state' || event.channel === 'queue' || event.channel === 'todos' || event.channel === 'status')) {
       this.history.events.push(event)
     }
     return true

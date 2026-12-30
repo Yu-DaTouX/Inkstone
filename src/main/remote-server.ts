@@ -62,7 +62,7 @@ export interface RemoteServerHandlers {
   desktop?(deviceId: string, request: RemoteDesktopCall): Promise<RemoteOperationResult>
   stopDesktop?(deviceId?: string): void
   snapshot(): Promise<unknown>
-  history(sessionId: string, limit: number, before?: string, sequence?: () => number, liveOnly?: boolean): Promise<RemoteOperationResult>
+  history(sessionId: string, limit: number, before?: string, sequence?: () => number, liveOnly?: boolean, planOnly?: boolean): Promise<RemoteOperationResult>
   unreadRuns?(sessionId: string): string[]
   markRunSeen?(id: string): void
   models?(sessionId?: string): Promise<RemoteOperationResult>

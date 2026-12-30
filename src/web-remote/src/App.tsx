@@ -498,7 +498,7 @@ export function App(): ReactElement {
         break
       }
       case 'todos': {
-        if (isCurrent && Array.isArray(event.payload)) setTodos(event.payload as SessionTodo[])
+        if (sid && isCurrent && Array.isArray(event.payload)) setTodos(event.payload as SessionTodo[])
         break
       }
       case 'runners': {
@@ -738,7 +738,7 @@ export function App(): ReactElement {
   }
 
   const applyEvent = useCallback((event: RemoteEventEnvelope): void => {
-    const sid = eventSessionId(event) ?? activeSessionRef.current
+    const sid = eventSessionId(event) ?? (event.channel === 'todos' ? null : activeSessionRef.current)
     if (!refresh.accept(event, sid, scope => {
       if (scope === 'sessions') {
         if (client) void loadSnapshot(client)

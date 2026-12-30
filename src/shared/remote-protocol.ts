@@ -450,7 +450,7 @@ export interface RemoteActionArgs {
   quota: Record<string, never>
   usage: { range: '7d' | '30d' | 'all' }
   search: { q: string }
-  'session.history': SessionArgs & { limit?: number; before?: string; liveOnly?: boolean; outlineOnly?: boolean }
+  'session.history': SessionArgs & { limit?: number; before?: string; liveOnly?: boolean; outlineOnly?: boolean; planOnly?: boolean }
   'session.subagents': SessionArgs
   'session.jobs': SessionArgs
   'session.workflows': SessionArgs
