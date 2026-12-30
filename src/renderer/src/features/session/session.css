@@ -54,6 +54,8 @@
     overflow-y: auto;
     overflow-x: hidden;
     scrollbar-gutter: stable;
+    /* 低缩放下 Chromium 为保留彩边字体不给透明底的滚动区单独建层，滚动只能逐块重画，漏画的分块会停住或透出渐变底色。不用 transform：它会改变 fixed 子元素的定位基准 */
+    will-change: scroll-position;
     /* 输入框浮在底部，Tab 滚到的控件要停在它上方 */
     scroll-padding-bottom: calc(var(--composer-h, 0px) + var(--s-24));
   }
