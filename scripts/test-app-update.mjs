@@ -187,6 +187,18 @@ export async function runAppUpdateTests(ok, compile) {
     const checkedViaSession = await retryHandlers.get('yan:update:check')()
     ok(checkedViaSession.phase === 'available' && sessionFetched === 1, '优先复用 electron-updater 独立会话发起更新检查以兼容系统代理', JSON.stringify({ checkedViaSession, sessionFetched }))
     delete updater.netSession
+    const interrupted = Promise.withResolvers()
+    updater.downloadUpdate = async () => {
+      updater.emit('error', new Error('interrupted'))
+      interrupted.resolve()
+    }
+    await retry('download', '0.3.4')
+    await interrupted.promise
+    updater.emit('update-downloaded', { version: '0.3.4' })
+    const late = await retry('status')
+    ok(late.phase === 'error' && !retryControl.pendingVersion() && !(await retry('install', '0.3.4')).ok,
+      '下载中断后同版本的迟到完成事件不能复活安装')
+    await retry('check')
     updater.downloadUpdate = async () => { throw new Error('network reset') }
     await retryHandlers.get('yan:update:download')('0.3.4')
     await new Promise((resolve) => setTimeout(resolve, 20))
@@ -274,6 +286,6 @@ export async function runAppUpdateTests(ok, compile) {
     ok(!retryControl.installAfterShutdown() && !retryControl.pendingVersion(), '预检后出现意外版本的下载回调不放行安装')
   } finally {
     delete globalThis.__inkstoneUpdateTest; delete globalThis.__inkstoneTestUpdater
-    await rm(directory, { recursive: true, force: true })
+    await rm(directory, { recursive: true, force: true, maxRetries: 3 })
   }
 }
