@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve, isAbsolute } from 'node:path'
+import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import vm from 'node:vm'
 import ts from 'typescript'
@@ -45,6 +45,9 @@ const functionsOf = (source, names) => {
   const ast = ts.createSourceFile('index.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
   const found = []
   const visit = node => {
+    if (ts.isVariableStatement(node) && node.declarationList.declarations.some(d => d.name.getText(ast) === 'sessionMoveCoordinator')) {
+      found.push(node.getText(ast))
+    }
     if (ts.isFunctionDeclaration(node) && names.includes(node.name?.text)) {
       const text = node.getText(ast)
       found.push(text.startsWith('export ') ? text.slice(7) : text)
@@ -52,11 +55,10 @@ const functionsOf = (source, names) => {
     ts.forEachChild(node, visit)
   }
   visit(ast)
-  assert.equal(found.length, names.length, '宿主函数都能取到')
+  assert.equal(found.length, names.length + 1, '宿主实际协调器装配、入口和目标校验都能取到')
   return found.join('\n')
 }
 
-const controllers = []
 const liveAgents = []
 let outDir
 const cleanupOut = async () => { if (outDir) await rm(outDir, { recursive: true, force: true }).catch(() => undefined) }
@@ -85,8 +87,9 @@ try {
     }
   }))
 
-  outDir = await mkdtemp(resolve('node_modules/.inkstone-move-live-'))
-    const bundle = async (entry, name) => {
+  await mkdir('out/test', { recursive: true })
+  outDir = await mkdtemp(resolve('out/test/.inkstone-move-live-'))
+  const bundle = async (entry, name) => {
     const outfile = join(outDir, name)
     await build({ entryPoints: [entry], outfile, bundle: true, packages: 'external', platform: 'node', format: 'esm', logLevel: 'silent', plugins: [electronStub()] })
     return import(pathToFileURL(outfile).href)
@@ -94,11 +97,11 @@ try {
   const { AgentController } = await bundle('src/main/agent.ts', 'agent.mjs')
   const { RunnerRegistry } = await bundle('src/main/runners.ts', 'runners.mjs')
   const { RuntimeRef } = await bundle('src/shared/runs.ts', 'runs.mjs')
-  const { rewriteSessionCwd, movedSessionContinuationPrompt, beginSessionMove, restoreSessionHeaderCwd } = await bundle('src/main/session-move.ts', 'session-move.mjs')
+  const { SessionMoveCoordinator } = await bundle('src/main/session-move-coordinator.ts', 'coordinator.mjs')
 
   const hostCode = functionsOf(await readFile('src/main/index.ts', 'utf8'),
-    ['requestSessionMove', 'moveSessionWhenIdle', 'continueMovedSession', 'pinSendTarget', 'pinnedTargetMatches', 'normalizeCwdForIdentity'])
-  const transpiled = ts.transpileModule(`const pendingSessionMoves = new Map();\nglobalThis.moveJobs = pendingSessionMoves;\n${hostCode}\nglobalThis.host = { requestSessionMove, moveSessionWhenIdle, continueMovedSession }`,
+    ['requestSessionMove', 'pinSendTarget', 'pinnedTargetMatches'])
+  const transpiled = ts.transpileModule(`${hostCode}\nglobalThis.host = { requestSessionMove, sessionMoveCoordinator }`,
     { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
 
   const piBin = join(piRuntime, 'dist/bundle/cli.js')
@@ -121,14 +124,11 @@ try {
       runners: registry,
       shuttingDown: false,
       RuntimeRef,
-      movedSessionContinuationPrompt,
-      resolve, isAbsolute,
+      SessionMoveCoordinator,
       validateCwd: async cwd => ({ ok: true, cwd }),
       approvals: { ask: async () => { await hooks.approval?.(context); return { choice: hooks.choice ?? 'once' } } },
       getSettings: async () => ({ projects: [{ id: 'p-b', name: 'b', cwd: targetDir }], recentCwds: [] }),
       patchSettings: async patch => { warnings.push('patchSettings 被调用：' + JSON.stringify(patch)); return { projects: [], recentCwds: [] } },
-      rewriteSessionCwd,
-      beginSessionMove, restoreSessionHeaderCwd, pick: zh => zh,
       moveSessionLayout: async () => {},
       push: event => events.push({ internal: true, ...event }),
       pushRunners: () => {},
@@ -136,7 +136,8 @@ try {
       sessionHost: { rememberRunnerSession: async () => {}, pushRunnerSnapshot: () => {} }
     }
     vm.runInNewContext(transpiled, context)
-    return { registry, context, created, jobs: context.moveJobs }
+    assert.ok(context.host.sessionMoveCoordinator instanceof SessionMoveCoordinator)
+    return { registry, context, created }
   }
 
   const openSession = async (registry, cwd, text) => {
@@ -147,8 +148,10 @@ try {
       const state = agent.getState()
       return !!(state?.sessionFile && state?.sessionId) || selected.sessionId
     }, '会话文件落地')
-    await agent.send(text)
-    await waitFor(() => prompts.length > 0, '回环模型收到首个请求')
+    const before = prompts.length
+    const sent = await agent.send(text)
+    ok(sent.ok, '首轮发送成功', sent.error)
+    await waitFor(() => prompts.length > before, '回环模型收到首个请求')
     const state = agent.getState()
     return { id: selected.id, agent, sessionFile: state?.sessionFile, sessionId: state?.sessionId }
   }
