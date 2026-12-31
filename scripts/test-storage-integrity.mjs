@@ -132,6 +132,32 @@ try {
       }
     })
   }
+  await test('data root pointer read errors must not silently select the default root', async () => {
+    const { dataRootPointerFile, writeDataRootPointer, readDataRootPointer } = require('../src/main/paths.ts')
+    const control = join(run, 'pointer-fault')
+    writeDataRootPointer(run, control)
+    const fs = require('node:fs')
+    const original = fs.readFileSync
+    let failed = false
+    fs.readFileSync = (file, ...args) => {
+      if (file === dataRootPointerFile(control) && !failed) {
+        failed = true
+        throw Object.assign(new Error('synthetic EIO'), { code: 'EIO' })
+      }
+      return original(file, ...args)
+    }
+    let selected
+    try {
+      selected = readDataRootPointer(control)
+    } catch (error) {
+      assert.match(error.message, /EIO/)
+      return
+    } finally {
+      fs.readFileSync = original
+    }
+    assert.equal(selected, run, '读失败不能按从未迁移处理')
+  })
+
   await writeFile(join(run, 'result.json'), JSON.stringify({ passed: results.length, results }, null, 2))
   console.log(`PASS ${results.length} scenarios; artifacts: ${run}`)
 } finally {

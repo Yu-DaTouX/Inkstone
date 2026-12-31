@@ -48,13 +48,15 @@ export function dataRootPointerFile(controlDir = inkstoneControlDir()): string {
 
 export function readDataRootPointer(controlDir = inkstoneControlDir()): string | undefined {
   try {
-    const parsed = JSON.parse(readFileSync(dataRootPointerFile(controlDir), 'utf8')) as { root?: unknown }
-    if (typeof parsed?.root === 'string' && parsed.root.trim() && isAbsolute(parsed.root.trim())) {
+    const parsed = JSON.parse(readFileSync(dataRootPointerFile(controlDir), 'utf8')) as { version?: unknown; root?: unknown }
+    if ((parsed?.version === undefined || parsed.version === 1) && typeof parsed?.root === 'string' && !parsed.root.includes('\0') && isAbsolute(parsed.root.trim())) {
       return resolve(parsed.root.trim())
     }
-  } catch {
+    throw new TypeError(DATA_ROOT_POINTER_NAME)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    throw error
   }
-  return undefined
 }
 
 export function writeDataRootPointer(root: string, controlDir = inkstoneControlDir()): void {
