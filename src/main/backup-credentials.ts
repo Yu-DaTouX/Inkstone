@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes, scrypt } from 'node:crypto'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
+import { readOptionalText } from './persisted-document'
 import { pick } from '../shared/ui-lang'
 
 export const CREDENTIAL_BUNDLE_FILE = 'credentials.enc.json'
@@ -136,24 +137,34 @@ export async function decryptCredentialBundle(text: string, passphrase: string):
   }
 }
 
+function checkCredentialJson(content: string): void {
+  try {
+    const value: unknown = JSON.parse(content.replace(/^\uFEFF/, ''))
+    if (!value || typeof value !== 'object') throw new TypeError()
+  } catch {
+    throw new Error(pick('凭据备份文件格式无效', 'Invalid encrypted credentials file'))
+  }
+}
+
 export async function exportCurrentCredentials(
   piAgentDir: string,
   yanDir: string,
-  readVault: (file: string) => Promise<string | null> = (file) => readFile(file, 'utf8').catch(() => null)
+  readVault: (file: string) => Promise<string | null> = readOptionalText
 ): Promise<CredentialBundlePayload> {
   const vaultFiles: Record<string, string> = {}
   for (const name of VAULT_CREDENTIAL_NAMES) {
     const file = join(yanDir, name)
-    const content = await readVault(file).catch(() => null)
-    if (typeof content === 'string' && content.trim()) {
-      vaultFiles[name] = content
-    }
+    const content = await readVault(file)
+    if (content === null) continue
+    checkCredentialJson(content)
+    vaultFiles[name] = content
   }
-  const authJson = await readFile(join(piAgentDir, 'auth.json'), 'utf8').catch(() => undefined)
+  const authJson = await readOptionalText(join(piAgentDir, 'auth.json'))
+  if (authJson !== null) checkCredentialJson(authJson)
   return {
     version: 1,
     exportedAt: new Date().toISOString(),
-    ...(typeof authJson === 'string' && authJson.trim() ? { authJson } : {}),
+    ...(authJson !== null ? { authJson } : {}),
     vaultFiles
   }
 }

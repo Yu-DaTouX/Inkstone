@@ -1,7 +1,5 @@
-import { existsSync } from 'node:fs'
-import { mkdir, readFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
-import { atomicWriteFile } from '../atomic-write'
+import { readOptionalText, writeIfUnchanged } from '../persisted-document'
+import { join } from 'node:path'
 import { serializeModels } from '../custom-providers'
 import { noteModelsWritten } from '../models-watch'
 import { PI_AGENT_DIR } from '../paths'
@@ -75,11 +73,9 @@ function parseModel(raw: unknown): PiCustomModelEntry | null {
 
 export async function readPiModelsJson(agentDir = PI_AGENT_DIR): Promise<PiModelsJsonView> {
   const path = modelsFile(agentDir)
-  if (!existsSync(path)) {
-    return { ok: true, path, exists: false, providers: [] }
-  }
   try {
-    const raw = await readFile(path, 'utf8')
+    const raw = await readOptionalText(path)
+    if (raw === null) return { ok: true, path, exists: false, providers: [] }
     const parsed: unknown = JSON.parse(raw.replace(/^\uFEFF/, ''))
     if (!isObj(parsed)) {
       return { ok: false, path, exists: true, providers: [], error: pick('models.json 顶层必须是 JSON 对象', 'models.json must be a JSON object') }
@@ -159,14 +155,16 @@ export async function savePiCustomProvider(
   return serializeModels(async () => {
     const path = modelsFile(agentDir)
     let doc: JsonObj = {}
-    if (existsSync(path)) {
-      try {
-        const parsed: unknown = JSON.parse((await readFile(path, 'utf8')).replace(/^\uFEFF/, ''))
-        if (!isObj(parsed)) return { ok: false, error: pick('models.json 顶层必须是 JSON 对象', 'models.json must be a JSON object') }
+    let snapshot: string | null
+    try {
+      snapshot = await readOptionalText(path)
+      if (snapshot !== null) {
+        const parsed: unknown = JSON.parse(snapshot.replace(/^\uFEFF/, ''))
+        if (!isObj(parsed) || (parsed.providers !== undefined && !isObj(parsed.providers))) return { ok: false, error: pick('models.json 顶层必须是 JSON 对象', 'models.json must be a JSON object') }
         doc = { ...parsed }
-      } catch (error) {
-        return { ok: false, error: error instanceof Error ? error.message : String(error) }
       }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
     }
 
     const providers = isObj(doc.providers) ? { ...doc.providers } : {}
@@ -226,8 +224,7 @@ export async function savePiCustomProvider(
 
     providers[id] = nextEntry
     const text = `${JSON.stringify({ ...doc, providers }, null, 2)}\n`
-    await mkdir(dirname(path), { recursive: true })
-    await atomicWriteFile(path, text)
+    await writeIfUnchanged(path, snapshot, text)
     noteModelsWritten(text)
     return {
       ok: true,
@@ -243,16 +240,17 @@ export async function removePiCustomProvider(id: string, agentDir = PI_AGENT_DIR
   if (!cleanId) return { ok: false, error: pick('未找到目标 Provider', 'Provider not found') }
   return serializeModels(async () => {
     const path = modelsFile(agentDir)
-    if (!existsSync(path)) return { ok: false, error: pick('未找到目标 Provider', 'Provider not found') }
     try {
-      const parsed: unknown = JSON.parse((await readFile(path, 'utf8')).replace(/^\uFEFF/, ''))
+      const snapshot = await readOptionalText(path)
+      if (snapshot === null) return { ok: false, error: pick('未找到目标 Provider', 'Provider not found') }
+      const parsed: unknown = JSON.parse(snapshot.replace(/^\uFEFF/, ''))
       if (!isObj(parsed) || !isObj(parsed.providers) || !(cleanId in parsed.providers)) {
         return { ok: false, error: pick(`models.json 中不存在「${cleanId}」`, `Provider "${cleanId}" not found in models.json`) }
       }
       const providers = { ...parsed.providers }
       delete providers[cleanId]
       const text = `${JSON.stringify({ ...parsed, providers }, null, 2)}\n`
-      await atomicWriteFile(path, text)
+      await writeIfUnchanged(path, snapshot, text)
       noteModelsWritten(text)
       return { ok: true, path, message: pick(`已从 models.json 移除「${cleanId}」。`, `Removed "${cleanId}" from models.json.`) }
     } catch (error) {

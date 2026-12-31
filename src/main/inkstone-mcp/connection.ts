@@ -209,6 +209,8 @@ export function createClient(file: string, env: RelayTunnelEnv = nodeTunnelEnv()
           // Node 写失败可能比 close 通知先到；旧通道仍标为已连接，不能直接复用。
           if (tunnel.connected) tunnel.reset()
         } else throw error
+        // 发送的响应可能在断线前丢失，交给上层查回执，不能在传输层直接重放。
+        if (path === `${REMOTE_CALL_PREFIX}session.send`) throw new InkstoneError(error.message, 'offline')
         // 仅重试一次，沿用原幂等键；重连时明确拒绝也必须提示重新配对。
         if (attempt || current?.tunnel !== tunnel) throw new InkstoneError(error.message, 'offline')
       }

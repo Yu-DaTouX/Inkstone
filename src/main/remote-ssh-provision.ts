@@ -5,6 +5,7 @@
 // 最后一台设备收回时删掉防火墙规则；sshd 是砚装的、而且没有别的钥匙在用时停掉，原来就有的恢复成第一次打开前的启动方式和运行状态。
 // 提权被拒、UAC 关闭又不是管理员、装不上，都退回到设置页里可复制的命令。
 
+import { readStrictJson, validatePersistedDocument } from './persisted-document'
 import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
@@ -410,15 +411,16 @@ export class RemoteSshProvisioner {
 
   private async load(): Promise<StateFile> {
     if (this.state) return this.state
-    const text = await readFile(this.file, 'utf8').catch(() => '')
-    let parsed: Partial<StateFile> = {}
-    try { parsed = text ? JSON.parse(text) as Partial<StateFile> : {} } catch { parsed = {} }
-    const devices: StateFile['devices'] = {}
-    for (const [id, value] of Object.entries(parsed.devices ?? {})) {
-      if (remoteSshKeyTag(id) && typeof value?.keyFile === 'string') devices[id] = { keyFile: value.keyFile, elevated: value.elevated === true }
-    }
-    const serviceBefore = serviceBeforeOf({ previousStartType: parsed.serviceBefore?.startType, wasRunning: parsed.serviceBefore?.running })
-    this.state = { version: 1, installedByInkstone: parsed.installedByInkstone === true, ...(serviceBefore ? { serviceBefore } : {}), devices }
+    const parsed = await readStrictJson<StateFile>(this.file, (value) => {
+      const state = validatePersistedDocument(value, { devices: 'object' }) as unknown as StateFile
+      if (state.version !== 1 || (state.installedByInkstone !== undefined && typeof state.installedByInkstone !== 'boolean')) throw new TypeError(this.file)
+      for (const [id, entry] of Object.entries(state.devices)) {
+        if (!remoteSshKeyTag(id) || typeof entry?.keyFile !== 'string' || !entry.keyFile.trim() || typeof entry.elevated !== 'boolean') throw new TypeError(this.file)
+      }
+      if (state.serviceBefore !== undefined && !serviceBeforeOf({ previousStartType: state.serviceBefore?.startType, wasRunning: state.serviceBefore?.running })) throw new TypeError(this.file)
+      return state
+    }, () => ({ version: 1, devices: {} }))
+    this.state ??= parsed
     return this.state
   }
 
@@ -508,6 +510,7 @@ export class RemoteSshProvisioner {
       const tag = remoteSshKeyTag(input.deviceId)
       const line = remoteSshAuthorizedLine(input)
       if (!tag || !line) throw new Error('invalid device or key')
+      const state = await this.load()
       job.step = 'detect'
       const detected = await (this.deps.detect ?? detectWindowsSsh)()
       const planned = planWindowsSsh(detected, input.host)
@@ -519,7 +522,6 @@ export class RemoteSshProvisioner {
       const { plan } = planned
       if (plan.listenWarning) job.warning = 'listen'
       const result = await this.elevated(job, (files) => windowsSetupScript({ plan, host: input.host, line, tag, ...files }))
-      const state = await this.load()
       if (result?.installed === true) state.installedByInkstone = true
       // 只记第一次：之后再打开时 sshd 已经被砚启动过，那时读到的不是用户原来的状态
       const before = serviceBeforeOf(result)

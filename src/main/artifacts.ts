@@ -1,7 +1,7 @@
 import { pick } from '../shared/ui-lang'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, open, readFile, readdir, realpath, rename, rm, stat, writeFile, copyFile, unlink } from 'node:fs/promises'
-import { extname, join, relative, resolve, sep } from 'node:path'
+import { basename, extname, join, relative, resolve, sep } from 'node:path'
 import type { AssistantArtifact, UIMessage } from '../shared/ipc'
 import { atomicWriteFile } from './atomic-write'
 import { withBundledLibs } from './artifact-libs'
@@ -56,7 +56,7 @@ async function withDirLock<T>(dir: string, task: () => Promise<T>): Promise<T> {
   return next
 }
 
-export async function readSessionId(sessionFile: string): Promise<string | null> {
+export async function readSessionId(sessionFile: string, strict = false): Promise<string | null> {
   let handle
   try {
     handle = await open(sessionFile, 'r')
@@ -64,9 +64,19 @@ export async function readSessionId(sessionFile: string): Promise<string | null>
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0)
     const text = buffer.subarray(0, bytesRead).toString('utf8')
     const end = text.indexOf('\n')
-    const header = JSON.parse((end < 0 ? text : text.slice(0, end)).trim()) as { type?: unknown; id?: unknown }
-    return header.type === 'session' && typeof header.id === 'string' && SESSION_ID_PATTERN.test(header.id) ? header.id : null
-  } catch {
+    let header: { type?: unknown; id?: unknown } | undefined
+    try {
+      header = JSON.parse((end < 0 ? text : text.slice(0, end)).trim())
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error
+    }
+    if (header?.type === 'session' && typeof header.id === 'string' && SESSION_ID_PATTERN.test(header.id)) return header.id
+    if (!strict) return null
+    const name = basename(sessionFile, '.jsonl').replace(/^\d+-[a-z0-9]+-\d+-/, '')
+    const id = name.replace(/^\d{4}-\d{2}-\d{2}T[\d.-]+Z_/, '')
+    return SESSION_ID_PATTERN.test(id) ? id : null
+  } catch (error) {
+    if (strict) throw error
     return null
   } finally {
     await handle?.close().catch(() => undefined)

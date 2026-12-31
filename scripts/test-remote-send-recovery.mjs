@@ -126,6 +126,18 @@ await runSuite(import.meta.url, async ok => {
     assert.equal(calls, 1)
     const raw = await readFile(join(dir, 'remote-send-receipts.json'), 'utf8')
     ok(!raw.includes('不落盘的正文') && !raw.includes('send-test-1'), '并发和跨重启重试只执行一次，磁盘不留原文、幂等键')
+    {
+      const file = join(dir, 'remote-send-receipts.json')
+      const [accepted] = JSON.parse(raw)
+      await writeFile(file, JSON.stringify([{ ...accepted, state: 'damaged' }]))
+      try {
+        assert.equal((await send(open())).code, 'send_uncertain')
+        assert.equal(calls, 1, '回执状态损坏但请求标识仍在，不能再次执行已接收的请求')
+      } finally {
+        await writeFile(file, raw)
+      }
+    }
+
     await assert.rejects(restarted.execute('phone', 'send-test-2', 'fp2', async () => { throw Error('interrupted') }))
     const next = open()
     assert.equal((await next.execute('phone', 'send-test-2', 'fp2', run)).code, 'send_uncertain')
@@ -138,10 +150,19 @@ await runSuite(import.meta.url, async ok => {
     console.warn = () => undefined
     try {
       await writeFile(file, '[{"id":"')
-      assert.equal((await open().execute('phone', 'send-test-3', 'fp3', run)).ok, true)
-      const [row] = JSON.parse(await readFile(file, 'utf8'))
+      const retry = open()
+      const backups = async () => (await readdir(dir)).filter(name => name.includes('.corrupt-')).length
+      assert.equal(await retry.lookup('phone', 'lost'), 'pending')
+      const count = await backups()
+      assert.equal(await open().lookup('phone', 'lost'), 'pending')
+      assert.equal(await backups(), count, '重启不会重复备份同一个坏表')
+      assert.equal((await retry.execute('phone', 'send-test-3', 'fp3', run)).ok, true)
+      const row = JSON.parse(await readFile(file, 'utf8')).find(row => row.state === 'accepted')
       await writeFile(file, JSON.stringify([row, null, { id: 'bad' }]))
-      ok(await open().lookup('phone', 'send-test-3') === 'accepted' && (await readdir(dir)).some(name => name.includes('.corrupt-')), '回执文件损坏时留底、保住能认的行，照常发送')
+      ok(await open().lookup('phone', 'send-test-3') === 'accepted' && (await readdir(dir)).some(name => name.includes('.corrupt-')), '损坏回执保留可查的行，不把未知请求当成新请求')
+      assert.equal(await open().lookup('phone', 'send-test-4'), 'pending')
+      now += 49 * 3600_000
+      assert.equal(await open().lookup('phone', 'send-test-4'), 'missing')
     } finally {
       console.warn = warn
     }

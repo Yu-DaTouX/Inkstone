@@ -1,5 +1,5 @@
-import { lstatSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { lstat, mkdir, open, rename, rm, writeFile } from 'node:fs/promises'
+import { createReadStream, lstatSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { link, lstat, mkdir, open, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
@@ -15,6 +15,8 @@ export interface AtomicWriteOptions {
   syncDir?: boolean
   durable?: boolean
   strictReplace?: boolean
+  createOnly?: boolean
+  restrict?: (file: string) => Promise<void>
 }
 
 async function syncDirectory(file: string): Promise<void> {
@@ -29,12 +31,13 @@ async function syncDirectory(file: string): Promise<void> {
 }
 
 async function writeTemp(temp: string, content: string | AsyncIterable<string>, options: AtomicWriteOptions): Promise<void> {
-  if (!options.durable) {
+  if (!options.durable && !options.restrict) {
     await writeFile(temp, content, { encoding: 'utf8', flag: 'wx', mode: options.mode })
     return
   }
   const handle = await open(temp, 'wx', options.mode)
   try {
+    await options.restrict?.(temp)
     if (typeof content === 'string') {
       await handle.writeFile(content, 'utf8')
     } else {
@@ -98,6 +101,34 @@ export async function atomicWriteFile(file: string, content: string | AsyncItera
   } catch (error) {
     await rm(temp, { force: true }).catch(() => undefined)
     throw error
+  }
+  if (options.createOnly) {
+    // 发布完整文件但不覆盖并发创建的同名目标。
+    try {
+      await link(temp, file)
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (!code || !['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EISDIR', 'EINVAL', 'EXDEV'].includes(code)) throw error
+      // exFAT 等不支持硬链接。wx 失败时目标不属于我们，绝不进入清理分支。
+      const handle = await open(file, 'wx', options.mode)
+      try {
+        try {
+          await options.restrict?.(file)
+          if (typeof content === 'string') await handle.writeFile(content, 'utf8')
+          else await handle.writeFile(createReadStream(temp))
+          if (options.durable) await handle.sync()
+        } finally {
+          await handle.close()
+        }
+      } catch (writeError) {
+        await rm(file, { force: true }).catch(() => undefined)
+        throw writeError
+      }
+    } finally {
+      await rm(temp, { force: true }).catch(() => undefined)
+    }
+    if (options.syncDir) await syncDirectory(file)
+    return
   }
   try {
     await renameWithRetry(temp, file)

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { copyFile, readFile } from 'node:fs/promises'
+import { backupCorruptOnce, readOptionalText } from './persisted-document'
 import { join } from 'node:path'
 import { REMOTE_SEND_TTL_MS } from '../shared/remote-protocol'
 import { pick } from '../shared/ui-lang'
@@ -15,7 +15,8 @@ function deliveryOf(data: unknown): Pick<Receipt, 'delivered'> {
 }
 
 const digest = (device: string, key: string): string => createHash('sha256').update(JSON.stringify([device, key])).digest('hex')
-const valid = (r: Receipt | null): boolean => !!r && /^[a-f0-9]{64}$/.test(r.id) && Number.isFinite(r.at) && ['accepted', 'pending', 'rejected'].includes(r.state)
+const valid = (r: Receipt | null): boolean => !!r && typeof r.id === 'string' && /^[a-f0-9]{64}$/.test(r.id) && typeof r.fingerprint === 'string' && Number.isFinite(r.at) && ['accepted', 'pending', 'rejected'].includes(r.state)
+const RECOVERY_ID = '0'.repeat(64)
 const unknown = (): RemoteOperationResult => ({ ok: false, status: 409, code: 'send_uncertain', error: pick('上次发送结果未确认，请核对会话，未重复发送', 'Previous send unconfirmed. Check the conversation; nothing was resent.') })
 
 // 直连和中继共用一份。只串行化落盘，不让一个慢会话阻塞其他会话执行。
@@ -28,7 +29,7 @@ export class RemoteSendReceipts {
     this.file = join(dir, 'remote-send-receipts.json')
   }
 
-  // 每次发送都要先过这里：文件坏了就留底、保住还能认的行，不能让手机从此一条都发不出去
+  // 用旧版也认得的占位行跨重启保护查询；新请求仍可正常登记。
   private async parse(raw: string): Promise<Map<string, Receipt>> {
     let rows: Receipt[] | null = null
     try {
@@ -36,24 +37,29 @@ export class RemoteSendReceipts {
       if (Array.isArray(json)) rows = json
     } catch {
     }
-    const kept = rows?.filter(valid) ?? []
-    if (!rows || kept.length < rows.length) {
-      const backup = `${this.file}.corrupt-${this.now()}.bak`
-      await copyFile(this.file, backup).catch(() => undefined)
-      console.warn(`[remote-send-receipts] ${this.file} was corrupt; backed up to ${backup}, kept ${kept.length} receipts`)
+    const entries = new Map<string, Receipt>()
+    let damaged = !rows
+    for (const row of rows ?? []) {
+      if (valid(row) && !entries.has(row.id)) {
+        entries.set(row.id, row)
+        continue
+      }
+      damaged = true
+      if (typeof row?.id === 'string' && /^[a-f0-9]{64}$/.test(row.id)) {
+        entries.set(row.id, { id: row.id, at: this.now(), fingerprint: '', state: 'pending' })
+      }
     }
-    return new Map(kept.map(r => [r.id, r]))
+    if (damaged) {
+      await backupCorruptOnce(this.file, raw)
+      entries.set(RECOVERY_ID, { id: RECOVERY_ID, at: this.now(), fingerprint: '', state: 'pending' })
+      await atomicWriteFile(this.file, JSON.stringify([...entries.values()]), { durable: true, strictReplace: true, mode: 0o600 })
+    }
+    return entries
   }
 
   private transact<T>(fn: (rows: Map<string, Receipt>) => { value: T; save?: boolean }): Promise<T> {
     const next = this.queue.then(async () => {
-      if (!this.entries) {
-        const raw = await readFile(this.file, 'utf8').catch((e: NodeJS.ErrnoException) => {
-          if (e.code === 'ENOENT') return '[]'
-          throw e
-        })
-        this.entries = await this.parse(raw)
-      }
+      if (!this.entries) this.entries = await this.parse(await readOptionalText(this.file) ?? '[]')
       const cutoff = this.now() - REMOTE_SEND_TTL_MS
       const rows = new Map([...this.entries].filter(([, r]) => r.at > cutoff))
       const { value, save } = fn(rows)
@@ -68,7 +74,7 @@ export class RemoteSendReceipts {
   }
 
   lookup(device: string, key: string): Promise<Receipt['state'] | 'missing'> {
-    return this.transact(rows => ({ value: rows.get(digest(device, key))?.state ?? 'missing' }))
+    return this.transact(rows => ({ value: rows.get(digest(device, key))?.state ?? (rows.has(RECOVERY_ID) ? 'pending' : 'missing') }))
   }
 
   async execute(device: string, key: string, fingerprint: string, run: () => Promise<RemoteOperationResult>): Promise<RemoteOperationResult> {
@@ -83,6 +89,7 @@ export class RemoteSendReceipts {
       return { value: undefined, save: true }
     })
     if (prior) {
+      if (prior.state === 'pending' && !prior.fingerprint) return unknown()
       if (prior.fingerprint !== fingerprint) return { ok: false, status: 409, code: 'idempotency_key_reused', error: pick('请求标识已被使用', 'Request key already used') }
       if (prior.state === 'accepted') return { ok: true, data: { accepted: true, ...deliveryOf(prior) } }
       if (prior.state === 'rejected') return { ok: false, status: 409, code: 'send_rejected', error: pick('上次发送被拒绝，请重新发送', 'The previous send was rejected') }

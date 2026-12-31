@@ -1,7 +1,8 @@
 import { pick } from '../shared/ui-lang'
-import { existsSync } from 'node:fs'
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { existsSync, lstatSync } from 'node:fs'
+import { mkdir } from 'node:fs/promises'
+import { isAbsolute, join, relative, resolve } from 'node:path'
+import { backupCorruptOnce, readOptionalText, writeIfUnchanged } from './persisted-document'
 import { gitRun, readStatus, resolveRepo } from './git-service'
 import { createWorktree } from './git-worktree'
 import { YAN_DIR } from './paths'
@@ -91,20 +92,42 @@ export class AutoIsolationStore {
     this.root = options.root ?? YAN_DIR
   }
 
-  async load(): Promise<AutoIsolationRecord[]> {
-    if (this.loaded) return this.records
-    try {
-      const raw = await readFile(autoIsolationDocumentPath(this.root), 'utf8')
-      this.records = sanitizeAutoIsolationDocument(JSON.parse(raw)).records
-    } catch {
-      this.records = []
+  private update(change?: (records: AutoIsolationRecord[]) => AutoIsolationRecord[]): Promise<void> {
+    const run = async () => {
+      if (!change && this.loaded) return
+      const file = autoIsolationDocumentPath(this.root)
+      const snapshot = await readOptionalText(file)
+      let doc: { version?: unknown; records?: unknown } | null = null
+      try {
+        if (snapshot !== null) doc = JSON.parse(snapshot)
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error
+      }
+      const { records } = sanitizeAutoIsolationDocument(doc)
+      const damaged = snapshot !== null && (doc?.version !== 1 || !Array.isArray(doc.records) || records.length !== doc.records.length)
+      if (damaged) await backupCorruptOnce(file, snapshot)
+      const alive = records.filter(({ worktree }) => {
+        try {
+          lstatSync(worktree)
+          return true
+        } catch (error) {
+          return (error as NodeJS.ErrnoException).code !== 'ENOENT'
+        }
+      })
+      const next = change ? change(alive) : alive
+      if (damaged || next !== alive || alive.length !== records.length) {
+        await writeIfUnchanged(file, snapshot, `${JSON.stringify({ version: 1, records: next }, null, 2)}\n`)
+      }
+      this.records = next
+      this.loaded = true
     }
-    this.loaded = true
-    const alive = this.records.filter((r) => existsSync(r.worktree))
-    if (alive.length !== this.records.length) {
-      this.records = alive
-      void this.persist().catch(() => undefined)
-    }
+    const next = this.tail.then(run, run)
+    this.tail = next.catch(() => undefined)
+    return next
+  }
+
+  async load(refresh = false): Promise<AutoIsolationRecord[]> {
+    await this.update(refresh ? (rows) => rows : undefined)
     return this.records
   }
 
@@ -130,43 +153,27 @@ export class AutoIsolationStore {
   }
 
   async add(record: AutoIsolationRecord): Promise<void> {
-    await this.load()
-    this.records = this.records.filter((r) => isolationCwdKey(r.worktree) !== isolationCwdKey(record.worktree))
-    this.records = [...this.records, record].slice(-MAX_RECORDS)
-    await this.persist()
+    const key = isolationCwdKey(record.worktree)
+    await this.update((rows) => [...rows.filter((r) => isolationCwdKey(r.worktree) !== key), record].slice(-MAX_RECORDS))
   }
 
   async bindSession(worktree: string, sessionId: string): Promise<void> {
     const id = text(sessionId)
     if (!id || id.startsWith('pending:')) return
-    await this.load()
     const key = isolationCwdKey(worktree)
-    const hit = this.records.find((r) => isolationCwdKey(r.worktree) === key)
-    if (!hit || hit.sessionId === id) return
-    hit.sessionId = id
-    await this.persist()
+    await this.update((rows) => {
+      const hit = rows.find((r) => isolationCwdKey(r.worktree) === key)
+      if (!hit || hit.sessionId === id) return rows
+      return rows.map((r) => r === hit ? { ...r, sessionId: id } : r)
+    })
   }
 
   async remove(worktree: string): Promise<void> {
-    await this.load()
     const key = isolationCwdKey(worktree)
-    const next = this.records.filter((r) => isolationCwdKey(r.worktree) !== key)
-    if (next.length === this.records.length) return
-    this.records = next
-    await this.persist()
-  }
-
-  private persist(): Promise<void> {
-    const run = async (): Promise<void> => {
-      const file = autoIsolationDocumentPath(this.root)
-      await mkdir(dirname(file), { recursive: true })
-      const tmp = `${file}.tmp`
-      await writeFile(tmp, `${JSON.stringify({ version: 1, records: this.records }, null, 2)}\n`, 'utf8')
-      await rename(tmp, file)
-    }
-    const next = this.tail.then(run, run)
-    this.tail = next.catch(() => undefined)
-    return next
+    await this.update((rows) => {
+      const next = rows.filter((r) => isolationCwdKey(r.worktree) !== key)
+      return next.length === rows.length ? rows : next
+    })
   }
 }
 

@@ -267,5 +267,35 @@ await check('id 含非法字符不阻断删除', async () => {
   assert.equal(existsSync(file), false)
 })
 
+await check('会话目录短暂不可读时，不能把在用会话的旁路数据交给清理器', async () => {
+  const id = 'still-live'
+  await writeSession(id)
+  const queue = join(dataDir, 'trash', 'session-purge-queue.json')
+  await writeFile(queue, JSON.stringify([{ sessionId: id }]))
+  const purged = []
+  onSessionPurged(async (sessionId) => { purged.push(sessionId) })
+  const { default: io } = await import('node:fs/promises')
+  const { syncBuiltinESMExports } = await import('node:module')
+  const original = io.readdir
+  let injected = false
+  io.readdir = async (file, ...args) => {
+    if (!injected && file === sessionsDir) {
+      injected = true
+      throw Object.assign(new Error('synthetic EBUSY'), { code: 'EBUSY' })
+    }
+    return original(file, ...args)
+  }
+  syncBuiltinESMExports()
+  try {
+    await runSessionPurgeQueue().catch(() => undefined)
+  } finally {
+    io.readdir = original
+    syncBuiltinESMExports()
+  }
+  assert.ok(injected)
+  await runSessionPurgeQueue()
+  assert.deepEqual(purged, [])
+})
+
 process.stdout.write(`\n会话删除清理：${report.pass} 通过 / ${report.fail} 失败\n`)
 if (report.fail || report.pass === 0) process.exitCode = 1

@@ -77,6 +77,38 @@ await runSuite(import.meta.url, async (ok) => {
   const archive = await import(pathToFileURL('out/test/archive-installer.mjs').href)
   const probe = await import(pathToFileURL('out/test/source-probe.mjs').href)
 
+  await withTestDir('market-source-error-', async dataDir => {
+    const { importTestBundle } = await import('./lib/test-bundle.mjs')
+    const { readMarketSourcesConfig, saveMarketSourcesConfig } = await importTestBundle({
+      entryPoints: ['src/main/market/sources-store.ts']
+    })
+    const disabled = { enableOfficial: false, enableNpmPi: false, enableGithubSkills: false, enableMcpRegistry: false }
+    await saveMarketSourcesConfig(disabled, dataDir)
+    const file = join(dataDir, 'market-sources.json')
+    let result
+    const { default: io } = await import('node:fs/promises')
+    const { syncBuiltinESMExports } = await import('node:module')
+    const original = io.readFile
+    let injected = false
+    io.readFile = async (candidate, ...args) => {
+      if (!injected && candidate === file) {
+        injected = true
+        throw Object.assign(new Error('synthetic EIO'), { code: 'EIO' })
+      }
+      return original(candidate, ...args)
+    }
+    syncBuiltinESMExports()
+    try {
+      result = await readMarketSourcesConfig(dataDir).catch(() => null)
+    } finally {
+      io.readFile = original
+      syncBuiltinESMExports()
+    }
+    const enabled = Object.keys(disabled).filter(key => result?.[key])
+    const retried = await readMarketSourcesConfig(dataDir)
+    ok(injected && !enabled.length && Object.keys(disabled).every(key => retried[key] === false), '读取市场来源出错时不能重新启用已关闭的联网来源', enabled.join(', '))
+  })
+
   // 1. AI 安装提示词生成
   const bundledPrompt = aiInstall.buildAiInstallPrompt({
     lang: 'zh-CN',

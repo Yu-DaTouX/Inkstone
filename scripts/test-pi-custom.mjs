@@ -235,6 +235,47 @@ await runSuite(import.meta.url, async (ok) => {
     }, agentDir)
     ok(provSave.ok, 'savePiCustomProvider 写入自定义 Provider 到 models.json')
 
+    {
+      const lost = []
+      const projectFile = join(projectDir, '.pi', 'settings.json')
+      const modelsFile = join(agentDir, 'models.json')
+      const extFile = join(agentDir, 'extensions', 'quick-note.ts')
+      const skillFile = join(projectDir, '.pi', 'skills', 'release-check', 'SKILL.md')
+      for (const [target, save, retained] of [
+        [projectFile, () => projSettings.saveProjectPiSettings(projectDir, { defaultModel: 'demo' }),
+          text => JSON.parse(text).packages?.includes('npm:demo-pkg')],
+        [modelsFile, () => modelsJson.savePiCustomProvider({
+          id: 'other', baseUrl: 'https://example.org/v1', api: 'openai-completions', models: [{ id: 'demo' }]
+        }, agentDir), text => JSON.parse(text).providers?.['my-gateway']],
+        [extFile, () => local.createLocalExtension({ scope: 'global', name: 'quick-note' }, agentDir)],
+        [skillFile, () => local.createLocalSkill({ scope: 'project', cwd: projectDir, name: 'release-check' }, agentDir)]
+      ]) {
+        const before = await readFile(target, 'utf8')
+        const { default: io } = await import('node:fs')
+        const { syncBuiltinESMExports } = await import('node:module')
+        const original = io.existsSync
+        let injected = false
+        io.existsSync = (file, ...args) => {
+          if (!injected && file === target) {
+            injected = true
+            return false
+          }
+          return original(file, ...args)
+        }
+        syncBuiltinESMExports()
+        try {
+          await save().catch(() => undefined)
+        } finally {
+          io.existsSync = original
+          syncBuiltinESMExports()
+        }
+        const after = await readFile(target, 'utf8')
+        if (!(retained ? retained(after) : after === before)) lost.push(basename(target))
+        if (retained) await writeFile(target, before)
+      }
+      ok(!lost.length, '文件探测假阴性不能抹去未编辑字段或覆盖现有本地资产', lost.join(', '))
+    }
+
     const mRead = await modelsJson.readPiModelsJson(agentDir)
     const gw = mRead.providers.find((p) => p.id === 'my-gateway')
     ok(

@@ -221,18 +221,21 @@ function branchOf(ctx) {
 function desktopSettings() {
   try {
     const dir = process.env.YAN_DATA_DIR?.trim() || join(homedir(), '.inkstone', 'yan')
-    return JSON.parse(readFileSync(join(dir, 'desktop.json'), 'utf8')) ?? {}
-  } catch {
-    return {}
+    const settings = JSON.parse(readFileSync(join(dir, 'desktop.json'), 'utf8'))
+    if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return null
+    return settings
+  } catch (error) {
+    return error?.code === 'ENOENT' ? {} : null
   }
 }
 
 function suggestionsEnabled() {
-  return desktopSettings().promptSuggestions !== false
+  const settings = desktopSettings()
+  return settings !== null && (settings.promptSuggestions === undefined || settings.promptSuggestions === true)
 }
 
 function localSuggestionsEnabled() {
-  return desktopSettings().promptSuggestionsLocal === true
+  return desktopSettings()?.promptSuggestionsLocal === true
 }
 
 function isLocalModel(model) {

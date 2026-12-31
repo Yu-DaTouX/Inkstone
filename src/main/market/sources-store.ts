@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises'
+import { readStrictJson, validatePersistedDocument } from '../persisted-document'
 import { join } from 'node:path'
 import { atomicWriteFile } from '../atomic-write'
 import { YAN_DIR } from '../paths'
@@ -9,12 +9,14 @@ export function marketSourcesPath(dataDir = YAN_DIR): string {
 }
 
 export async function readMarketSourcesConfig(dataDir = YAN_DIR): Promise<MarketSourcesConfig> {
-  try {
-    const raw = JSON.parse(await readFile(marketSourcesPath(dataDir), 'utf8')) as unknown
+  const file = marketSourcesPath(dataDir)
+  return readStrictJson(file, (value) => {
+    const raw = validatePersistedDocument(value, {})
+    for (const key of ['enableOfficial', 'enableMcpRegistry', 'enableGithubSkills', 'enableNpmPi', 'enableSkillDirectory']) {
+      if (raw[key] !== undefined && typeof raw[key] !== 'boolean') throw new TypeError(file)
+    }
     return normalizeMarketSourcesConfig(raw)
-  } catch {
-    return normalizeMarketSourcesConfig(null)
-  }
+  }, () => normalizeMarketSourcesConfig(null))
 }
 
 export async function saveMarketSourcesConfig(input: unknown, dataDir = YAN_DIR): Promise<MarketSourcesConfig> {

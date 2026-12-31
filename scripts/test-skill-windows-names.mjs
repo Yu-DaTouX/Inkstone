@@ -60,6 +60,39 @@ await check('安装技能时设备名在写盘前就被拒绝', async () => {
   }
 })
 
+await check('技能文件探测假阴性时不可将覆盖当成新建', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'yan-user-skill-existing-'))
+  try {
+    const input = { name: 'existing', description: '测试', body: '原有内容' }
+    const saved = await userSkills.saveUserSkill(input, { root })
+    assert.ok(saved.ok)
+    const { readFile } = await import('node:fs/promises')
+    const before = await readFile(saved.path, 'utf8')
+    const { default: io } = await import('node:fs')
+    const { syncBuiltinESMExports } = await import('node:module')
+    const original = io.existsSync
+    let injected = false
+    io.existsSync = (file, ...args) => {
+      if (!injected && file === saved.path) {
+        injected = true
+        return false
+      }
+      return original(file, ...args)
+    }
+    syncBuiltinESMExports()
+    try {
+      await userSkills.saveUserSkill({ ...input, body: '新内容' }, { root }).catch(() => undefined)
+    } finally {
+      io.existsSync = original
+      syncBuiltinESMExports()
+    }
+    const after = await readFile(saved.path, 'utf8')
+    assert.equal(after, before, '未指定 replace 不能覆盖用户技能')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 await check('保存用户技能时设备名得到明确拒绝', async () => {
   const root = await mkdtemp(join(tmpdir(), 'yan-user-skill-names-'))
   try {

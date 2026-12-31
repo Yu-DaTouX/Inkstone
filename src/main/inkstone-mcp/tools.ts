@@ -402,7 +402,12 @@ export function createTools(client: InkstoneClient, timing: { pollMs?: number; g
     if (retry) {
       // 回执过期后，服务器会把旧键当作新请求。不能再用发送来探测结果。
       const receipt = await client.call<{ state: string }>('session.receipt', { key: retry })
-      if (!['accepted', 'pending', 'rejected'].includes(receipt.state)) {
+      if (receipt.state === 'pending') {
+        throw Object.assign(new InkstoneError(pick('上次发送结果未确认，请核对会话，未重复发送', 'Previous send unconfirmed. Check the conversation; nothing was resent.'), 'send_uncertain'), {
+          extra: { session_id: given, sent: 'unknown', request_id: retry }
+        })
+      }
+      if (!['accepted', 'rejected'].includes(receipt.state)) {
         throw Object.assign(new InkstoneError(pick('发送回执已过期或不存在，请核对会话，未重复发送', 'Send receipt expired or missing. Check the conversation; nothing was resent.'), 'send_uncertain'), {
           extra: { session_id: given, sent: 'unknown' }
         })

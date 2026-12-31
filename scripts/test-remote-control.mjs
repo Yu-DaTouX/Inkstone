@@ -148,6 +148,13 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(new Set(entries.map(entry => entry.alias)).size === 3, '并发刷新同名主机保留各自的 SSH 别名')
     await Promise.all([S.removeRemoteSshTarget(registry, machines[0].hostKey), S.saveRemoteSshTarget(registry, machines[1])])
     ok((await S.readRemoteSshTargets(registry)).length === 2, '刷新与移除同时进行不会复活已移除的记录')
+    const targetFile = join(registry, 'targets.json')
+    const damaged = JSON.stringify([entries[0], { ...entries[1], port: null }, entries[2]])
+    await writeFile(targetFile, damaged)
+    await S.saveRemoteSshTarget(registry, machines[2]).catch(() => undefined)
+    const remaining = JSON.parse(await readFile(targetFile, 'utf8'))
+    ok(remaining.some(entry => entry.hostId === entries[1].hostId), '刷新其他主机不能悄悄抹掉端口损坏的登记')
+
     const staticDir = join(dataDir, 'web')
     await mkdir(staticDir, { recursive: true })
     await writeFile(join(staticDir, 'index.html'), '<!doctype html><title>Inkstone</title>', 'utf8')

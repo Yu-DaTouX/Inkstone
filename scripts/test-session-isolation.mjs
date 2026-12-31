@@ -127,6 +127,37 @@ export async function runSessionIsolationTests(ok, isolationModule) {
     await mkdir(storeRoot, { recursive: true })
     const store = new AutoIsolationStore({ root: storeRoot })
     await store.add(record)
+    const faultRoot = join(root, 'fault-store')
+    await new AutoIsolationStore({ root: faultRoot }).add(record)
+    const retryStore = new AutoIsolationStore({ root: faultRoot })
+    const { default: io } = await import('node:fs/promises')
+    const { syncBuiltinESMExports } = await import('node:module')
+    const original = io.readFile
+    let injected = false
+    io.readFile = async (file, ...args) => {
+      if (!injected && file === join(faultRoot, 'auto-isolation.json')) {
+        injected = true
+        throw Object.assign(new Error('synthetic EIO'), { code: 'EIO' })
+      }
+      return original(file, ...args)
+    }
+    syncBuiltinESMExports()
+    try {
+      await retryStore.all().catch(() => undefined)
+    } finally {
+      io.readFile = original
+      syncBuiltinESMExports()
+    }
+    await retryStore.add({ ...record, worktree: repo, sessionId: 's-iso-other' }).catch(() => undefined)
+    const preserved = await new AutoIsolationStore({ root: faultRoot }).bySession('s-iso-1')
+    ok(injected && preserved?.worktree === record.worktree, '首次读取失败不能使下一次登记抹掉之前的隔离关系')
+
+    const registryFile = join(faultRoot, 'auto-isolation.json')
+    await writeFile(registryFile, JSON.stringify({ version: 1, records: [null, record] }))
+    const repaired = new AutoIsolationStore({ root: faultRoot })
+    ok((await repaired.all()).length === 1 && (await io.readdir(faultRoot)).some(n => n.includes('.corrupt-')), '损坏的隔离登记留底后恢复有效行')
+    await repaired.bindSession(record.worktree, 'restored')
+    ok(!!await new AutoIsolationStore({ root: faultRoot }).bySession('restored'), '修复后可以绑定会话')
     const reloaded = new AutoIsolationStore({ root: storeRoot })
     ok((await reloaded.all()).length === 1, '登记表落盘后能读回')
     ok((await reloaded.byWorktree(record.worktree))?.branch === record.branch, '按工作树路径能找回登记')

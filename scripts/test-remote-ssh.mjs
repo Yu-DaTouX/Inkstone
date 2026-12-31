@@ -2,7 +2,7 @@ import './lib/test-isolate.mjs'
 import { execFileSync } from 'node:child_process'
 import { generateKeyPairSync } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { readFile, stat, writeFile } from 'node:fs/promises'
+import { readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { withTestDir } from './lib/test-env.mjs'
 import { runSuite, electronStub } from './lib/test-suite.mjs'
@@ -25,6 +25,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     stdin: {
       contents: `
         export * from './src/shared/remote-ssh'
+        export { atomicWriteFile } from './src/main/atomic-write'
         export { createRemoteControlSsh, encodeOpenSshPrivateKey, windowsSshCandidates, windowsSshExecutable } from './src/main/remote-control-ssh'
         export { directTunnelHost } from './src/main/remote-computers'
         export { remoteSshAgentSummary, removeRemoteSshTarget, setRemoteSshTunnelPort, writeRemoteSshConfig } from './src/main/remote-control-ssh-targets'
@@ -115,10 +116,71 @@ await runSuite(import.meta.url, async (ok, compile) => {
       const again = S.createRemoteControlSsh({ dir, platform: 'linux', allowedHost: () => true, restrictFile: async (file) => { calls.push(file) } })
       await again.publicKey()
       ok(calls.length === 2 && calls[0].endsWith('.tmp') && calls[1] === join(dir, 'id_ed25519'), '新钥匙写入前收紧，已有的钥匙再取时补收紧', calls)
+      const publicFile = join(dir, 'id_ed25519.pub')
+      const before = await first.publicKey()
+      const reopen = () => S.createRemoteControlSsh({ dir, platform: 'linux', allowedHost: () => true, restrictFile: async () => {} })
+      const { default: io } = await import('node:fs/promises')
+      const { syncBuiltinESMExports } = await import('node:module')
+      const original = io.readFile
+      let injected = false
+      io.readFile = async (file, ...args) => {
+        if (!injected && file === publicFile) {
+          injected = true
+          throw Object.assign(new Error('synthetic EBUSY'), { code: 'EBUSY' })
+        }
+        return original(file, ...args)
+      }
+      syncBuiltinESMExports()
+      try {
+        await reopen().publicKey().catch(() => undefined)
+      } finally {
+        io.readFile = original
+        syncBuiltinESMExports()
+      }
+      ok(injected && await reopen().publicKey() === before, '公钥临时不可读不能静默更换已经登记的 SSH 身份')
+
+      const privateFile = join(dir, 'id_ed25519')
+      await rm(publicFile)
+      ok(await reopen().publicKey() === before && (await readFile(publicFile, 'utf8')).startsWith(before), '公钥缺失时从原私钥恢复同一身份')
+      await writeFile(publicFile, 'broken')
+      ok(await reopen().publicKey() === before && (await readFile(publicFile, 'utf8')).startsWith(before), '公钥损坏时从原私钥恢复同一身份')
+      await rm(privateFile)
+      const next = await reopen().publicKey()
+      const saved = (await readdir(dir)).filter(name => name.startsWith('id_ed25519.pub.'))
+      ok(next !== before && (await Promise.all(saved.map(name => readFile(join(dir, name), 'utf8')))).some(line => line.startsWith(before)), '仅剩公钥时先旁置孤件再创建新身份')
+      await writeFile(privateFile, 'broken')
+      const failure = await reopen().publicKey().then(() => null, error => error)
+      ok(failure?.message.includes('SSH') && await readFile(privateFile, 'utf8') === 'broken', '私钥损坏时保留原件并报告 SSH 错误')
+
       const failing = S.createRemoteControlSsh({ dir: join(dir, 'fresh'), platform: 'linux', allowedHost: () => true, restrictFile: async () => { throw new Error('acl') } })
       ok(await failing.publicKey().then(() => false, () => true) && !existsSync(join(dir, 'fresh', 'id_ed25519')), '收紧失败时不留下权限过宽的私钥')
     })
   }
+
+  await withTestDir('inkstone-ssh-no-links-', async (dir) => {
+    const { default: io } = await import('node:fs/promises')
+    const { syncBuiltinESMExports } = await import('node:module')
+    const original = io.link
+    const sizes = []
+    const restrictFile = async (file) => { sizes.push((await stat(file)).size) }
+    io.link = async () => { throw Object.assign(new Error('no links'), { code: 'ENOTSUP' }) }
+    syncBuiltinESMExports()
+    try {
+      const make = (folder, restrict) => S.createRemoteControlSsh({ dir: folder, platform: 'linux', allowedHost: () => true, restrictFile: restrict })
+      await make(dir, restrictFile).publicKey()
+      ok(sizes.length === 2 && sizes.every(size => size === 0), '无硬链接时私钥临时文件和目标都先收紧再写')
+      const target = join(dir, 'new.json')
+      await S.atomicWriteFile(target, 'first', { createOnly: true })
+      const code = await S.atomicWriteFile(target, 'second', { createOnly: true }).then(() => '', error => error.code)
+      ok(code === 'EEXIST' && await readFile(target, 'utf8') === 'first', '不支持硬链接的目录也不能覆盖已有文件')
+      const failed = join(dir, 'failed')
+      await make(failed, async file => { if (!file.endsWith('.tmp')) throw new Error('fixture') }).publicKey().catch(() => undefined)
+      ok((await readdir(failed)).length === 0, '独占创建后权限收紧失败不留半件')
+    } finally {
+      io.link = original
+      syncBuiltinESMExports()
+    }
+  })
 
   // 4. 控制端打开 SSH：每台电脑一个固定别名，写进同一份配置；直连只连直连过的主机，经中继走本机隧道入口
   await withTestDir('inkstone-ssh-open-', async (dir) => {
@@ -325,6 +387,41 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(boot.includes(`'${'AB'.repeat(32)}'`) && boot.includes('exit 97') && boot.length < 600, '提权命令行只带短引导，核对脚本哈希后从内存执行')
 
   // 9. 一键配置流程（假的提权和检测）
+  await withTestDir('inkstone-ssh-revoke-', async (dir) => {
+    const file = join(dir, 'remote-ssh-state.json')
+    await writeFile(file, JSON.stringify({
+      version: 1, devices: { [DEVICE]: { keyFile: join(dir, 'fixture'), elevated: true } }
+    }))
+    let cleaned = false
+    const setup = new S.RemoteSshProvisioner({
+      dir, platform: 'win32', detect: async () => base,
+      runElevated: async () => {
+        cleaned = true
+        return { exitCode: 0, result: { ok: true, keyRemoved: true } }
+      }
+    })
+    const { default: io } = await import('node:fs/promises')
+    const { syncBuiltinESMExports } = await import('node:module')
+    const original = io.readFile
+    let injected = false
+    io.readFile = async (candidate, ...args) => {
+      if (!injected && candidate === file) {
+        injected = true
+        throw Object.assign(new Error('synthetic EPERM'), { code: 'EPERM' })
+      }
+      return original(candidate, ...args)
+    }
+    syncBuiltinESMExports()
+    try {
+      await setup.status().catch(() => undefined)
+    } finally {
+      io.readFile = original
+      syncBuiltinESMExports()
+    }
+    const job = await setup.disable({ deviceId: DEVICE })
+    ok(injected && cleaned && job?.keyRemoved, '状态页首次读错后，撤销仍须清理已登记的 SSH 授权', JSON.stringify({ injected, cleaned, job: job?.phase ?? null }))
+  })
+
   await withTestDir('inkstone-ssh-provision-', async (dir) => {
     const calls = []
     const userKeys = []

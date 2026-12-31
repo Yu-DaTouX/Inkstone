@@ -140,11 +140,11 @@ export function createSessionMailbox(deps: MailboxDeps): SessionMailbox {
   const now = (): number => deps.now?.() ?? Date.now()
   // 落盘时间用系统时钟，进程内的等待和去重不随校时跳变。
   const monotonic = (): number => deps.monotonic?.() ?? performance.now()
-  const loaded = deps.store?.load() ?? { letters: [], stopped: [], words: [] }
+  let restored = false
   let letters: Letter[] = []
-  let words: SenderWords[] = loaded.words
+  let words: SenderWords[] = []
   let recent: Recent[] = []
-  const stopped = new Set(loaded.stopped)
+  const stopped = new Set<string>()
   const idleSince = new Map<string, number>()
   const waitingSince = new Map<string, number>()
   const sentAt = new Map<string, number>()
@@ -155,6 +155,7 @@ export function createSessionMailbox(deps: MailboxDeps): SessionMailbox {
   let disposed = false
 
   const persist = (): void => {
+    if (!restored) return
     const state: MailboxState = pruneMailbox({ letters, stopped: [...stopped], words }, now())
     letters = letters.filter((letter) => state.letters.includes(letter))
     words = state.words
@@ -182,17 +183,33 @@ export function createSessionMailbox(deps: MailboxDeps): SessionMailbox {
 
   const recheck = (sessionId: string): string => pick(`要了解对方的情况：yan session read --id ${sessionId}`, `To check on the other session: yan session read --id ${sessionId}`)
 
-  // 退出前已经发出的信不知道对方做到哪一步；没发出的也不在重启后自动唤醒对方，等用户回到那个会话再说
-  for (const letter of loaded.letters) {
-    if (letter.state === 'queued') letters.push(letter)
-    else if (letter.kind === 'message') {
-      const status = letter.state === 'delivered' ? 'interrupted' : 'unconfirmed'
-      letters.push(letter)
-      reply(letter, status, recheck(letter.to.sessionId))
+  const restore = (): boolean => {
+    if (restored) return true
+    let loaded: MailboxState
+    try {
+      loaded = deps.store?.load() ?? { letters: [], stopped: [], words: [] }
+    } catch {
+      return false
     }
+    const pendingStops = [...stopped]
+    stopped.clear()
+    for (const id of loaded.stopped) stopped.add(id)
+    words = loaded.words
+    // 启动时不自动唤醒；等所有来信和读错期间的停收标记合并完再落盘。
+    for (const letter of loaded.letters) {
+      if (letter.state === 'queued') letters.push(letter)
+      else if (letter.kind === 'message') {
+        const status = letter.state === 'delivered' ? 'interrupted' : 'unconfirmed'
+        enqueueReply(letter, status, recheck(letter.to.sessionId))
+      }
+    }
+    for (const letter of letters) stopped.add(letter.to.sessionId)
+    for (const id of pendingStops) stopped.add(id)
+    restored = true
+    if (loaded.letters.length || pendingStops.length) persist()
+    return true
   }
-  for (const letter of letters) stopped.add(letter.to.sessionId)
-  if (loaded.letters.length) persist()
+  restore()
 
   const occupied = (sessionId: string, except?: Letter): boolean =>
     letters.some((letter) => letter !== except && letter.to.sessionId === sessionId && letter.state !== 'queued')
@@ -364,6 +381,7 @@ export function createSessionMailbox(deps: MailboxDeps): SessionMailbox {
   }
 
   const check: SessionMailbox['check'] = ({ from, to, text }) => {
+    if (!restore()) return { status: 'rejected', id: '' }
     recent = recent.filter((item) => monotonic() - item.at < SESSION_MESSAGE_DEDUPE_MS)
     const known = recent.find((item) => item.from === from.sessionId && item.to === to.sessionId && item.text === text)
     if (known) return { status: statusOf(known.id, known.status), id: known.id, duplicate: true }
@@ -408,13 +426,14 @@ export function createSessionMailbox(deps: MailboxDeps): SessionMailbox {
       while (running) await running
     },
     markStopped(sessionId) {
+      restore()
       if (!sessionId || stopped.has(sessionId)) return
       stopped.add(sessionId)
       persist()
     },
     handling: (sessionId) => letters.find((letter) => letter.to.sessionId === sessionId && letter.kind === 'message' && letter.state !== 'queued') ?? null,
     userSpoke(sessionId) {
-      if (!sessionId) return () => undefined
+      if (!sessionId || !restore()) return () => undefined
       // 让用户自己的消息先开始，排队的来信等它结束
       sentAt.set(sessionId, monotonic())
       if (!stopped.delete(sessionId)) return () => undefined
@@ -424,7 +443,7 @@ export function createSessionMailbox(deps: MailboxDeps): SessionMailbox {
         persist()
       }
     },
-    isStopped: (sessionId) => stopped.has(sessionId),
+    isStopped: (sessionId) => !restore() || stopped.has(sessionId),
     protects(sessionId) {
       if (!sessionId || stopped.has(sessionId)) return false
       return letters.some((letter) => now() - letter.createdAt < PROTECT_MS &&

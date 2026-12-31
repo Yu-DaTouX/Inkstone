@@ -33,7 +33,7 @@ export class BrowserWindow extends EventEmitter {
   destroy(){}
   webContents={isLoading:()=>true};
 }
-export const dialog={showMessageBox:(_w,o)=>{m.calls.push(['dialog',o.detail,o.buttons]);return Promise.resolve({response:m.responses?.length?m.responses.shift():0})}};export const nativeTheme={shouldUseDarkColors:false}`
+export const dialog={showMessageBox:(_w,o)=>{m.calls.push(['dialog',o.detail,o.buttons,o.message]);return Promise.resolve({response:m.responses?.length?m.responses.shift():0})}};export const nativeTheme={shouldUseDarkColors:false}`
     }))
   }
 }
@@ -229,6 +229,22 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(failureBox?.[2]?.length === 3 && /Retry/.test(failureBox[2][0]) && /old location/.test(failureBox[2][1]) && failureBox[1].includes(brokenLegacy), '失败弹窗给出重试 / 暂用旧位置 / 退出，并写明旧数据位置', JSON.stringify(failureBox))
     const relaunch = brokenCalls.find((call) => call[0] === 'relaunch')
     ok(!!relaunch && relaunch[1].includes(`--yan-pi-dir=${brokenLegacy}`) && relaunch[1].includes(`--yan-data-dir=${join(brokenLegacy, 'yan')}`) && brokenCalls.some((call) => call[0] === 'exit'), '选暂用旧位置时带旧目录参数重启', JSON.stringify(relaunch))
+
+    const damaged = join(root, 'damaged-pointer')
+    process.env.APPDATA = join(damaged, 'appdata')
+    const brokenPointerControl = join(process.env.APPDATA, 'yan-desktop')
+    const badPointer = join(brokenPointerControl, 'data-root.json')
+    await mkdir(brokenPointerControl, { recursive: true })
+    await writeFile(badPointer, '{')
+    await writeFile(join(brokenPointerControl, 'storage-move.json'), JSON.stringify({ target: join(damaged, 'dest') }))
+    const pointerHost = globalThis.__storageMoveBoot = { defaultUserData: join(damaged, 'userdata'), home: join(damaged, 'home'), calls: [], responses: [0, 2] }
+    const pointerReady = (await compile('src/main/storage-move-boot.ts', { plugins: [host, disk] })).storageMoveReady
+    ok(!(await settles(pointerReady)) && pointerHost.calls.filter(c => c[0] === 'dialog' && c[3]?.includes(badPointer)).length === 2 &&
+      existsSync(join(brokenPointerControl, 'storage-move.json')) && !existsSync(join(pointerHost.home, '.inkstone')), '坏指针先显示原有对话框，重试和退出不消费预约、不写默认根')
+    pointerHost.responses = [1]
+    const defaultReady = (await compile('src/main/storage-move-boot.ts', { plugins: [host, disk] })).storageMoveReady
+    ok(!(await settles(defaultReady)) && pointerHost.calls.some(c => c[0] === 'relaunch') && !existsSync(badPointer) &&
+      (await readdir(brokenPointerControl)).some(name => name.startsWith('data-root.json.corrupt-')), '用户选默认位置时先留存坏指针再重启')
 
     // 数据目录指针指向不存在的位置：拦住启动，不在那里新建空数据
     const lost = join(root, 'lost-pointer')

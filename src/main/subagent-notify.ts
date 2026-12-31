@@ -161,8 +161,9 @@ export function createSubagentNotifier(deps: SubagentNotifierDeps): SubagentNoti
   const deciding = new Map<string, number>()
   let sent: SentBatch[] = []
   let retrying = false
+  let restored = !deps.store
   const persist = (): void => {
-    if (!deps.store) return
+    if (!deps.store || !restore()) return
     const state: Record<string, SubagentRun[]> = {}
     for (const [key, runs] of undelivered) state[key] = runs.map(slimNoticeRun)
     sent.forEach((batch, index) => {
@@ -173,22 +174,29 @@ export function createSubagentNotifier(deps: SubagentNotifierDeps): SubagentNoti
     } catch {
     }
   }
-  if (deps.store) {
+  const restore = (): boolean => {
+    if (!deps.store || restored) return true
     try {
       for (const [key, runs] of Object.entries(deps.store.load())) {
         if (!runs.length) continue
         if (!key.startsWith(SENT_KEY)) {
           // runner 和代次只在本进程内有效，重启后可能同时重号。
           const bound = runs.filter(run => run.parentSessionId && !run.parentSessionId.startsWith('pending:'))
-          if (bound.length) undelivered.set(key, bound)
+          if (bound.length) undelivered.set(key, latestPerRun([...bound, ...(undelivered.get(key) ?? [])]))
           continue
         }
         const rest = key.slice(SENT_KEY.length)
         const sessionId = rest.slice(rest.indexOf(':') + 1)
         if (rest.includes(':') && sessionId) sent.push({ key: `${INTERRUPTED_KEY}${sessionId}`, runs, restored: true })
       }
+      restored = true
+      return true
     } catch {
+      return false
     }
+  }
+  if (deps.store) {
+    restore()
     readListeners.add((id, endedAt) => {
       let changed = false
       for (const [key, runs] of [...undelivered]) {
@@ -400,7 +408,7 @@ export function createSubagentNotifier(deps: SubagentNotifierDeps): SubagentNoti
   }
 
   const retry = (): void => {
-    if (retrying || (undelivered.size === 0 && sent.length === 0)) return
+    if (retrying || !restore() || (undelivered.size === 0 && sent.length === 0)) return
     retrying = true
     void (async () => {
       if (!(await deps.enabled())) {

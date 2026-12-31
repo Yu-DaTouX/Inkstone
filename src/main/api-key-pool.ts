@@ -1,4 +1,4 @@
-import { copyFile } from 'node:fs/promises'
+import { backupCorruptOnce } from './persisted-document'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { YAN_DIR } from './paths'
@@ -24,12 +24,14 @@ function serial<T>(fn: () => Promise<T>): Promise<T> {
   return next
 }
 
-function isStoredKey(v: unknown): v is StoredApiKey {
-  const k = v as Partial<StoredApiKey> | null
-  return !!k && typeof k.id === 'string' && typeof k.key === 'string' && !!k.key && typeof k.label === 'string'
+function normalizeKey(value: unknown): value is StoredApiKey {
+  const k = value as Partial<StoredApiKey> | null
+  if (!k || typeof k.id !== 'string' || !k.id || typeof k.key !== 'string' || !k.key) return false
+  if (typeof k.label !== 'string') k.label = ''
+  return true
 }
 
-async function readStore(): Promise<Store> {
+async function readStore(readonly = false): Promise<Store> {
   const text = await readCredentialFile(STORE_FILE)
   if (text === null) return { version: 1, providers: {} }
   let raw: Partial<Store> | null = null
@@ -38,13 +40,21 @@ async function readStore(): Promise<Store> {
   } catch {
     raw = null
   }
-  if (!raw || typeof raw !== 'object' || !raw.providers || typeof raw.providers !== 'object' || Array.isArray(raw.providers)) {
-    await copyFile(STORE_FILE, `${STORE_FILE}.corrupt-${Date.now()}.bak`).catch(() => undefined)
-    throw new Error(pick(`API key 列表文件格式无效；为保护已保存的 key，已拒绝写入：${STORE_FILE}`, `The API key list file is invalid; write refused to protect saved keys: ${STORE_FILE}`))
+  const providers: Store['providers'] = {}
+  let damaged = raw?.version !== 1 || !raw.providers || typeof raw.providers !== 'object' || Array.isArray(raw.providers)
+  if (!damaged && raw?.providers) {
+    for (const [id, list] of Object.entries(raw.providers)) {
+      if (!validProviderId(id) || !Array.isArray(list)) {
+        damaged = true
+        continue
+      }
+      providers[id] = list.filter(normalizeKey)
+      if (providers[id].length !== list.length) damaged = true
+    }
   }
-  const providers: Record<string, StoredApiKey[]> = {}
-  for (const [id, list] of Object.entries(raw.providers)) {
-    if (validProviderId(id) && Array.isArray(list)) providers[id] = list.filter(isStoredKey)
+  if (damaged) {
+    await backupCorruptOnce(STORE_FILE, text)
+    if (!readonly) throw new Error(pick(`API key 列表文件格式无效；为保护已保存的 key，已拒绝写入：${STORE_FILE}`, `The API key list file is invalid; write refused to protect saved keys: ${STORE_FILE}`))
   }
   return { version: 1, providers }
 }
@@ -87,7 +97,7 @@ function checkProvider(provider: string): void {
 }
 
 export async function listApiKeyPools(): Promise<ApiKeyPools> {
-  const store = await readStore()
+  const store = await readStore(true)
   const auth = await readAuth()
   const out: ApiKeyPools = {}
   const ids = new Set([...Object.keys(store.providers), ...Object.keys(auth).filter((id) => validProviderId(id) && apiKeyOf(auth[id]))])

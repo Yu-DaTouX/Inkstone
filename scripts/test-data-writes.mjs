@@ -117,7 +117,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
           contents: `
 import { createRequire } from 'node:module'
 const real = createRequire(import.meta.url)('node:fs')
-export const { lstatSync, mkdirSync, rmSync, writeFileSync } = real
+export const { createReadStream, lstatSync, mkdirSync, rmSync, writeFileSync } = real
 export const renameSync = (from, to) => {
   const plan = globalThis.__renamePlan
   if (plan) {

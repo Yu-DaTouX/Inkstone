@@ -121,7 +121,8 @@ export function createIsolationView(port: IsolationViewPort): IsolationView {
     }
     if (win.isDestroyed()) return
     await discardUnused()
-    const records = await store.all().catch(() => [])
+    const records = await store.all().catch(() => null)
+    if (!records) return
     for (const record of records) {
       if (port.registry()?.hasBusyCwd(isolatedSessionCwd(record)) === true) {
         setView(isolatedSessionCwd(record), { state: 'waiting', branch: record.branch })
@@ -147,9 +148,18 @@ export function createIsolationView(port: IsolationViewPort): IsolationView {
     scheduleRefresh,
     discardUnused,
     openWorktree: async (cwd, onCheckout) => {
+      try {
+        await store.load(true)
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) }
+      }
       const outcome = await isolateCwdForConflict(cwd, { onCheckout })
       if (!outcome.ok) return { ok: false, error: outcome.reason }
-      await store.add(outcome.record).catch(() => undefined)
+      try {
+        await store.add(outcome.record)
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) }
+      }
       const target = isolatedSessionCwd(outcome.record)
       setView(target, { state: 'waiting', branch: outcome.record.branch })
       return { ok: true, cwd: target, branch: outcome.record.branch, baseBranch: outcome.record.baseBranch, timings: outcome.timings }

@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
-import { mkdir, readdir, rename } from 'node:fs/promises'
+import { readdir, rename } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
-import { atomicWriteFile } from '../atomic-write'
+import { createIfMissing, readOptionalText } from '../persisted-document'
 import { PI_AGENT_DIR } from '../paths'
 import { pick } from '../../shared/ui-lang'
 import type {
@@ -109,9 +109,7 @@ export async function createLocalExtension(
   const dir = extDirOf(request.scope, request.cwd ?? '', agentDir)
   if (!dir) return { ok: false, error: pick('当前没有打开项目目录', 'No active project folder') }
   const target = join(dir, `${slug}.ts`)
-  if (existsSync(target) || existsSync(`${target}.disabled`)) {
-    return { ok: false, error: pick(`本地扩展「${slug}.ts」已存在`, `Local extension "${slug}.ts" already exists`) }
-  }
+
   const desc = oneLine(request.description) || `Custom pi extension: ${slug}`
   const template = `// ${desc}
 // ${pick('pi 原生单文件扩展：可注册自定义工具、斜杠命令或生命周期钩子', 'Native single-file pi extension: registers tools, slash commands or lifecycle hooks')}
@@ -127,8 +125,9 @@ export default function (pi) {
   // pi.on('before_agent_start', async (event, ctx) => {})
 }
 `
-  await mkdir(dir, { recursive: true })
-  await atomicWriteFile(target, template)
+  if (await readOptionalText(`${target}.disabled`) !== null || !await createIfMissing(target, template)) {
+    return { ok: false, error: pick(`本地扩展「${slug}.ts」已存在`, `Local extension "${slug}.ts" already exists`) }
+  }
   return {
     ok: true,
     path: target,
@@ -148,9 +147,7 @@ export async function createLocalSkill(
   if (!dir) return { ok: false, error: pick('当前没有打开项目目录', 'No active project folder') }
   const skillDir = join(dir, slug)
   const target = join(skillDir, 'SKILL.md')
-  if (existsSync(target)) {
-    return { ok: false, error: pick(`Skill「${slug}」已存在`, `Skill "${slug}" already exists`) }
-  }
+
   const desc = oneLine(request.description) || pick(`当用户需要 ${slug} 相关工作流时按此规范执行`, `Use when the user needs the ${slug} workflow`)
   const template = `---
 name: ${slug}
@@ -161,8 +158,9 @@ description: ${JSON.stringify(desc)}
 
 ${pick('## 适用场景\n- 描述何时触发这个 Skill。\n\n## 执行步骤\n1. 先核对当前项目上下文与前置条件。\n2. 按步骤执行并给出清晰验证结果。', '## When to use\n- Describe what should trigger this skill.\n\n## Steps\n1. Check the project context and prerequisites.\n2. Follow the steps and report clear verification results.')}
 `
-  await mkdir(skillDir, { recursive: true })
-  await atomicWriteFile(target, template)
+  if (!await createIfMissing(target, template)) {
+    return { ok: false, error: pick(`Skill「${slug}」已存在`, `Skill "${slug}" already exists`) }
+  }
   return {
     ok: true,
     path: target,

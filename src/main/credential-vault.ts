@@ -701,20 +701,41 @@ export async function portablePasswordState(lock: CredentialLock | null = portab
 // 忘记便携版密码：用旧密码加密的凭据文件改名移到一边（不删除），锁文件也改名留着，之后重设密码、重新填写凭据
 export async function setAsideLockedCredentials(lock: CredentialLock, dir: string = YAN_DIR): Promise<string[]> {
   const keyId = await lock.keyIdOnDisk()
+  if (keyId === null) return []
+  const candidates: string[] = []
+  for (const file of credentialFilesIn(dir)) {
+    const raw = await readRaw(file)
+    if (raw === null || !isSealed(raw)) continue
+    const embedded = raw.startsWith(SEALED_V1) ? raw.slice(SEALED_V1.length).match(/^([^:]+):/)?.[1] : undefined
+    if (keyId && embedded && embedded !== NO_KEY_ID && embedded !== keyId) continue
+    candidates.push(file)
+  }
   const moved: string[] = []
   const log = join(dir, LOG_FILE)
-  for (const file of credentialFilesIn(dir)) {
-    const raw = await readRaw(file).catch(() => null)
-    if (raw === null || !isSealed(raw)) continue
-    const parsed = parseSealed(raw)
-    if (keyId && parsed?.keyId && parsed.keyId !== keyId) continue
-    const target = `${file}.locked-${timestamp()}.bak`
-    await rename(file, target)
-    moved.push(target)
-    await logLine(log, `set-aside ${file} -> ${target} (password forgotten; still encrypted with the old password)`)
+  try {
+    for (const file of candidates) {
+      const target = `${file}.locked-${timestamp()}-${randomBytes(3).toString('hex')}.bak`
+      await rename(file, target)
+      moved.push(target)
+    }
+    if (await lock.keyIdOnDisk() !== keyId) throw new Error(lock.file)
+    const lockCopy = await lock.setAside()
+    if (!lockCopy) throw new Error(lock.file)
+    await logLine(log, `set-aside ${lock.file} -> ${lockCopy} (password forgotten)`)
+  } catch (error) {
+    for (let i = moved.length - 1; i >= 0; i--) {
+      try {
+        if (await readRaw(candidates[i]) === null) await rename(moved[i], candidates[i])
+        else throw new Error(candidates[i])
+      } catch {
+        await logLine(log, `set-aside rollback failed: ${moved[i]}`)
+      }
+    }
+    throw error
   }
-  const lockCopy = await lock.setAside()
-  if (lockCopy) await logLine(log, `set-aside ${lock.file} -> ${lockCopy} (password forgotten)`)
+  for (const [i, target] of moved.entries()) {
+    await logLine(log, `set-aside ${candidates[i]} -> ${target} (password forgotten; still encrypted with the old password)`)
+  }
   return moved
 }
 

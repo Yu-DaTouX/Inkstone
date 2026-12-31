@@ -58,6 +58,35 @@ try {
   await sleep(200)
   check(sent.length === 1, '已投递的不会在下一次重启时再投')
 
+  {
+    const path = join(work, 'read-error.json')
+    createSubagentNoticeStore(path).save({ first: [finished('sub-cccc0001')] })
+    const restarted = createSubagentNoticeStore(path)
+    let state
+    const { default: io } = await import('node:fs')
+    const { syncBuiltinESMExports } = await import('node:module')
+    const original = io.readFileSync
+    let injected = false
+    io.readFileSync = (file, ...args) => {
+      if (!injected && file === path) {
+        injected = true
+        throw Object.assign(new Error('synthetic EBUSY'), { code: 'EBUSY' })
+      }
+      return original(file, ...args)
+    }
+    syncBuiltinESMExports()
+    try {
+      state = createSubagentNotifier({ enabled: () => true, find: () => null, store: restarted })
+    } finally {
+      io.readFileSync = original
+      syncBuiltinESMExports()
+    }
+    state(finished('sub-cccc0002', { parentSessionId: 'second' }))
+    await sleep(NOTICE_COALESCE_WINDOW_MS + 300)
+    const pending = createSubagentNoticeStore(path).load()
+    check(injected && pending.second?.[0]?.id === 'sub-cccc0002' && pending.first?.[0]?.id === 'sub-cccc0001', '首次读取繁忙后保存其他通知不能让旧通知退出重投队列')
+  }
+
   const retainedStore = createSubagentNoticeStore(join(work, 'retained.json'))
   const resultPath = 'C:/fixture/kept-worktree'
   const busyParent = { send: async () => ({ ok: false }), getState: () => ({ isAgentRunning: true }) }

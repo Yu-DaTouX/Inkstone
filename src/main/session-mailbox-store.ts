@@ -79,34 +79,35 @@ export function pruneMailbox(state: MailboxState, now: number): MailboxState {
 }
 
 export function createMailboxStore(file: string, now: () => number = Date.now): MailboxStore {
-  let needsBackup = false
   return {
     load() {
-      needsBackup = false
+      let text: string
       try {
-        const parsed = JSON.parse(readFileSync(file, 'utf8')) as { version?: unknown; state?: Partial<Record<keyof MailboxState, unknown>> }
-        const list = (value: unknown): unknown[] => Array.isArray(value) ? value : []
-        if (parsed?.version !== 1 || !parsed.state || typeof parsed.state !== 'object' || Array.isArray(parsed.state)) {
-          needsBackup = true
-          return { letters: [], stopped: [], words: [] }
-        }
-        needsBackup = !Array.isArray(parsed.state.letters) || !Array.isArray(parsed.state.stopped) || !Array.isArray(parsed.state.words)
-        return pruneMailbox({
-          letters: list(parsed.state?.letters).filter(isLetter),
-          stopped: list(parsed.state?.stopped).filter((id): id is string => typeof id === 'string'),
-          words: list(parsed.state?.words).filter(isWords)
-        }, now())
+        text = readFileSync(file, 'utf8')
       } catch (error) {
-        needsBackup = (error as NodeJS.ErrnoException).code !== 'ENOENT'
-        return { letters: [], stopped: [], words: [] }
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { letters: [], stopped: [], words: [] }
+        throw error
       }
+      let parsed: { version?: unknown; state?: Partial<Record<keyof MailboxState, unknown>> } | undefined
+      try {
+        parsed = JSON.parse(text)
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error
+      }
+      const raw = parsed?.version === 1 ? parsed.state : undefined
+      const letters = Array.isArray(raw?.letters) ? raw.letters.filter(isLetter) : []
+      const stopped = Array.isArray(raw?.stopped) ? raw.stopped.filter((id): id is string => typeof id === 'string') : []
+      const words = Array.isArray(raw?.words) ? raw.words.filter(isWords) : []
+      const state = pruneMailbox({ letters, stopped, words }, now())
+      if (!Array.isArray(raw?.letters) || !Array.isArray(raw.stopped) || !Array.isArray(raw.words) ||
+          letters.length !== raw.letters.length || stopped.length !== raw.stopped.length || words.length !== raw.words.length) {
+        backupCorruptFileSync(file)
+        atomicWriteFileSync(file, JSON.stringify({ version: 1, state }), { durable: true })
+      }
+      return state
     },
     save(state) {
       try {
-        if (needsBackup) {
-          backupCorruptFileSync(file)
-          needsBackup = false
-        }
         atomicWriteFileSync(file, JSON.stringify({ version: 1, state: pruneMailbox(state, now()) }), { durable: true })
       } catch (error) {
         console.warn('[session-mailbox] 会话消息没能写盘', error)

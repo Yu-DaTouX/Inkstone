@@ -169,9 +169,10 @@ export class CredentialLock {
     return { ok: false, reason: 'wrong-password' }
   }
 
-  async keyIdOnDisk(): Promise<string | null> {
+  // null 是没有锁，undefined 是读得到但锁已坏；I/O 异常交给调用方重试。
+  async keyIdOnDisk(): Promise<string | null | undefined> {
     const text = await this.readText()
-    return text === null ? null : parseLock(text)?.keyId ?? null
+    return text === null ? null : parseLock(text)?.keyId
   }
 
   async confirmedKeyId(): Promise<string | null> {

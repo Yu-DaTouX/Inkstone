@@ -3,7 +3,8 @@ import { escapeHtml } from '../shared/escape'
 import { resolve } from 'node:path'
 import { existsSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { AUTO_BACKUPS_DIR, DEFAULT_INKSTONE_ROOT, ELECTRON_USER_DATA_DIR, INKSTONE_ROOT, PI_AGENT_DIR, YAN_DIR, clearDataRootPointer, readDataRootPointer } from './paths'
+import { backupCorruptFileSync } from './persisted-document'
+import { AUTO_BACKUPS_DIR, DEFAULT_INKSTONE_ROOT, ELECTRON_USER_DATA_DIR, INKSTONE_ROOT, PI_AGENT_DIR, YAN_DIR, clearDataRootPointer, dataRootPointerFile, dataRootPointerInvalid, readDataRootPointer } from './paths'
 import { applyPendingCoreRestore } from './core-restore'
 import { estimateLegacyPiMigration, legacyMigrationResumeChoice, pendingLegacyPiMigration, runLegacyPiMigration, topUpLegacyPiFiles, type LegacyMigrationChoice, type LegacyMigrationResult } from './legacy-pi-migration'
 import type { LegacyMigrationPlan } from './paths'
@@ -315,11 +316,24 @@ function dataRootUsable(root: string): boolean {
 
 // A pointer to a missing folder (unplugged drive, renamed folder) would otherwise start a fresh empty data root there.
 async function requireReachableDataRoot(): Promise<void> {
-  if (!storageMovable()) return
-  const pointer = readDataRootPointer()
-  if (!pointer || dataRootUsable(pointer)) return
+  if (!dataRootPointerInvalid && !storageMovable()) return
   const zh = isZh()
+  let invalid = dataRootPointerInvalid
   for (;;) {
+    let pointer = dataRootPointerFile()
+    if (!invalid) {
+      try {
+        const root = readDataRootPointer()
+        if (!root || dataRootUsable(root)) {
+          if (!dataRootPointerInvalid) return
+          app.relaunch()
+          return quitBeforeStartup('data root pointer recovered')
+        }
+        pointer = root
+      } catch {
+        invalid = true
+      }
+    }
     appLog('error', 'storage-move', `data root unavailable ${pointer}`)
     const response = await askOnTop({
       type: 'warning',
@@ -333,10 +347,17 @@ async function requireReachableDataRoot(): Promise<void> {
       cancelId: 2
     })
     if (response === 0) {
-      if (dataRootUsable(pointer)) return
+      invalid = false
       continue
     }
     if (response === 1) {
+      if (invalid) {
+        try {
+          backupCorruptFileSync(dataRootPointerFile())
+        } catch {
+          continue
+        }
+      }
       clearDataRootPointer()
       appLog('warn', 'storage-move', `pointer cleared by user; relaunching with default root`)
       if (typeof app.relaunch === 'function') app.relaunch()
@@ -373,6 +394,7 @@ export const hasSingleInstanceLock = app.requestSingleInstanceLock()
 export const storageMoveReady: Promise<void> =
   hasSingleInstanceLock
     ? app.whenReady().then(async () => {
+      await requireReachableDataRoot()
       if (hasPendingStorageMove()) {
         await runBootTaskWithProgressWindow((onProgress) => runPendingStorageMove(onProgress))
       } else {
@@ -380,7 +402,6 @@ export const storageMoveReady: Promise<void> =
         if (legacyPlan) await migrateLegacyOrStop(legacyPlan)
         else await topUpLegacyPiFiles()
       }
-      await requireReachableDataRoot()
       assertStorageStartupSafe()
       await restorePendingCoreFiles()
     })

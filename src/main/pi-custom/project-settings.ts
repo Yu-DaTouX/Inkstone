@@ -1,5 +1,5 @@
-import { existsSync } from 'node:fs'
-import { mkdir, readFile } from 'node:fs/promises'
+import { readOptionalText, writeIfUnchanged } from '../persisted-document'
+import { mkdir } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { atomicWriteFile } from '../atomic-write'
 import { pick } from '../../shared/ui-lang'
@@ -44,11 +44,9 @@ export async function readProjectPiSettings(cwd: string): Promise<PiProjectSetti
     return { ok: false, cwd: '', path: '', exists: false, override: {}, rawJson: '{}\n', error: pick('缺少项目目录', 'Missing project folder') }
   }
   const path = projectPiSettingsPath(cleanCwd)
-  if (!existsSync(path)) {
-    return { ok: true, cwd: resolve(cleanCwd), path, exists: false, override: {}, rawJson: '{}\n' }
-  }
   try {
-    const raw = await readFile(path, 'utf8')
+    const raw = await readOptionalText(path)
+    if (raw === null) return { ok: true, cwd: resolve(cleanCwd), path, exists: false, override: {}, rawJson: '{}\n' }
     const parsed: unknown = JSON.parse(raw.replace(/^\uFEFF/, ''))
     if (!isObj(parsed)) {
       return { ok: false, cwd: resolve(cleanCwd), path, exists: true, override: {}, rawJson: raw, error: pick('.pi/settings.json 顶层必须是 JSON 对象', '.pi/settings.json must be a JSON object') }
@@ -83,14 +81,16 @@ export async function saveProjectPiSettings(
   const path = projectPiSettingsPath(cleanCwd)
 
   let doc: JsonObj = {}
-  if (existsSync(path)) {
-    try {
-      const parsed: unknown = JSON.parse((await readFile(path, 'utf8')).replace(/^\uFEFF/, ''))
+  let snapshot: string | null
+  try {
+    snapshot = await readOptionalText(path)
+    if (snapshot !== null) {
+      const parsed: unknown = JSON.parse(snapshot.replace(/^\uFEFF/, ''))
       if (!isObj(parsed)) return { ok: false, error: pick('.pi/settings.json 顶层必须是 JSON 对象', '.pi/settings.json must be a JSON object') }
       doc = { ...parsed }
-    } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error) }
     }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) }
   }
 
   // 按字段更新或删除（留空即恢复继承全局，同时保留 packages 等其他键）
@@ -129,8 +129,7 @@ export async function saveProjectPiSettings(
   if (Object.keys(retry).length > 0) doc.retry = retry
   else delete doc.retry
 
-  await mkdir(dirname(path), { recursive: true })
-  await atomicWriteFile(path, `${JSON.stringify(doc, null, 2)}\n`)
+  await writeIfUnchanged(path, snapshot, `${JSON.stringify(doc, null, 2)}\n`)
   return {
     ok: true,
     path,
