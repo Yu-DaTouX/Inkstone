@@ -701,17 +701,14 @@ export async function portablePasswordState(lock: CredentialLock | null = portab
 // 忘记便携版密码：用旧密码加密的凭据文件改名移到一边（不删除），锁文件也改名留着，之后重设密码、重新填写凭据
 export async function setAsideLockedCredentials(lock: CredentialLock, dir: string = YAN_DIR): Promise<string[]> {
   const keyId = await lock.keyIdOnDisk()
-  if (!keyId) {
-    if (await lock.exists()) throw new TypeError(lock.file)
-    return []
-  }
+  if (keyId === null) return []
   const candidates: string[] = []
   for (const file of credentialFilesIn(dir)) {
     const raw = await readRaw(file)
     if (raw === null || !isSealed(raw)) continue
-    const parsed = raw.startsWith(SEALED_V1) && parseSealed(raw)
-    if (!parsed) throw new TypeError(file)
-    if (!parsed.keyId || parsed.keyId === keyId) candidates.push(file)
+    const embedded = raw.startsWith(SEALED_V1) ? raw.slice(SEALED_V1.length).match(/^([^:]+):/)?.[1] : undefined
+    if (keyId && embedded && embedded !== NO_KEY_ID && embedded !== keyId) continue
+    candidates.push(file)
   }
   const moved: string[] = []
   const log = join(dir, LOG_FILE)

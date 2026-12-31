@@ -611,6 +611,16 @@ async function portableLockTests(ok, compile, root) {
   await writeFile(damaged.file, '{"format":"inkstone-credential-lock"')
   ok((await damaged.unlock('correct horse')).reason === 'damaged', '锁文件坏了能分辨出来')
 
+  const damagedDir = join(root, 'portable-damaged')
+  const broken = join(damagedDir, 'api-keys.json')
+  const plain = join(damagedDir, 'search-config.json')
+  await writeFile(broken, 'inkstone-sealed:v1:truncated')
+  await writeFile(plain, '{}')
+  const retained = await v.setAsideLockedCredentials(damaged, damagedDir)
+  ok(retained.length === 1 && await readFile(retained[0], 'utf8') === 'inkstone-sealed:v1:truncated' &&
+    !(await damaged.exists()) && (await readdir(damagedDir)).some(name => name.includes('.forgotten-')) &&
+    await readFile(plain, 'utf8') === '{}', '忘记密码可旁置可读但损坏的锁及密文，不移动明文')
+
   const otherFile = join(dir, 'oauth-accounts.json')
   await writeFile(otherFile, `inkstone-sealed:v1:pw-000000000000:${createHash('sha256').update('AAAA').digest('hex').slice(0, 16)}:AAAA\n`)
   {
@@ -654,9 +664,11 @@ async function portableLockTests(ok, compile, root) {
     }
   }
 
+  const damagedCipher = join(dir, 'image-config.json')
+  await writeFile(damagedCipher, `inkstone-sealed:v1:${keyId}:truncated`)
   const moved = await v.setAsideLockedCredentials(again, dir)
   const names = await readdir(dir)
-  ok(moved.length === 2 && !(await exists(apiKeys)) && !(await exists(join(dir, 'search-config.json'))) && names.some((name) => name.startsWith('api-keys.json.locked-')), '忘记密码：用这把锁加密的凭据改名移到一边，不删除', moved.join(','))
+  ok(moved.length === 3 && !(await exists(damagedCipher)) && !(await exists(apiKeys)) && !(await exists(join(dir, 'search-config.json'))) && names.some((name) => name.startsWith('api-keys.json.locked-')), '忘记密码：用这把锁加密的凭据改名移到一边，不删除', moved.join(','))
   ok(await exists(otherFile), '别的密钥加密的文件不动')
   ok(!(await again.exists()) && names.some((name) => name.startsWith('credential-lock.json.forgotten-')) && !again.isUnlocked(), '锁文件改名留着，回到未解锁状态等重设')
   await again.setup('new password 2')
