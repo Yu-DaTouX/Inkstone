@@ -40,7 +40,8 @@ export function createSubagentNoticeStore(file: string, now: () => number = Date
         }
         return out
       } catch (error) {
-        needsBackup = (error as NodeJS.ErrnoException).code !== 'ENOENT'
+        if (!(error instanceof SyntaxError) && (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+        needsBackup = error instanceof SyntaxError
         return {}
       }
     },
