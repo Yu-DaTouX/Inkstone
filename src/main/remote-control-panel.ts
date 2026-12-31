@@ -1,4 +1,4 @@
-import { BrowserWindow, Notification, WebContentsView, ipcMain, session, shell, type Session } from 'electron'
+import { type BrowserWindow, Notification, WebContentsView, ipcMain, session, shell, type Session } from 'electron'
 import { createHash } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
 import { hostname } from 'node:os'
@@ -332,12 +332,12 @@ export function createRemoteControlPanel(deps: RemoteControlPanelDeps): RemoteCo
     async migrateLegacy(take) {
       const webDir = defaultRemoteWebDir()
       if (!webDir) throw new Error('remote web assets missing')
-      const reader = new BrowserWindow({
-        show: false,
+      // 用不带窗口的视图：首次启动时主窗口可能还没建好，这时关掉唯一的窗口会触发 window-all-closed，整个应用跟着退出
+      const reader = new WebContentsView({
         webPreferences: { session: ensureSession(webDir), sandbox: true, nodeIntegration: false, contextIsolation: true }
       })
       try {
-        await reader.loadURL(`${REMOTE_CONTROL_ORIGIN}${LEGACY_PAGE}`)
+        await reader.webContents.loadURL(`${REMOTE_CONTROL_ORIGIN}${LEGACY_PAGE}`)
         const raw = (await reader.webContents.executeJavaScript(`localStorage.getItem(${JSON.stringify(LEGACY_KEY)})`)) as unknown
         if (typeof raw !== 'string' || !raw) return
         let parsed: unknown
@@ -349,7 +349,7 @@ export function createRemoteControlPanel(deps: RemoteControlPanelDeps): RemoteCo
         await take(parsed)
         await reader.webContents.executeJavaScript(`localStorage.removeItem(${JSON.stringify(LEGACY_KEY)})`)
       } finally {
-        if (!reader.isDestroyed()) reader.destroy()
+        if (!reader.webContents.isDestroyed()) reader.webContents.close()
       }
     },
 
