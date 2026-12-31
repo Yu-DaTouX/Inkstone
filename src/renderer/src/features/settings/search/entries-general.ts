@@ -37,6 +37,7 @@ export const GENERAL_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   { id: 'session-compact-now', section: 'session', zh: '立即压缩', en: 'Compact now', keywords: ['上下文', '压缩', '已用', 'context', 'compact', 'token'] },
   { id: 'session-auto-compact', section: 'session', zh: '自动压缩', en: 'Auto-compaction', keywords: ['上下文', '压缩', 'context', 'compaction'] },
   { id: 'session-compact-at', section: 'session', zh: '自动压缩上限', en: 'Auto-compaction limit', keywords: ['阈值', '上限', '压缩点', 'threshold', 'limit'] },
+  { id: 'session-idle-compact', section: 'session', zh: '离开后自动压缩', en: 'Compact after you leave', keywords: ['离开', '缓存', '过期', '空闲', '压缩', '省钱', 'cache', 'idle', 'away', 'compaction'] },
   { id: 'session-checkpoints', section: 'session', zh: '发送前存检查点', en: 'Save checkpoints before sending', keywords: ['检查点', '快照', '回退', 'checkpoint', 'rewind', 'snapshot'] },
   { id: 'session-user-address', section: 'session', zh: '你的称呼', en: 'Your name', keywords: ['称呼', '姓名', '名字', '昵称', '档案', 'name', 'nickname', 'profile', 'address', 'personalization'] },
   { id: 'session-title-instructions', section: 'session', zh: '会话标题要求', en: 'Session title instructions', keywords: ['标题', '命名', '自动标题', '起名', 'title', 'naming', 'rename'] },

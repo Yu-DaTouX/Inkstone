@@ -158,7 +158,7 @@ export function registerSettingsIpc(ipc: IpcRegistrar, deps: SettingsIpcDeps): (
       })
     }
     if (patch.responseDetail !== undefined) deps.setResponseDetail(next.responseDetail)
-    if ('autoCompactTokens' in patch) void syncCompactionLines()
+    if ('autoCompactTokens' in patch || 'idleCompaction' in patch) void syncCompactionLines()
     if ('thinkingDisplay' in patch || 'nativeWebSearch' in patch) void deps.syncProviderConfig?.()
     if ('browserZoom' in patch) deps.setBrowserZoom?.(next.browserZoom ?? 1)
     if ('keepAwake' in patch || 'keepAwakeWhileWorking' in patch || 'keepAwakeOnBattery' in patch) void syncKeepAwake()

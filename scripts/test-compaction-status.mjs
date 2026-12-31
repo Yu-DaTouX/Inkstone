@@ -33,6 +33,16 @@ export function runCompactionStatusTests(ok, mod, view) {
     const s = reduceCompaction(EMPTY_COMPACTION_STATE, { type: 'compaction_start' })
     ok(s?.running !== null && s?.running?.reason === undefined, 'start：完全没有 reason 时仍进入 running')
   }
+  {
+    const HOUR = 3_600_000
+    const idle = (idleMs) => reduceCompaction(start({ reason: 'idle' }), { type: 'compaction_end', reason: 'idle', result: { tokensBefore: 200_000, estimatedTokensAfter: 50_000, details: { idleMs } } })?.last
+    const text = (idleMs) => view.compactionReasonText(t, idle(idleMs))
+    ok(idle(3 * HOUR)?.reason === 'idle' && idle(3 * HOUR)?.awayMs === 3 * HOUR, '离开后压缩：带回离开多久')
+    ok(text(25 * 60_000 + 1) === 'ctx.reasonIdleMinutes(25)', '不到一小时按分钟')
+    ok(text(3.6 * HOUR) === 'ctx.reasonIdleHours(3)' && text(47 * HOUR) === 'ctx.reasonIdleHours(47)', '两天内按小时')
+    ok(text(75 * HOUR) === 'ctx.reasonIdleDays(3)', '更久按天')
+    ok(text(undefined) === 'ctx.reasonIdle' && text(20_000) === 'ctx.reasonIdle', '没有时长或太短时只说缓存过期')
+  }
   ok(reduceCompaction(EMPTY_COMPACTION_STATE, { type: 'message_update' }) === null, '非压缩事件返回 null')
   ok(reduceCompaction(EMPTY_COMPACTION_STATE, { type: 'compaction_delta' }) === null, 'compaction_delta 不当作 start/end')
 

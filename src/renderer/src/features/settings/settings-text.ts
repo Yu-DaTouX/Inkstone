@@ -133,6 +133,8 @@ const [ZH, EN] = defineLabels({
 
   contextAutoCompact: ['自动压缩', 'Auto-compaction'],
   contextCompactAt: ['自动压缩上限', 'Auto-compaction limit'],
+  contextIdleCompact: ['离开后自动压缩', 'Compact after you leave'],
+  contextIdleCompactDesc: ['长会话的缓存过期后，接着聊就换成提前备好的摘要，不用按原价重算。', 'Once the cache expires, long sessions continue from a ready-made summary instead of paying full price.'],
   demoDetailLabel: ['示例回复', 'Sample reply'],
   demoDetailQuestion: ['怎么撤销上一次提交？', 'How do I undo my last commit?'],
   demoDetailBrief: ['用 git reset --soft HEAD~1。', 'Run git reset --soft HEAD~1.'],

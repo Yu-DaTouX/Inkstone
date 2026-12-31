@@ -4,7 +4,7 @@ import { isAgentContextExtension, nativePiToolsSupported } from '../shared/agent
 import { hasSingleInstanceLock, storageMoveReady } from './storage-move-boot'
 import { pick } from '../shared/ui-lang'
 import { popupOn } from '../shared/attention-policy'
-import { idleInstallReady } from '../shared/app-update'
+import { IDLE_AWAY_SECONDS, idleInstallReady } from '../shared/app-update'
 import { app, shell, BrowserWindow, crashReporter, dialog, screen, Menu, Notification, Tray, nativeImage, nativeTheme, powerMonitor, session } from 'electron'
 import { unsavedFiles } from './unsaved-files'
 import { disposeFileNameSearch } from './file-name-search'
@@ -1298,7 +1298,8 @@ function resolveSubagentParentContext(
 }
 
 function keepAwakeWork(): boolean {
-  return hasKeepAwakeWork({
+  // 备摘要靠还没过期的缓存，电脑先睡着就赶不上了
+  return runners?.hasPendingIdleSummary() === true || hasKeepAwakeWork({
     sessions: runners?.statuses() ?? [],
     runningSubagents: subagentService.current()?.runningCount ?? 0,
     quotaWaiting
@@ -1461,6 +1462,7 @@ function idleUpdateBlocked(): boolean {
     hasOpenTerminal() ||
     bundledPlugins.hasBusy() ||
     remoteAccess?.inUse() === true ||
+    runners?.hasPendingIdleSummary() === true ||
     watchClient?.list().some((watch) => watch.status !== 'ended' && watch.status !== 'failed') === true ||
     idleUpdateHeld()
 }
@@ -1995,6 +1997,7 @@ async function doStartAgent(restore?: { sessionFile?: string }): Promise<{ ok: b
     isSessionVisible: (state) => runnerVisibility.includes(state),
     staysOnScreen: (state, target, active) => runnerVisibility.staysOnScreen(state, target, active),
     isParentProtected: (sessionId, runId) => (subagentService.current()?.hasActiveParentRun(sessionId, runId) ?? false) || sessionMessages().mailbox.protects(sessionId),
+    isUserAway: () => powerMonitor.getSystemIdleTime() >= IDLE_AWAY_SECONDS && remoteAccess?.inUse() !== true,
     hasRunningSubagents: (sessionId) => (subagentService.current()?.runningSiblings({ parentSessionId: sessionId }) ?? 0) > 0,
     onReclaimed: ({ id, sessionId, idleMs, remaining }) => {
       const text = `[运行实例回收] ${id} (${sessionId ?? 'unknown'}) 空闲 ${Math.floor(idleMs / 1000)} 秒，释放1个 pi 实例，剩余 ${remaining} 个`
@@ -2462,7 +2465,8 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
 
   let ownedCompactionLinesCleared = false
   const syncCompactionLines = async (): Promise<void> => {
-    const cap = (await getSettings()).autoCompactTokens ?? DEFAULT_AUTO_COMPACT_TOKENS
+    const current = await getSettings()
+    const cap = current.autoCompactTokens ?? DEFAULT_AUTO_COMPACT_TOKENS
     if (!ownedCompactionLinesCleared) {
       ownedCompactionLinesCleared = true
       await clearOwnedNativeCompactionLines().catch((e) => reportMainError('压缩线', e))
@@ -2470,7 +2474,8 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
     await applyToAllAgents((agent) => agent.setCompactionConfig({
       maxTokens: cap,
       windowRatio: AUTO_COMPACT_WINDOW_RATIO,
-      strategy: 'fast'
+      strategy: 'fast',
+      idle: current.idleCompaction !== false
     })).catch((e) => reportMainError('压缩线', e))
   }
   const syncProviderConfig = async (): Promise<void> => {

@@ -1,6 +1,16 @@
 import type { CompactionRun, CompactionStatus } from '../../../shared/ipc'
 import type { TFunc } from '../i18n'
 
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
+
+export function idleReasonText(t: TFunc, awayMs: number | undefined): string {
+  if (awayMs === undefined || awayMs < MINUTE) return t('ctx.reasonIdle')
+  if (awayMs < HOUR) return t('ctx.reasonIdleMinutes', { n: String(Math.floor(awayMs / MINUTE)) })
+  if (awayMs < 48 * HOUR) return t('ctx.reasonIdleHours', { n: String(Math.floor(awayMs / HOUR)) })
+  return t('ctx.reasonIdleDays', { n: String(Math.floor(awayMs / (24 * HOUR))) })
+}
+
 export function compactionReasonText(t: TFunc, run: CompactionRun): string | null {
   if (run.triggeredBy === 'policy') {
     return run.policyStage === 'emergency' ? t('ctx.reasonEmergency') : t('ctx.reasonPolicy')
@@ -8,6 +18,7 @@ export function compactionReasonText(t: TFunc, run: CompactionRun): string | nul
   if (run.reason === 'manual') return t('ctx.reasonManual')
   if (run.reason === 'threshold') return t('ctx.reasonThreshold')
   if (run.reason === 'overflow') return t('ctx.reasonOverflow')
+  if (run.reason === 'idle') return idleReasonText(t, run.awayMs)
   return run.reasonRaw ? run.reasonRaw : null
 }
 

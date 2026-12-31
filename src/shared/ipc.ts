@@ -722,6 +722,7 @@ export interface AppSettings {
   keepAwakeWhileWorking?: boolean
   visualAnswers?: boolean
   autoCompactTokens?: number
+  idleCompaction?: boolean
   fontUi?: 'sans' | 'serif' | 'maple' | 'custom'
   fontUiCustom?: string
   fontCode?: 'maple' | 'custom'
@@ -867,7 +868,7 @@ export interface CompactionInfo {
   projectIgnored?: boolean
 }
 
-export type CompactionReason = 'manual' | 'threshold' | 'overflow'
+export type CompactionReason = 'manual' | 'threshold' | 'overflow' | 'idle'
 
 export type CompactionStatus = 'running' | 'completed' | 'declined' | 'failed' | 'cancelled'
 
@@ -883,6 +884,8 @@ export interface CompactionRun {
   beforeTokens?: number
   afterTokens?: number
   afterMeasured?: boolean
+  // reason 为 idle 时，距会话上一条消息过了多久
+  awayMs?: number
   triggeredBy?: 'policy'
   policyStage?: 'compact' | 'emergency'
 }
