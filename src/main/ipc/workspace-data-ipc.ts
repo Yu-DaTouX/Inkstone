@@ -5,7 +5,7 @@ import type { IpcRegistrar } from './registrar'
 import { BackupTooLargeError, autoBackupRoot, createDataBackup, inside, listAutoBackups, verifyDataBackup } from '../data-backup'
 import { restoreDataBackup } from '../data-restore'
 import { forgetIncompleteRestore, listIncompleteRestores, registerIncompleteRestore, trashIncompleteRestore, writeIncompleteMarker } from '../restore-incomplete'
-import { cancelStorageMove, scheduleStorageMove, storageMovable, storageSize } from '../storage-move'
+import { cancelStorageMove, scheduleStorageMove, storageInfo, storageMovable, storageSize } from '../storage-move'
 import { launchRestoredData } from '../data-restore-launch'
 import { getSettings } from '../settings'
 import { askSkipLargeParts } from '../backup-skip-prompt'
@@ -289,21 +289,23 @@ export function registerWorkspaceDataIpc(
             : `${baseError}\n无法删除刚还原的目录（${removeError}）：${applied.path}`
           return { ok: false, error: detail }
         }
+        let scheduled = false
+        let failure: string | undefined
         try {
-          const scheduled = await scheduleStorageMove(applied.path, { mode: 'attach' })
-          if (!scheduled.ok) {
-            return await cleanupApplied(scheduled.error || (en ? 'Failed to schedule data switch' : '安排数据切换失败'))
-          }
-          if (requestRelaunch) {
-            const exit = await requestRelaunch()
-            if (exit.action === 'cancelled') {
-              cancelStorageMove()
-              return await cleanupApplied(en ? 'Tasks are still running; switching was canceled' : '仍有会话在运行，已取消重启切换')
-            }
+          const result = await scheduleStorageMove(applied.path, { mode: 'attach' })
+          scheduled = result.ok
+          if (!scheduled) {
+            failure = result.error || (en ? 'Failed to schedule data switch' : '安排数据切换失败')
+          } else if (requestRelaunch && (await requestRelaunch()).action === 'cancelled') {
+            failure = en ? 'Tasks are still running; switching was canceled' : '仍有会话在运行，已取消重启切换'
           }
         } catch (err) {
-          cancelStorageMove()
-          return await cleanupApplied(err instanceof Error ? err.message : String(err))
+          failure = err instanceof Error ? err.message : String(err)
+        }
+        if (failure !== undefined) {
+          const pending = scheduled && storageInfo().pendingTarget
+          if (pending && samePath(pending, applied.path)) cancelStorageMove()
+          return await cleanupApplied(failure)
         }
         await forgetIncompleteRestore(incompleteRegistry, applied.path).catch(() => undefined)
         return { ok: true, summary: applied }
