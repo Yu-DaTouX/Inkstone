@@ -23,7 +23,7 @@ interface Ports {
   publish(waits: QuotaResumeWait[]): void
   isArchived(sessionId: string): Promise<boolean>
   quota(provider: string): Promise<ProviderQuota>
-  resume(target: QuotaTarget & { manual: boolean }, claim: () => boolean, pending: () => boolean): Promise<void>
+  resume(target: QuotaTarget & { manual: boolean }, claim: () => boolean, pending: () => boolean, rejected: () => void): Promise<void>
   error(error: unknown): void
 }
 
@@ -50,6 +50,7 @@ export class QuotaResumes {
   private sent = new Map<string, { at: number; attempts: number }>()
   private timer?: ReturnType<typeof setTimeout>
   private busy = false
+  private submitting?: Wait
   private stopped = false
   private suspended = false
   private epoch = 0
@@ -73,6 +74,7 @@ export class QuotaResumes {
   setEnabled(enabled: boolean): void {
     this.enabled = enabled
     if (!enabled) {
+      this.submitting = undefined
       this.sent.clear()
       this.waits.clear()
       this.changed()
@@ -106,13 +108,22 @@ export class QuotaResumes {
     return true
   }
 
+  cancelArmed(id: string, armedAt: number): boolean {
+    const wait = this.waits.get(id) ?? this.submitting
+    if (wait?.sessionId !== id || wait.armedAt !== armedAt) return false
+    this.cancel(id)
+    return true
+  }
+
   cancel(id: string): void {
+    if (this.submitting?.sessionId === id) this.submitting = undefined
     this.sent.delete(id)
     if (this.waits.delete(id)) this.changed()
   }
 
   observe(id: string, provider: string | undefined, running: boolean): void {
     const wait = this.waits.get(id)
+    if (this.submitting?.sessionId === id && (running || (provider && provider !== this.submitting.provider))) this.submitting = undefined
     if (wait && (running || (provider && provider !== wait.provider))) this.cancel(id)
   }
 
@@ -131,6 +142,7 @@ export class QuotaResumes {
 
   accountChanged(provider?: string): void {
     if (this.stopped || !provider) return
+    if (this.submitting?.provider === provider) this.submitting = undefined
     let matched = false
     for (const w of this.waits.values()) {
       if (w.provider !== provider) continue
@@ -233,10 +245,20 @@ export class QuotaResumes {
         this.ports.error(e)
         return false
       }
+      this.submitting = w
       this.lastStart = performance.now()
       this.sent.set(w.sessionId, { at: Date.now(), attempts: w.attempts + 1 })
       this.ports.publish(this.snapshot())
       return true
-    }, pending)
+    }, pending, () => {
+      if (this.submitting !== w || this.stopped || epoch !== this.epoch || this.waits.has(w.sessionId)) return
+      const attempts = w.attempts + 1
+      if (attempts >= QUOTA_RESUME_MAX_ATTEMPTS) return
+      const armedAt = Date.now()
+      this.waits.set(w.sessionId, { ...w, attempts, armedAt, confirmed: false, resetAt: quotaHoldUntil([], armedAt, attempts), next: 0 })
+      this.changed()
+    }).finally(() => {
+      if (this.submitting === w) this.submitting = undefined
+    })
   }
 }
