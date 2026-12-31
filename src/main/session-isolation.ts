@@ -2,7 +2,7 @@ import { pick } from '../shared/ui-lang'
 import { existsSync, lstatSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve } from 'node:path'
-import { readOptionalText, validatePersistedDocument, writeIfUnchanged } from './persisted-document'
+import { backupCorruptOnce, readOptionalText, writeIfUnchanged } from './persisted-document'
 import { gitRun, readStatus, resolveRepo } from './git-service'
 import { createWorktree } from './git-worktree'
 import { YAN_DIR } from './paths'
@@ -97,9 +97,15 @@ export class AutoIsolationStore {
       if (!change && this.loaded) return
       const file = autoIsolationDocumentPath(this.root)
       const snapshot = await readOptionalText(file)
-      const doc = snapshot === null ? { records: [] } : validatePersistedDocument(JSON.parse(snapshot), { records: 'array' })
+      let doc: { version?: unknown; records?: unknown } | null = null
+      try {
+        if (snapshot !== null) doc = JSON.parse(snapshot)
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error
+      }
       const { records } = sanitizeAutoIsolationDocument(doc)
-      if (records.length !== (doc.records as unknown[]).length) throw new TypeError(file)
+      const damaged = snapshot !== null && (doc?.version !== 1 || !Array.isArray(doc.records) || records.length !== doc.records.length)
+      if (damaged) await backupCorruptOnce(file, snapshot)
       const alive = records.filter(({ worktree }) => {
         try {
           lstatSync(worktree)
@@ -109,7 +115,7 @@ export class AutoIsolationStore {
         }
       })
       const next = change ? change(alive) : alive
-      if (next !== alive || alive.length !== records.length) {
+      if (damaged || next !== alive || alive.length !== records.length) {
         await writeIfUnchanged(file, snapshot, `${JSON.stringify({ version: 1, records: next }, null, 2)}\n`)
       }
       this.records = next
@@ -120,8 +126,8 @@ export class AutoIsolationStore {
     return next
   }
 
-  async load(): Promise<AutoIsolationRecord[]> {
-    await this.update()
+  async load(refresh = false): Promise<AutoIsolationRecord[]> {
+    await this.update(refresh ? (rows) => rows : undefined)
     return this.records
   }
 
