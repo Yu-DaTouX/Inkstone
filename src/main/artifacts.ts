@@ -56,7 +56,7 @@ async function withDirLock<T>(dir: string, task: () => Promise<T>): Promise<T> {
   return next
 }
 
-export async function readSessionId(sessionFile: string): Promise<string | null> {
+export async function readSessionId(sessionFile: string, strict = false): Promise<string | null> {
   let handle
   try {
     handle = await open(sessionFile, 'r')
@@ -66,7 +66,8 @@ export async function readSessionId(sessionFile: string): Promise<string | null>
     const end = text.indexOf('\n')
     const header = JSON.parse((end < 0 ? text : text.slice(0, end)).trim()) as { type?: unknown; id?: unknown }
     return header.type === 'session' && typeof header.id === 'string' && SESSION_ID_PATTERN.test(header.id) ? header.id : null
-  } catch {
+  } catch (error) {
+    if (strict) throw error
     return null
   } finally {
     await handle?.close().catch(() => undefined)
