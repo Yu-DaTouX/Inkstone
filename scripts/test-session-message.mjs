@@ -252,6 +252,45 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir }) => {
     ok(w.mailbox.senders('c', [id]).length === 0, '别的会话取不到这条原话')
   }
 
+  {
+    const file = join(await tempDir(), 'mail.json')
+    const open = () => world({ store: createMailboxStore(file, () => 1_000_000) })
+    const before = open()
+    before.mailbox.markStopped('b')
+    before.mailbox.dispose()
+    ok(open().mailbox.isStopped('b'), '停收状态已写入独立信箱')
+    let after
+    const { default: io } = await import('node:fs')
+    const { syncBuiltinESMExports } = await import('node:module')
+    const original = io.readFileSync
+    let injected = false
+    io.readFileSync = (candidate, ...args) => {
+      if (!injected && candidate === file) {
+        injected = true
+        throw Object.assign(new Error('synthetic EIO'), { code: 'EIO' })
+      }
+      return original(candidate, ...args)
+    }
+    syncBuiltinESMExports()
+    try {
+      try { after = open() } catch (error) {
+        if (!injected) throw error
+      }
+    } finally {
+      io.readFileSync = original
+      syncBuiltinESMExports()
+    }
+    if (after) {
+      after.make('a')
+      const target = after.make('b')
+      await after.post('a', 'b')
+      after.mailbox.dispose()
+      const stopped = open().mailbox.isStopped('b')
+      ok(!target.sent.length && stopped, '信箱读错不能唤醒用户已停止的会话或覆盖停收记录',
+        JSON.stringify({ injected, sent: target.sent.length, stopped }))
+    }
+  }
+
   // 落盘与重启
   {
     const file = join(await tempDir(), 'mail', 'session-messages.json')

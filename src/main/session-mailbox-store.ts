@@ -42,7 +42,7 @@ export interface MailboxState {
 }
 
 export interface MailboxStore {
-  load(): MailboxState
+  load(strict?: boolean): MailboxState
   save(state: MailboxState): void
 }
 
@@ -81,23 +81,26 @@ export function pruneMailbox(state: MailboxState, now: number): MailboxState {
 export function createMailboxStore(file: string, now: () => number = Date.now): MailboxStore {
   let needsBackup = false
   return {
-    load() {
+    load(strict = false) {
       needsBackup = false
       try {
         const parsed = JSON.parse(readFileSync(file, 'utf8')) as { version?: unknown; state?: Partial<Record<keyof MailboxState, unknown>> }
         const list = (value: unknown): unknown[] => Array.isArray(value) ? value : []
         if (parsed?.version !== 1 || !parsed.state || typeof parsed.state !== 'object' || Array.isArray(parsed.state)) {
+          if (strict) throw new TypeError(file)
           needsBackup = true
           return { letters: [], stopped: [], words: [] }
         }
         needsBackup = !Array.isArray(parsed.state.letters) || !Array.isArray(parsed.state.stopped) || !Array.isArray(parsed.state.words)
+        if (strict && (needsBackup || !list(parsed.state.letters).every(isLetter) || !list(parsed.state.stopped).every((id) => typeof id === 'string') || !list(parsed.state.words).every(isWords))) throw new TypeError(file)
         return pruneMailbox({
           letters: list(parsed.state?.letters).filter(isLetter),
           stopped: list(parsed.state?.stopped).filter((id): id is string => typeof id === 'string'),
           words: list(parsed.state?.words).filter(isWords)
         }, now())
       } catch (error) {
-        needsBackup = (error as NodeJS.ErrnoException).code !== 'ENOENT'
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT' && (strict || !(error instanceof SyntaxError))) throw error
+        needsBackup = error instanceof SyntaxError
         return { letters: [], stopped: [], words: [] }
       }
     },
