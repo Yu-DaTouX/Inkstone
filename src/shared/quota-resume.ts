@@ -42,6 +42,13 @@ const BACKOFF_MAX_MS = 60 * 60_000
 
 const NEAR_FULL_RATIO = 0.9
 
+/** 已确认用尽后，用量连续这么久都不接近用满，才当作服务商提前重置；单次偏低读数可能只是滞后 */
+export const QUOTA_EARLY_RESET_MS = 10 * 60_000
+
+export function quotaClearlyFree(windows: readonly QuotaWindow[]): boolean {
+  return !blockedQuotaWindows(windows).length && windows.every(w => w.informational || w.used / w.total < NEAR_FULL_RATIO)
+}
+
 // 真正用尽的窗口必须全部恢复。报错初期的近满读数只是候选，先核验最早的一个。
 export function quotaWindowReset(windows: readonly QuotaWindow[], now: number, suspectLag: boolean): number | undefined {
   const full = blockedQuotaWindows(windows)
