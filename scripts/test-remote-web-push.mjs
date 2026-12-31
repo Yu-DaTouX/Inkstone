@@ -121,6 +121,30 @@ await runSuite(import.meta.url, async (ok) => {
     const key1 = await push.vapidPublicKey()
     ok(await push.subscribe('dev-1', sub), '保存有效订阅')
     ok(await push.subscriptionCount() === 1, '订阅计数为 1')
+
+    const { join } = await import('node:path')
+    const restarted = new mod.RemoteWebPush(dir)
+    const { default: io } = await import('node:fs/promises')
+    const { syncBuiltinESMExports } = await import('node:module')
+    const original = io.readFile
+    let injected = false
+    io.readFile = async (file, ...args) => {
+      if (!injected && file === join(dir, 'remote-web-push.json')) {
+        injected = true
+        throw Object.assign(new Error('synthetic EIO'), { code: 'EIO' })
+      }
+      return original(file, ...args)
+    }
+    syncBuiltinESMExports()
+    try {
+      await restarted.vapidPublicKey().catch(() => undefined)
+    } finally {
+      io.readFile = original
+      syncBuiltinESMExports()
+    }
+    const unchanged = await restarted.vapidPublicKey() === key1
+    const subscriptions = await new mod.RemoteWebPush(dir).subscriptionCount()
+    ok(injected && unchanged && subscriptions === 1, '读取公钥不能更换推送身份或抹掉已有订阅', JSON.stringify({ injected, unchanged, subscriptions }))
     await push.notify(approvalNotice)
     await push.notify(approvalNotice)
     ok(sent.length === 1, '短时间内相同 tag 自动去重，不重复轰炸')

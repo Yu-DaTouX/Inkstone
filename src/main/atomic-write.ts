@@ -1,5 +1,5 @@
 import { lstatSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { lstat, mkdir, open, rename, rm, writeFile } from 'node:fs/promises'
+import { link, lstat, mkdir, open, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
@@ -15,6 +15,7 @@ export interface AtomicWriteOptions {
   syncDir?: boolean
   durable?: boolean
   strictReplace?: boolean
+  createOnly?: boolean
 }
 
 async function syncDirectory(file: string): Promise<void> {
@@ -98,6 +99,16 @@ export async function atomicWriteFile(file: string, content: string | AsyncItera
   } catch (error) {
     await rm(temp, { force: true }).catch(() => undefined)
     throw error
+  }
+  if (options.createOnly) {
+    // 发布完整文件但不覆盖并发创建的同名目标。
+    try {
+      await link(temp, file)
+    } finally {
+      await rm(temp, { force: true }).catch(() => undefined)
+    }
+    if (options.syncDir) await syncDirectory(file)
+    return
   }
   try {
     await renameWithRetry(temp, file)
