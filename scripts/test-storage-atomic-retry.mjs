@@ -11,6 +11,7 @@ import { testModulePlugin } from './lib/test-module-stubs.mjs'
 const { report, check } = createTestReport()
 const stub = `
 const real = process.getBuiltinModule('fs/promises')
+export const link = (...a) => real.link(...a)
 export const lstat = (...a) => real.lstat(...a)
 export const mkdir = (...a) => real.mkdir(...a)
 export const open = (...a) => real.open(...a)

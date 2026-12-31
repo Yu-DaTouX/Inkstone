@@ -11,7 +11,7 @@ const fsStub = {
     build.onLoad({ filter: /.*/, namespace: 'backup-fs' }, () => ({
       loader: 'js',
       contents: `const real = process.getBuiltinModule('node:fs/promises')
-export const { lstat, mkdir, readdir, readFile, realpath, rm, stat, writeFile } = real
+export const { link, lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat, writeFile } = real
 export async function copyFile(source, dest, mode) {
   await real.copyFile(source, dest, mode)
   await globalThis.__afterBackupCopy?.(source, dest)

@@ -17,6 +17,7 @@ const stub = `
 const real = process.getBuiltinModule('fs/promises')
 const log = () => (globalThis.__fsLog ??= [])
 const name = (path) => String(path).replace(/^.*[\\\\/]/, '').replace(/\\.\\d+\\.[0-9a-f-]{36}\\.tmp$/, '.tmp')
+export const link = (...a) => real.link(...a)
 export const lstat = (...a) => real.lstat(...a)
 export const mkdir = (...a) => real.mkdir(...a)
 export const rm = (...a) => real.rm(...a)
