@@ -37,7 +37,7 @@ try {
       b.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: `export const app={getLocale:()=> 'zh-CN',getPath:()=> ${JSON.stringify(root)}};export class BrowserWindow{};export const session={};`, loader: 'js' }))
     } }] })
   const { AgentController, RunnerRegistry, IDLE_RECLAIM_AFTER_MS: T } = await import(pathToFileURL(outfile).href)
-  registry = new RunnerRegistry({ now: () => now, isSessionVisible: () => false, onReclaimed: entry => logs.push(entry), createAgent: (id, cwd, generation) => {
+  registry = new RunnerRegistry({ now: () => now, freeMemory: () => 64 * 1024 ** 3, isSessionVisible: () => false, onReclaimed: entry => logs.push(entry), createAgent: (id, cwd, generation) => {
     const agent = new AgentController({ cwd, piBin: join(selectedPiRuntime(resolve('resources/pi-runtime')), 'dist/bundle/cli.js'),
       push: () => registry?.noteActivity(id), capability: undefined })
     agent.setRunnerGeneration(generation)
