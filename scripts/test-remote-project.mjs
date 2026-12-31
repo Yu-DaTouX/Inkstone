@@ -135,7 +135,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     await writeFile(join(local, path), 'LOCAL-ONLY')
     await writeFile(join(remote, path), 'REMOTE-ONLY\r\nsecond\r\n')
     const read = await turn(directive, 'read', { path, offset: 1, limit: 1 })
-    ok(read.includes('REMOTE-ONLY') && !read.includes('second') && read.includes('external-content'), '绑定后仅从目标读取指定行，结果标记为外部数据', read.slice(-500))
+    ok(read.includes('REMOTE-ONLY') && !read.includes('second') && read.includes(`source=\\"ssh:${alias.replace('ssh:', '')}\\"`), '绑定后仅从目标读取指定行，结果标记为外部数据', read.slice(-500))
     ok(JSON.stringify(requests[0].messages).includes('Bound remote project'), '首轮模型已收到绑定提示')
     const sid = agent.getState().sessionId
     const sessionFile = agent.getState().sessionFile

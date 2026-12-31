@@ -1,3 +1,5 @@
+import { endsWithLinuxHost } from '../../../../shared/computer-mention'
+
 interface SlashQueryRange {
   query: string
   start: number
@@ -25,6 +27,7 @@ export function findSlashQuery(
   const before = value.slice(lineStart, slash)
   const atLineStart = /^[ \t]*$/.test(before)
   if (!atLineStart && !/[ \t]$/.test(before)) return null
+  if (endsWithLinuxHost(before)) return null
 
   const query = value.slice(slash + 1, end)
   if (query.length > SLASH_QUERY_MAX) return null

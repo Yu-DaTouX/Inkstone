@@ -33,7 +33,7 @@ interface Reply {
   total?: number
   code?: number
   timedOut?: boolean
-  info?: LinuxHostInfo & { missing?: string; denied?: string }
+  info?: LinuxHostInfo & { missing?: string; denied?: string; file?: string }
 }
 
 // Sent on stdin after the fixed bootstrap below, followed by one JSON line with the
@@ -82,10 +82,11 @@ def probe():
         real=os.path.realpath(want.encode())
         try:
             os.stat(real)
-            ok=os.path.isdir(real) and os.access(real,os.R_OK|os.X_OK)
+            if not os.path.isdir(real): info["file"]=want
+            elif os.access(real,os.R_OK|os.X_OK): info["root"]=real.decode()
+            else: info["denied"]=want
         except (FileNotFoundError,NotADirectoryError): info["missing"]=want
         except OSError: info["denied"]=want
-        else: info["root" if ok else "denied"]=real.decode() if ok else want
     reply(info=info)
 def bash_path(): return "/bin/bash" if os.path.exists("/bin/bash") else shutil.which("bash")
 # Traversal needs search permission, not permission to list every parent.
@@ -195,9 +196,32 @@ const bootstrap = `exec /bin/sh -c 'for p in python3 /usr/libexec/platform-pytho
 
 const validHost = (host: string): boolean => /^[a-z0-9][a-z0-9._-]{0,127}$/i.test(host)
 
+/** 本机的 SSH 配置或私钥允许别的账户访问时，ssh 会拒绝使用它。Windows 版会点名是哪个账户，反斜杠成对出现 */
+function permissionProblem(text: string): string | null {
+  const config = /Bad owner or permissions on (.+)/i.exec(text)?.[1].trim()
+  // 换别的密钥登录成功时这只是警告，不是失败的原因
+  const key = /Permission denied/i.test(text) && /Permissions (?:\d+ )?for '(.+?)' are too open/i.exec(text)?.[1]
+  const path = config || key
+  if (!path) return null
+  const file = /^[a-z]:/i.test(path) ? path.replace(/[\\/]+/g, '\\') : path
+  const [, name, sid] = /Try removing permissions for user: (.+?) \((S-[^)]*)\)/i.exec(text) ?? []
+  const account = /^UNKNOWN\b/i.test(name ?? '') ? sid : name?.replace(/\\+/g, '\\')
+  return [
+    config
+      ? pick('本机的 SSH 配置文件允许其他账户访问，SSH 拒绝使用它。', 'Other accounts can access the SSH config file on this computer, so SSH refuses to use it.')
+      : pick('本机的私钥允许其他账户访问，SSH 拒绝使用它。', 'Other accounts can access the private key on this computer, so SSH refuses to use it.'),
+    account
+      ? pick(`删掉 ${account} 对 ${file} 的权限，再试一次。`, `Remove the permissions of ${account} on ${file}, then try again.`)
+      : pick(`把 ${file} 改成只有你自己能读写，再试一次。`, `Make ${file} accessible to you only, then try again.`)
+  ].join(pick('', ' '))
+}
+
 /** ssh 自己的英文报错换成用户能照做的一句话；这些都发生在远端程序启动之前。认不出的返回 null */
 function connectProblem(host: string, stderr: string): string | null {
   const text = stderr.replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '').trim()
+  // 要排在 Permission denied 前面：私钥被忽略后，ssh 最后报的也是它
+  const permissions = permissionProblem(text)
+  if (permissions) return permissions
   if (/REMOTE HOST IDENTIFICATION HAS CHANGED/i.test(text)) {
     return pick(`${host} 的主机公钥和以前记住的不一样，已停止连接。先向服务器管理员核实，再更新本机 known_hosts。`, `The host key of ${host} differs from the one on record, so the connection was stopped. Verify it with the server's administrator before updating known_hosts.`)
   }
@@ -268,6 +292,14 @@ async function call(host: string, payload: Record<string, unknown>, timeoutMs: n
   })
 }
 
+/** 只留结尾。从代理对中间切开会留下半个字符，那半个也不要；total 是远端输出的总字节数 */
+export function outputTail(text: string, total = Buffer.byteLength(text)): { output: string; omitted?: number } {
+  let start = Math.max(0, text.length - OUTPUT_CHARS)
+  if (start && /[\udc00-\udfff]/.test(text[start])) start += 1
+  const output = text.slice(start)
+  return start ? { output, omitted: Math.max(1, total - Buffer.byteLength(output)) } : { output }
+}
+
 const loginPaths = new Map<string, string>()
 
 /** 连一次，确认密钥登录、Python 和 Bash 都能用；给了目录就换成服务器上的真实路径 */
@@ -276,6 +308,7 @@ export async function inspectLinuxHost(host: string, root?: string, signal?: Abo
   if (!info || typeof info.user !== 'string') throw new Error('Unexpected SSH response')
   loginPaths.set(host, info.path ?? '')
   if (info.missing) throw new Error(pick(`${host} 上没有这个目录：${info.missing}`, `No such directory on ${host}: ${info.missing}`))
+  if (info.file) throw new Error(pick(`${host} 上这个路径不是目录：${info.file}`, `Not a directory on ${host}: ${info.file}`))
   if (info.denied) throw new Error(pick(`${host} 上打不开这个目录：${info.denied}`, `Cannot open this directory on ${host}: ${info.denied}`))
   return info
 }
@@ -289,8 +322,6 @@ export async function runLinuxOperation(host: string, root: string, op: LinuxOpe
   // Sessions restored after a restart are bound without a probe in this process.
   if (!loginPaths.has(host)) await inspectLinuxHost(host, undefined, signal)
   const reply = await call(host, { root, ...op, loginPath: loginPaths.get(host) }, op.timeout * 1000 + CONNECT_GRACE_MS, signal)
-  const text = Buffer.from(reply.output ?? '', 'base64').toString('utf8')
-  const output = text.slice(-OUTPUT_CHARS)
-  const omitted = (reply.total ?? 0) - Buffer.byteLength(output)
-  return { output, exitCode: reply.code ?? 1, ...(omitted > 0 ? { omitted } : {}), ...(reply.timedOut ? { timedOut: true } : {}) }
+  const tail = outputTail(Buffer.from(reply.output ?? '', 'base64').toString('utf8'), reply.total)
+  return { ...tail, exitCode: reply.code ?? 1, ...(reply.timedOut ? { timedOut: true } : {}) }
 }

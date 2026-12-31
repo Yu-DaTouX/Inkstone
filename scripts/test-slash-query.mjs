@@ -38,6 +38,8 @@ export function runSlashQueryTests(ok, slashQuery) {
     '行中空白后的 / 也触发（hello /mod）'
   )
   ok(findSlashQuery('hello 后面 /mod 继续', 'hello 后面 /mod'.length)?.query === 'mod', '中文正文后的 / 也按同一规则触发')
+  for (const text of ['@ssh:devbox /data', '看 @SSH:web-1.example.com  /home']) ok(findSlashQuery(text, text.length) === null, 'Linux 主机后面的 / 是远端目录，不触发命令：' + text)
+  ok(findSlashQuery('@ssh:devbox 看看 /mod', '@ssh:devbox 看看 /mod'.length)?.query === 'mod', '隔着正文的 / 照常触发')
   ok(findSlashQuery('普通文字/model', '普通文字/model'.length) === null, '紧贴正文的 / 不触发')
   ok(findSlashQuery('https://example.com/a/b', 23) === null, 'URL 中的斜杠不触发命令菜单')
   ok(findSlashQuery('/ ', 2) === null, '/ 后跟空格不触发')

@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
-import { runLinuxOperation, type LinuxOperation } from './linux-host'
+import { outputTail, runLinuxOperation, type LinuxOperation } from './linux-host'
 import { windowsSshExecutable } from './remote-control-ssh'
 import { REMOTE_SSH_CONFIG, remoteControlSshDir } from './remote-control-ssh-targets'
 import { projectFile, type RemoteProject } from './remote-project'
@@ -132,7 +132,7 @@ export async function runProjectSsh(project: RemoteProject, op: ProjectOperation
         return
       }
       const text = Buffer.concat(chunks).toString('utf8')
-      if (shell) resolve({ output: text.slice(-48000), exitCode: code, ...(text.length > 48000 ? { omitted: text.length - 48000 } : {}) })
+      if (shell) resolve({ ...outputTail(text), exitCode: code })
       else if (code !== 0) reject(new Error(error || `Remote file operation failed (${code})`))
       else if (op.tool === 'read' && /^DATA:[a-zA-Z0-9+/=]*$/.test(text.trim())) resolve({ base64: text.trim().slice(5) })
       else if (op.tool !== 'read' && text.trim() === 'OK') resolve({})

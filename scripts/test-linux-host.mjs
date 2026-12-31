@@ -38,6 +38,18 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ['something new', /失败.*something new/]
   ]) assert.match(S.explainSshFailure('devbox', text), want)
   ok(true, 'ssh 的常见报错都换成能照做的说明，公钥变化不会被当成首次连接')
+  const winConfig = String.raw`Bad permissions. Try removing permissions for user: WIN-PC\\Sandbox Users (S-1-5-21-1-2-3-1002) on file C:/Users/me/.ssh/config.` + '\r\n' + String.raw`Bad owner or permissions on C:\\Users\\me/.ssh/config` + '\r\n'
+  assert.equal(S.explainSshFailure('devbox', winConfig), String.raw`本机的 SSH 配置文件允许其他账户访问，SSH 拒绝使用它。删掉 WIN-PC\Sandbox Users 对 C:\Users\me\.ssh\config 的权限，再试一次。`)
+  const winKey = String.raw`Bad permissions. Try removing permissions for user: UNKNOWN\\UNKNOWN (S-1-5-21-9) on file C:/Users/me/.ssh/id_ed25519.` + '\r\n@@@ WARNING: UNPROTECTED PRIVATE KEY FILE! @@@\r\n' + String.raw`Permissions for 'C:\\Users\\me\\.ssh\\id_ed25519' are too open.` + '\r\nThis private key will be ignored.\r\n'
+  assert.equal(S.explainSshFailure('devbox', winKey + 'dev@devbox: Permission denied (publickey).'), String.raw`本机的私钥允许其他账户访问，SSH 拒绝使用它。删掉 S-1-5-21-9 对 C:\Users\me\.ssh\id_ed25519 的权限，再试一次。`)
+  assert.equal(S.explainSshFailure('devbox', "Permissions 0644 for '/home/me/.ssh/id' are too open.\nPermission denied (publickey)."), '本机的私钥允许其他账户访问，SSH 拒绝使用它。把 /home/me/.ssh/id 改成只有你自己能读写，再试一次。')
+  assert.match(S.explainSshFailure('devbox', winKey + 'inkstone: python3 not found'), /Python 3/)
+  ok(true, '本机配置或私钥权限太宽时，说清是哪个文件、哪个账户；用别的密钥登录成功时不误报')
+
+  const face = '🙂'.repeat(30_000)
+  const cut = S.outputTail('a' + face)
+  ok(/^(?:🙂)+$/u.test(cut.output) && cut.omitted + Buffer.byteLength(cut.output) === 120_001, '长输出不从表情中间切开，省略的字节数对得上', JSON.stringify([cut.output.slice(0, 2), cut.omitted]))
+  ok(S.outputTail(face.slice(0, 48_000)).omitted === undefined && S.outputTail('\ufffd'.repeat(50_000), 50_000).omitted > 0, '没省略时不说省略；二进制输出被截断时也要说明')
   await assert.rejects(S.inspectLinuxHost('-oProxyCommand=x'), /Invalid remote host/)
 
   if (process.platform !== 'linux') return reportSkip('远端程序只在 Linux 上跑')
@@ -58,7 +70,8 @@ await runSuite(import.meta.url, async (ok, compile) => {
   const info = await S.inspectLinuxHost('devbox', '~/current')
   ok(info.root === app && info.bash && info.user && info.system, '~ 和软链接目录换成真实路径', JSON.stringify(info))
   await assert.rejects(S.inspectLinuxHost('devbox', '~/none'), /没有这个目录/)
-  await assert.rejects(S.inspectLinuxHost('devbox', '~/app/a.txt'), /没有这个目录|打不开/)
+  await writeFile(join(app, 'a.txt'), '')
+  await assert.rejects(S.inspectLinuxHost('devbox', '~/app/a.txt'), /不是目录：.*a\.txt/)
   await assert.rejects(bash('pwd', 5, join(home, 'none')), /Directory not found/)
   await assert.rejects(bash('pwd', 5, join(home, 'current')), /symbolic link/)
   ok(true, '目录不存在或绑定后被换成软链接时说明原因，不当成命令失败')
@@ -77,6 +90,9 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(failed.exitCode === 255 && failed.output === '出错\n', '命令自己退出 255 不当成断线')
   const big = await bash('head -c 5000000 /dev/zero | tr "\\0" x; echo 结尾')
   ok(big.output.endsWith('结尾\n') && big.omitted > 4_900_000, '输出超过 3 MB 时保留结尾', String(big.omitted))
+
+  const faces = await bash(`python3 -c "print('🙂'*30000)"`)
+  ok(/^(?:🙂)+\n$/u.test(faces.output) && faces.omitted + Buffer.byteLength(faces.output) === 120_001, '远端长输出里的表情保持完整', JSON.stringify([faces.output.slice(0, 2), faces.omitted]))
 
   const pid = async name => Number(await readFile(join(app, name), 'utf8'))
   const alive = id => { try { process.kill(id, 0); return true } catch { return false } }

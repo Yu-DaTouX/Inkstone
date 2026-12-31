@@ -7,7 +7,8 @@ const READY_RETRY_TIMEOUT_MS = 10000
 const READY_RETRY_DELAY_MS = 1000
 
 function external(scope, text) {
-  return `<external-content source="ssh:${scope.alias}">\n${text.replace(/<(\/?)external-content/gi, '&lt;$1external-content')}\n</external-content>`
+  // Linux 主机的别名本身就带 ssh:
+  return `<external-content source="ssh:${scope.alias.replace(/^ssh:/, '')}">\n${text.replace(/<(\/?)external-content/gi, '&lt;$1external-content')}\n</external-content>`
 }
 
 function imageType(bytes) {
