@@ -443,6 +443,52 @@ await runSuite(import.meta.url, async (ok) => {
     assertEqual(ok, await readSettings(), settingsBefore, '取消后设置恢复')
     ok(!(await active()).project && !(await profiles.cancelPiProfile('project', projectDir, dirs)).ok, '取消后不再标为使用中，重复取消给出错误')
 
+    const { spawnSync } = await import('node:child_process')
+    const switchChild = async () => {
+      const [moduleUrl, folder, dataDir, agentDir, mode] = process.argv.slice(1)
+      const { join } = await import('node:path')
+      const fs = (await import('node:fs/promises')).default
+      const { writeFileSync } = await import('node:fs')
+      const rename = fs.rename
+      fs.rename = async (from, to) => {
+        if (to === join(folder, '.pi', 'settings.json')) {
+          writeFileSync(join(folder, 'interrupted'), mode)
+          if (mode === 'exit') process.kill(process.pid, 'SIGKILL')
+          throw Object.assign(new Error('fixture: cannot replace settings'), { code: 'EACCES' })
+        }
+        return rename(from, to)
+      }
+      ;(await import('node:module')).syncBuiltinESMExports()
+      const api = await import(moduleUrl)
+      const result = await api.applyPiProfile('user:sec-audit', 'project', folder, { dataDir, agentDir })
+      if (result.ok) throw new Error('Unexpected switch success')
+    }
+    const custom = { id: 'user:append', name: '原预设', description: '', appendSystem: '保留我的原预设' }
+    ok((await profiles.savePiProfile(custom, dataDir)).ok, '准备纯追加预设')
+    const moduleUrl = pathToFileURL('out/test/pi-custom-profiles.mjs').href
+    const differences = []
+    for (const mode of ['error', 'exit']) {
+      const folder = join(dir, 'switch-' + mode)
+      const target = join(folder, '.pi')
+      await mkdir(target, { recursive: true })
+      await writeFile(join(target, 'APPEND_SYSTEM.md'), own)
+      await writeFile(join(target, 'settings.json'), JSON.stringify(settingsBefore))
+      ok((await profiles.applyPiProfile(custom.id, 'project', folder, dirs)).ok, 'A 已生效')
+      const snapshot = async api => ({
+        active: (await api.listPiProfiles(folder, dirs)).active.project?.id ?? null,
+        append: await readFile(join(target, 'APPEND_SYSTEM.md'), 'utf8').catch(() => null),
+        settings: JSON.parse(await readFile(join(target, 'settings.json'), 'utf8').catch(() => 'null'))
+      })
+      const before = await snapshot(profiles)
+      const child = spawnSync(process.execPath, ['--input-type=module', '-e', '(' + switchChild + ')()', moduleUrl, folder, dataDir, agentDir, mode],
+        { windowsHide: true, timeout: 15000, encoding: 'utf8' })
+      ok(!child.error && existsSync(join(folder, 'interrupted')) && (mode === 'exit' ? child.status !== 0 : child.status === 0),
+        '切换 B 到达设置替换点：' + mode, String(child.error ?? child.stderr))
+      const after = await snapshot(await import(moduleUrl + '?reopen=' + mode))
+      if (JSON.stringify(before) !== JSON.stringify(after)) differences.push({ mode, before, after })
+    }
+    ok(!differences.length, '预设替换被打断后应恢复原预设、指令和设置', JSON.stringify(differences))
+
     await profiles.applyPiProfile('user:sec-audit', 'project', projectDir, dirs)
     await writeFile(appendFile, `${await readFile(appendFile, 'utf8')}\n- 套用后新加的\n`)
     await writeFile(settingsFile, JSON.stringify({ ...await readSettings(), defaultThinkingLevel: 'max' }))

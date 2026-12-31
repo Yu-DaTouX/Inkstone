@@ -1,4 +1,5 @@
-import { existsSync } from 'node:fs'
+import { withPiSettingsFileLock } from '../pi-settings-file-lock'
+import { isRestoredReadonly } from '../restored-readonly'
 import { readFile, rm, rmdir } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { atomicWriteFile } from '../atomic-write'
@@ -69,7 +70,18 @@ interface AppliedProfile {
   settings: Record<string, AppliedSetting>
 }
 
+interface ProfileFiles {
+  append: string | null
+  settings: string | null
+}
+
+interface SwitchJournal {
+  before: ProfileFiles
+  after: ProfileFiles
+}
+
 interface ProfilesDoc {
+  pending?: Record<string, SwitchJournal>
   profiles: PiAgentProfile[]
   applied: Record<string, AppliedProfile>
 }
@@ -126,7 +138,8 @@ function readDoc(dataDir = YAN_DIR): Promise<ProfilesDoc> {
       if (!isObj(value)) throw new Error(pick('预设文件格式无效，已拒绝覆盖', 'The profiles file is invalid. Refusing to overwrite'))
       return {
         profiles: Array.isArray(value.profiles) ? value.profiles.flatMap(parseProfile) : [],
-        applied: parseApplied(value.applied)
+        applied: parseApplied(value.applied),
+        pending: isObj(value.pending) ? value.pending as Record<string, SwitchJournal> : {}
       }
     },
     () => ({ profiles: [], applied: {} }),
@@ -138,7 +151,7 @@ function readDoc(dataDir = YAN_DIR): Promise<ProfilesDoc> {
 }
 
 function writeDoc(doc: ProfilesDoc, dataDir = YAN_DIR): Promise<void> {
-  return atomicWriteFile(profilesFile(dataDir), `${JSON.stringify({ version: 1, ...doc }, null, 2)}\n`)
+  return atomicWriteFile(profilesFile(dataDir), `${JSON.stringify({ version: 1, ...doc }, null, 2)}\n`, { durable: true, strictReplace: true })
 }
 
 let queue: Promise<unknown> = Promise.resolve()
@@ -236,13 +249,44 @@ async function restore(record: AppliedProfile, scope: ProfileScope, cwd: string,
   return { edited }
 }
 
-export async function listPiProfiles(cwd = '', opts: ProfileDirs = {}): Promise<PiProfilesView> {
+async function replaceText(file: string, content: string | null): Promise<void> {
+  if (content === null) await rm(file, { force: true })
+  else await atomicWriteFile(file, content, { durable: true, strictReplace: true })
+}
+
+// 提交前 applied 始终指向旧预设。只回滚仍与本次写入一致的文件，不覆盖退出后的手工编辑。
+async function recoverSwitch(doc: ProfilesDoc, scope: ProfileScope, cwd: string, opts: ProfileDirs): Promise<void> {
+  const key = scopeKey(scope, cwd)
+  const journal = doc.pending?.[key]
+  if (!journal || isRestoredReadonly()) return
+  const path = targets(scope, cwd, opts.agentDir ?? PI_AGENT_DIR)
+  const { before, after } = journal
+  if (before.append !== after.append && await readText(path.append) === after.append) await replaceText(path.append, before.append)
+  if (before.settings !== after.settings && await readText(path.settings) === after.settings) {
+    await withPiSettingsLock(() => withPiSettingsFileLock(path.settings, async () => {
+      if (await readText(path.settings) === after.settings) await replaceText(path.settings, before.settings)
+    }))
+  }
+  const pending = { ...doc.pending }
+  delete pending[key]
+  await writeDoc({ ...doc, pending }, opts.dataDir)
+  doc.pending = pending
+}
+
+export function listPiProfiles(cwd = '', opts: ProfileDirs = {}): Promise<PiProfilesView> {
+  const next = queue.then(() => listProfiles(cwd, opts))
+  queue = next
+  return next
+}
+
+async function listProfiles(cwd: string, opts: ProfileDirs): Promise<PiProfilesView> {
   const agentDir = opts.agentDir ?? PI_AGENT_DIR
   try {
     const doc = await readDoc(opts.dataDir)
     const active: PiProfilesView['active'] = {}
     for (const scope of ['global', 'project'] as const) {
       if (scope === 'project' && !cwd.trim()) continue
+      await recoverSwitch(doc, scope, cwd, opts)
       const record = doc.applied[scopeKey(scope, cwd)]
       if (record && await stillApplied(record, scope, cwd, agentDir)) active[scope] = { id: record.id, name: record.name }
     }
@@ -296,18 +340,28 @@ export function applyPiProfile(profileId: string, scope: ProfileScope, cwd = '',
     if (!profile) return { ok: false, error: pick('未找到指定预设', 'Profile not found') }
 
     const key = scopeKey(scope, cwd)
+    await recoverSwitch(doc, scope, cwd, opts)
     const path = targets(scope, cwd, agentDir)
-    if (!await readJson(path.settings)) throw badSettings(path.settings)
-    if (doc.applied[key]) {
-      await restore(doc.applied[key], scope, cwd, agentDir)
-      delete doc.applied[key]
-      await writeDoc(doc, opts.dataDir)
-    }
-
-    const settingsExisted = existsSync(path.settings)
+    const before = { append: await readText(path.append), settings: await readText(path.settings) }
     const settings = await readJson(path.settings)
     if (!settings) throw badSettings(path.settings)
-    const appendBefore = await readText(path.append)
+    const original = JSON.stringify(settings)
+    let appendBefore = before.append
+    let settingsExisted = before.settings !== null
+    const previous = doc.applied[key]
+    if (previous) {
+      if (appendBefore !== null) {
+        const rest = withoutBlock(appendBefore, previous)
+        if (rest !== undefined) appendBefore = rest
+      }
+      for (const [name, item] of Object.entries(previous.settings)) {
+        if (settings[name] !== item.value) continue
+        if (item.before === undefined) delete settings[name]
+        else settings[name] = item.before
+      }
+      if (!previous.settingsExisted && !Object.keys(settings).length) settingsExisted = false
+    }
+
     const block = profile.appendSystem ?? null
     const wanted = Object.entries({
       defaultProvider: profile.defaultProvider,
@@ -322,22 +376,26 @@ export function applyPiProfile(profileId: string, scope: ProfileScope, cwd = '',
       settingsExisted,
       settings: Object.fromEntries(wanted.map(([name, value]) => [name, { value, ...(settings[name] === undefined ? {} : { before: settings[name] }) }]))
     }
-    // 先记录再动文件：中途退出时仍能按记录恢复
-    doc.applied[key] = record
-    await writeDoc(doc, opts.dataDir)
+    Object.assign(settings, Object.fromEntries(wanted))
+    const after = {
+      append: block ? appended(appendBefore, block) : appendBefore,
+      settings: !settingsExisted && !Object.keys(settings).length ? null
+        : JSON.stringify(settings) === original ? before.settings : JSON.stringify(settings, null, 2) + '\n'
+    }
+    const pending = { ...doc.pending, [key]: { before, after } }
+    await writeDoc({ ...doc, pending }, opts.dataDir)
     try {
-      if (block) await atomicWriteFile(path.append, appended(appendBefore, block))
-      if (wanted.length > 0) {
-        await withPiSettingsLock(() => modifyPiSettings<void>(path.settings, (current) => {
-          if (!current) throw badSettings(path.settings)
-          return { next: { ...current, ...Object.fromEntries(wanted) }, result: undefined }
+      if (before.append !== after.append) await replaceText(path.append, after.append)
+      if (before.settings !== after.settings) {
+        await withPiSettingsLock(() => withPiSettingsFileLock(path.settings, async () => {
+          if (await readText(path.settings) !== before.settings) throw badSettings(path.settings)
+          await replaceText(path.settings, after.settings)
         }))
       }
+      await writeDoc({ ...doc, applied: { ...doc.applied, [key]: record } }, opts.dataDir)
     } catch (error) {
-      await restore(record, scope, cwd, agentDir)
-      delete doc.applied[key]
-      await writeDoc(doc, opts.dataDir)
-      return { ok: false, error: messageOf(error) }
+      await recoverSwitch({ ...doc, pending }, scope, cwd, opts)
+      throw error
     }
     return { ok: true, message: pick(`已使用预设「${profile.name}」，新会话或重载后生效`, `Using profile "${profile.name}". Applies to new sessions or after reload`) }
   })
@@ -347,6 +405,7 @@ export function cancelPiProfile(scope: ProfileScope, cwd = '', opts: ProfileDirs
   return serialized(async () => {
     const doc = await readDoc(opts.dataDir)
     const key = scope === 'project' && !cwd.trim() ? '' : scopeKey(scope, cwd)
+    if (key) await recoverSwitch(doc, scope, cwd, opts)
     const record = doc.applied[key]
     if (!record) return { ok: false, error: pick('这里没有正在使用的预设', 'No profile is in use here') }
     const { edited } = await restore(record, scope, cwd, opts.agentDir ?? PI_AGENT_DIR)
