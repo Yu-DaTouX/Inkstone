@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { X } from '@icons'
+import { popAt } from '../api/pop-at'
 import { useOverlayBack } from '../useOverlayBack'
 
 export interface SheetAction {
@@ -9,38 +10,63 @@ export interface SheetAction {
   icon: ReactNode
   danger?: boolean
   disabled?: boolean
+  /** 和上一项之间空开一段 */
+  line?: boolean
   onPress: () => void
 }
 
-/** 手机上从底部弹出、宽屏居中的对话框；返回键和点空白处都关它 */
-export function Sheet({ title, onClose, className, head, children }: { title: string; onClose: () => void; className?: string; head?: ReactNode; children: ReactNode }): ReactElement {
+/** 和 styles.css 里 .rw-picker 改成底部弹出的那条媒体查询互补 */
+const ROOMY_MQ = '(min-width: 601px)'
+
+/** 手机上从底部弹出；宽屏给了 at 就贴着那个按钮弹出，没给就居中。返回键和点空白处都关它 */
+export function Sheet({ title, onClose, className, head, at, children }: { title: string; onClose: () => void; className?: string; head?: ReactNode; at?: Element | null; children: ReactNode }): ReactElement {
   const dialog = useRef<HTMLDialogElement>(null)
+  const [pop] = useState(() => !!at && window.matchMedia(ROOMY_MQ).matches)
   useOverlayBack([{ open: true, close: onClose }])
-  useEffect(() => {
+  // 先打开再摆位置，同一帧里做完，不会在左上角闪一下
+  useLayoutEffect(() => {
     const el = dialog.current!
     el.showModal()
     // showModal 会把焦点放到第一个按钮（关闭），有输入框时改放输入框
     el.querySelector('input')?.focus()
-    return () => el.close()
-  }, [])
+    if (!pop || !at) return () => el.close()
+    const place = (): void => {
+      // 按钮不在了（列表刷新、切了布局）就留在原处
+      if (!at.isConnected) return
+      const { left, top } = popAt(at.getBoundingClientRect(), { width: window.innerWidth, height: window.innerHeight }, { width: el.offsetWidth, height: el.offsetHeight })
+      const from = at.getBoundingClientRect()
+      el.style.transformOrigin = `${from.left + from.width / 2 - left}px ${top > from.top ? 0 : el.offsetHeight}px`
+      el.style.left = `${left}px`
+      el.style.top = `${top}px`
+    }
+    place()
+    const observer = new ResizeObserver(place)
+    observer.observe(el)
+    window.addEventListener('resize', place)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', place)
+      el.close()
+    }
+  }, [pop, at])
   return (
-    <dialog ref={dialog} className={['rw-picker', className].filter(Boolean).join(' ')} aria-label={title}
+    <dialog ref={dialog} className={['rw-picker', pop && 'rw-pop', className].filter(Boolean).join(' ')} aria-label={title}
       onCancel={(event) => { event.preventDefault(); onClose() }}
       onClick={(event) => { if (event.target === event.currentTarget) onClose() }}>
       <div className="rw-picker-body">
-        {head ?? <header><strong className="rw-sheet-title">{title}</strong><button type="button" aria-label="关闭" onClick={onClose}><X size={18} /></button></header>}
+        {pop ? null : head ?? <header><strong className="rw-sheet-title">{title}</strong><button type="button" aria-label="关闭" onClick={onClose}><X size={18} /></button></header>}
         {children}
       </div>
     </dialog>
   )
 }
 
-export function ActionSheet({ title, actions, onClose }: { title: string; actions: readonly SheetAction[]; onClose: () => void }): ReactElement {
+export function ActionSheet({ title, actions, at, onClose }: { title: string; actions: readonly SheetAction[]; at?: Element | null; onClose: () => void }): ReactElement {
   return (
-    <Sheet title={title} onClose={onClose}>
+    <Sheet title={title} at={at} onClose={onClose}>
       <div className="rw-picker-list rw-sheet-actions" data-testid="remote-action-sheet">
         {actions.map((action) => (
-          <button key={action.key} type="button" data-danger={action.danger || undefined} disabled={action.disabled}
+          <button key={action.key} type="button" data-line={action.line || undefined} data-danger={action.danger || undefined} disabled={action.disabled}
             onClick={() => { onClose(); action.onPress() }}>
             {action.icon}
             <span>{action.label}{action.detail ? <small>{action.detail}</small> : null}</span>

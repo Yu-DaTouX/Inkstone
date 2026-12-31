@@ -14,8 +14,16 @@ import com.yudatoux.yan.mobile.ui.anchorIndex
 import com.yudatoux.yan.mobile.ui.collectOutline
 import com.yudatoux.yan.mobile.ui.outlineStart
 import com.yudatoux.yan.mobile.ui.userIndex
+import com.yudatoux.yan.mobile.ui.popAt
+import com.yudatoux.yan.mobile.ui.quickModels
+import com.yudatoux.yan.mobile.ui.resetText
+import com.yudatoux.yan.mobile.ui.shortName
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -508,5 +516,50 @@ class CoreTest {
     @Test fun `实体回车只在多出一个换行时算发送`() {
         assertTrue(addsNewline("ab", "ab\n") && addsNewline("a\nb", "a\n\nb") && addsNewline("", "\n"))
         assertFalse(addsNewline("ni", "你") || addsNewline("ab", "abc") || addsNewline("ab", "ab\nc"))
+    }
+
+    // 和 scripts/test-remote-web-panels.mjs 同一组数，两端规则要一致
+    @Test fun `弹层贴着按钮放并留在屏幕里`() {
+        val view = IntSize(800, 700)
+        fun at(left: Int, top: Int, w: Int, h: Int) = popAt(IntRect(left, top, left + 40, top + 40), view, IntSize(w, h), 4, 12)
+        assertEquals(IntOffset(548, 54), at(740, 10, 232, 300))
+        assertEquals(IntOffset(20, 144), at(20, 100, 232, 300))
+        assertEquals(IntOffset(300, 136), at(600, 640, 340, 500))
+        assertEquals(IntOffset(12, 12), at(0, 300, 232, 690))
+    }
+
+    @Test fun `模型面板先列在用的再列收藏和同一家`() {
+        assertEquals(listOf("Astra", "Opus 5.6", "Grok 5", "o9-mini"), listOf("GPT-6.3 Astra", "Claude Opus 5.6", "Grok 5", "o9-mini").map(::shortName))
+        val all = listOf("a" to "1", "a" to "2", "b" to "3", "b" to "4", "c" to "5").map { (p, id) -> Model(id, p) }
+        assertEquals(listOf("4", "5", "3", "1"), quickModels(ModelsInfo(all, favorites = listOf(ModelRef("c", "5"))), all[3]).map { it.id })
+        assertEquals(listOf("1", "2"), quickModels(ModelsInfo(all, favorites = listOf(ModelRef("z", "8"))), Model("9", "z"), 2).map { it.id })
+    }
+
+    @Test fun `额度重置时间按远近说`() {
+        val zone = ZoneId.systemDefault()
+        fun at(day: LocalDate, h: Int, m: Int) = day.atTime(h, m).atZone(zone).toInstant().toEpochMilli()
+        val now = at(LocalDate.of(2026, 12, 30), 12, 0)
+        assertEquals("23:05", resetText(at(LocalDate.of(2026, 12, 30), 23, 5).toDouble(), now))
+        assertEquals("周六 09:00", resetText(at(LocalDate.of(2027, 1, 2), 9, 0).toDouble(), now))
+        assertEquals("1月20日", resetText(at(LocalDate.of(2027, 1, 20), 9, 0).toDouble(), now))
+    }
+
+    @Test fun `每种动作都有点阵而且会循环`() {
+        fun group(name: String, vararg args: Pair<String, String>, status: String? = "running") = activityGroup(ToolCall("1", name, JsonObject(args.associate { (k, v) -> k to JsonPrimitive(v) }), status = status))
+        assertEquals(listOf("read", "command", "browser", "image", "mcp", "question", "memUpdate", "memWrite", "pending", "other"), listOf(
+            group("Read"), group("bash", "command" to "npm test"), group("bash", "command" to "yan browser open"), group("bash", "command" to "yan image generate"), group("mcp__x__y"),
+            group("ask_user"), group("memory", "action" to "write", "id" to "3"), group("memory", "action" to "write"), group("bash", status = "pending"), group("说不清")))
+        val a = FloatArray(2)
+        val b = FloatArray(2)
+        PixelsGenerated.animations.forEach { (name, art) ->
+            assertEquals(name, 0, art.cells.length % art.size)
+            assertTrue(name, PixelsGenerated.keyframes.containsKey(art.keyframe))
+            for (i in art.cells.indices) for (ms in listOf(5_000L, 5_333L)) {
+                art.at(i, ms, a); art.at(i, ms + art.period, b)
+                assertEquals(name, a[0], b[0], .001f)
+                assertTrue(name, a[0] in 0f..1f)
+            }
+        }
+        assertTrue(PixelsGenerated.groups.values.all(PixelsGenerated.animations::containsKey))
     }
 }

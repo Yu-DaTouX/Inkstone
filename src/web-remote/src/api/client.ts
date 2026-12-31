@@ -35,7 +35,7 @@ import { newClientKey, RelayError, RelayTunnel, type RelayConfig, type RelayPair
 import { desktopBridge } from './desktop'
 import { isNativeApp } from './native'
 import { attachmentDigest, SendOutbox, type SendIntent } from './send-outbox'
-import { ReadingCache } from './reading-cache'
+import { ReadingCache, type SavedDraft } from './reading-cache'
 import type { RemoteComputerConnection } from '@shared/remote-control'
 
 /** 本地分支；busy 表示已在别的工作树检出，不能切过去 */
@@ -76,10 +76,36 @@ export interface RunnerItem {
   running: boolean
   waiting?: boolean
   compacting?: boolean
+  retry?: { attempt: number; maxAttempts: number; error?: string }
   failed?: boolean
+  conn?: string
   model?: RemoteModel
   thinkingLevel?: string
   isActive?: boolean
+}
+
+export function isRunnerStopped(runner: Pick<RunnerItem, 'failed' | 'conn'>): boolean {
+  return Boolean(runner.failed || runner.conn === 'exited' || runner.conn === 'error')
+}
+
+export function isRunnerBusy(runner: Pick<RunnerItem, 'running' | 'compacting' | 'retry' | 'failed' | 'conn'>): boolean {
+  return !isRunnerStopped(runner) && Boolean(runner.running || runner.compacting || runner.retry)
+}
+
+/** 只有上一份 runners 里正在忙或等待用户的实例本次变成已退出/失败才标未读；空闲退出或上一份没有时不标 */
+export function newlyExitedSessions(previous: readonly RunnerItem[], next: readonly RunnerItem[]): string[] {
+  const wasActive = new Set(
+    previous
+      .filter((r) => isRunnerBusy(r) || (!isRunnerStopped(r) && r.waiting))
+      .map((r) => r.runId || r.sessionId)
+      .filter(Boolean)
+  )
+  const sessions: string[] = []
+  for (const r of next) {
+    const key = r.runId || r.sessionId
+    if (isRunnerStopped(r) && r.sessionId && key && wasActive.has(key)) sessions.push(r.sessionId)
+  }
+  return sessions
 }
 
 export interface HistoryToolCall {
@@ -99,6 +125,7 @@ export interface HistoryToolCall {
 
 export interface HistoryMessage {
   id: string
+  entryId?: string
   role: 'user' | 'assistant' | 'system' | 'toolResult' | 'note' | 'bash'
   hostNotice?: boolean
   error?: string
@@ -174,6 +201,8 @@ export interface SubagentItem {
   model?: string
   status: string
   review?: RemoteSubagentReview
+  canMerge?: boolean
+  canDiscard?: boolean
   diff?: RemoteSubagentDiff
   summary?: string
   startedAt?: number
@@ -305,13 +334,14 @@ export class RemoteClient {
     }
   }
 
-  async confirmSend(intent: SendIntent): Promise<string> {
+  async confirmSend(intent: SendIntent): Promise<string | { consume: () => void }> {
     const state = await this.receipt(intent).catch(() => 'unknown')
-    if (state === 'accepted' || state === 'rejected') this.outbox.remove(intent.key)
+    if (state === 'accepted') this.outbox.remove(intent.key)
+    if (state === 'rejected') return { consume: () => this.outbox.remove(intent.key) }
     return state
   }
 
-  async recoverSend(sessionId: string): Promise<SendIntent | undefined> {
+  async recoverSend(sessionId: string): Promise<(SendIntent & { rejected?: boolean; consume?: () => void }) | undefined> {
     const intent = this.outbox.latest(sessionId)
     if (!intent) return
     const state = await this.receipt(intent).catch(() => 'unknown')
@@ -320,14 +350,18 @@ export class RemoteClient {
       this.outbox.remove(intent.key)
       return
     }
-    if (state === 'rejected') this.outbox.remove(intent.key)
+    if (state === 'rejected') {
+      // 等输入框真正接住这条被拒绝的草稿后再删，避免核对期间用户打字把原文弄丢
+      return { ...intent, rejected: true, consume: () => this.outbox.remove(intent.key) }
+    }
     return intent
   }
 
-  savedDraft(sessionId: string | null): string | undefined {
-    const text = this.reading.draft(sessionId)
-    // 同一句话还在等回执：交给 recoverSend，不然已经送到的会像没发过一样留在输入框里
-    if (text === undefined || !sessionId || this.outbox.latest(sessionId)?.text !== text) return text
+  savedDraft(sessionId: string | null): SavedDraft | undefined {
+    const entry = this.reading.draftEntry(sessionId)
+    // 同一句话还在等回执：交给 recoverSend，不然已经送到的会像没发过一样留在输入框里；
+    // 已确认被拒绝、刚落盘准备删发件箱的草稿不能被误删
+    if (!entry || !sessionId || entry.rejected || entry.lostImages || this.outbox.latest(sessionId)?.text !== entry.text) return entry
     this.reading.saveDraft(sessionId)
   }
 

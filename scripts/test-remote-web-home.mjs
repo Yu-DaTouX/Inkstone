@@ -1,6 +1,7 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { importTestBundle } from './lib/test-bundle.mjs'
+import { readFile } from 'node:fs/promises'
 import { runSuite } from './lib/test-suite.mjs'
 
 const MIN = 60_000
@@ -12,6 +13,51 @@ await runSuite(import.meta.url, async (ok, _compile, { withEnv }) => {
     stdin: { contents: `export * from './src/web-remote/src/api/home-groups'`, resolveDir: process.cwd(), loader: 'ts' },
     alias: { '@shared': './src/shared' }
   })
+
+  // 解除配对的确认框先关闭，等待电脑回应时仍可添加另一台电脑。
+  const app = await readFile('src/web-remote/src/App.tsx', 'utf8')
+  const handlers = app.match(/^  const handlePaired = [\s\S]*?^  const handleUnpair = [\s\S]*?^  \}/m)?.[0]
+  assert.ok(handlers)
+  const { actions, loadConnections, loadActiveConnectionId } = await importTestBundle({
+    stdin: { resolveDir: process.cwd(), loader: 'ts', contents: `
+      import { saveConnections, saveActiveConnectionId } from './src/web-remote/src/api/storage'
+      export { loadConnections, loadActiveConnectionId } from './src/web-remote/src/api/storage'
+      export function actions({ connections, client, activeClient, setConnections, setActiveId }) {
+        const connection = client.connection
+        const pairing = { current: { connections, activeId: connection.id } }
+        const noop = () => {}, desktopBridge = () => null, isNativeApp = () => false
+        const disableWebPush = async () => {}, RelayTunnel = { for: () => ({ close: noop }) }
+        const setPanelTab = noop, setActiveSessionId = noop, setAddingPair = noop, setComposing = noop
+        const setSidebarOpen = noop, setPushPrompt = noop, setInitialPairing = noop
+        ${handlers}
+        return { handlePaired, handleUnpair }
+      }` }, alias: { '@shared': './src/shared' }
+  })
+  const oldStorage = globalThis.localStorage
+  const disk = new Map()
+  globalThis.localStorage = { setItem: (k, v) => disk.set(k, v), getItem: k => disk.get(k), removeItem: k => disk.delete(k) }
+  try {
+    const [a, b, c] = ['A', 'B', 'C'].map(id => ({ id, relay: { hostKey: id } }))
+    const revoke = Promise.withResolvers()
+    const client = { connection: a, revokeSelf: () => revoke.promise, reading: { clear() {} }, outbox: { clear() {} } }
+    const activeClient = { current: client }
+    let list = [a, b]
+    const { handleUnpair, handlePaired } = actions({ connections: list, client, activeClient,
+      setConnections: next => { list = typeof next === 'function' ? next(list) : next },
+      setActiveId: id => { activeClient.current = { connection: list.find(c => c.id === id) } } })
+    const pending = handleUnpair()
+    await Promise.resolve()
+    handlePaired(c)
+    ok(loadActiveConnectionId() === 'C' && loadConnections()[0].id === 'C', '新配对的 C 已保存并选中')
+    revoke.resolve()
+    await pending
+    const ids = loadConnections().map(c => c.id)
+    ok(ids.includes('C') && ids.includes('B') && !ids.includes('A') && loadActiveConnectionId() === 'C',
+      '迟到的解除 A 只能删除 A，不能抹掉新配对的 C 或改选 B', JSON.stringify([ids, loadActiveConnectionId()]))
+  } finally {
+    if (oldStorage === undefined) delete globalThis.localStorage
+    else globalThis.localStorage = oldStorage
+  }
 
   await withEnv({ TZ: 'Australia/Sydney' }, async () => {
     const at = (text) => new Date(text).getTime()

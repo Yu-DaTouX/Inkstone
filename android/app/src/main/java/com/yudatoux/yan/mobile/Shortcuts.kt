@@ -70,6 +70,7 @@ class ShareActivity : Activity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState != null) return finish()
         val model = (application as InkstoneApp).model
+        val owner = model.connection?.id
         val shared = if (intent.action == Intent.ACTION_SEND_MULTIPLE) IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
         else listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
         // file:// 会以砚自己的身份去读，能指到私有目录；只认对方授权过的 content://
@@ -81,7 +82,8 @@ class ShareActivity : Activity() {
         model.scope.launch {
             try {
                 val images = withContext(Dispatchers.IO) { uris.take(MAX_IMAGES).map { shrink(this@ShareActivity, it) } }
-                model.receiveShared(text, images.filterNotNull())
+                if (owner != null && model.connection?.id != owner) return@launch
+                model.receiveShared(owner, text, images.filterNotNull())
                 if (images.any { it == null } || uris.size < shared.size) model.error = "有图片读不出来，已跳过"
                 else if (uris.size > MAX_IMAGES) model.error = "一次最多发 $MAX_IMAGES 张图片"
             } finally { finish() }

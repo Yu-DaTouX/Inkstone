@@ -1,25 +1,37 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react'
-import { Brain, CheckIcon, ChevronDown, SearchIcon, Star, X } from '@icons'
+import { Brain, CheckIcon, ChevronDown, ChevronRight, SearchIcon, Star, X, ZapIcon } from '@icons'
 import { badgeStyle, type CodexBadge } from '@shared/codex-badge'
 import { codexNumber, nativeProvider } from '@shared/codex-provider'
 import { buildGroupedEntries } from '@shared/model-picker-groups'
 import { rankModelPickerSearch } from '@shared/model-picker-search'
 import { formatContextWindow, modelKey, type ModelChoice } from '@shared/model-selection'
-import type { RemoteModel } from '@shared/remote-protocol'
+import type { RemoteModel, RemoteSpeed } from '@shared/remote-protocol'
+import { levelRows, quickModels, shortName } from '../api/model-panel'
 import { useOverlayBack } from '../useOverlayBack'
+import { Sheet } from './ActionSheet'
 
 interface PickerProps {
   models: readonly (RemoteModel & { accountBadge?: CodexBadge })[]
   favorites: readonly ModelChoice[]
-  currentModel: RemoteModel | null
+  currentModel: (RemoteModel & { accountBadge?: CodexBadge }) | null
   disabled: boolean
+  /** 上一次改动还在路上：面板留着，只是先点不动 */
+  changing: boolean
+  thinkingLevel: string
+  thinkingLevels: readonly string[]
+  speed: RemoteSpeed | null
   onSelectModel: (model: RemoteModel) => Promise<void>
+  onSelectThinking: (level: string) => Promise<void>
+  onSelectSpeed: (speed: RemoteSpeed['value']) => Promise<void>
 }
 
 function accountMark(provider?: string | null, badge?: CodexBadge): ReactElement | null {
   const number = codexNumber(provider)
   return number ? <sup className="rw-account-mark" data-custom={badge?.text ? '1' : undefined} style={badgeStyle(badge?.color)}>{badge?.text || number}</sup> : null
 }
+
+// 和桌面端 EffortSlider 的 levelFallbackLabel 一致：medium → Medium，xhigh → XHigh
+const levelLabel = (level: string): string => level === 'off' ? '不思考' : level === 'xhigh' ? 'XHigh' : level.charAt(0).toUpperCase() + level.slice(1)
 
 function providerName(id: string): string {
   switch (nativeProvider(id)) {
@@ -51,7 +63,7 @@ function providerName(id: string): string {
   }
 }
 
-function ModelSheet({ models, favorites, currentModel, disabled, onSelectModel, close }: PickerProps & { close: () => void }): ReactElement {
+function ModelSheet({ models, favorites, currentModel, changing, onSelectModel, close }: PickerProps & { close: () => void }): ReactElement {
   const dialog = useRef<HTMLDialogElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const [query, setQuery] = useState('')
@@ -156,7 +168,7 @@ function ModelSheet({ models, favorites, currentModel, disabled, onSelectModel, 
               const label = m.name || m.id
               const detail = [!selected && m.instanceDisplayName, m.showId && m.id, m.contextWindow && `${formatContextWindow(m.contextWindow)} 上下文`].filter(Boolean).join(' · ')
               return (
-                <button key={m.key} type="button" aria-label={[label, m.showId && m.id, m.instanceDisplayName, multi && (m.accountBadge?.text || codexNumber(m.provider))].filter(Boolean).join(' · ')} title={`${nativeProvider(m.provider)}/${m.id}`} aria-pressed={m.key === active} disabled={disabled}
+                <button key={m.key} type="button" aria-label={[label, m.showId && m.id, m.instanceDisplayName, multi && (m.accountBadge?.text || codexNumber(m.provider))].filter(Boolean).join(' · ')} title={`${nativeProvider(m.provider)}/${m.id}`} aria-pressed={m.key === active} disabled={changing}
                   onClick={() => { close(); if (m.key !== active) void onSelectModel(m) }}>
                   <span className="rw-model-text">{label}{multi && accountMark(m.provider, m.accountBadge)}{detail && <small>{detail}</small>}</span>
                   {m.reasoning && <Brain size={15} aria-label="支持推理" />}
@@ -173,20 +185,76 @@ function ModelSheet({ models, favorites, currentModel, disabled, onSelectModel, 
   )
 }
 
+function Segment<T extends string>({ label, options, value, disabled, onChange }: { label: string; options: ReadonlyArray<readonly [T, string]>; value: string; disabled: boolean; onChange: (value: T) => void }): ReactElement {
+  return (
+    <div className="rw-segment" role="group" aria-label={label}>
+      {options.map(([key, text]) => (
+        <button key={key} type="button" aria-pressed={key === value} disabled={disabled} onClick={() => { if (key !== value) onChange(key) }}>{text}</button>
+      ))}
+    </div>
+  )
+}
+
+/** 选完不关，模型、速度、强度可以接着调；点外面收起 */
+function ModelPanel({ at, onMore, close, models, favorites, currentModel, changing, speed, thinkingLevel, thinkingLevels, onSelectModel, onSelectSpeed, onSelectThinking }: PickerProps & { at: Element | null; onMore: () => void; close: () => void }): ReactElement {
+  const active = currentModel && modelKey(currentModel)
+  // 打开后顺序不再变：选中的那个不会一点就跳到最上面
+  const multi = new Set(models.map(m => m.provider).filter(codexNumber)).size > 1
+  const [quick] = useState(() => quickModels(models, favorites, currentModel))
+  return (
+    <Sheet title="模型" className="rw-model-panel" at={at} onClose={close}>
+      <div className="rw-picker-list" data-testid="remote-model-panel">
+        {quick.map((m) => (
+          <button key={modelKey(m)} type="button" aria-pressed={modelKey(m) === active} disabled={changing} onClick={() => { if (modelKey(m) !== active) void onSelectModel(m) }}>
+            <span>{m.name || m.id}{multi && accountMark(m.provider, m.accountBadge)}<small>{[providerName(m.provider), m.contextWindow && formatContextWindow(m.contextWindow)].filter(Boolean).join(' · ')}</small></span>
+            {modelKey(m) === active ? <CheckIcon size={18} /> : null}
+          </button>
+        ))}
+        {models.length > quick.length ? <button type="button" className="rw-more-models" onClick={onMore}>更多模型<ChevronRight size={16} /></button> : null}
+        {speed ? (
+          <section>
+            <h4>速度</h4>
+            <Segment label="速度" value={speed.value} disabled={changing} onChange={(v) => void onSelectSpeed(v)}
+              options={[['standard', '标准'], ['fast', '快速'], ...(speed.ultrafastSupported ? [['ultrafast', '极速'] as const] : [])]} />
+          </section>
+        ) : null}
+        {thinkingLevels.length > 1 ? (
+          <section>
+            <h4>思考强度</h4>
+            {levelRows(thinkingLevels).map((row) => <Segment key={row[0]} label="思考强度" value={thinkingLevel} disabled={changing} onChange={(v) => void onSelectThinking(v)} options={row.map((v) => [v, levelLabel(v)] as const)} />)}
+          </section>
+        ) : null}
+      </div>
+    </Sheet>
+  )
+}
+
+/** 模型和思考强度合成一个按钮，点开是同一个面板 */
 export function ModelPicker(props: PickerProps): ReactElement {
-  const [open, setOpen] = useState(false)
-  const { currentModel, disabled } = props
-  const label = currentModel?.name || currentModel?.id || '模型'
+  const [open, setOpen] = useState<'panel' | 'all' | null>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const { currentModel, disabled, speed, thinkingLevel, thinkingLevels } = props
+  const name = currentModel?.name || currentModel?.id || '模型'
+  const level = thinkingLevels.length > 1 ? levelLabel(thinkingLevel || thinkingLevels[0]) : ''
   const multi = new Set(props.models.map(m => m.provider).filter(codexNumber)).size > 1
   const badge = multi ? props.models.find(m => m.provider === currentModel?.provider)?.accountBadge : undefined
+  const account = multi && codexNumber(currentModel?.provider)
+  const fast = speed && speed.value !== 'standard'
   return (
     <>
-      <button type="button" className="ui-bare-btn t3-ctl t3-ctl--sm t3-model-trigger t3-model-trigger--owned" aria-label="选择模型"
-        aria-description={currentModel ? [nativeProvider(currentModel.provider), multi && (badge?.text || codexNumber(currentModel.provider)), label].filter(Boolean).join(' ') : undefined}
-        aria-haspopup="dialog" aria-expanded={open} disabled={disabled} onClick={() => setOpen(true)}>
-        <span className="t3-model-trigger__row"><span className="t3-model-trigger__label">{label}</span>{multi && accountMark(currentModel?.provider, badge)}<ChevronDown size={13} /></span>
+      <button ref={trigger} type="button" className="ui-bare-btn t3-ctl t3-ctl--sm t3-model-trigger t3-model-trigger--owned"
+        aria-label={['模型与思考强度', name, account && (badge?.text || account), fast && (speed.value === 'ultrafast' ? '极速' : '快速'), level].filter(Boolean).join('，')}
+        aria-haspopup="dialog" aria-expanded={open !== null} disabled={disabled} onClick={() => setOpen('panel')} data-testid="remote-model">
+        <span className="t3-model-trigger__row">
+          {fast ? <ZapIcon size={14} /> : null}
+          <span className="t3-model-trigger__label">{shortName(name)}</span>
+          {multi && accountMark(currentModel?.provider, badge)}
+          {level ? <span className="rw-level">{level}</span> : null}
+          <ChevronDown size={12} />
+        </span>
       </button>
-      {open && <ModelSheet {...props} close={() => setOpen(false)} />}
+      {open === 'panel' ? <ModelPanel {...props} at={trigger.current} onMore={() => setOpen('all')} close={() => setOpen(null)} /> : null}
+      {open === 'all' ? <ModelSheet {...props} close={() => setOpen(null)} /> : null}
     </>
   )
 }

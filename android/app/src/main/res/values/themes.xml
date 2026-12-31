@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="window_bg">#FAFAFA</color>
+    <color name="window_bg">#ECECEE</color>
     <style name="Theme.Inkstone" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/window_bg</item>
         <item name="android:colorAccent">#2462A8</item>

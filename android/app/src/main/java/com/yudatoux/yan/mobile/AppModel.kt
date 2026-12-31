@@ -46,6 +46,44 @@ fun unsentTexts(drafts: Map<String, Draft>): Map<String, String> = drafts.filter
     key.endsWith("|") && d.text.isNotBlank() && d.unconfirmed == null && (!d.sending || key.endsWith("|null|"))
 }.mapValues { it.value.text }
 
+/** 只有上一份 runners 里正在忙或等待用户的实例本次变成已退出/失败才标未读；空闲退出或上一份没有时不标 */
+internal fun newlyExitedSessions(previous: List<Runner>, next: List<Runner>): Set<String> {
+    val wasActive = previous.filter { it.busy || (!it.exited && it.waiting) }.mapNotNull { it.runId.ifEmpty { it.sessionId } }.toSet()
+    return next.filter { it.exited && it.runId.ifEmpty { it.sessionId } in wasActive }.mapNotNull { it.sessionId }.toSet()
+}
+
+/** 历史重放里的 session-seen 只清旧历史带回的 unreadRuns，不能再动列表未读，免得清掉它之后新到的未读 */
+internal fun applySessionSeen(
+    unread: Set<String>,
+    unreadRuns: List<String>,
+    activeSessionId: String?,
+    seenSessionId: String,
+    historyReplay: Boolean
+): Pair<Set<String>, List<String>> =
+    (if (historyReplay) unread else unread - seenSessionId) to
+        (if (activeSessionId == seenSessionId) emptyList() else unreadRuns)
+
+/** 合并模型目录与账号角标刷新结果：切电脑、切会话或已有更新读取时丢弃；新任务页已选好模型/思考档/速度时只更新目录和角标 */
+internal fun resolveModelsUpdate(
+    current: ModelsInfo,
+    next: ModelsInfo,
+    sameHost: Boolean,
+    targetSessionId: String?,
+    activeSessionId: String?,
+    sameRead: Boolean,
+    keepDraftChoice: Boolean
+): ModelsInfo? {
+    if (!sameHost || !sameRead || targetSessionId != activeSessionId) return null
+    return if (targetSessionId == null && keepDraftChoice) {
+        current.copy(
+            models = next.models,
+            favorites = next.favorites,
+            providerOrder = next.providerOrder,
+            accountBadges = next.accountBadges
+        )
+    } else next
+}
+
 /** 整个 App 的状态，进程内只有一份：界面和后台保持连接的服务看的是同一个。全部在主线程读写 */
 class AppModel(private val app: Application) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -139,6 +177,8 @@ class AppModel(private val app: Application) {
     val hint get() = suggested?.takeIf { !isPair(it) }
     val pair get() = suggested?.let { replyPair(it, history.messages.last().takeIf { m -> m.role == "assistant" }?.text) }
     var changes by mutableStateOf<Changes?>(null); private set
+    /** 上下文用了多少，跟着改动一起读；刚压缩完电脑端给不出百分比 */
+    var context by mutableStateOf<ContextUse?>(null); private set
     /** 正在跑的子 Agent 和后台命令数 */
     var helpers by mutableStateOf(0 to 0); private set
     private var changesRead: Job? = null
@@ -359,7 +399,7 @@ class AppModel(private val app: Application) {
                 gap = false
                 tracksUnread = snap.unreadSessions != null
                 unread = snap.unreadSessions.orEmpty().toSet()
-                events.forEach(::apply)
+                events.forEach { apply(it) }
                 scope.launch { cache.saveIndex(c.connection.id, sessions, projects) }
                 if (version == questionVersion) { if (snap.questions != null) updateQuestions(snap.questions) else loadQuestions() }
                 error = ""
@@ -437,7 +477,7 @@ class AppModel(private val app: Application) {
         val mine = ++selection
         cached = false; livePage = false; point = null; pointReady = false
         unreadRuns = emptyList()
-        todos = emptyList(); changes = null; helpers = 0 to 0; suggestion = null
+        todos = emptyList(); changes = null; context = null; helpers = 0 to 0; suggestion = null
         changesRead?.cancel(); helpersRead?.cancel()
         if (id != null) composing = false
         recovery?.cancel()
@@ -506,16 +546,20 @@ class AppModel(private val app: Application) {
 
     fun startNew(projectId: String?) {
         newProject = projectId ?: newProject ?: session?.projectId ?: projects.firstOrNull()?.id
+        val entering = !composing
         composing = true
         if (sessionId != null) {
             beforeNew = sessionId
             setSession(null)
+        } else if (entering) {
+            modelRead++
         }
     }
     /** 点「新任务」之前开着的会话。双栏里右边不能空着，取消时要回到它 */
     var beforeNew by mutableStateOf<String?>(null); private set
     fun cancelNew(back: Boolean = false) {
         composing = false
+        modelRead++
         if (back) beforeNew?.takeIf { id -> sessions.any { it.id == id } }?.let(::openSession)
     }
 
@@ -558,13 +602,15 @@ class AppModel(private val app: Application) {
     }
 
     /** 分享来的内容接在没写完的新任务后面，不覆盖 */
-    fun receiveShared(text: String, images: List<ImageInput>) {
-        if (booting) { wanted = { receiveShared(text, images) }; return }
+    fun receiveShared(owner: String?, text: String, images: List<ImageInput>) {
+        if (booting) { wanted = { receiveShared(owner, text, images) }; return }
         val c = client ?: return
+        if (owner != null && c.connection.id != owner) return
         if (text.isEmpty() && images.isEmpty()) return
         openNew(c.connection.id)
         scope.launch {
             restoreDraft(c, null)?.join()
+            if (client !== c) return@launch
             val key = "${c.connection.id}|null|"
             val now = drafts[key] ?: Draft()
             drafts[key] = now.copy(text = listOf(now.text, text).filter { it.isNotBlank() }.joinToString("\n"), images = (now.images + images).take(MAX_IMAGES))
@@ -588,7 +634,7 @@ class AppModel(private val app: Application) {
                 if (!current(c, sid)) return@launch
                 history = if (cached && !tailOnly) page else mergeTail(history, page, refresh.ledger)
                 if (page.liveOnly) {
-                    events.forEach(::apply)
+                    events.forEach { apply(it, historyReplay = true) }
                     return@launch
                 }
                 if (!tailOnly) fullDue = null
@@ -602,7 +648,7 @@ class AppModel(private val app: Application) {
                 plans[sid] = todos
                 suggestion = page.suggestion; suggestionInk = page.suggestionInk ?: "green"
                 loadingHistory = false
-                events.forEach(::apply)
+                events.forEach { apply(it, historyReplay = true) }
                 val saved = history.messages
                 scope.launch { cache.save(c.connection.id, sid, saved) }
                 if (!tailOnly) { loadModels(sid); recover(c, sid); loadChanges(c, sid); loadHelpers(c, sid, 0) }
@@ -616,8 +662,8 @@ class AppModel(private val app: Application) {
     private fun loadChanges(c: RemoteClient, sid: String) {
         changesRead?.cancel()
         changesRead = scope.launch {
-            val next = try { c.insight(sid).changes } catch (_: RemoteException) { return@launch }
-            if (current(c, sid)) changes = next
+            val next = try { c.insight(sid) } catch (_: RemoteException) { return@launch }
+            if (current(c, sid)) { changes = next.changes; context = next.stats?.context }
         }
     }
 
@@ -662,7 +708,7 @@ class AppModel(private val app: Application) {
 
     suspend fun loadDraftModels() {
         val c = client ?: return
-        if (sessionId != null || unauthorized || !liveIndex || draftModel != null) return
+        if (sessionId != null || unauthorized || !liveIndex) return
         val mine = ++modelRead
         try {
             val next = try { c.models(null) } catch (e: RemoteException) {
@@ -677,13 +723,20 @@ class AppModel(private val app: Application) {
                     current = null, speed = null, thinking = null, pending = false
                 )
             }
-            if (current(c) && mine == modelRead) models = next
-        } catch (cause: Exception) { if (current(c) && mine == modelRead) fail(c, cause) }
+            resolveModelsUpdate(
+                current = models,
+                next = next,
+                sameHost = current(c),
+                targetSessionId = null,
+                activeSessionId = sessionId,
+                sameRead = mine == modelRead,
+                keepDraftChoice = draftModel != null
+            )?.let { models = it }
+        } catch (cause: Exception) { if (current(c) && sessionId == null && mine == modelRead) fail(c, cause) }
     }
 
     fun chooseModel(m: Model) {
         if (sessionId != null) return change { cl, sid -> cl.setModel(sid, m) }
-        modelRead++
         draftModel = m
         draftSpeed = m.draftSpeed?.value?.takeUnless { it == "standard" }
         val thinking = m.draftThinking
@@ -693,7 +746,6 @@ class AppModel(private val app: Application) {
 
     fun chooseSpeed(m: Model, speed: String) {
         if (sessionId != null) return change { cl, sid -> cl.setSpeed(sid, m, speed) }
-        modelRead++
         draftModel = m
         draftSpeed = speed
         models = models.copy(speed = models.speed?.copy(value = speed))
@@ -702,7 +754,6 @@ class AppModel(private val app: Application) {
     fun chooseLevel(level: String) {
         if (sessionId != null) return change { cl, sid -> cl.setThinking(sid, level) }
         val m = draftModel ?: models.current ?: return
-        modelRead++
         if (draftModel == null) { draftModel = m; draftSpeed = models.speed?.value?.takeUnless { it == "standard" } }
         draftLevel = level
         models = models.copy(thinking = models.thinking?.copy(level = level))
@@ -712,10 +763,23 @@ class AppModel(private val app: Application) {
         val mine = ++modelRead
         try {
             val next = c.models(sid)
-            if (current(c, sid) && mine == modelRead) models = next
+            resolveModelsUpdate(
+                current = models,
+                next = next,
+                sameHost = current(c),
+                targetSessionId = sid,
+                activeSessionId = sessionId,
+                sameRead = mine == modelRead,
+                keepDraftChoice = false
+            )?.let { models = it }
         } catch (cause: Exception) { if (current(c, sid) && mine == modelRead) fail(c, cause) }
     }
     private fun loadModels(sid: String) { val c = client ?: return; scope.launch { readModels(c, sid) } }
+    private fun refreshBadges() {
+        val sid = sessionId
+        if (sid != null) loadModels(sid)
+        else if (composing || models.models.isNotEmpty()) scope.launch { loadDraftModels() }
+    }
 
     // ---------- 实时事件 ----------
 
@@ -724,6 +788,7 @@ class AppModel(private val app: Application) {
         val sid = event.sessionId ?: if (event.channel == "todos") null else sessionId
         val accepted = refresh.accept(event, sid) {
             if (event.channel == "ui-deadline") loadQuestions(event.silent)
+            else if (event.channel == "codex-badges-changed") refreshBadges()
             else if (event.channel == "session-title" || event.channel == "sessions-changed") {
                 val c = client ?: return@accept
                 if (titleRead?.isActive != true) titleRead = scope.launch {
@@ -778,14 +843,15 @@ class AppModel(private val app: Application) {
     private inline fun <reified T> decode(json: kotlinx.serialization.json.JsonElement?): T? =
         json?.let { runCatching { AppJson.decodeFromJsonElement<T>(it) }.getOrNull() }
 
-    private fun apply(event: Envelope) {
+    private fun apply(event: Envelope, historyReplay: Boolean = false) {
         val here = sessionId != null && event.sessionId.let { it == null || it == sessionId }
         val p = event.body
         when (event.channel) {
             "session-seen" -> {
                 val read = event.sessionId ?: return
-                if (sessionId == read) unreadRuns = emptyList()
-                unread = unread - read
+                val (nextUnread, nextRuns) = applySessionSeen(unread, unreadRuns, sessionId, read, historyReplay)
+                unread = nextUnread
+                unreadRuns = nextRuns
             }
             "turn-settled" -> if (tracksUnread && isTurnCompletionEvent(p?.str("reason"))) {
                 val ended = event.sessionId ?: return
@@ -844,7 +910,11 @@ class AppModel(private val app: Application) {
                 if (here) todos = next
                 if (here || owner in runningIds(runners)) plans[owner] = next
             }
-            "runners" -> decode<List<Runner>>(event.payload as? JsonArray ?: p?.get("runners"))?.let(::track)
+            "runners" -> decode<List<Runner>>(event.payload as? JsonArray ?: p?.get("runners"))?.let { next ->
+                val exited = newlyExitedSessions(runners, next)
+                track(next)
+                if (tracksUnread && exited.isNotEmpty()) unread = unread + exited
+            }
             "session-title" -> {
                 val id = event.sessionId ?: return
                 val title = p?.str("title")?.ifEmpty { null } ?: return
@@ -910,16 +980,29 @@ class AppModel(private val app: Application) {
         if (recovery?.isActive == true || drafts[key]?.sending == true) return
         recovery = scope.launch {
             try {
-                val (item, accepted) = journal.recover(c, sid) ?: return@launch
+                val receipt = journal.recover(c, sid) ?: return@launch
+                val item = receipt.item
                 if (!current(c, sid)) return@launch
                 val now = drafts[key] ?: Draft()
                 if (now.sending) return@launch
-                if (accepted) {
+                if (receipt.state == "accepted") {
                     if (now.unconfirmed == item.key) {
                         val matchingImages = now.images.isEmpty() || withContext(Dispatchers.Default) { attachmentDigest(now.images) == item.attachments }
                         if (drafts[key] !== now || !current(c, sid)) return@launch
                         if (now.text == item.text && matchingImages) drafts.remove(key)
                         else drafts[key] = now.copy(unconfirmed = null, needsImage = false)
+                    }
+                } else if (receipt.state == "rejected") {
+                    if (now.unconfirmed != null && now.unconfirmed != item.key) return@launch
+                    if (now.text.isNotEmpty() && now.text != item.text) return@launch
+                    if (now.images.isNotEmpty() && now.unconfirmed != item.key) return@launch
+                    val restored = now.copy(text = item.text, unconfirmed = null, needsImage = false)
+                    drafts[key] = restored
+                    receipt.saveRejected {
+                        if (item.text.isBlank() || cache.saveDraft(c.connection.id, sid, item.text) == null) return@saveRejected false
+                        if (!current(c, sid) || drafts[key] !== restored) return@saveRejected false
+                        savedDrafts = savedDrafts + (key to item.text)
+                        true
                     }
                 } else if (now.text.isEmpty() && now.images.isEmpty()) {
                     drafts[key] = Draft(item.text, unconfirmed = item.key, needsImage = item.attachments != null)

@@ -4,6 +4,17 @@ import com.yudatoux.yan.mobile.core.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+internal class RecoveredSend(val item: SendIntent, val state: String, private val discard: suspend () -> Unit) {
+    suspend fun saveRejected(save: suspend () -> Boolean) {
+        if (state == "rejected" && save()) discard()
+    }
+}
+
+internal suspend fun recoverReceipt(item: SendIntent, state: String, discard: suspend () -> Unit): RecoveredSend {
+    if (state == "accepted") discard()
+    return RecoveredSend(item, state, discard)
+}
+
 internal class SendJournal(private val store: Store) {
     private suspend fun entries(c: RemoteClient, change: (List<SendIntent>) -> List<SendIntent> = { it }) =
         store.local(c.connection.id) {
@@ -23,12 +34,11 @@ internal class SendJournal(private val store: Store) {
     suspend fun discard(c: RemoteClient, key: String) = remove(c, key)
 
     // 仅查回执，切换会话、回前台和进程重启都不会提交写请求。
-    suspend fun recover(c: RemoteClient, sid: String): Pair<SendIntent, Boolean>? {
+    suspend fun recover(c: RemoteClient, sid: String): RecoveredSend? {
         val item = entries(c).firstOrNull { it.sid == sid } ?: return null
         val state = try { c.receipt(item) } catch (_: RemoteException) { "unknown" }
         if (entries(c).firstOrNull { it.sid == sid }?.key != item.key) return null
-        if (state == "accepted" || state == "rejected") remove(c, item.key)
-        return item to (state == "accepted")
+        return recoverReceipt(item, state) { remove(c, item.key) }
     }
 
     suspend fun send(c: RemoteClient, sid: String, text: String, images: List<ImageInput>, mode: String?, task: String?, onUncertain: (SendIntent) -> Unit) {

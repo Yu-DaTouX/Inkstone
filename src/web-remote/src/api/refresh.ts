@@ -9,7 +9,10 @@ export type LoadedHistory = Pick<HistoryPage, 'messages' | 'hasMore' | 'nextBefo
 // 读历史期间到的增量由 beginHistory 的 finish() 交回重放，这里一律以快照为准；再保留实时内容就会加两遍
 export function mergeHistoryTail(previous: LoadedHistory, page: LoadedHistory, ledger?: ThreadLedger): LoadedHistory {
   const first = page.messages[0]
-  const overlap = page.hasMore && first ? previous.messages.findIndex(message => message.id === first.id) : -1
+  // 位置 id 可能在新分支里复用；双方都有 entryId 且不一致时不能沿用旧分支前缀
+  const overlap = page.hasMore && first
+    ? previous.messages.findIndex(message => message.id === first.id && (!message.entryId || !first.entryId || message.entryId === first.entryId))
+    : -1
   const combined = overlap >= 0
     ? { ...previous, messages: [...previous.messages.slice(0, overlap), ...page.messages] }
     : { messages: page.messages, hasMore: page.hasMore, nextBefore: page.nextBefore }
@@ -112,7 +115,9 @@ export class RemoteRefresh {
 
   accept(event: RemoteEventEnvelope, sid: string | null, invalidate?: (scope: 'sessions' | 'history') => void): boolean {
     if (event.channel === 'todos' && !sid) return false
-    if (event.channel === 'sessions-changed') {
+    const p = event.payload as Record<string, unknown> | null
+    const blankTitle = event.channel === 'session-title' && (typeof p?.title !== 'string' || !p.title.trim())
+    if (event.channel === 'sessions-changed' || blankTitle) {
       // 重连时目录变更会整批重放，不能让快照请求耗尽隧道的并发名额。
       if (invalidate && this.directoryTimer === undefined) {
         this.directoryTimer = setTimeout(() => {
@@ -122,15 +127,17 @@ export class RemoteRefresh {
       }
       return false
     }
+    if (sequencedChannels.has(event.channel) && this.cursor && this.cursor.sid === sid && event.seq <= this.cursor.seq) return false
     if (needsHistoryRead(event)) {
       invalidate?.('history')
       return false
     }
-    if (event.channel === 'session-title' || event.channel === 'runners') this.snapshot?.push(event)
+    if (event.channel === 'session-title' || event.channel === 'runners' || event.channel === 'turn-settled' || event.channel === 'session-seen') {
+      this.snapshot?.push(event)
+    }
     const message = messageChannels.has(event.channel)
-    if (sequencedChannels.has(event.channel) && this.cursor?.sid === sid && event.seq <= this.cursor.seq) return false
     // 网页端按 messageSeq 重放，不需要长期持有每个实时消息的写入时间。
-    if (this.history && this.history.sid === sid && (message || event.channel === 'state' || event.channel === 'queue' || event.channel === 'todos' || event.channel === 'status')) {
+    if (this.history && this.history.sid === sid && (message || event.channel === 'state' || event.channel === 'queue' || event.channel === 'todos' || event.channel === 'status' || event.channel === 'session-seen')) {
       this.history.events.push(event)
     }
     return true

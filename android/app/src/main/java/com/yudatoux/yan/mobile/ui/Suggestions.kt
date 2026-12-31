@@ -67,9 +67,10 @@ fun DrawScope.marker(box: Rect, odd: Boolean, color: Color, sweep: Float) {
 fun SuggestedReplies(pair: ReplyPair, ink: Color, enabled: Boolean, onSend: (String) -> Unit, onEdit: (String) -> Unit) = Layout({
     pair.choices.forEachIndexed { i, text ->
         val target = pair.target == i
-        val back = if (target) ink.copy(alpha = .09f).compositeOver(c.surface) else c.surface
+        val face = c.on(Plane.Lift).surface
+        val back = if (target) ink.copy(alpha = .09f).compositeOver(face) else face
         Box(
-            Modifier.clip(R.pill).background(back).border(if (target) 1.5.dp else 1.dp, if (target) ink else c.line2, R.pill)
+            Modifier.lifted(R.xl, c.dark).clip(R.xl).background(back).then(if (target) Modifier.border(1.5.dp, ink, R.xl) else Modifier)
                 .combinedClickable(enabled = enabled, role = Role.Button, onLongClickLabel = "填入输入框", onLongClick = { onEdit(text) }) { onSend(text) }
                 .heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp), Alignment.Center
         ) { Text(text, color = if (enabled) c.fg else c.fg.copy(alpha = .5f), style = T.item, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis) }

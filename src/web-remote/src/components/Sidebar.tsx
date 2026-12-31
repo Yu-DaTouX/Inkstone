@@ -25,7 +25,7 @@ import {
   XIcon
 } from '@icons'
 import { hashedProjectTone, projectMonogram } from '@shared/project-monogram'
-import type { Connection, ProjectItem, RunnerItem, SearchHit, SessionListItem, StreamState } from '../api/client'
+import { isRunnerBusy, type Connection, type ProjectItem, type RunnerItem, type SearchHit, type SessionListItem, type StreamState } from '../api/client'
 import { useBodySearch } from '../useBodySearch'
 import { useLongPress } from '../useLongPress'
 import type { SidebarLayoutPref } from '../api/storage'
@@ -52,7 +52,7 @@ interface SidebarProps {
   onPinSession: (id: string, pinned: boolean) => void
   onArchiveSession: (id: string, archived: boolean) => void
   onDeleteSession: (id: string) => void
-  onSessionMenu: (id: string) => void
+  onSessionMenu: (id: string, at: Element) => void
   onSearch?: (query: string) => Promise<{ hits?: SearchHit[] }>
   onOpenSettings: () => void
   onOpenUsage: () => void
@@ -111,7 +111,7 @@ function StatusChip({ status, size }: { status: Exclude<RowStatus, null>; size: 
   )
 }
 
-function RowAction({ label, onPress, flush, children }: { label: string; onPress: () => void; flush?: boolean; children: ReactNode }): ReactElement {
+function RowAction({ label, onPress, flush, children }: { label: string; onPress: (at: Element) => void; flush?: boolean; children: ReactNode }): ReactElement {
   return (
     <button
       type="button"
@@ -121,7 +121,7 @@ function RowAction({ label, onPress, flush, children }: { label: string; onPress
       onClick={(event) => {
         event.preventDefault()
         event.stopPropagation()
-        onPress()
+        onPress(event.currentTarget)
       }}
     >
       {children}
@@ -171,7 +171,7 @@ export function Sidebar({
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
   const [archiveOpen, setArchiveOpen] = useState(false)
 
-  const runningIds = useMemo(() => new Set(runners.filter((r) => r.running && r.sessionId).map((r) => r.sessionId!)), [runners])
+  const runningIds = useMemo(() => new Set(runners.filter((r) => isRunnerBusy(r) && r.sessionId).map((r) => r.sessionId!)), [runners])
   const askKind = useMemo(() => {
     const map = new Map<string, 'approval' | 'input'>()
     for (const item of questions) {
@@ -280,14 +280,14 @@ export function Sidebar({
   // 触屏没有悬停，当前会话那一行常驻「更多」，其余行长按
   const moreAction = (s: SessionListItem): ReactElement => (
     <span className="rw-row-more">
-      <RowAction label="更多操作" flush onPress={() => onSessionMenu(s.id)}>
+      <RowAction label="更多操作" flush onPress={(at) => onSessionMenu(s.id, at)}>
         <EllipsisVertical aria-hidden className="t3-icon--sm" />
       </RowAction>
     </span>
   )
 
   const rowSurfaceProps = (s: SessionListItem, active: boolean, testId: string, extra: string) => ({
-    ...longPress(() => onSessionMenu(s.id)),
+    ...longPress((at) => onSessionMenu(s.id, at)),
     role: 'treeitem',
     tabIndex: 0,
     'aria-current': active ? ('true' as const) : undefined,

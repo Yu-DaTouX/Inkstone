@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { Archive, ArrowLeft, Check, ChevronDown, Folder, ListFilter, Monitor, Plus, Search, SlidersHorizontal, X } from '@icons'
 import type { RemotePendingQuestion } from '@shared/remote-protocol'
-import type { Connection, ProjectItem, RunnerItem, SearchHit, SessionListItem, StreamState } from '../api/client'
+import { isRunnerBusy, type Connection, type ProjectItem, type RunnerItem, type SearchHit, type SessionListItem, type StreamState } from '../api/client'
 import { agoText, homeGroups, sessionTime, type HomeGroup, type HomeMark } from '../api/home-groups'
 import { loadHomeByProject, saveHomeByProject } from '../api/storage'
 import { useBodySearch } from '../useBodySearch'
@@ -16,6 +16,8 @@ import { BrandMark, TermSpinner } from './DesktopUi'
 const FOLD_AT = 5
 
 interface HomeProps {
+  /** 触屏宽屏时它是左栏：给宽度，并标出右边开着的会话 */
+  side?: { width: number; active: string | null }
   hidden: boolean
   /** 被设置页整页盖住：看不见的东西不该还能聚焦、被读屏读到 */
   covered: boolean
@@ -33,7 +35,7 @@ interface HomeProps {
   unread: ReadonlySet<string>
   onOpen: (id: string | null) => void
   onNew: (projectId?: string) => void
-  onMenu: (id: string) => void
+  onMenu: (id: string, at: Element) => void
   onSearch?: (query: string) => Promise<{ hits?: SearchHit[] }>
   onSettings: () => void
   onSwitchConnection: (id: string) => void
@@ -44,7 +46,7 @@ interface HomeProps {
 const titleOf = (s: SessionListItem): string => s.title || '未命名会话'
 
 export function Home({
-  hidden, covered, connection, connections, streamState, unauthorized, loading, banner, sessions, projects, runners, questions, unread,
+  side, hidden, covered, connection, connections, streamState, unauthorized, loading, banner, sessions, projects, runners, questions, unread,
   onOpen, onNew, onMenu, onSearch, onSettings, onSwitchConnection, onAddDevice, onRepair
 }: HomeProps): ReactElement {
   const [byProject, setByProject] = useState(loadHomeByProject)
@@ -52,7 +54,7 @@ export function Home({
   const [full, setFull] = useState<ReadonlySet<string>>(new Set())
   const [searching, setSearching] = useState(false)
   const [archived, setArchived] = useState(false)
-  const [sheet, setSheet] = useState<'filter' | 'computers' | null>(null)
+  const [sheet, setSheet] = useState<{ kind: 'filter' | 'computers'; at: Element } | null>(null)
   const [query, setQuery] = useState('')
   const input = useRef<HTMLInputElement>(null)
   const longPress = useLongPress()
@@ -63,7 +65,7 @@ export function Home({
   useOverlayBack([{ open: !hidden && searching, close: endSearch }, { open: !hidden && archived, close: () => setArchived(false) }])
   useEffect(() => { if (searching) input.current?.focus() }, [searching])
 
-  const running = new Set(runners.flatMap((r) => (r.running && r.sessionId ? [r.sessionId] : [])))
+  const running = new Set(runners.flatMap((r) => (isRunnerBusy(r) && r.sessionId ? [r.sessionId] : [])))
   const asks = new Map<string, RemotePendingQuestion>()
   for (const item of questions) if (item.sessionId && !asks.has(item.sessionId)) asks.set(item.sessionId, item)
   const projectName = (s: SessionListItem): string => projects.find((p) => p.id === s.projectId)?.name || s.cwdName || ''
@@ -81,8 +83,8 @@ export function Home({
     const label = { ask: '', running: '，运行中', unread: '，未读' }[state ?? 'ask']
     return (
       <li key={s.id}>
-        <button type="button" className="rw-row" data-mark={state ?? undefined} aria-label={`${titleOf(s)}${sub ? `，${sub}` : ''}${label}`}
-          {...longPress(() => onMenu(s.id))} onClick={() => onOpen(s.id)} data-testid="remote-home-row">
+        <button type="button" className="rw-row" data-mark={state ?? undefined} data-active={side?.active === s.id || undefined} aria-current={side?.active === s.id || undefined} aria-label={`${titleOf(s)}${sub ? `，${sub}` : ''}${label}`}
+          {...longPress((at) => onMenu(s.id, at))} onClick={() => onOpen(s.id)} data-testid="remote-home-row">
           <span className="rw-row-main">
             <span className="rw-row-title" dir="auto">{titleOf(s)}</span>
             {sub ? <span className="rw-row-sub">{sub}</span> : null}
@@ -100,7 +102,7 @@ export function Home({
     return next
   }
 
-  const section = (g: HomeGroup): ReactElement => {
+  const section = (g: HomeGroup, index: number): ReactElement => {
     const shut = !!g.project && closed.has(g.key)
     // 只多一个时直接列出来，「还有 1 个」占的地方和它一样大
     const items = shut ? [] : g.project && !full.has(g.key) && g.items.length > FOLD_AT + 1 ? g.items.slice(0, FOLD_AT) : g.items
@@ -114,13 +116,14 @@ export function Home({
             </button>
             {g.project.id ? <button type="button" className="rw-icon" aria-label={`在「${g.title}」新建任务`} onClick={() => onNew(g.project!.id)}><Plus size={18} /></button> : null}
           </div>
-        ) : <h2 className="rw-group">{g.title}</h2>}
+        ) : index ? <h2 className="rw-group">{g.title}</h2> : null}
         <ul>{items.map((s) => row(s, !!g.project))}</ul>
         {rest > 0 ? <button type="button" className="rw-rest" onClick={() => setFull((set) => toggle(set, g.key))}>还有 {rest} 个</button> : null}
       </section>
     )
   }
 
+  const groups = homeGroups(live, byProject, projectName, mark)
   const hits = q ? live.filter((s) => titleOf(s).toLowerCase().includes(q) || projectName(s).toLowerCase().includes(q)) : []
   const bodyHits = body.hits.flatMap((hit) => {
     const s = sessions.find((item) => item.id === hit.sessionId)
@@ -129,7 +132,7 @@ export function Home({
   const dot = unauthorized ? 'fail' : streamState === 'open' ? 'ok' : 'wait'
 
   return (
-    <div className="rw-home" inert={hidden || covered} data-hidden={hidden || undefined} data-testid="remote-home">
+    <div className="rw-home" data-side={side ? '' : undefined} style={side ? { width: side.width } : undefined} inert={hidden || covered} data-hidden={hidden || undefined} data-testid="remote-home">
       <header className="rw-bar">
         {archived ? (
           <>
@@ -138,11 +141,9 @@ export function Home({
           </>
         ) : (
           <>
-            <span className="rw-brand"><BrandMark size={24} /></span>
-            <button type="button" className="rw-host-pill" aria-haspopup="dialog" onClick={() => setSheet('computers')} data-testid="remote-home-computer">
-              <span className="rw-row-dot" data-kind={dot} /><span>{connection.computerName}</span><ChevronDown size={12} aria-hidden />
+            <button type="button" className="rw-host-title" aria-haspopup="dialog" onClick={(event) => setSheet({ kind: 'computers', at: event.currentTarget })} data-testid="remote-home-computer">
+              <span className="rw-brand"><BrandMark size={24} /><span className="rw-row-dot" data-kind={dot} /></span><span>{connection.computerName}</span><ChevronDown size={14} aria-hidden />
             </button>
-            <button type="button" className="rw-icon" aria-label="筛选" aria-haspopup="dialog" onClick={() => setSheet('filter')} data-testid="remote-home-filter"><ListFilter size={20} /></button>
             <button type="button" className="rw-icon" aria-label="设置" onClick={onSettings} data-testid="remote-open-settings"><SlidersHorizontal size={20} /></button>
           </>
         )}
@@ -174,7 +175,14 @@ export function Home({
                     </button>
                   </li>
                 ))}</ul> : null}
-                {homeGroups(live, byProject, projectName, mark).map(section)}
+                {/* 排列方式和第一组标题同一行。按项目排时组名是项目名，自己占一行 */}
+                {live.length || old.length ? (
+                  <div className="rw-sort">
+                    <h2>{groups[0]?.project ? '项目' : groups[0]?.title}</h2>
+                    <button type="button" className="rw-icon" aria-label="排列方式" aria-haspopup="dialog" onClick={(event) => setSheet({ kind: 'filter', at: event.currentTarget })} data-testid="remote-home-filter"><ListFilter size={19} /></button>
+                  </div>
+                ) : null}
+                {groups.map(section)}
                 {live.length || loose.length ? null : loading ? <div className="rw-skeleton" aria-label="正在读取会话" role="status">{Array.from({ length: 6 }, (_, i) => <span key={i} />)}</div> : (
                   <div className="rw-hero"><BrandMark size={40} /><p>从下面交代第一件事</p></div>
                 )}
@@ -199,8 +207,8 @@ export function Home({
           )}
         </>
       )}
-      {sheet === 'filter' ? (
-        <Sheet title="排列方式" onClose={() => setSheet(null)}>
+      {sheet?.kind === 'filter' ? (
+        <Sheet title="排列方式" at={side && sheet.at} onClose={() => setSheet(null)}>
           <div className="rw-segment" role="group" aria-label="排列方式">
             {[false, true].map((value) => (
               <button key={String(value)} type="button" aria-pressed={byProject === value} onClick={() => { setByProject(value); saveHomeByProject(value); setSheet(null) }}>{value ? '按项目' : '按状态'}</button>
@@ -211,8 +219,8 @@ export function Home({
           </div>
         </Sheet>
       ) : null}
-      {sheet === 'computers' ? (
-        <ActionSheet title="电脑" onClose={() => setSheet(null)} actions={[
+      {sheet?.kind === 'computers' ? (
+        <ActionSheet title="电脑" at={side && sheet.at} onClose={() => setSheet(null)} actions={[
           ...connections.map((c) => ({ key: c.id, label: c.computerName, icon: c.id === connection.id ? <Check size={18} /> : <Monitor size={18} />, onPress: () => { if (c.id !== connection.id) onSwitchConnection(c.id) } })),
           ...(onAddDevice ? [{ key: 'add', label: '添加电脑', icon: <Plus size={18} />, onPress: onAddDevice }] : [])
         ]} />

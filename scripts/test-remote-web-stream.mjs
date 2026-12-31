@@ -4,8 +4,8 @@ import { mock } from 'node:test'
 import { runSuite } from './lib/test-suite.mjs'
 
 await runSuite(import.meta.url, async (ok, _, { compileInline }) => {
-  const { RemoteEventStream, RelayTunnel, RelayError, RemoteRefresh } = await compileInline(`
-    export { RemoteRefresh } from './src/web-remote/src/api/refresh'
+  const { RemoteEventStream, RelayTunnel, RelayError, RemoteRefresh, mergeHistoryTail } = await compileInline(`
+    export { RemoteRefresh, mergeHistoryTail } from './src/web-remote/src/api/refresh'
     export { RemoteEventStream } from './src/web-remote/src/api/client'
     export { RelayTunnel, RelayError } from './src/web-remote/src/api/tunnel'
   `, { alias: { '@shared': `${process.cwd()}/src/shared` } })
@@ -15,6 +15,64 @@ await runSuite(import.meta.url, async (ok, _, { compileInline }) => {
     if (seq % 100 === 0) refresh.beginHistory('s')(seq)
   }
   ok(!refresh.ledger.liveWrites.size, '已按序号对账的历史不再持有全部实时消息 ID')
+  {
+    // 已覆盖的脱敏消息回放不重复触发历史重读；无游标、换会话、新序号、todos/queue 仍照常触发
+    const r = new RemoteRefresh()
+    let reads = 0
+    const onInvalidate = scope => { assert.equal(scope, 'history'); reads++ }
+    assert.equal(r.accept({ channel: 'msg-add', seq: 1, payload: { sessionId: 's' } }, 's', onInvalidate), false)
+    assert.equal(reads, 1, '无游标时脱敏消息应触发历史重读')
+    r.beginHistory('s')(1000)
+    reads = 0
+    for (let seq = 1; seq <= 100; seq++) {
+      const ch = ['msg-add', 'msg-update', 'tool'][seq % 3]
+      assert.equal(r.accept({ channel: ch, seq, payload: { sessionId: 's' } }, 's', onInvalidate), false)
+    }
+    assert.equal(reads, 0, '历史游标已覆盖的脱敏实时事件不应再触发重读')
+    assert.equal(r.accept({ channel: 'msg-add', seq: 999, payload: { sessionId: 'other' } }, 'other', onInvalidate), false)
+    assert.equal(r.accept({ channel: 'tool', seq: 1001, payload: { sessionId: 's' } }, 's', onInvalidate), false)
+    assert.equal(r.accept({ channel: 'todos', seq: 500, payload: { sessionId: 's' } }, 's', onInvalidate), false)
+    assert.equal(r.accept({ channel: 'queue', seq: 501, payload: { sessionId: 's' } }, 's', onInvalidate), false)
+    assert.equal(reads, 4, '换会话、新序号及脱敏 todos/queue 仍须触发重读')
+    assert.equal(r.accept({ channel: 'todos', seq: 502, payload: [] }, null, () => { throw new Error('unexpected') }), false)
+    ok(true, '游标去重先于脱敏重读，且不漏掉无游标/换会话/todos/queue')
+  }
+  {
+    // 分支切换复用位置 id 但 entryId 变化时不拼接旧分支前缀；缺失 entryId（旧电脑端）保持拼接
+    const prev = {
+      messages: [
+        { id: '1', role: 'user', text: '旧分支前缀', entryId: 'e1' },
+        { id: '2', role: 'assistant', text: '旧分支消息', entryId: 'e2-old' }
+      ],
+      hasMore: true,
+      nextBefore: '1'
+    }
+    const switched = mergeHistoryTail(prev, {
+      messages: [{ id: '2', role: 'assistant', text: '新分支消息', entryId: 'e2-new' }],
+      hasMore: true,
+      nextBefore: '2'
+    }, refresh.ledger)
+    assert.deepEqual(switched.messages.map(m => m.id), ['2'], 'entryId 变化时不能拼接旧分支前缀')
+    assert.equal(switched.nextBefore, '2')
+    assert.equal(switched.hasMore, true)
+
+    const sameEntry = mergeHistoryTail(prev, {
+      messages: [{ id: '2', role: 'assistant', text: '更新正文', entryId: 'e2-old' }, { id: '3', role: 'user', text: '新消息', entryId: 'e3' }],
+      hasMore: true,
+      nextBefore: '2'
+    }, refresh.ledger)
+    assert.deepEqual(sameEntry.messages.map(m => m.id), ['1', '2', '3'], 'entryId 一致时保留旧页前缀')
+    assert.equal(sameEntry.nextBefore, '1')
+
+    const legacy = mergeHistoryTail(
+      { messages: [{ id: '1', role: 'user', text: '旧页' }, { id: '2', role: 'assistant', text: '重叠' }], hasMore: true, nextBefore: '1' },
+      { messages: [{ id: '2', role: 'assistant', text: '重叠更新' }, { id: '3', role: 'user', text: '新增' }], hasMore: true, nextBefore: '2' },
+      refresh.ledger
+    )
+    assert.deepEqual(legacy.messages.map(m => m.id), ['1', '2', '3'], '旧电脑端缺失 entryId 时仍按 id 拼接')
+    assert.equal(legacy.nextBefore, '1')
+    ok(true, 'mergeHistoryTail 校验 entryId 分支替换并兼容缺失 entryId')
+  }
   const clock = mock.timers
   const connection = { relay: { join: 'ws://127.0.0.1' } }
   const tunnel = RelayTunnel.for(connection.relay)
@@ -48,6 +106,28 @@ await runSuite(import.meta.url, async (ok, _, { compileInline }) => {
     refresh.reset()
     clock.tick(250)
     assert.equal(snapshots, 1, '切换连接后不再向旧电脑读取目录')
+
+    // 脱敏 session-title 合并重读目录；完整 title 透传；快照重放保留 turn-settled / session-seen 且排除 agent-error
+    let titleSnapshots = 0
+    const titleRefresh = new RemoteRefresh()
+    assert.equal(titleRefresh.accept({ channel: 'session-title', seq: 1, payload: { sessionId: 's1' } }, 's1', scope => {
+      assert.equal(scope, 'sessions')
+      titleSnapshots++
+    }), false)
+    assert.equal(titleRefresh.accept({ channel: 'session-title', seq: 2, payload: { sessionId: 's1', title: '  ' } }, 's1', () => { titleSnapshots++ }), false)
+    clock.tick(250)
+    assert.equal(titleSnapshots, 1, '脱敏或空白标题合并刷新目录')
+    assert.equal(titleRefresh.accept({ channel: 'session-title', seq: 3, payload: { sessionId: 's1', title: '新标题' } }, 's1', () => {
+      throw new Error('完整标题不应重读目录')
+    }), true)
+    const finishSnap = titleRefresh.beginSnapshot()
+    const finishHist = titleRefresh.beginHistory('s1')
+    titleRefresh.accept({ channel: 'agent-error', seq: 4, payload: { sessionId: 's1' } }, 's1')
+    titleRefresh.accept({ channel: 'turn-settled', seq: 5, payload: { sessionId: 's1', outcome: 'completed' } }, 's1')
+    titleRefresh.accept({ channel: 'session-seen', seq: 6, payload: { sessionId: 's1' } }, 's1')
+    assert.deepEqual(finishSnap().map(e => e.channel), ['turn-settled', 'session-seen'], '快照期间按序缓存 turn-settled 与 session-seen，不含 agent-error')
+    assert.deepEqual(finishHist(7).map(e => e.channel), ['session-seen'], '历史期间缓存 session-seen')
+    ok(true, '脱敏标题刷新目录，快照与历史正确缓存完成/已读事件')
     const stream = make()
     stream.start(); current.onStart(200); ready('a', 0)
     current.onChunk(data(1, '甲') + data(2, '乙').slice(0, -1))

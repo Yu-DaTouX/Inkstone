@@ -1,10 +1,5 @@
 package com.yudatoux.yan.mobile.ui
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,12 +20,14 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yudatoux.yan.mobile.AppModel
 import com.yudatoux.yan.mobile.core.Todo
 
-/** 输入框上方一行：待办做到第几步（点开看清单）、几个子 Agent、几条后台命令。什么都没有就不占位 */
+/** 输入框这张卡的最上面一行：待办做到第几步（点开看清单）、几个子 Agent、几条后台命令。什么都没有就不占位 */
 @Composable
 fun StatusStrip(model: AppModel, onWork: () -> Unit) {
     val todos = model.todos
@@ -40,32 +37,27 @@ fun StatusStrip(model: AppModel, onWork: () -> Unit) {
     val (agents, jobs) = model.helpers
     if (!plan && agents == 0 && jobs == 0) return
     var open by remember(model.sessionId) { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 8.dp)) {
-        AnimatedVisibility(plan && open, enter = expandVertically(Motion.mid(), Alignment.Bottom) + fadeIn(Motion.mid()), exit = shrinkVertically(Motion.mid(), Alignment.Bottom) + fadeOut(Motion.mid())) {
-            Column(Modifier.padding(bottom = 8.dp).fillMaxWidth().clip(R.pill).background(c.surface).solid().border(1.dp, c.line2, R.pill).heightIn(max = 260.dp).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp)) { todos.forEach { Step(it) } }
-        }
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+    Column(Modifier.padding(start = 6.dp, top = 6.dp, end = 6.dp).fillMaxWidth().clip(R.box).background(c.muted.copy(alpha = if (c.dark) .8f else 1f))) {
+        Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { if (plan) open = !open else onWork() }.semantics { if (plan) stateDescription = if (open) "已展开" else "已收起" }.height(42.dp).padding(start = 12.dp, end = 12.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             if (plan) {
                 val now = todos.firstOrNull { it.state == "running" } ?: todos.firstOrNull { it.state != "done" }
-                Pill(Modifier.weight(1f, false).semantics { contentDescription = "待办 $done/${todos.size}" }, { open = !open }) {
-                    Ring(done.toFloat() / todos.size)
-                    Text("$done/${todos.size}", color = c.fg, style = T.small)
-                    if (now != null) Text(now.text, Modifier.weight(1f, false), c.fg2, style = T.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                Ring(done.toFloat() / todos.size)
+                Text("$done/${todos.size}", Modifier.semantics { contentDescription = "待办 $done/${todos.size}" }, c.fg, style = T.small, fontWeight = FontWeight.SemiBold)
+                Text(now?.text.orEmpty(), Modifier.weight(1f), c.fg2, style = T.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (agents > 0) CountPill(Icons.Bot, agents, "$agents 个子 Agent 在跑", onWork)
-            if (jobs > 0) CountPill(Icons.Tool, jobs, "$jobs 条后台命令", onWork)
+            if (agents > 0) Count(Icons.Bot, agents, "$agents 个子 Agent 在跑", !plan, onWork)
+            if (jobs > 0) Count(Icons.Tool, jobs, "$jobs 条后台命令", !plan, onWork)
+            if (plan) Ic(if (open) Icons.Down else Icons.Up, 14.dp, c.fg3) else { Spacer(Modifier.weight(1f)); Ic(Icons.Right, 14.dp, c.fg3) }
         }
+        if (plan && open) Column(Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) { todos.forEach { Step(it) } }
     }
 }
 
+/** 没有待办时地方够，把话说全；有待办时只写数字 */
 @Composable
-private fun Pill(modifier: Modifier, onClick: () -> Unit, content: @Composable RowScope.() -> Unit) = Row(
-    modifier.height(40.dp).clip(R.pill).background(c.surface).border(1.dp, c.line, R.pill).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 13.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically, content
-)
-
-@Composable
-private fun CountPill(icon: ImageVector, n: Int, said: String, onClick: () -> Unit) = Pill(Modifier.semantics { contentDescription = said }, onClick) { Ic(icon, 16.dp, c.fg2); Text("$n", color = c.fg, style = T.small) }
+private fun Count(icon: ImageVector, n: Int, said: String, full: Boolean, onClick: () -> Unit) = Row(
+    Modifier.clip(R.ctl).clickable(role = Role.Button, onClick = onClick).fillMaxHeight().padding(horizontal = 4.dp).semantics { contentDescription = said }, Arrangement.spacedBy(6.dp), Alignment.CenterVertically
+) { Ic(icon, 16.dp, c.fg2); Text(if (full) said else "$n", color = c.fg2, style = T.small) }
 
 @Composable
 private fun Ring(part: Float) {
@@ -83,10 +75,10 @@ private fun Step(todo: Todo) = Row(Modifier.padding(vertical = 7.dp), Arrangemen
     Box(Modifier.size(16.dp, with(LocalDensity.current) { T.small.lineHeight.toDp() }), Alignment.Center) {
         when (todo.state) {
             "done" -> Ic(Icons.Check, 15.dp, c.ok, "已完成")
-            "running" -> Spinner(13.dp)
+            "running" -> Ic(Icons.Right, 15.dp, c.accentText, "进行中")
             "blocked" -> Ic(Icons.Alert, 15.dp, c.fail, "受阻")
             else -> Box(Modifier.size(12.dp).border(1.5.dp, c.fg3, CircleShape))
         }
     }
-    Text(todo.text, color = if (todo.state == "done") c.fg3 else c.fg, style = T.small)
+    Text(todo.text, color = if (todo.state == "done") c.fg3 else c.fg, style = T.small, fontWeight = if (todo.state == "running") FontWeight.Medium else null)
 }

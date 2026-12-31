@@ -62,10 +62,11 @@ fun clampLevel(level: String, levels: List<String>): String {
 @Serializable data class Retry(val attempt: Int = 0, val maxAttempts: Int = 0)
 @Serializable data class Runner(
     val taskId: String? = null, val runId: String = "", val sessionId: String? = null, val running: Boolean = false, val waiting: Boolean = false,
-    val compacting: Boolean = false, val retry: Retry? = null
+    val compacting: Boolean = false, val retry: Retry? = null, val failed: Boolean = false, val conn: String? = null
 ) {
-    val busy get() = running || compacting || retry != null
-    val phase get() = if (compacting) "正在压缩上下文…" else retry?.let { "重试 ${it.attempt}/${it.maxAttempts}" }
+    val exited get() = failed || conn == "exited" || conn == "error"
+    val busy get() = !exited && (running || compacting || retry != null)
+    val phase get() = if (exited) null else if (compacting) "正在压缩上下文…" else retry?.let { "重试 ${it.attempt}/${it.maxAttempts}" }
 }
 @Serializable data class AgentInfo(val activeSessionId: String? = null, val runners: List<Runner> = emptyList())
 @Serializable data class Snapshot(

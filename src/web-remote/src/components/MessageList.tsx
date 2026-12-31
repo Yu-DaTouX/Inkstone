@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
-import type { RemoteArtifact, RemoteModel } from '@shared/remote-protocol'
-import { AlertCircle, ArrowDown, Ban, Bot, Brain, Check, Eye, FileText, FolderOpen, Globe, ListTree, PencilLine, Search, Terminal, Wrench, X } from '@icons'
+import type { RemoteArtifact, RemoteModel, RemoteSessionChanges } from '@shared/remote-protocol'
+import { AlertCircle, ArrowDown, Ban, Bot, Brain, Check, ChevronRight, Code, Eye, FileText, FolderOpen, Globe, ListTree, PencilLine, Search, Terminal, Wrench, X } from '@icons'
 import type { HistoryMessage, HistoryToolCall, RemoteClient } from '../api/client'
 import { MarkdownView } from './MarkdownView'
+import { DiffCounts } from './PatchSheet'
 import { ReplyInk } from './Suggestions'
 import type { SuggestionInk } from '@shared/suggestion-ink'
-import { assistantRows, modelLabel } from './message-turns'
+import { assistantRows, lastDoneTurn, modelLabel } from './message-turns'
 import { BrandMark, Btn, CardStatus, Chevron, CopyButton, Shimmer, TermSpinner, formatClock, formatDuration } from './DesktopUi'
 import { CATEGORY_GROUP, callCopyVars, specialGroup, type LiveActivityKind } from '@shared/live-activity'
 import { GROUP_ANIMATION } from '@shared/pixel-animations'
@@ -503,6 +504,7 @@ function AssistantMessage({
   models,
   tail,
   live,
+  footer,
   client,
   sessionId,
   onOpenArtifact,
@@ -514,6 +516,7 @@ function AssistantMessage({
   models: readonly RemoteModel[]
   tail: boolean
   live: boolean
+  footer?: ReactNode
   client: RemoteClient
   sessionId: string
   onOpenArtifact: (artifact: RemoteArtifact) => void
@@ -566,8 +569,19 @@ function AssistantMessage({
           </div>
         ) : null}
         {!live && receipt ? <TurnMeta msg={receipt} models={models} /> : null}
+        {footer}
       </div>
     </article>
+  )
+}
+
+function ChangesCard({ changes, onOpen }: { changes: RemoteSessionChanges; onOpen: () => void }): ReactElement {
+  return (
+    <button type="button" className="rw-changes" aria-haspopup="dialog" onClick={onOpen} data-testid="remote-changes">
+      <Code size={18} />
+      <span>改了 {changes.total} 个文件{changes.added || changes.removed ? <DiffCounts added={changes.added} removed={changes.removed} /> : null}</span>
+      <ChevronRight size={16} />
+    </button>
   )
 }
 
@@ -589,6 +603,9 @@ interface MessageListProps {
   /** 第一页还没读到 */
   loading: boolean
   running: boolean
+  /** 工作区的改动，挂在最后一轮做完的回复下面 */
+  changes: RemoteSessionChanges | null
+  onOpenChanges: () => void
   jumpTarget?: { id: string; seq: number } | null
   onJumpHandled?: () => void
   onLoadMore: () => void
@@ -619,6 +636,8 @@ export function MessageList({
   loadingMore,
   loading,
   running,
+  changes,
+  onOpenChanges,
   jumpTarget,
   onJumpHandled,
   onLoadMore,
@@ -855,6 +874,8 @@ export function MessageList({
     }
   }
 
+  const doneIndex = changes?.total ? lastDoneTurn(messages, running) : -1
+
   return (
     <div className="rw-stream-host">
       <div className="rw-stream-scroll v3-stream" ref={scrollRef} onScroll={onScroll} data-testid="remote-message-list">
@@ -891,6 +912,7 @@ export function MessageList({
                 ink={i === messages.length - 1 && !trimmedEnd ? ink : undefined}
                 tail={i === messages.length - 1}
                 live={i === liveIndex}
+                footer={i === doneIndex ? <ChangesCard changes={changes!} onOpen={onOpenChanges} /> : undefined}
                 client={client}
                 sessionId={sessionId}
                 onOpenArtifact={onOpenArtifact}

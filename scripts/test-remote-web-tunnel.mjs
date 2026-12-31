@@ -129,7 +129,7 @@ await runSuite(import.meta.url, async (ok) => {
     const snapshot = sync.beginSnapshot()
     const finish = sync.beginHistory('s1')
     sync.accept(delta(1), 's1')
-    sync.accept({ channel: 'session-title', seq: 2 }, 's1')
+    sync.accept({ channel: 'session-title', seq: 2, payload: { sessionId: 's1', title: '新标题' } }, 's1')
     sync.accept(delta(3), 's2')
     sync.accept(delta(4), 's1')
     ok(stale() === null && snapshot().map(e => e.seq).join() === '2', '丢弃过期响应，快照只重放列表事件')

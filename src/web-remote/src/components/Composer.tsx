@@ -1,13 +1,14 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ReactElement, type ReactNode } from 'react'
 import type { RemoteImageInput, RemoteModel, RemoteSpeed, RemoteQueue, RemoteQueueOp } from '@shared/remote-protocol'
-import { changeDraft, draftKey, emptyDraft, finishSend, moveDraft, unsentTexts, type Draft } from '../api/composer-drafts'
+import { changeDraft, draftKey, emptyDraft, finishSend, moveDraft, recoverDraft, rejectedWarning, settlePendingDraft, unsentDrafts, type Draft, type RecoveredSend } from '../api/composer-drafts'
+import type { SavedDraft } from '../api/reading-cache'
 import { attachmentDigest, type SendIntent } from '../api/send-outbox'
 import { useOverlayBack } from '../useOverlayBack'
 import type { ReplyPair } from '@shared/prompt-suggestion'
 import type { SuggestionInk } from '@shared/suggestion-ink'
 import { ModelPicker } from './ModelPicker'
 import { SuggestedReplies } from './Suggestions'
-import { ArrowUpRight, CheckIcon, ZapIcon, CornerUpRight, Plus, Trash2, X } from '@icons'
+import { ArrowUpRight, CheckIcon, CornerUpRight, Plus, Trash2, X } from '@icons'
 import { Btn } from './DesktopUi'
 
 // 有提问在等时，输入框改成回答框：和桌面端一样，自由回答走主输入框
@@ -25,10 +26,10 @@ export interface ComposerAnswerTarget {
 }
 
 interface ComposerProps {
-  recoverSend?: (sessionId: string) => Promise<SendIntent | undefined>
-  confirmSend?: (intent: SendIntent) => Promise<string>
-  savedDraft?: (sessionId: string | null) => string | undefined
-  onSaveDraft?: (sessionId: string | null, text?: string) => void
+  recoverSend?: (sessionId: string) => Promise<RecoveredSend | undefined>
+  confirmSend?: (intent: SendIntent) => Promise<string | { consume: () => void }>
+  savedDraft?: (sessionId: string | null) => string | SavedDraft | undefined
+  onSaveDraft?: (sessionId: string | null, value?: string | SavedDraft) => boolean
   sessionId: string | null
   disabled: boolean
   running: boolean
@@ -41,16 +42,18 @@ interface ComposerProps {
   thinkingLevel: string
   thinkingLevels: readonly string[]
   queue: RemoteQueue | null
-  /** 输入框上方的状态条；有审批或提问在等时让位给它们 */
+  /** 输入框上方的一行 */
   notice?: ReactNode
   strip?: ReactNode
+  /** 输入框卡片顶上的待办行；有审批或提问在等时让位给它们 */
+  plan?: ReactNode
   dock?: ReactNode
   answer?: ComposerAnswerTarget | null
   /** 猜的下一句，空输入框里显示成灰字 */
   suggestion?: string
   pair?: ReplyPair & { ink: SuggestionInk }
   onSend: (text: string, images: RemoteImageInput[], mode: 'steer' | 'followUp' | undefined, onCreated: (id: string) => void) => Promise<boolean | SendIntent>
-  onAbort: () => Promise<void>
+  onAbort?: () => Promise<void>
   onSelectModel: (model: RemoteModel) => Promise<void>
   onSelectThinking: (level: string) => Promise<void>
   onQueueOp: (op: RemoteQueueOp) => Promise<void>
@@ -76,11 +79,6 @@ async function fileToRemoteImage(file: File): Promise<RemoteImageInput | null> {
   const dataUrl = canvas.toDataURL('image/jpeg', 0.85)
   const base64 = dataUrl.split(',')[1]
   return base64 ? { mimeType: 'image/jpeg', data: base64 } : null
-}
-
-// 和桌面端 EffortSlider 的 levelFallbackLabel 一致：medium → Medium，xhigh → XHigh
-function levelLabel(level: string): string {
-  return level === 'xhigh' ? 'XHigh' : level.charAt(0).toUpperCase() + level.slice(1)
 }
 
 interface Choice {
@@ -164,6 +162,7 @@ export function Composer({
   queue,
   notice,
   strip,
+  plan,
   dock,
   answer,
   suggestion,
@@ -181,35 +180,61 @@ export function Composer({
   const missingImages = useMemo(() => !!expectedImages && attachmentDigest(images) !== expectedImages, [expectedImages, images])
   const warning = missingImages ? '上次发送未确认，请重新选择原图片，或修改草稿作为新消息发送' : draft.warning
   const tried = useRef(new Set<string>())
+  const receive = (draft: Draft, consume?: () => void): Draft => ({
+    ...draft,
+    onAccepted: save => {
+      tried.current.add(key)
+      if (!consume || !save || (!draft.lostImages && !draft.text)) return
+      const value: SavedDraft = { text: draft.text, ...(draft.lostImages ? { lostImages: true } : {}), rejected: true }
+      if (!save(sessionId, value)) return
+      kept.current.set(sessionId, JSON.stringify(value))
+      consume()
+    }
+  })
   useEffect(() => {
     if (!recoverSend || !sessionId || answer || drafts.has(key) || tried.current.has(key)) return
     let active = true
     void recoverSend(sessionId).then(entry => {
       if (!active) return
-      tried.current.add(key)
-      if (!entry) return
-      setDrafts(previous => previous.has(key) ? previous : changeDraft(previous, key, () => ({
-        text: entry.text, images: [], expectedImages: entry.attachments, pending: entry,
-        warning: '上次发送未确认，请核对会话后再发送'
-      })))
+      if (!entry) {
+        tried.current.add(key)
+        return
+      }
+      setDrafts(previous => previous.has(key) ? previous : changeDraft(previous, key, () =>
+        receive(recoverDraft(entry), entry.consume)))
     })
     return () => { active = false }
   }, [recoverSend, sessionId, answer, key, drafts])
+  const onAccepted = draft.onAccepted
+  useEffect(() => {
+    if (!onAccepted) return
+    onAccepted(onSaveDraft)
+    setDrafts(previous => {
+      const current = previous.get(key)
+      if (current?.onAccepted !== onAccepted) return previous
+      return changeDraft(previous, key, d => ({ ...d, onAccepted: undefined }))
+    })
+  }, [onAccepted, onSaveDraft, key])
   const pending = draft.pending
   useEffect(() => {
     if (!pending || sending || !confirmSend) return
     let active = true
     let timer: ReturnType<typeof setTimeout> | undefined
     const check = async (delay: number): Promise<void> => {
-      const state = await confirmSend(pending)
+      const receipt = await confirmSend(pending)
+      const state = typeof receipt === 'string' ? receipt : 'rejected'
       if (!active) return
       // 重连可能早于电脑写回执；只补查状态，不重放发送。崩溃遗留的 pending 不能无限轮询。
       if (state === 'pending' && delay <= 16_000) timer = setTimeout(() => void check(delay * 2), delay)
-      if (state !== 'accepted') return
+      if (state !== 'accepted' && state !== 'rejected') return
       setDrafts(previous => {
         const current = previous.get(key)
         if (current?.pending !== pending || current.sending) return previous
-        return changeDraft(previous, key, () => emptyDraft)
+        const lostImages = !!current.expectedImages && attachmentDigest(current.images) !== current.expectedImages
+        return changeDraft(previous, key, d => {
+          const settled = settlePendingDraft(d, state, lostImages)
+          return typeof receipt === 'string' ? settled : receive(settled, receipt.consume)
+        })
       })
     }
     void check(1000)
@@ -219,16 +244,20 @@ export function Composer({
   const answering = !!answer
   useEffect(() => {
     if (!onSaveDraft) return
-    const texts = unsentTexts(drafts)
+    const items = unsentDrafts(drafts)
     // 删除不能等：切走再切回来时会把刚清空的又读出来
     for (const id of [...kept.current.keys()]) {
-      if (texts.has(id)) continue
+      if (items.has(id)) continue
       kept.current.delete(id)
       onSaveDraft(id)
     }
     const save = (): void => {
-      for (const [id, value] of texts) if (kept.current.get(id) !== value) onSaveDraft(id, value)
-      kept.current = new Map(texts)
+      const nextKept = new Map<string | null, string>()
+      for (const [id, value] of items) {
+        const sig = JSON.stringify(value)
+        if (kept.current.get(id) === sig || onSaveDraft(id, value)) nextKept.set(id, sig)
+      }
+      kept.current = nextKept
     }
     const timer = setTimeout(save, 300)
     window.addEventListener('pagehide', save)
@@ -244,8 +273,14 @@ export function Composer({
     if (answering || kept.current.has(sessionId)) return
     const saved = savedDraft?.(sessionId)
     if (!saved) return
-    kept.current.set(sessionId, saved)
-    setDrafts(previous => previous.has(key) ? previous : changeDraft(previous, key, d => ({ ...d, text: saved })))
+    const entry: SavedDraft = typeof saved === 'string' ? { text: saved } : saved
+    if (!entry.text && !entry.lostImages) return
+    kept.current.set(sessionId, JSON.stringify(entry.lostImages ? { text: entry.text, lostImages: true } : entry.text))
+    setDrafts(previous => previous.has(key) ? previous : changeDraft(previous, key, d => ({
+      ...d,
+      text: entry.text,
+      ...(entry.lostImages ? { lostImages: true, warning: rejectedWarning(true) } : {})
+    })))
   }, [savedDraft, sessionId, answering, key])
   const seed = answer?.seed
   useEffect(() => {
@@ -298,6 +333,18 @@ export function Composer({
     const collapse = (): void => {
       // 不用 :focus：WebKit 在窗口暂时失去活动状态时不认它，输入框会在键盘还开着时收起
       if (document.activeElement === input) return
+      // 模型面板、发送方式的弹层是从输入框里的按钮打开的：开着的时候收起，按钮会从弹层旁边移走。
+      // 弹层随组件一起移除，等不到它的 close 事件，只能看它还在不在
+      const root = rootRef.current
+      if (root?.querySelector('dialog')) {
+        const gone = new MutationObserver(() => {
+          if (root.querySelector('dialog')) return
+          gone.disconnect()
+          collapse()
+        })
+        gone.observe(root, { childList: true, subtree: true })
+        return
+      }
       delete input.dataset.expanded
       fitInput()
     }
@@ -357,7 +404,7 @@ export function Composer({
     const files = Array.from(e.target.files ?? []).slice(0, Math.max(0, 4 - images.length))
     e.target.value = ''
     if (!files.length) return
-    updateDraft(d => ({ ...d, pending: undefined, converting: true, warning: undefined }))
+    updateDraft(d => ({ ...d, converting: true }))
     const next: RemoteImageInput[] = []
     for (const file of files) {
       const converted = await fileToRemoteImage(file).catch(() => null)
@@ -366,37 +413,47 @@ export function Composer({
     updateDraft(d => ({
       ...d,
       converting: false,
+      ...(next.length && d.images.length < 4 ? { pending: undefined, expectedImages: undefined, lostImages: undefined } : {}),
       images: [...d.images, ...next].slice(0, 4),
       warning: next.length < files.length ? '部分图片无法读取，请重新选择' : undefined
     }))
   }
 
-  const queuedItems = [
-    ...(queue?.items?.steering ?? []).map((item) => ({ ...item, kind: 'steer' as const })),
-    ...(queue?.items?.followUp ?? []).map((item) => ({ ...item, kind: 'followUp' as const }))
-  ]
+  const queuedItems = queue?.items
+    ? [
+        ...queue.items.steering.map((item) => ({ ...item, kind: 'steer' as const })),
+        ...queue.items.followUp.map((item) => ({ ...item, kind: 'followUp' as const }))
+      ]
+    : [
+        ...(queue?.steering ?? []).map((text, index) => ({ id: `legacy-steer-${index}`, text, kind: 'steer' as const, digest: undefined, images: undefined })),
+        ...(queue?.followUp ?? []).map((text, index) => ({ id: `legacy-followUp-${index}`, text, kind: 'followUp' as const, digest: undefined, images: undefined }))
+      ]
 
-  const placeholder = answer?.placeholder ?? (running ? (sendMode === 'steer' ? '插话，读到后接着做' : '排队，本轮结束后发送') : sessionId ? '接着说' : '交代一件事')
-  const showStop = running && !hasContent && !answer
+  const placeholder = answer?.placeholder ?? (sessionId ? '接着说' : '交代一件事')
+  // runners 尚未到达时 onAbort 为空，避免显示点击无反应的停止按钮
+  const showStop = running && !!onAbort && !hasContent && !answer
 
   const queueDock = queuedItems.length ? (
     <div className="t3-banner-surface t3-banner t3-banner--fill rw-queue" data-composer-banner-surface="attached" aria-label={`待发队列 ${queuedItems.length} 条`}>
-      {queuedItems.map((item) => (
-        <div key={item.id} className="rw-queue-row">
-          <span className="rw-queue-kind" data-kind={item.kind}>{item.kind === 'steer' ? '插话' : '排队'}</span>
-          <span className="rw-queue-text">{item.text}</span>
-          {item.kind === 'followUp' && item.digest ? (
-            <Btn variant="ghost" size="sm" icon aria-label="改成插话" title="改成插话" onClick={() => void onQueueOp({ op: 'steer', id: item.id, expect: item.digest! })}>
-              <CornerUpRight size={14} />
-            </Btn>
-          ) : null}
-          {item.digest ? (
-            <Btn variant="ghost" size="sm" icon aria-label="删除" title="删除" onClick={() => void onQueueOp({ op: 'remove', id: item.id, expect: item.digest! })}>
-              <Trash2 size={14} />
-            </Btn>
-          ) : null}
-        </div>
-      ))}
+      {queuedItems.map((item) => {
+        const label = item.images && item.images > 0 ? `图片 × ${item.images}${item.text ? `  ${item.text}` : ''}` : item.text
+        return (
+          <div key={item.id} className="rw-queue-row">
+            <span className="rw-queue-kind" data-kind={item.kind}>{item.kind === 'steer' ? '插话' : '排队'}</span>
+            <span className="rw-queue-text">{label}</span>
+            {item.kind === 'followUp' && item.digest ? (
+              <Btn variant="ghost" size="sm" icon aria-label="改成插话" title="改成插话" onClick={() => void onQueueOp({ op: 'steer', id: item.id, expect: item.digest! })}>
+                <CornerUpRight size={14} />
+              </Btn>
+            ) : null}
+            {item.digest ? (
+              <Btn variant="ghost" size="sm" icon aria-label="删除" title="删除" onClick={() => void onQueueOp({ op: 'remove', id: item.id, expect: item.digest! })}>
+                <Trash2 size={14} />
+              </Btn>
+            ) : null}
+          </div>
+        )
+      })}
     </div>
   ) : null
 
@@ -430,6 +487,7 @@ export function Composer({
                 </div>
                 <div className="t3-frame__main">
                   <div data-chat-composer-main-surface="true" className="t3-composer-main" data-inline-resting-controls="true">
+                    {plan}
                     <div data-chat-composer-surface="true" className="t3-frame__surface">
                       <div data-chat-composer-body="true" className="t3-frame__body">
                         {warning && <div role="alert" className="rw-draft-error">{warning}</div>}
@@ -443,7 +501,7 @@ export function Composer({
                                   aria-label="移除图片"
                                   className="rw-thumb-remove"
                                   disabled={sending}
-                                  onClick={() => updateDraft(d => ({ ...d, pending: undefined, images: d.images.filter(item => item !== img) }))}
+                                  onClick={() => updateDraft(d => ({ ...d, pending: undefined, expectedImages: undefined, images: d.images.filter(item => item !== img) }))}
                                 >
                                   <X size={10} />
                                 </button>
@@ -469,7 +527,17 @@ export function Composer({
                               value={text}
                               onChange={(e) => {
                                 const value = e.target.value
-                                updateDraft(d => ({ ...d, text: value, warning: undefined, expectedImages: undefined, pending: undefined }))
+                                updateDraft(d => {
+                                  const keepLost = Boolean(d.lostImages && (value.trim().length > 0 || d.images.length > 0))
+                                  return {
+                                    ...d,
+                                    text: value,
+                                    warning: keepLost ? rejectedWarning(true) : undefined,
+                                    lostImages: keepLost || undefined,
+                                    expectedImages: undefined,
+                                    pending: undefined
+                                  }
+                                })
                               }}
                               enterKeyHint="enter"
                               data-testid="remote-composer-input"
@@ -479,7 +547,7 @@ export function Composer({
                       </div>
                       <div data-chat-composer-footer="true" className="t3-frame__footer">
                         <div className="t3-frame__leading">
-                          <input ref={fileInputRef} className="t3-attachment-input" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden onChange={(e) => void onFiles(e)} />
+                          <input key={key} ref={fileInputRef} className="t3-attachment-input" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden onChange={(e) => void onFiles(e)} />
                           <Btn
                             data-t3-btn=""
                             variant="ghost"
@@ -495,43 +563,11 @@ export function Composer({
                         </div>
                         <div data-chat-composer-actions="right" className="t3-frame__actions">
                           <div key={key} data-chat-composer-controls="footer" className="t3-frame__controls">
-                            {models.length > 0 ? (
-                              <ModelPicker models={models} currentModel={currentModel} favorites={favorites}
-                                disabled={disabled || changing || !!sending} onSelectModel={onSelectModel} />
+                            {models.length > 0 || thinkingLevels.length > 1 ? (
+                              <ModelPicker models={models} currentModel={currentModel} favorites={favorites} disabled={disabled || !!sending} changing={changing}
+                                speed={speed} thinkingLevel={thinkingLevel} thinkingLevels={thinkingLevels}
+                                onSelectModel={onSelectModel} onSelectSpeed={onSelectSpeed} onSelectThinking={onSelectThinking} />
                             ) : null}
-                            {thinkingLevels.length > 1 ? (
-                              <div className="t3-controls-bar__block t3-controls-bar__block--traits">
-                                <TextSelect
-                                  className="composer-effort-trigger t3-effort__trigger"
-                                  title="思考档位"
-                                  disabled={disabled || changing || sending}
-                                  value={thinkingLevel}
-                                  options={thinkingLevels.map((lvl) => ({ value: lvl, label: levelLabel(lvl) }))}
-                                  onChange={(v) => void onSelectThinking(v)}
-                                >
-                                  <span className="composer-effort-slot">
-                                    <span className="composer-effort-text">{levelLabel(thinkingLevel || thinkingLevels[0])}</span>
-                                  </span>
-                                </TextSelect>
-                              </div>
-                            ) : null}
-                            {speed && (
-                              <TextSelect
-                                className="rw-speed"
-                                title="快速模式"
-                                disabled={disabled || changing || sending}
-                                value={speed.value}
-                                note="与电脑端共用，适用于所有支持的会话。加速可能消耗更多额度。"
-                                options={[
-                                  { value: 'standard', label: '标准' },
-                                  { value: 'fast', label: '快速' },
-                                  { value: 'ultrafast', label: '极速', disabled: !speed.ultrafastSupported, detail: speed.ultrafastSupported ? undefined : '当前不可用' }
-                                ]}
-                                onChange={v => void onSelectSpeed(v as RemoteSpeed['value'])}
-                              >
-                                <span data-speed={speed.value}><ZapIcon size={16} />{speed.value === 'ultrafast' ? '极速' : speed.value === 'fast' ? '快速' : '标准'}</span>
-                              </TextSelect>
-                            )}
                             {running && !answer ? (
                               <TextSelect
                                 className="composer-effort-trigger t3-effort__trigger rw-send-mode"
@@ -546,25 +582,6 @@ export function Composer({
                               </TextSelect>
                             ) : null}
                           </div>
-                          {!answer && (thinkingLevels.length > 1 || (speed && speed.value !== 'standard')) ? (
-                            <button
-                              type="button"
-                              className="ui-bare-btn t3-ctl t3-ctl--sm rw-collapsed-chip"
-                              aria-label={thinkingLevels.length > 1 ? '展开调整思考档位' : '展开调整速度'}
-                              disabled={disabled || changing || sending}
-                              onClick={() => {
-                                const input = textareaRef.current
-                                if (input) {
-                                  input.dataset.expanded = 'true'
-                                  input.focus({ preventScroll: true })
-                                  fitInput()
-                                }
-                              }}
-                            >
-                              {speed && speed.value !== 'standard' ? <ZapIcon size={13} /> : null}
-                              <span>{thinkingLevels.length > 1 ? levelLabel(thinkingLevel || thinkingLevels[0]) : (speed?.value === 'ultrafast' ? '极速' : '快速')}</span>
-                            </button>
-                          ) : null}
                           {showStop ? (
                             <button type="button" className="t3-stop" aria-label="停止" title="停止当前运行" onClick={() => void onAbort()}>
                               <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">

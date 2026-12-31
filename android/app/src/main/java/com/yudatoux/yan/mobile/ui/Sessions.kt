@@ -5,12 +5,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,10 +50,11 @@ class HomeState {
 private const val PER_PROJECT = 5
 
 @Composable
-fun Home(model: AppModel, state: HomeState, wide: Boolean, onOpen: (String) -> Unit, onNew: (String?) -> Unit, onMenu: (SessionItem) -> Unit, onSettings: () -> Unit, onComputers: () -> Unit) {
+fun Home(model: AppModel, state: HomeState, wide: Boolean, onOpen: (String) -> Unit, onNew: (String?) -> Unit, onMenu: (SessionItem, Spot) -> Unit, onSettings: () -> Unit, onComputers: (Spot) -> Unit) {
     var hits by remember { mutableStateOf<List<SearchHit>?>(null) }
     var looking by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf(false) }
+    val sorter = remember { Spot() }
     val client = model.client
     val haptic = LocalHapticFeedback.current
     val q = state.query.trim()
@@ -74,12 +77,12 @@ fun Home(model: AppModel, state: HomeState, wide: Boolean, onOpen: (String) -> U
     val named = !model.grouped || q.isNotEmpty() || state.archived
     val bottom = bottomBar().asPaddingValues().calculateBottomPadding()
 
-    Box(Modifier.fillMaxSize().background(if (wide) c.side else c.bg)) {
+    Box(Modifier.fillMaxSize().background(c.bg)) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(if (wide) WindowInsetsSides.Top + WindowInsetsSides.Start else WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
-            if (state.archived) Row(Modifier.height(BAR).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (state.archived) Row(Modifier.height(BAR).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 RoundBtn(Icons.Back, "返回") { state.archived = false }
-                Text("已归档", Modifier.weight(1f).padding(start = 8.dp), fontWeight = FontWeight.SemiBold)
-            } else HomeHeader(model, onComputers, { filter = true }, onSettings)
+                Text("已归档", Modifier.weight(1f).padding(start = 6.dp), style = T.title)
+            } else HomeHeader(model, onComputers, onSettings)
             if (model.unauthorized) {
                 Column(Modifier.weight(1f).fillMaxWidth().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
                     Logo(40.dp, c.fg3)
@@ -90,14 +93,23 @@ fun Home(model: AppModel, state: HomeState, wide: Boolean, onOpen: (String) -> U
                 return@Column
             }
             Banner(model)
-            LazyColumn(Modifier.weight(1f).fillMaxWidth().topFade(if (wide) c.side else c.bg, state.list::scrolled), state.list, contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = bottom + 100.dp)) {
+            LazyColumn(Modifier.weight(1f).fillMaxWidth().topFade(c.bg, state.list::scrolled), state.list, contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = bottom + 100.dp)) {
+                // 按项目排时第一组标题是项目名，排列方式另起一行放
+                val first = groups.firstOrNull()
+                val shared = first != null && !first.project
+                if (q.isEmpty() && !state.archived && model.sessions.isNotEmpty()) item(key = "sort", contentType = "sort") {
+                    Row(Modifier.fillMaxWidth().height(36.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (shared) first.title else if (first != null) "项目" else "", Modifier.weight(1f), c.fg3, style = T.small)
+                        Box(Modifier.spot(sorter).size(45.dp, 36.dp).wrapContentSize(unbounded = true)) { IconBtn(Icons.Filter, "排列方式", tint = c.fg3, size = 19.dp) { filter = true } }
+                    }
+                }
                 groups.forEach { g ->
                     val closed = g.project && state.closed[g.key] == true
-                    if (g.title.isNotEmpty()) item(key = "g:${g.key}", contentType = "group") { GroupHead(g, closed, { state.closed[g.key] = !closed }) { onNew(g.key.removePrefix("p:").takeIf { id -> model.projects.any { it.id == id } }) } }
+                    if (g.title.isNotEmpty() && !(shared && g === first)) item(key = "g:${g.key}", contentType = "group") { GroupHead(g, closed, { state.closed[g.key] = !closed }) { onNew(g.key.removePrefix("p:").takeIf { id -> model.projects.any { it.id == id } }) } }
                     if (closed) return@forEach
                     val limit = if (g.project && state.full[g.key] != true && g.items.size > PER_PROJECT + 1) PER_PROJECT else g.items.size
                     items(g.items.take(limit), key = { it.id }, contentType = { "row" }) { s ->
-                        SessionRow(model, s, wide && s.id == model.sessionId, named, { onOpen(s.id) }) { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onMenu(s) }
+                        SessionRow(model, s, wide && s.id == model.sessionId, !wide && model.mark(s) == Mark.Ask, named, { onOpen(s.id) }) { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onMenu(s, it) }
                     }
                     if (limit < g.items.size) item(key = "m:${g.key}", contentType = "more") {
                         Text("还有 ${g.items.size - limit} 个", Modifier.clip(R.ctl).clickable(role = Role.Button) { state.full[g.key] = true }.padding(horizontal = 14.dp, vertical = 14.dp), c.fg3, style = T.small)
@@ -115,70 +127,62 @@ fun Home(model: AppModel, state: HomeState, wide: Boolean, onOpen: (String) -> U
                 }
             }
         }
-        val base = if (wide) c.side else c.bg
-        if (!model.unauthorized) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(0f to base.copy(alpha = 0f), .3f to base.copy(alpha = .94f), 1f to base)).windowInsetsPadding(bottomBar()).padding(start = 14.dp, end = 14.dp, top = 24.dp, bottom = bottomGap())) {
+        val base = c.bg
+        if (!model.unauthorized) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(0f to base.copy(alpha = 0f), .3f to base.copy(alpha = .94f), 1f to base)).windowInsetsPadding(bottomBar()).padding(start = 8.dp, end = 8.dp, top = 28.dp, bottom = if (wide) GUTTER + 10.dp else bottomGap())) {
             // 没有归属的提问，和归属会话不在列表里的提问，没有哪一行能标出来：直接放在首页回答
             val loose = model.questions.filter { ask -> ask.sessionId?.let { id -> model.liveIndex && model.sessions.none { it.id == id } } ?: !wide }
-            if (loose.isNotEmpty()) AskDock(model, loose, hasComposer = false) else if (state.searching) SearchBar(state) else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(Modifier.weight(1f).height(52.dp).clip(R.pill).background(c.surface).border(1.dp, c.line2, R.pill).clickable(role = Role.Button) { onNew(null) }.padding(horizontal = 18.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                    Ic(Icons.Plus, 20.dp, c.fg2); Text("新任务", color = c.fg2, style = T.row)
+            if (loose.isNotEmpty()) AskDock(model, loose, hasComposer = false) else if (state.searching) SearchBar(state) else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Float(Modifier.weight(1f), { onNew(null) }) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Ic(Icons.Plus, 20.dp); Text("新任务", style = T.row, fontWeight = FontWeight.Medium) }
                 }
-                Box(Modifier.size(52.dp).clip(R.pill).background(c.surface).border(1.dp, c.line2, R.pill).clickable(role = Role.Button) { state.searching = true }, Alignment.Center) { Ic(Icons.Search, 20.dp, c.fg2, "搜索") }
+                Float(Modifier.width(54.dp), { state.searching = true }) { Ic(Icons.Search, 20.dp, label = "搜索") }
             }
         }
     }
-    if (filter) Sheet("排列方式", { filter = false }) {
-        Segmented(listOf(false to "按状态", true to "按项目"), model.grouped, Modifier.padding(horizontal = 14.dp)) { model.changeGrouped(it) }
-        Spacer(Modifier.height(8.dp))
+    if (filter) Panel(sorter, "排列方式", { filter = false }) {
+        listOf(false to "按状态", true to "按项目").forEach { (key, label) -> Row2(label, trailing = { if (key == model.grouped) Ic(Icons.Check, 18.dp, c.accentText, "已选") }) { filter = false; model.changeGrouped(key) } }
+        PanelLine()
         val old = model.sessions.count { it.archivedAt != null }
         Row2("已归档", icon = Icons.Archive, trailing = { Note("$old") }) { filter = false; state.archived = true }
     }
 }
 
+/** 列表底下浮着的按钮 */
 @Composable
-private fun HomeHeader(model: AppModel, onComputers: () -> Unit, onFilter: () -> Unit, onSettings: () -> Unit) {
-    val name = model.connection?.computerName.orEmpty()
-    val style = T.small.copy(fontWeight = FontWeight.Medium)
-    val measure = rememberTextMeasurer()
-    val nameWidth = with(LocalDensity.current) { measure.measure(name, style, softWrap = false).size.width.toDp() }
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 18.dp, end = 14.dp)) {
-        // 给连接中的转圈留足空间，避免连上时标题来回跳行。
-        val stacked = maxWidth < 22.dp + 12.dp + nameWidth + (13 * 2 + 11 + 8 * 2 + 13).dp + 48.dp * 2
-        Column {
-            Row(Modifier.height(if (stacked) 48.dp else BAR), verticalAlignment = Alignment.CenterVertically) {
-                Logo(22.dp)
-                Spacer(Modifier.width(12.dp))
-                Box(Modifier.weight(1f)) { if (!stacked) ComputerPill(model, name, false, onComputers) }
-                IconBtn(Icons.Filter, "排列方式", onClick = onFilter)
-                IconBtn(Icons.Settings, "设置", onClick = onSettings)
-            }
-            if (stacked) ComputerPill(model, name, true, onComputers)
-        }
-    }
+private fun Float(modifier: Modifier, onClick: () -> Unit, content: @Composable () -> Unit) {
+    val touch = remember { MutableInteractionSource() }
+    On(Plane.Lift) { Box(modifier.height(54.dp).sink(touch).lifted(R.xl, c.dark).clip(R.xl).background(c.surface).clickable(touch, ripple(), role = Role.Button, onClick = onClick), Alignment.Center) { content() } }
 }
 
-/** 连着哪台电脑、连上没有：绿点已连接，转圈在连，红点连不上 */
+/** 电脑名就是这一页的标题，点它换电脑。标志右上角的点是连接状态：绿点已连接，转圈在连，红点连不上 */
 @Composable
-private fun ComputerPill(model: AppModel, name: String, stacked: Boolean, onClick: () -> Unit) {
+private fun HomeHeader(model: AppModel, onComputers: (Spot) -> Unit, onSettings: () -> Unit) = Row(Modifier.fillMaxWidth().height(BAR).padding(start = 8.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    val spot = remember { Spot() }
     val bad = model.unauthorized || model.stalled
     val open = model.link == Link.Open && !bad
     val said = if (bad) "连不上" else if (open) "已连接" else "正在连接"
-    Row(Modifier.heightIn(min = 48.dp).clip(R.pill).clickable(role = Role.Button, onClick = onClick).semantics { stateDescription = said }, verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.clip(R.pill).background(c.muted).heightIn(min = 36.dp).padding(horizontal = 13.dp, vertical = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-            if (open || bad) Box(Modifier.size(8.dp).background(if (bad) c.fail else c.ok, CircleShape)) else Spinner(11.dp, c.fg3)
-            Text(name, Modifier.weight(1f, stacked), style = T.small, fontWeight = FontWeight.Medium, maxLines = if (stacked) 2 else 1, overflow = TextOverflow.Ellipsis)
-            Ic(Icons.Down, 13.dp, c.fg3)
+    Box(Modifier.weight(1f)) {
+        Row(Modifier.spot(spot).height(48.dp).clip(R.row).clickable(role = Role.Button, onClickLabel = "切换电脑") { onComputers(spot) }.semantics { stateDescription = said }.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box {
+                Logo(22.dp)
+                Box(Modifier.align(Alignment.TopEnd).offset(5.dp, (-3).dp).size(13.dp).background(c.bg, CircleShape), Alignment.Center) {
+                    if (open || bad) Dot(if (bad) c.fail else c.ok) else Spinner(9.dp, c.fg3)
+                }
+            }
+            Text(model.connection?.computerName.orEmpty(), Modifier.weight(1f, false).padding(start = 14.dp, end = 5.dp), style = T.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Ic(Icons.Down, 14.dp, c.fg3)
         }
     }
+    IconBtn(Icons.Settings, "设置", tint = c.fg, onClick = onSettings)
 }
 
 @Composable
-private fun Head(text: String) = Text(text, Modifier.padding(start = 14.dp, top = 20.dp, bottom = 6.dp), c.fg3, style = T.small, fontWeight = FontWeight.Medium)
+private fun Head(text: String) = Text(text, Modifier.padding(start = 12.dp, top = 20.dp, bottom = 6.dp), c.fg3, style = T.small)
 
 @Composable
 private fun GroupHead(g: HomeGroup, closed: Boolean, onToggle: () -> Unit, onNew: () -> Unit) {
     if (!g.project) return Head(g.title)
-    Row(Modifier.padding(top = 10.dp).fillMaxWidth().clip(R.ctl).clickable(role = Role.Button, onClick = onToggle).semantics { stateDescription = if (closed) "已收起" else "已展开" }.padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.padding(top = 10.dp).fillMaxWidth().clip(R.ctl).clickable(role = Role.Button, onClick = onToggle).semantics { stateDescription = if (closed) "已收起" else "已展开" }.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
             Ic(Icons.Folder, 16.dp, c.fg3)
             Text(g.title, Modifier.weight(1f, false).padding(horizontal = 9.dp), c.fg2, style = T.small, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -189,10 +193,10 @@ private fun GroupHead(g: HomeGroup, closed: Boolean, onToggle: () -> Unit, onNew
 }
 
 @Composable
-private fun SearchBar(state: HomeState) {
+private fun SearchBar(state: HomeState) = On(Plane.Lift) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    Row(Modifier.fillMaxWidth().height(52.dp).clip(R.pill).background(c.surface).border(1.dp, c.line2, R.pill).padding(start = 18.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(54.dp).lifted(R.xl, c.dark).clip(R.xl).background(c.surface).padding(start = 18.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Ic(Icons.Search, 19.dp, c.fg3)
         Box(Modifier.weight(1f).padding(horizontal = 12.dp)) { Plain(state.query, { state.query = it }, "搜标题和聊天内容", Modifier.focusRequester(focus), T.body) }
         IconBtn(Icons.Close, "结束搜索", size = 19.dp) { state.endSearch() }
@@ -207,28 +211,30 @@ private fun Skeleton() = Column(Modifier.padding(horizontal = 14.dp, vertical = 
     }
 }
 
+/** raised：单栏时把等你处理的那几条垫起来，一眼看得到 */
 @Composable
-private fun SessionRow(model: AppModel, s: SessionItem, selected: Boolean, named: Boolean, onClick: () -> Unit, onLong: () -> Unit) {
+private fun SessionRow(model: AppModel, s: SessionItem, selected: Boolean, raised: Boolean, named: Boolean, onClick: () -> Unit, onLong: (Spot) -> Unit) {
+    val spot = remember { Spot() }
     val mark = model.mark(s)
     val asked = if (mark == Mark.Ask) model.questions.first { it.sessionId == s.id } else null
     val project = model.projectName(s).takeIf { named }
     val said = when (mark) { Mark.Ask -> if (asked!!.sensitive) "等你确认" else "等你回答"; Mark.Running -> "运行中"; Mark.Unread -> "未读"; Mark.None -> "" }
     Row(
-        Modifier.fillMaxWidth().clip(R.box).background(if (selected) c.muted else Color.Transparent).combinedClickable(onLongClickLabel = "会话操作", onLongClick = onLong, onClick = onClick, role = Role.Button)
-            .semantics { if (said.isNotEmpty()) stateDescription = said }.heightIn(min = if (named) 64.dp else 52.dp).padding(horizontal = 14.dp, vertical = 9.dp),
+        Modifier.spot(spot).fillMaxWidth().then(if (selected || raised) Modifier.lifted(R.box, c.dark).clip(R.box).background(c.surface) else Modifier.clip(R.box)).combinedClickable(onLongClickLabel = "会话操作", onLongClick = { onLong(spot) }, onClick = onClick, role = Role.Button)
+            .semantics { if (said.isNotEmpty()) stateDescription = said }.heightIn(min = if (named) 66.dp else 54.dp).padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-            Text(s.label, style = T.row, fontWeight = if (mark == Mark.Unread || mark == Mark.Ask) FontWeight.Medium else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) {
+            Text(s.label, style = T.row, fontWeight = if (mark == Mark.Unread || mark == Mark.Ask) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val detail = if (asked != null) listOfNotNull(said, askTitle(asked)) else listOfNotNull(project?.ifEmpty { null }, s.lastReply?.text?.takeIf { mark == Mark.Unread }?.replace('\n', ' ')?.trim()?.ifEmpty { null })
             if (detail.isNotEmpty()) Text(detail.joinToString(" · "), color = if (asked != null) c.askText else c.fg3, style = T.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(12.dp))
         when (mark) {
             Mark.Ask -> Dot(c.ask)
-            Mark.Running -> Spinner(14.dp)
-            Mark.Unread -> { Text(ago(s.at), color = c.fg3, style = T.tiny); Spacer(Modifier.width(8.dp)); Dot(c.accent) }
-            Mark.None -> Text(ago(s.archivedAt ?: s.at), color = c.fg3, style = T.tiny, maxLines = 1)
+            Mark.Running -> Pixels("work")
+            Mark.Unread -> { Text(ago(s.at), color = c.fg3, style = T.small); Spacer(Modifier.width(8.dp)); Dot(c.accent) }
+            Mark.None -> Text(ago(s.archivedAt ?: s.at), color = c.fg3, style = T.small, maxLines = 1)
         }
     }
 }

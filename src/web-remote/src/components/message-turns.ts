@@ -26,6 +26,12 @@ export function assistantRows(messages: readonly HistoryMessage[]): Map<string, 
   return receipts
 }
 
+/** 最后一轮做完的回复在第几条；在跑的那一轮不算，没有就是 -1 */
+export function lastDoneTurn(messages: readonly HistoryMessage[], running: boolean): number {
+  const asked = running ? messages.findLastIndex((m) => m.role === 'user') : messages.length
+  return messages.findLastIndex((m, i) => i < asked && m.role === 'assistant')
+}
+
 export function modelLabel(message: HistoryMessage, models: readonly RemoteModel[]): string {
   const id = message.model?.trim()
   if (!id) return ''

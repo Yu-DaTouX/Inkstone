@@ -2,11 +2,30 @@ package com.yudatoux.yan.mobile
 
 import com.yudatoux.yan.mobile.core.*
 import com.yudatoux.yan.mobile.data.readPairings
+import com.yudatoux.yan.mobile.data.recoverReceipt
+import kotlinx.coroutines.runBlocking
 import com.yudatoux.yan.mobile.ui.imageTarget
+import com.yudatoux.yan.mobile.ui.quickModels
 import org.junit.Assert.*
 import org.junit.Test
 
 class RecoveryTest {
+    @Test fun `拒发原文未交接或写入失败时保留记录，只有送达可直接删除`() = runBlocking {
+        val item = SendIntent("s", "原文", "image", null, null, "key", 1L)
+        var disk: SendIntent? = item
+        suspend fun recover(state: String) = recoverReceipt(requireNotNull(disk), state) { disk = null }
+        recover("pending").saveRejected { error("待确认不能作为拒发草稿保存") }
+        recover("rejected")
+        assertEquals(item, disk)
+        recover("rejected").saveRejected { false }
+        assertEquals(item, disk)
+        recover("rejected").saveRejected { assertEquals(item, disk); true }
+        assertNull(disk)
+        disk = item
+        recover("accepted")
+        assertNull(disk)
+    }
+
     @Test fun `额度等待按会话读取且旧快照可缺省`() {
         val current = AppJson.decodeFromString<SessionItem>("""{"id":"a","quotaResume":{"armedAt":1800000000000,"resetAt":1800000020000}}""")
         assertEquals(1800000000000L, current.quotaResume?.armedAt)
@@ -99,12 +118,23 @@ class RecoveryTest {
     }
 
     @Test fun `单独压缩与重试也属于活动任务并随快照结束`() {
-        val active = AppJson.decodeFromString<List<Runner>>("""[{"sessionId":"a","running":false,"compacting":true},{"sessionId":"b","retry":{"attempt":1,"maxAttempts":3}},{"sessionId":"c","running":false}]""")
+        val active = AppJson.decodeFromString<List<Runner>>("""[{"sessionId":"a","running":false,"compacting":true},{"sessionId":"b","retry":{"attempt":1,"maxAttempts":3}},{"sessionId":"c","running":false},{"runId":"r4","sessionId":"d","running":false,"conn":"exited","failed":true,"retry":{"attempt":1,"maxAttempts":3}}]""")
         assertEquals(setOf("a", "b"), runningIds(active))
         assertEquals("重试 1/3", active[1].phase)
+        assertFalse(active[3].busy)
+        assertNull(active[3].phase)
         assertEquals("正在压缩上下文…", liveTask(active, emptyList(), emptyList(), emptyMap(), emptyMap())?.step)
         assertEquals(1, liveTask(active, emptyList(), emptyList(), emptyMap(), emptyMap())?.more)
-        assertNull(liveTask(active.takeLast(1), emptyList(), emptyList(), emptyMap(), emptyMap()))
+        assertNull(liveTask(active.takeLast(2), emptyList(), emptyList(), emptyMap(), emptyMap()))
+        // 上一份没有、或空闲退出都不标未读；忙（运行/压缩/重试）或等待用户时退出标未读；重复推送不重复标
+        assertEquals(emptySet<String>(), newlyExitedSessions(emptyList(), active))
+        val idlePrev = listOf(Runner(runId = "r4", sessionId = "d", running = false))
+        assertEquals(emptySet<String>(), newlyExitedSessions(idlePrev, active))
+        val busyPrev = listOf(Runner(runId = "r4", sessionId = "d", retry = Retry(1, 3)))
+        assertEquals(setOf("d"), newlyExitedSessions(busyPrev, active))
+        val waitingPrev = listOf(Runner(runId = "r4", sessionId = "d", waiting = true))
+        assertEquals(setOf("d"), newlyExitedSessions(waitingPrev, active))
+        assertEquals(emptySet<String>(), newlyExitedSessions(active, active))
     }
 
     @Test fun `冲突子代理的放弃权限独立于合并和文件数`() {
@@ -139,6 +169,72 @@ class RecoveryTest {
         assertEquals(1, reads)
     }
 
+    @Test fun `收到角标变更触发刷新且不覆盖新任务已选项与过期会话`() {
+        var reads = 0
+        val signal = Envelope(13, "codex-badges-changed", AppJson.parseToJsonElement("{}"))
+        assertFalse(Refresh().accept(signal, null) { reads++ })
+        assertEquals(1, reads)
+
+        val chosen = Model("gpt-5", "openai-codex-1-aaa")
+        val fallback = Model("gpt-4", "openai-codex-2-bbb")
+        val current = ModelsInfo(
+            models = listOf(chosen, fallback),
+            current = chosen,
+            thinking = Thinking("high", listOf("low", "medium", "high")),
+            speed = Speed("ultrafast", true),
+            favorites = listOf(ModelRef(chosen.provider, chosen.id)),
+            providerOrder = listOf(chosen.provider, fallback.provider),
+            accountBadges = mapOf(chosen.provider to AccountBadge("旧"), fallback.provider to AccountBadge("删"))
+        )
+        val refreshed = ModelsInfo(
+            models = listOf(chosen),
+            current = fallback,
+            thinking = Thinking("low", listOf("low")),
+            speed = Speed("standard", false),
+            favorites = emptyList(),
+            providerOrder = listOf(chosen.provider),
+            accountBadges = mapOf(chosen.provider to AccountBadge("工"))
+        )
+
+        val kept = resolveModelsUpdate(
+            current = current, next = refreshed, sameHost = true,
+            targetSessionId = null, activeSessionId = null, sameRead = true, keepDraftChoice = true
+        )!!
+        assertEquals(chosen, kept.current)
+        assertEquals(Thinking("high", listOf("low", "medium", "high")), kept.thinking)
+        assertEquals(Speed("ultrafast", true), kept.speed)
+        assertEquals(mapOf(chosen.provider to AccountBadge("工")), kept.accountBadges)
+        assertEquals(listOf(chosen), kept.models)
+        assertEquals(emptyList<ModelRef>(), kept.favorites)
+        assertEquals(listOf(chosen.provider), kept.providerOrder)
+
+        val sessionMerged = resolveModelsUpdate(
+            current = current, next = refreshed, sameHost = true,
+            targetSessionId = "s1", activeSessionId = "s1", sameRead = true, keepDraftChoice = false
+        )
+        assertEquals(refreshed, sessionMerged)
+
+        assertNull(resolveModelsUpdate(current, refreshed, sameHost = false, targetSessionId = "s1", activeSessionId = "s1", sameRead = true, keepDraftChoice = false))
+        assertNull(resolveModelsUpdate(current, refreshed, sameHost = true, targetSessionId = "s1", activeSessionId = "s2", sameRead = true, keepDraftChoice = false))
+        assertNull(resolveModelsUpdate(current, refreshed, sameHost = true, targetSessionId = null, activeSessionId = "s1", sameRead = true, keepDraftChoice = true))
+        assertNull(resolveModelsUpdate(current, refreshed, sameHost = true, targetSessionId = null, activeSessionId = null, sameRead = false, keepDraftChoice = true))
+
+        // 电脑端删除已选模型后：当前已选保持原选择不悄悄改换，但快捷列表不再出现已删模型或已删收藏
+        val deletedCatalog = ModelsInfo(
+            models = listOf(fallback),
+            current = fallback,
+            favorites = listOf(ModelRef(chosen.provider, chosen.id), ModelRef(fallback.provider, fallback.id)),
+            providerOrder = listOf(fallback.provider),
+            accountBadges = mapOf(fallback.provider to AccountBadge("备"))
+        )
+        val afterDelete = resolveModelsUpdate(
+            current = current, next = deletedCatalog, sameHost = true,
+            targetSessionId = null, activeSessionId = null, sameRead = true, keepDraftChoice = true
+        )!!
+        assertEquals(chosen, afterDelete.current)
+        assertEquals(listOf(fallback), quickModels(afterDelete, afterDelete.current))
+    }
+
     @Test fun `快照请求期间完成和已读按顺序重放且中间报错不算结束`() {
         val refresh = Refresh()
         val finish = refresh.beginSnapshot()
@@ -149,6 +245,12 @@ class RecoveryTest {
         }
         assertEquals(channels.drop(1), finish()!!.map { it.channel })
         assertEquals(listOf("session-seen"), history(4)!!.map { it.channel })
+        val (histUnread, histRuns) = applySessionSeen(setOf("s"), listOf("old-run"), "s", "s", historyReplay = true)
+        assertEquals(setOf("s"), histUnread)
+        assertEquals(emptyList<String>(), histRuns)
+        val (snapUnread, snapRuns) = applySessionSeen(setOf("s", "other"), listOf("old-run"), "s", "s", historyReplay = false)
+        assertEquals(setOf("other"), snapUnread)
+        assertEquals(emptyList<String>(), snapRuns)
     }
 
     @Test fun `后台计划合并通知并丢弃旧读和切走任务`() = kotlinx.coroutines.runBlocking {

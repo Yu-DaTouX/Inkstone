@@ -2,16 +2,20 @@ package com.yudatoux.yan.mobile.ui
 
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -20,68 +24,110 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** 取自电脑端 tokens.generated.css 的同名变量 */
-class Palette(
-    val bg: Color, val side: Color, val surface: Color, val muted: Color, val fg: Color, val fg2: Color, val fg3: Color, val line: Color, val line2: Color,
-    val primary: Color, val onPrimary: Color, val accent: Color, val accentText: Color, val ask: Color, val askText: Color, val askBg: Color,
-    val ok: Color, val fail: Color, val failBg: Color, val add: Color, val del: Color, val onAccent: Color, val stop: Color, val dark: Boolean
-)
+/**
+ * 界面分三层：Desk 是桌面（列表、设置），Paper 是摊在上面的纸（会话），Lift 是浮起来的东西（输入框、菜单、弹层）。
+ * 浅色靠灰底托白纸，浮起的靠影子；深色看不见影子，改成越靠上越亮。每层的 bg 是底，surface 是放在它上面的一块，muted 是凹进去的槽
+ */
+enum class Plane { Desk, Paper, Lift }
+private class Shade(val bg: Color, val surface: Color, val muted: Color)
 
-private val Light = Palette(
-    Color(0xFFFAFAFA), Color(0xFFF4F4F5), Color.White, Color(0xFFEFEFF1), Color(0xFF18181B), Color(0xFF52525B), Color(0xFF62626B), Color(0x1A18181B), Color(0x3318181B),
+class Palette(
+    val bg: Color, val surface: Color, val muted: Color, val fg: Color, val fg2: Color, val fg3: Color, val line: Color, val line2: Color, val on: Color,
+    val primary: Color, val onPrimary: Color, val accent: Color, val accentText: Color, val ask: Color, val askText: Color, val askBg: Color,
+    val ok: Color, val fail: Color, val failBg: Color, val add: Color, val del: Color, val onAccent: Color, val dark: Boolean
+) {
+    internal var planes = emptyList<Palette>()
+    fun on(plane: Plane) = planes[plane.ordinal]
+}
+
+private fun planes(desk: Shade, paper: Shade, lift: Shade, make: (Shade) -> Palette): Palette {
+    val all = listOf(desk, paper, lift).map(make)
+    all.forEach { it.planes = all }
+    return all[0]
+}
+
+private val Light = planes(
+    Shade(Color(0xFFECECEE), Color.White, Color(0xFFE0E0E3)), Shade(Color.White, Color.White, Color(0xFFF2F2F4)), Shade(Color.White, Color.White, Color(0xFFF2F2F4))
+) { Palette(
+    it.bg, it.surface, it.muted, Color(0xFF18181B), Color(0xFF52525B), Color(0xFF5C5C65), Color(0x1418181B), Color(0x1F18181B), Color.White,
     Color(0xFF18181B), Color.White, Color(0xFF2462A8), Color(0xFF1B4E8A), Color(0xFFFAB219), Color(0xFF734500), Color(0xFFFDF1D6),
-    Color(0xFF009300), Color(0xFFB53030), Color(0xFFFCEBEB), Color(0xFF14792B), Color(0xFFB01C48), Color.White, Color(0xFFD03B3B), false
-)
-private val Dark = Palette(
-    Color(0xFF0F0F0F), Color(0xFF141414), Color(0xFF1A1A1A), Color(0xFF242424), Color(0xFFF5F5F5), Color(0xFFBABABA), Color(0xFFABABAB), Color(0x14FFFFFF), Color(0x29FFFFFF),
-    Color(0xFFE6E6E6), Color(0xFF141414), Color(0xFF5E9FE8), Color(0xFF85B9F2), Color(0xFFFAB219), Color(0xFFDB9300), Color(0x1FFAB219),
-    Color(0xFF0CA30C), Color(0xFFEC7E7E), Color(0x1FEC7E7E), Color(0xFF32D74B), Color(0xFFFF5C7C), Color(0xFF141414), Color(0xFFC94A4A), true
-)
-private val Oled = Palette(
-    Color.Black, Color(0xFF070707), Color(0xFF0E0E0E), Color(0xFF1A1A1A), Color(0xFFF5F5F5), Color(0xFFBABABA), Color(0xFFABABAB), Color(0x18FFFFFF), Color(0x2EFFFFFF),
-    Color(0xFFE6E6E6), Color.Black, Color(0xFF5E9FE8), Color(0xFF85B9F2), Color(0xFFFAB219), Color(0xFFDB9300), Color(0x1FFAB219),
-    Color(0xFF0CA30C), Color(0xFFEC7E7E), Color(0x1FEC7E7E), Color(0xFF32D74B), Color(0xFFFF5C7C), Color.Black, Color(0xFFC94A4A), true
-)
+    Color(0xFF009300), Color(0xFFB53030), Color(0xFFFCEBEB), Color(0xFF14792B), Color(0xFFB01C48), Color.White, false
+) }
+private fun night(desk: Shade, paper: Shade, lift: Shade) = planes(desk, paper, lift) { Palette(
+    it.bg, it.surface, it.muted, Color(0xFFF4F4F5), Color(0xFFBABAC0), Color(0xFFABABB3), Color(0x14FFFFFF), Color(0x29FFFFFF), Color(0xFF47474D),
+    Color(0xFFF4F4F5), Color(0xFF18181B), Color(0xFF5E9FE8), Color(0xFF85B9F2), Color(0xFFFAB219), Color(0xFFDB9300), Color(0xFF332A17),
+    Color(0xFF0CA30C), Color(0xFFEC7E7E), Color(0xFF382325), Color(0xFF32D74B), Color(0xFFFF5C7C), Color(0xFF141414), true
+) }
+private val Dark = night(Shade(Color(0xFF0A0A0B), Color(0xFF1B1B1E), Color(0xFF232326)), Shade(Color(0xFF1B1B1E), Color(0xFF29292D), Color(0xFF29292D)), Shade(Color(0xFF29292D), Color(0xFF29292D), Color(0xFF1B1B1E)))
+private val Oled = night(Shade(Color.Black, Color(0xFF101012), Color(0xFF18181A)), Shade(Color(0xFF101012), Color(0xFF1D1D20), Color(0xFF1D1D20)), Shade(Color(0xFF1D1D20), Color(0xFF1D1D20), Color(0xFF101012)))
 
 val LocalPalette = staticCompositionLocalOf { Light }
 val c: Palette @Composable @ReadOnlyComposable get() = LocalPalette.current
 
-/** 和电脑端 --r-* 同一套刻度；形状是方圆角，对应 CSS 的 corner-shape: squircle */
+/** 里面的内容换到另一层，底色和槽色跟着换 */
+@Composable
+fun On(plane: Plane, content: @Composable () -> Unit) = CompositionLocalProvider(LocalPalette provides c.on(plane), content = content)
+
+/** 套在一起的圆角：外层减去留白就是里层。形状是方圆角，对应 CSS 的 corner-shape: squircle */
 object R {
     val sm = Squircle(6.dp)
-    val ctl = Squircle(8.dp)
-    val box = Squircle(12.dp)
-    val xl = Squircle(16.dp)
-    val pill = Squircle(24.dp)
-    val sheet = Squircle(20.dp, bottom = false)
+    val ctl = Squircle(16.dp)
+    val row = Squircle(20.dp)
+    val box = Squircle(22.dp)
+    val xl = Squircle(26.dp)
+    val pill = Squircle(28.dp)
+    val paper = Squircle(38.dp)
+}
+
+/**
+ * 浮起来的样子，放在 clip 和 background 前面。high 给输入框和菜单，否则给卡片和按钮。
+ * 浅色是贴边一圈极淡的描边加两层影子；深色的影子几乎看不见，靠上缘一道亮边
+ */
+fun Modifier.lifted(shape: Shape, dark: Boolean, high: Boolean = false): Modifier {
+    fun Modifier.cast(blur: Dp, down: Dp, color: Long) = dropShadow(shape, Shadow(blur, Color(color), offset = DpOffset(0.dp, down)))
+    return if (dark) (if (high) cast(36.dp, 14.dp, 0x99000000) else cast(12.dp, 4.dp, 0x59000000)).border(1.dp, Brush.verticalGradient(0f to Color(0x17FFFFFF), .5f to Color(0x08FFFFFF), 1f to Color.Transparent), shape)
+    else (if (high) cast(28.dp, 10.dp, 0x1C18181B).cast(6.dp, 2.dp, 0x0D18181B) else cast(10.dp, 3.dp, 0x0D18181B).cast(2.dp, 1.dp, 0x0D18181B)).border(.5.dp, Color(0x1A18181B), shape)
+}
+
+/** 按下去轻轻一缩 */
+@Composable
+fun Modifier.sink(touch: InteractionSource): Modifier {
+    val down by touch.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (down) .97f else 1f, Motion.mid(), label = "press")
+    return graphicsLayer { scaleX = scale; scaleY = scale }
 }
 
 /** 角上用 |x|⁴+|y|⁴=1 的曲线，比同半径的圆弧更方 */
@@ -112,9 +158,9 @@ class Squircle(private val radius: Dp, private val bottom: Boolean = true, priva
     }
 }
 
-/** 贴底的输入框、按钮离屏幕边的距离：和左右差不多宽，手势条正好落在缝里，不压边框；键盘弹出时收紧 */
+/** 贴底的输入框、按钮离屏幕边的距离：和左右差不多宽，手势条正好落在缝里，不压边框；键盘弹出时收紧。双栏时输入框在纸里面，四边一样宽 */
 @Composable
-fun bottomGap(): Dp = with(LocalDensity.current) {
+fun bottomGap(): Dp = if (LocalRoomy.current) 10.dp else with(LocalDensity.current) {
     if (WindowInsets.ime.getBottom(this) > 0) 8.dp
     else (WindowInsets.navigationBars.getBottom(this) - WindowInsets.tappableElement.getBottom(this)).toDp().coerceIn(12.dp, 16.dp)
 }
@@ -123,6 +169,8 @@ fun bottomGap(): Dp = with(LocalDensity.current) {
 object Motion {
     fun <V> quick() = tween<V>(100, easing = LinearEasing)
     fun <V> mid() = tween<V>(160, easing = LinearEasing)
+    /** 菜单从按钮处展开：起步快、收尾慢 */
+    fun <V> pop() = tween<V>(180, easing = CubicBezierEasing(.2f, .8f, .2f, 1f))
     fun <V> slide() = tween<V>(300, easing = CubicBezierEasing(.42f, 0f, .58f, 1f))
 }
 
@@ -131,7 +179,7 @@ object Motion {
 fun bottomBar(): WindowInsets = WindowInsets.tappableElement.union(WindowInsets.ime).only(WindowInsetsSides.Bottom)
 
 /** 页面顶栏的高度，每页都一样，推页面时才不会跳 */
-val BAR = 60.dp
+val BAR = 64.dp
 
 /**
  * 行高写多少就占多少：默认会裁掉首末行的行距，中文回退字体又比西文高，同一个字号的行会忽高忽低。
@@ -146,8 +194,8 @@ object T {
     val hero = type(26, 34, FontWeight.SemiBold)
     val head = type(22, 30, FontWeight.SemiBold)
     val title = type(17, 23, FontWeight.SemiBold)
-    val body = type(16, 25, fit = READ)
-    val row = type(16, 22)
+    val body = type(16, 26, fit = READ)
+    val row = type(16, 23)
     val item = type(15, 21)
     val small = type(13, 18)
     val tiny = type(12, 16)
@@ -159,9 +207,10 @@ object T {
 fun InkstoneTheme(dark: Boolean, oled: Boolean = false, content: @Composable () -> Unit) {
     val p = if (oled) Oled else if (dark) Dark else Light
     val base = if (dark || oled) darkColorScheme() else lightColorScheme()
+    val lift = p.on(Plane.Lift)
     val scheme = base.copy(
         primary = p.primary, onPrimary = p.onPrimary, background = p.bg, onBackground = p.fg, surface = p.surface, onSurface = p.fg, onSurfaceVariant = p.fg2,
-        surfaceVariant = p.muted, surfaceContainer = p.surface, surfaceContainerLow = p.surface, surfaceContainerHigh = p.surface, surfaceContainerHighest = p.muted,
+        surfaceVariant = p.muted, surfaceContainer = lift.surface, surfaceContainerLow = lift.surface, surfaceContainerHigh = lift.surface, surfaceContainerHighest = lift.muted,
         surfaceContainerLowest = p.surface, secondaryContainer = p.muted, onSecondaryContainer = p.fg, outline = p.line2, outlineVariant = p.line, error = p.fail, surfaceTint = Color.Transparent
     )
     CompositionLocalProvider(LocalPalette provides p) {
@@ -175,14 +224,14 @@ fun Ic(icon: ImageVector, size: Dp = 20.dp, tint: Color = LocalContentColor.curr
 
 @Composable
 fun IconBtn(icon: ImageVector, label: String, enabled: Boolean = true, tint: Color = c.fg2, size: Dp = 21.dp, onClick: () -> Unit) =
-    Press(enabled, Color.Transparent, onClick) { Ic(icon, size, if (enabled) tint else tint.copy(alpha = .35f), label) }
+    Press(enabled, onClick) { Ic(icon, size, if (enabled) tint else tint.copy(alpha = .35f), label) }
 
 /** 点按范围 48dp，看得见的只有中间 40dp：按压的底色也只铺在这一块，不会冒出一圈 */
 @Composable
-private fun Press(enabled: Boolean, back: Color, onClick: () -> Unit, content: @Composable () -> Unit) {
+private fun Press(enabled: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) {
     val touch = remember { MutableInteractionSource() }
-    Box(Modifier.size(48.dp).clickable(touch, null, enabled, role = Role.Button, onClick = onClick), Alignment.Center) {
-        Box(Modifier.size(40.dp).clip(R.pill).background(back).indication(touch, ripple()), Alignment.Center) { content() }
+    Box(Modifier.size(48.dp).sink(touch).clickable(touch, null, enabled, role = Role.Button, onClick = onClick), Alignment.Center) {
+        Box(Modifier.size(40.dp).clip(R.pill).indication(touch, ripple()), Alignment.Center) { content() }
     }
 }
 
@@ -214,10 +263,10 @@ fun Modifier.endFade(color: Color, left: () -> Float) = drawWithContent {
     if (part > 0f) drawRect(Brush.horizontalGradient(listOf(color.copy(alpha = 0f), color), startX = size.width - w, endX = size.width), Offset(size.width - w, 0f), Size(w, size.height), alpha = part)
 }
 
-/** 页面角上的按钮，带底色 */
+/** 页面角上的按钮 */
 @Composable
 fun RoundBtn(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) =
-    Press(enabled, c.muted, onClick) { Ic(icon, 20.dp, if (enabled) c.fg else c.fg3, label) }
+    Press(enabled, onClick) { Ic(icon, 21.dp, if (enabled) c.fg else c.fg3, label) }
 
 @Composable
 fun BackBtn(onBack: () -> Unit) = RoundBtn(Icons.Back, "返回", onClick = onBack)
@@ -233,11 +282,12 @@ fun Btn(text: String, modifier: Modifier = Modifier, kind: Kind = Kind.Plain, en
     val shape = R.ctl
     val pad = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
     val at = modifier.heightIn(min = 44.dp)
-    if (kind == Kind.Primary) Button(onClick, at, enabled, shape, contentPadding = pad) { Text(text, style = T.item, fontWeight = FontWeight.Medium) }
-    else OutlinedButton(
-        onClick, at, enabled, shape, contentPadding = pad, border = BorderStroke(1.dp, if (kind == Kind.Danger) c.fail.copy(alpha = .5f) else c.line2),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = if (kind == Kind.Danger) c.fail else c.fg)
-    ) { Text(text, style = T.item, fontWeight = FontWeight.Medium) }
+    val colors = when (kind) {
+        Kind.Primary -> ButtonDefaults.buttonColors(c.primary, c.onPrimary)
+        Kind.Plain -> ButtonDefaults.buttonColors(c.muted, c.fg, c.muted, c.fg.copy(alpha = .4f))
+        Kind.Danger -> ButtonDefaults.buttonColors(c.failBg, c.fail, c.failBg, c.fail.copy(alpha = .4f))
+    }
+    Button(onClick, at, enabled, shape, colors, contentPadding = pad) { Text(text, style = T.item, fontWeight = FontWeight.Medium) }
 }
 
 @Composable
@@ -247,8 +297,10 @@ fun Note(text: String, modifier: Modifier = Modifier, color: Color = c.fg3) = Te
 fun Spinner(size: Dp = 16.dp, color: Color = c.accent) = CircularProgressIndicator(Modifier.size(size), color, strokeWidth = 2.dp)
 
 @Composable
-fun Card(modifier: Modifier = Modifier, pad: Dp = 14.dp, content: @Composable ColumnScope.() -> Unit) =
-    Column(modifier.fillMaxWidth().clip(R.box).background(c.surface).padding(pad), content = content)
+fun Card(modifier: Modifier = Modifier, pad: Dp = 16.dp, content: @Composable ColumnScope.() -> Unit) {
+    val back = c.surface
+    On(Plane.Paper) { Column(modifier.fillMaxWidth().clip(R.xl).background(back).padding(pad), content = content) }
+}
 
 @Composable
 fun Row2(
@@ -257,7 +309,7 @@ fun Row2(
 ) {
     val color = (if (danger) c.fail else c.fg).let { if (enabled) it else it.copy(alpha = .4f) }
     Row(
-        Modifier.fillMaxWidth().clip(R.ctl).background(if (selected) c.muted else Color.Transparent)
+        Modifier.fillMaxWidth().clip(R.row).background(if (selected) c.muted else Color.Transparent)
             .combinedClickable(enabled = enabled, onLongClick = onLongClick, onClick = onClick, role = Role.Button).heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -277,28 +329,39 @@ fun ToggleRow(text: String, detail: String? = null, on: Boolean, enabled: Boolea
     }
 ) { onChange(!on) }
 
+private val THUMB = Squircle(16.dp)
+private val THUMB_LOW = Squircle(13.dp)
+
 @Composable
 fun <V> Segmented(options: List<Pair<V, String>>, value: V?, modifier: Modifier = Modifier, enabled: Boolean = true, low: Boolean = false, onChange: (V) -> Unit) = Row(
-    modifier.clip(R.ctl).background(c.muted).padding(3.dp).height(IntrinsicSize.Min)
+    modifier.clip(if (low) R.ctl else R.row).background(c.muted).padding(if (low) 3.dp else 4.dp).height(IntrinsicSize.Min)
 ) {
+    val thumb = if (low) THUMB_LOW else THUMB
     options.forEach { (key, label) ->
         val on = key == value
         Box(
-            Modifier.weight(1f).fillMaxHeight().clip(R.sm).background(if (on) (if (c.dark) Color(0xFF3A3A3A) else c.surface) else Color.Transparent)
+            Modifier.weight(1f).fillMaxHeight().then(if (on) Modifier.lifted(thumb, c.dark) else Modifier).clip(thumb).background(if (on) c.on else Color.Transparent)
                 .clickable(enabled = enabled, role = Role.RadioButton) { if (!on) onChange(key) }.semantics { selected = on }.heightIn(min = if (low) 32.dp else 42.dp).padding(horizontal = 4.dp, vertical = if (low) 4.dp else 8.dp),
             contentAlignment = Alignment.Center
         ) { Text(label, color = (if (on) c.fg else c.fg2).copy(alpha = if (enabled) 1f else .5f), style = T.small, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, textAlign = TextAlign.Center, maxLines = 2) }
     }
 }
 
+/** 底部弹层：四边都离开屏幕一点，看得出是浮在上面的一张 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Sheet(title: String?, onClose: () -> Unit, scroll: Boolean = true, content: @Composable ColumnScope.() -> Unit) = ModalBottomSheet(
-    onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.surface, contentColor = c.fg, shape = R.sheet, contentWindowInsets = { bottomBar() }
+    onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Color.Transparent, contentColor = c.fg, shape = RectangleShape,
+    tonalElevation = 0.dp, dragHandle = null, contentWindowInsets = { bottomBar() }
 ) {
-    Column((if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(start = 8.dp, end = 8.dp, bottom = 12.dp)) {
-        if (title != null) Text(title, Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp), style = T.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        content()
+    On(Plane.Lift) {
+        Column(Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 8.dp).fillMaxWidth().lifted(R.xl, c.dark).clip(R.xl).background(c.surface)) {
+            Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 9.dp, bottom = if (title == null) 5.dp else 12.dp).size(32.dp, 4.dp).background(c.line2, CircleShape))
+            Column((if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(start = 8.dp, end = 8.dp, bottom = 18.dp)) {
+                if (title != null) Text(title, Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp), style = T.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                content()
+            }
+        }
     }
 }
 
@@ -313,13 +376,13 @@ fun ConfirmDialog(ask: Confirm, onClose: () -> Unit) = AlertDialog(
 
 @Composable
 fun TopBar(title: String, subtitle: String? = null, left: @Composable () -> Unit, right: @Composable RowScope.() -> Unit = {}) = Row(
-    Modifier.fillMaxWidth().background(c.bg).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).height(BAR).padding(horizontal = 10.dp),
+    Modifier.fillMaxWidth().background(c.bg).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).height(BAR).padding(horizontal = 8.dp),
     verticalAlignment = Alignment.CenterVertically
 ) {
     left()
-    Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-        Text(title, style = T.item, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (!subtitle.isNullOrBlank()) Text(subtitle, style = T.tiny, color = c.fg3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
+        Text(title, style = T.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (!subtitle.isNullOrBlank()) Text(subtitle, style = T.small, color = c.fg3, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
     right()
 }
@@ -330,6 +393,13 @@ fun noRipple() = remember { MutableInteractionSource() }
 fun ago(at: Double): String {
     val min = ((System.currentTimeMillis() - at) / 60_000).toLong()
     return when { at <= 0 -> ""; min < 1 -> "刚刚"; min < 60 -> "$min 分钟"; min < 1440 -> "${min / 60} 小时"; min < 43_200 -> "${min / 1440} 天"; else -> "${min / 43_200} 个月" }
+}
+/** 今天只写几点，一周内写周几，再远写日期 */
+fun resetText(at: Double, now: Long = System.currentTimeMillis()): String {
+    val day = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.CHINA)
+    val date = java.util.Date(at.toLong())
+    val form = if (day.format(date) == day.format(java.util.Date(now))) "HH:mm" else if (at - now < 6 * 86_400_000.0) "EEE HH:mm" else "M月d日"
+    return java.text.SimpleDateFormat(form, java.util.Locale.CHINA).format(date)
 }
 fun span(ms: Double): String { val s = (ms / 1000).toLong(); return when { s < 1 -> "不到 1 秒"; s < 60 -> "$s 秒"; s < 3600 -> "${s / 60} 分 ${s % 60} 秒"; else -> "${s / 3600} 小时 ${s % 3600 / 60} 分" } }
 fun count(n: Double): String = when { n >= 1e6 -> "%.1fM".format(n / 1e6); n >= 1e3 -> "%.0fK".format(n / 1e3); else -> "%.0f".format(n) }

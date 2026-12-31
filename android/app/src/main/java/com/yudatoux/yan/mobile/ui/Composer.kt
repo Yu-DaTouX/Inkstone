@@ -49,15 +49,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.yudatoux.yan.mobile.AppModel
 import com.yudatoux.yan.mobile.Draft
 import com.yudatoux.yan.mobile.core.AccountBadge
 import com.yudatoux.yan.mobile.core.ImageInput
+import com.yudatoux.yan.mobile.core.Model
+import com.yudatoux.yan.mobile.core.ModelsInfo
 import com.yudatoux.yan.mobile.core.QueueItem
 import com.yudatoux.yan.mobile.core.b64
 import com.yudatoux.yan.mobile.core.fromB64
@@ -109,9 +111,11 @@ internal fun addsNewline(old: String, new: String): Boolean {
     return listOf(at, at - 1).any { it in new.indices && new[it] == '\n' && new.removeRange(it, it + 1) == old }
 }
 
-/** 闲着时是一行胶囊；点进去或有内容才展开成两行，露出模型等选项。fresh 是新任务页：一直展开，左下角放 tools；asked 是用户自己点进来的，才弹键盘 */
+private val STOP = Squircle(4.dp)
+
+/** 闲着时是一行；点进去或有内容才展开成两行，露出模型等选项。fresh 是新任务页：一直展开，左下角放 tools；asked 是用户自己点进来的，才弹键盘 */
 @Composable
-fun Composer(model: AppModel, fresh: Boolean = false, asked: Boolean = false, tools: @Composable RowScope.() -> Unit = {}) {
+fun Composer(model: AppModel, fresh: Boolean = false, asked: Boolean = false, strip: (@Composable () -> Unit)? = null, tools: @Composable RowScope.() -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val key = model.draftKey()
@@ -120,7 +124,7 @@ fun Composer(model: AppModel, fresh: Boolean = false, asked: Boolean = false, to
     val running = model.running && !fresh
     var mode by remember { mutableStateOf("steer") }
     var picker by remember(key) { mutableStateOf(false) }
-    var levels by remember(key) { mutableStateOf(false) }
+    val chip = remember { Spot() }
     var converting by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
@@ -156,29 +160,29 @@ fun Composer(model: AppModel, fresh: Boolean = false, asked: Boolean = false, to
     val add = @Composable { if (answer == null) IconBtn(Icons.Plus, "添加图片", !draft.sending && draft.images.size < MAX_IMAGES) { picking = key; pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } }
     val go = @Composable {
         val empty = blank || model.cached || model.unauthorized || (draft.needsImage && draft.images.isEmpty())
-        val stop = running && blank && answer == null && !model.cached && !model.unauthorized
+        val stop = running && model.runner != null && blank && answer == null && !model.cached && !model.unauthorized
         val dim = empty && !stop
         val cover by animateFloatAsState(if (stop) 1f else 0f, Motion.mid(), label = "stop")
         val touch = remember { MutableInteractionSource() }
         Box(
-            Modifier.size(48.dp).clickable(touch, null, enabled = stop || hint != null || (!empty && !draft.sending && !converting), role = Role.Button) { if (hint != null) { fill(hint); return@clickable }; haptic.performHapticFeedback(HapticFeedbackType.Confirm); if (stop) model.abort() else model.send(if (running) mode else null) }.semantics { contentDescription = if (hint != null) "填入建议：$hint" else if (stop) "停止" else "发送" }, Alignment.Center
+            Modifier.size(50.dp, 48.dp).sink(touch).clickable(touch, null, enabled = stop || hint != null || (!empty && !draft.sending && !converting), role = Role.Button) { if (hint != null) { fill(hint); return@clickable }; haptic.performHapticFeedback(HapticFeedbackType.Confirm); if (stop) model.abort() else model.send(if (running) mode else null) }.semantics { contentDescription = if (hint != null) "填入建议：$hint" else if (stop) "停止" else "发送" }, Alignment.Center
         ) {
-            Box(Modifier.size(38.dp).clip(R.pill).background(if (dim) c.muted else c.accent), Alignment.Center) {
-                if (draft.sending) Spinner(16.dp, if (dim) c.fg3 else c.onAccent) else if (hint != null) Ic(Icons.Fill, 19.dp, c.fg) else Ic(Icons.Send, 19.dp, if (dim) c.fg3 else c.onAccent)
-                // 停止是整面盖上来的，底下一直是能发送的样子：分开换颜色和图标，中间会闪过红底箭头或灰块
-                Box(Modifier.fillMaxSize().graphicsLayer { alpha = cover }.background(c.stop), Alignment.Center) { Box(Modifier.size(13.dp).clip(R.sm).background(Color.White)) }
+            Box(Modifier.size(40.dp).clip(R.ctl).background(if (dim) c.muted else c.primary), Alignment.Center) {
+                if (draft.sending) Spinner(16.dp, if (dim) c.fg3 else c.onPrimary) else if (hint != null) Ic(Icons.Fill, 19.dp, c.fg) else Ic(Icons.Send, 19.dp, if (dim) c.fg3 else c.onPrimary)
+                // 停止是整面盖上来的，底下一直是能发送的样子：分开换颜色和图标，中间会闪过半截箭头或灰块
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = cover }.background(c.primary), Alignment.Center) { Box(Modifier.size(12.dp).clip(STOP).background(c.onPrimary)) }
                 Box(Modifier.fillMaxSize().indication(touch, ripple()))
             }
         }
     }
 
-    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = bottomGap())) {
+    Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = bottomGap())) {
         if (!fresh) model.session?.let { session ->
             session.quotaResume?.let { wait ->
                 Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(R.pill).background(c.muted).solid().padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     val time = wait.resetAt?.let { java.text.SimpleDateFormat("HH:mm", java.util.Locale.CHINA).format(java.util.Date(it)) }
                     Note("额度用尽 · " + (time?.let { "$it 自动续跑" } ?: "恢复后自动续跑"), Modifier.weight(1f))
-                    Btn("取消自动续跑", enabled = !model.cached && !model.unauthorized) { model.cancelQuotaResume(session.id, wait.armedAt) }
+                    TextBtn("取消自动续跑", enabled = !model.cached && !model.unauthorized, style = T.small) { model.cancelQuotaResume(session.id, wait.armedAt) }
                 }
             }
         }
@@ -195,7 +199,9 @@ fun Composer(model: AppModel, fresh: Boolean = false, asked: Boolean = false, to
         AnimatedVisibility(pair != null, enter = expandVertically(Motion.mid()) + fadeIn(Motion.mid()), exit = shrinkVertically(Motion.mid()) + fadeOut(Motion.mid())) {
             if (kept != null) Box(Modifier.padding(bottom = 8.dp)) { SuggestedReplies(kept, inkColor(model.suggestionInk), !model.changing, { haptic.performHapticFeedback(HapticFeedbackType.Confirm); model.replyWith(it) }) { if (idle) fill(it) } }
         }
-        Column(Modifier.fillMaxWidth().glass(R.pill, c.surface, c.bg, c.dark).border(1.dp, c.line2, R.pill).animateContentSize(Motion.mid())) {
+        val under = c.bg
+        On(Plane.Lift) { Column(Modifier.fillMaxWidth().lifted(R.pill, c.dark, high = true).glass(R.pill, c.surface, under, c.dark).animateContentSize(Motion.mid())) {
+            strip?.invoke()
             if (draft.images.isNotEmpty() || converting) Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 14.dp, top = 14.dp, end = 14.dp), Arrangement.spacedBy(8.dp)) {
                 draft.images.forEach { img ->
                     Box {
@@ -208,47 +214,34 @@ fun Composer(model: AppModel, fresh: Boolean = false, asked: Boolean = false, to
                 }
                 if (converting) Box(Modifier.size(64.dp), Alignment.Center) { Spinner() }
             }
-            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = if (open || answer != null) 18.dp else 4.dp, end = if (open) 18.dp else 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = if (open || answer != null) 18.dp else 4.dp, end = if (open) 18.dp else 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (!open) add()
                 Box(Modifier.weight(1f).padding(top = if (open) 14.dp else 12.dp, bottom = if (open) 4.dp else 14.dp)) {
                     Plain(
                         draft.text, { if (hard.fresh && addsNewline(draft.text, it)) send() else model.drafts[key] = draft.copy(text = it) },
-                        answer?.let { it.placeholder?.ifBlank { null } ?: "回答上面的问题" } ?: if (fresh) "交代一件事" else if (running) (if (mode == "steer") "插话，读到后接着做" else "排队，本轮结束后发送") else hint ?: "接着说",
+                        answer?.let { it.placeholder?.ifBlank { null } ?: "回答上面的问题" } ?: if (fresh) "交代一件事" else if (running && open) (if (mode == "steer") "插话，读到后接着做" else "排队，本轮结束后发送") else hint ?: "接着说",
                         Modifier.heightIn(max = 160.dp).focusRequester(focus).onFocusChanged { focused = it.isFocused }
                             .onInterceptKeyBeforeSoftKeyboard(hard::note).onPreviewKeyEvent { e -> (hard.isEnter(e) && hard.fresh).also { if (it && e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) send() } }, T.body, singleLine = false, hintLines = if (open) 3 else 1
                     )
                 }
-                if (!open && answer == null) {
-                    val lvl = levelOf(model)
-                    val fast = model.models.speed?.takeIf { it.value == "fast" || it.value == "ultrafast" }
-                    val canTap = !model.changing && !draft.sending
-                    when {
-                        lvl != null -> Chip(levelName(lvl.level), canTap, icon = if (fast != null) Icons.Zap else null) { levels = true }
-                        fast != null -> Chip(speedLabel(fast.value), canTap, icon = Icons.Zap) { picker = true }
-                    }
-                }
+                if (!open && answer == null && model.sessionId != null) ModelChip(model, chip, 120.dp, !model.changing && !draft.sending) { picker = true }
                 if (!open && (running || hint != null)) go()
             }
-            if (open) Row(Modifier.padding(start = 4.dp, end = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (open) Row(Modifier.padding(start = 4.dp, end = 2.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 add()
                 val steering = !fresh && running && draft.text.isNotEmpty() && answer == null
                 val choosing = !steering && (fresh || (answer == null && model.sessionId != null))
                 // 只有一个模型按钮时不滚动，名字太长就地省略；后面还有电脑按钮才需要横滑
                 Row(Modifier.weight(1f).then(if (fresh && model.connections.size > 1) Modifier.horizontalScroll(rememberScrollState()) else Modifier), verticalAlignment = Alignment.CenterVertically) {
                     if (steering) Segmented(listOf("steer" to "插话", "followUp" to "排队"), mode, Modifier.width(140.dp), low = true) { mode = it }
-                    else if (choosing) {
-                        Chip(modelLine(model), model.models.models.isNotEmpty() && !model.changing && !draft.sending) { picker = true }
-                    }
+                    else if (choosing) ModelChip(model, chip, 190.dp, !model.changing && !draft.sending) { picker = true }
                     if (fresh) tools()
                 }
-                // 档位固定在发送旁边，不跟着模型名一起被挤出去
-                if (choosing) levelOf(model)?.let { Chip(levelName(it.level), !model.changing && !draft.sending) { levels = true } }
                 go()
             }
-        }
+        } }
     }
-    if (picker) ModelSheet(model) { picker = false }
-    if (levels) LevelSheet(model) { levels = false }
+    if (picker) ModelPanel(model, chip) { picker = false }
 }
 
 internal fun levelName(level: String) = when (level) { "" -> "思考"; "off" -> "不思考"; "xhigh" -> "XHigh"; else -> level.replaceFirstChar(Char::uppercase) }
@@ -262,13 +255,62 @@ fun modelLine(model: AppModel): String {
 /** 只有一档时没什么可选，不显示 */
 internal fun levelOf(model: AppModel) = model.models.thinking?.takeIf { it.levels.size > 1 && it.level.isNotEmpty() }
 
+/** 按钮上只放得下短名字：去掉打头的牌子，后面是数字时才留着（「Gemini 4 Pro」去掉就认不出了） */
+internal fun shortName(label: String): String = label.trim().let { full -> full.substringAfter(' ', "").trim().takeIf { it.isNotEmpty() && !it[0].isDigit() } ?: full }
+
+/** 模型和思考强度合成一个按钮，点开是同一个面板 */
 @Composable
-fun LevelSheet(model: AppModel, onClose: () -> Unit) {
-    val now = levelOf(model) ?: return
-    Sheet("思考强度", onClose) {
-        now.levels.forEach { level ->
-            Row2(levelName(level), enabled = !model.changing, trailing = { if (level == now.level) Ic(Icons.Check, 18.dp, c.accentText) }) {
-                onClose(); if (level != now.level) model.chooseLevel(level)
+private fun ModelChip(model: AppModel, spot: Spot, max: Dp, enabled: Boolean, onClick: () -> Unit) {
+    val info = model.models
+    val name = shortName((info.current ?: model.sessionState?.model)?.label ?: "模型")
+    val level = levelOf(model)?.let { levelName(it.level) }
+    val fast = info.speed?.value.let { it == "fast" || it == "ultrafast" }
+    Row(
+        Modifier.spot(spot).clip(R.ctl).clickable(enabled = enabled && info.models.isNotEmpty(), role = Role.Button, onClick = onClick).height(48.dp).padding(horizontal = 8.dp)
+            .semantics(mergeDescendants = true) { contentDescription = listOfNotNull("模型与思考强度", modelLine(model), level).joinToString("，") }, Arrangement.spacedBy(5.dp), Alignment.CenterVertically
+    ) {
+        if (fast) Ic(Icons.Zap, 14.dp, c.fg3)
+        Text(name, Modifier.widthIn(max = max), c.fg2, style = T.small, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (level != null) Text(level, color = c.fg3, style = T.small, maxLines = 1)
+        if (enabled) Ic(Icons.Down, 12.dp, c.fg3)
+    }
+}
+
+/** 面板里先列几个：正在用的、收藏的，不够再按电脑端的顺序补；不在目录里的模型不再列入快捷项 */
+internal fun quickModels(info: ModelsInfo, current: Model?, limit: Int = 4): List<Model> {
+    val stars = info.favorites.map { "${it.provider}/${it.id}" }.toSet()
+    return (listOfNotNull(current?.let { now -> info.models.find { it.key == now.key } }) + info.models.filter { it.key in stars } + info.models.filter { it.provider == current?.provider } + info.models).distinctBy { it.key }.take(limit)
+}
+
+/** 选完不关，模型、速度、强度可以接着调；点外面收起 */
+@Composable
+private fun ModelPanel(model: AppModel, spot: Spot, onClose: () -> Unit) {
+    var all by remember { mutableStateOf(false) }
+    if (all) return ModelSheet(model, onClose)
+    val info = model.models
+    val current = info.current ?: model.sessionState?.model
+    // 打开后顺序不再变：选中的那个不会一点就跳到最上面
+    val quick = remember(info.models, info.favorites) { quickModels(info, current) }
+    Panel(spot, null, onClose, 340.dp) {
+        quick.forEach { m ->
+            Row2(m.label, listOfNotNull(providerDisplayName(m.provider, info.accountBadges), m.contextWindow?.let(::count)).joinToString(" · "), enabled = !model.changing, lines = 1, trailing = { if (m.key == current?.key) Ic(Icons.Check, 18.dp, c.accentText, "正在用") }) {
+                if (m.key != current?.key) model.chooseModel(m)
+            }
+        }
+        if (info.models.size > quick.size) Row2("更多模型", trailing = { Ic(Icons.Right, 16.dp, c.fg3) }) { all = true }
+        val speed = info.speed?.takeIf { current != null }
+        val level = levelOf(model)
+        if (speed != null || level != null) PanelLine()
+        if (speed != null) {
+            Note("速度", Modifier.padding(start = 14.dp, top = 6.dp, bottom = 6.dp))
+            Segmented(listOfNotNull("standard" to "标准", "fast" to "快速", ("ultrafast" to "极速").takeIf { speed.ultrafastSupported }), speed.value, Modifier.fillMaxWidth().padding(horizontal = 8.dp), !model.changing) { model.chooseSpeed(current!!, it) }
+        }
+        if (level != null) {
+            Note("思考强度", Modifier.padding(start = 14.dp, top = 10.dp, bottom = 6.dp))
+            // 档位多时排两行，一行挤不下英文名
+            val rows = if (level.levels.size > 5) level.levels.chunked((level.levels.size + 1) / 2) else listOf(level.levels)
+            Column(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp), Arrangement.spacedBy(8.dp)) {
+                rows.forEach { row -> Segmented(row.map { it to levelName(it) }, level.level, Modifier.fillMaxWidth(), !model.changing) { model.chooseLevel(it) } }
             }
         }
     }
@@ -289,17 +331,6 @@ private fun QueueRow(model: AppModel, item: QueueItem, later: Boolean) = Row(Mod
     Text(if (later) "排队" else "插话", color = c.accentText, style = T.tiny)
     Text(item.label, Modifier.weight(1f).padding(horizontal = 10.dp), c.fg2, style = T.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
     if (item.digest != null) { if (later) IconBtn(Icons.Send, "改成插话", size = 16.dp) { model.queueOp("steer", item) }; IconBtn(Icons.Close, "撤回", size = 16.dp) { model.queueOp("remove", item) } } else Spacer(Modifier.height(44.dp))
-}
-
-/** 一排可横向滑动的选项，选中的填色 */
-@Composable
-private fun <V> Options(options: List<Pair<V, String>>, value: V?, enabled: Boolean, onChange: (V) -> Unit) = Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp), Arrangement.spacedBy(8.dp)) {
-    options.forEach { (key, label) ->
-        val on = key == value
-        Box(Modifier.heightIn(min = 44.dp).clip(R.box).background(if (on) c.primary else c.muted).clickable(enabled = enabled, role = Role.RadioButton) { if (!on) onChange(key) }.semantics { selected = on }.padding(horizontal = 15.dp), Alignment.Center) {
-            Text(label, color = (if (on) c.onPrimary else c.fg2).copy(alpha = if (enabled) 1f else .5f), style = T.small, fontWeight = FontWeight.Medium)
-        }
-    }
 }
 
 private val codexInstance = Regex("openai-codex-([1-9][0-9]{0,5})-[a-f0-9]{24}")
@@ -348,14 +379,9 @@ fun ModelSheet(model: AppModel, onClose: () -> Unit) {
     val order = info.providerOrder.withIndex().associate { it.value to it.index }
     val groups = listOf("收藏" to shown.filter { it.key in stars }) + shown.filter { it.key !in stars }.groupBy { it.provider }.toList().sortedBy { order[it.first] ?: Int.MAX_VALUE }
     Sheet(null, onClose, scroll = false) {
-        val speed = info.speed?.takeIf { current != null }
         LazyColumn(Modifier.fillMaxWidth().weight(1f, false)) {
-            if (speed != null) item(key = "speed") {
-                Note("速度", Modifier.padding(start = 14.dp, bottom = 8.dp))
-                Options(listOfNotNull("standard" to "标准", "fast" to "快速", ("ultrafast" to "极速").takeIf { speed.ultrafastSupported }), speed.value, !model.changing) { value -> model.chooseSpeed(current!!, value) }
-            }
             item(key = "search") {
-                Note("模型", Modifier.padding(start = 14.dp, top = 18.dp, bottom = 8.dp))
+                Note("模型", Modifier.padding(start = 14.dp, bottom = 8.dp))
                 Row(Modifier.padding(horizontal = 14.dp).clip(R.box).background(c.muted).height(46.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Ic(Icons.Search, 17.dp, c.fg3)
                     Box(Modifier.weight(1f).padding(start = 10.dp)) { Plain(query, { query = it }, "搜索模型") }

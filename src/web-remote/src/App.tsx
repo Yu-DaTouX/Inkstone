@@ -13,6 +13,9 @@ import type {
   RemoteQueueOp
 } from '@shared/remote-protocol'
 import {
+  isRunnerBusy,
+  isRunnerStopped,
+  newlyExitedSessions,
   RemoteClient,
   RemoteEventStream,
   RemoteHttpError,
@@ -26,7 +29,7 @@ import {
   type StreamState
 } from './api/client'
 import { attachmentDigest, type SendIntent } from './api/send-outbox'
-import { mergeHistoryTail, readForSync, RemoteRefresh, settleQuestion, type LoadedHistory } from './api/refresh'
+import { isTurnCompletionEvent, mergeHistoryTail, readForSync, RemoteRefresh, settleQuestion, type LoadedHistory } from './api/refresh'
 import { disableWebPush, dismissRemoteNotices, registerServiceWorker } from './api/push'
 import {
   applyThemePref,
@@ -58,12 +61,13 @@ import { Home } from './components/Home'
 import { MessageList } from './components/MessageList'
 import { OutlineSheet } from './components/OutlineSheet'
 import { PairView } from './components/PairView'
-import { ChangesSheet, DiffCounts } from './components/PatchSheet'
+import { ChangesSheet } from './components/PatchSheet'
 import { PushPrompt } from './components/PushPrompt'
 import { pick } from '@shared/ui-lang'
 import { Sidebar } from './components/Sidebar'
 import { SidePanel, type PanelSizeMode, type SidePanelTab } from './components/SidePanel'
 import { StatusStrip } from './components/StatusStrip'
+import { UsageRing } from './components/UsageRing'
 import { PROMPT_SUGGESTION_STATUS_KEY, replyPair, visibleSuggestion } from '@shared/prompt-suggestion'
 import type { SuggestionInk } from '@shared/suggestion-ink'
 import { useOverlayBack } from './useOverlayBack'
@@ -183,6 +187,7 @@ export function App(): ReactElement {
     const saved = loadActiveConnectionId()
     return (saved && list.some((c) => c.id === saved) ? saved : list[0]?.id) ?? null
   })
+  const pairing = useRef({ connections, activeId })
   const [addingPair, setAddingPair] = useState(false)
   const [theme, setTheme] = useState<ThemePref>(() => loadThemePref())
   const [sidebarLayout, setSidebarLayout] = useState<SidebarLayoutPref>(() => loadSidebarLayout())
@@ -205,6 +210,8 @@ export function App(): ReactElement {
   const halfFold: 'seg' | 'manual' | null = segTabletop ? 'seg' : manualHalfFold && halfFoldScreen(vw, vh, coarse) ? 'manual' : null
   const narrow = computeNarrow(vw, vh, bookPosture, halfFold !== null)
   // 短横屏和悬停模式用竖栏节省高度，宽屏平板保留顶栏，避免挤压会话列
+  // 触屏宽屏（折叠屏内屏、平板）左边放手机首页那一页；鼠标用的浏览器放电脑端侧栏，悬停按钮才用得上
+  const touchSide = coarse && !narrow
   const railMode = coarse && vw > vh && (narrow || halfFold !== null)
   // 手机横屏：右栏改成从右侧滑出的抽屉，盖在消息上，消息区保持整屏高度（半折上下分屏时仍走底部）
   const panelSlide = narrow && vw > vh && halfFold === null
@@ -247,6 +254,7 @@ export function App(): ReactElement {
   const [sessions, setSessions] = useState<SessionListItem[]>([])
   const [projects, setProjects] = useState<ProjectItem[]>([])
   const [runners, setRunners] = useState<RunnerItem[]>([])
+  const runnersRef = useRef<RunnerItem[]>([])
   const [questions, setQuestions] = useState<RemotePendingQuestion[]>([])
   const [chosenQuestion, setChosenQuestion] = useState<string | null>(null)
   const [unread, setUnread] = useState<ReadonlySet<string>>(new Set())
@@ -276,9 +284,10 @@ export function App(): ReactElement {
   const [jumpTarget, setJumpTarget] = useState<{ id: string; seq: number } | null>(null)
   const composingRef = useRef(composing)
   composingRef.current = composing
-  const [pickingProject, setPickingProject] = useState(false)
+  const [pickingProject, setPickingProject] = useState<Element | null>(null)
   const [todos, setTodos] = useState<readonly SessionTodo[]>([])
   const [changes, setChanges] = useState<RemoteInsight['changes']>(null)
+  const [context, setContext] = useState<NonNullable<RemoteInsight['stats']>['context']>(undefined)
   const [showChanges, setShowChanges] = useState(false)
   const [helpers, setHelpers] = useState({ agents: 0, jobs: 0 })
   const setMessages = useCallback((update: (old: HistoryMessage[]) => HistoryMessage[]) => {
@@ -301,7 +310,7 @@ export function App(): ReactElement {
   const [previewArtifact, setPreviewArtifact] = useState<RemoteArtifact | null>(null)
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null)
   // 会话菜单：顶栏「更多」和侧栏长按共用；full 时带上概览、分支等只对当前会话有意义的项
-  const [menu, setMenu] = useState<{ id: string; full: boolean } | null>(null)
+  const [menu, setMenu] = useState<{ id: string; full: boolean; at?: Element } | null>(null)
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null)
   const [compacting, setCompacting] = useState<string | null>(null)
 
@@ -377,6 +386,7 @@ export function App(): ReactElement {
       if (data?.type !== 'inkstone:open-session' || desktopComputers) return
       const target = data.deviceId ? connections.find(c => c.deviceId === data.deviceId) : connections.length === 1 ? connections[0] : null
       if (!target) return
+      pairing.current.activeId = target.id
       setActiveId(target.id)
       saveActiveConnectionId(target.id)
       setPanelTab(null)
@@ -434,7 +444,14 @@ export function App(): ReactElement {
     }
   }, [])
 
-  const applyDataEvent = useCallback((event: RemoteEventEnvelope): void => {
+  const dropUnread = useCallback((id: string): void => setUnread((old) => {
+    if (!old.has(id)) return old
+    const next = new Set(old)
+    next.delete(id)
+    return next
+  }), [])
+
+  const applyDataEvent = useCallback((event: RemoteEventEnvelope, historyReplay = false): void => {
     const sid = eventSessionId(event)
     const isCurrent = !sid || sid === activeSessionRef.current
     const p = event.payload as Record<string, unknown>
@@ -510,8 +527,35 @@ export function App(): ReactElement {
         break
       }
       case 'runners': {
-        if (Array.isArray(p)) setRunners(p as RunnerItem[])
-        else if (p && Array.isArray(p.runners)) setRunners(p.runners as RunnerItem[])
+        const nextRunners = Array.isArray(p) ? (p as RunnerItem[]) : (p && Array.isArray(p.runners) ? (p.runners as RunnerItem[]) : null)
+        if (!nextRunners) break
+        const exited = newlyExitedSessions(runnersRef.current, nextRunners)
+        runnersRef.current = nextRunners
+        setRunners(nextRunners)
+        // pi 异常退出时不会发 turn-settled，新进入 exited/failed 的会话照样标未读
+        if (tracksUnread.current && exited.length) {
+          setUnread((old) => {
+            if (exited.every((id) => old.has(id))) return old
+            const next = new Set(old)
+            for (const id of exited) next.add(id)
+            return next
+          })
+        }
+        break
+      }
+      case 'session-seen': {
+        const seen = eventSessionId(event)
+        if (!seen) break
+        if (seen === activeSessionRef.current) setHistory(previous => previous.unreadRunIds?.length ? { ...previous, unreadRunIds: [] } : previous)
+        // 历史重放只清旧历史带回的 unreadRunIds，不能再动列表未读，否则会清掉之后新到的未读
+        if (!historyReplay) dropUnread(seen)
+        break
+      }
+      case 'turn-settled': {
+        const ended = eventSessionId(event)
+        if (!ended || !tracksUnread.current || !isTurnCompletionEvent(p as { reason?: string } | null)) break
+        if (p?.outcome === 'stopped') dropUnread(ended)
+        else setUnread((old) => old.has(ended) ? old : new Set(old).add(ended))
         break
       }
       case 'session-title': {
@@ -521,7 +565,7 @@ export function App(): ReactElement {
         break
       }
     }
-  }, [loadModels])
+  }, [loadModels, dropUnread])
 
   const changeControl = async (change: (c: RemoteClient, sid: string) => Promise<unknown>): Promise<void> => {
     if (!client || !activeSessionId || changing) return
@@ -538,10 +582,12 @@ export function App(): ReactElement {
     }
   }
 
-  // 顶栏和输入框上方的小标记，读不到就不显示，不打扰用户
+  // 用量圆环和改动卡片，读不到就不显示，不打扰用户
   const loadChanges = useCallback((c: RemoteClient, sid: string): void => {
     void c.insight(sid).then((res) => {
-      if (activeClient.current === c && activeSessionRef.current === sid) setChanges(res.changes)
+      if (activeClient.current !== c || activeSessionRef.current !== sid) return
+      setChanges(res.changes)
+      setContext(res.stats?.context)
     }, () => undefined)
   }, [])
 
@@ -589,7 +635,7 @@ export function App(): ReactElement {
       setSuggestion(page.suggestion)
       setSuggestionInk(page.suggestionInk ?? 'green')
       setTodos(page.plan && !page.plan.stale ? page.plan.todos : [])
-      events.forEach(applyDataEvent)
+      events.forEach(event => applyDataEvent(event, true))
       if (!signalOnly) {
         setErrorBanner('')
         void loadModels(c, sid)
@@ -635,8 +681,10 @@ export function App(): ReactElement {
       setUnread(new Set(snap.unreadSessions))
       c.reading.saveIndex(snap.sessions ?? [])
       setProjects(snap.projects ?? [])
-      setRunners(snap.runners ?? [])
-      events.forEach(applyDataEvent)
+      const snapRunners = snap.runners ?? []
+      runnersRef.current = snapRunners
+      setRunners(snapRunners)
+      events.forEach(event => applyDataEvent(event))
       if (version === questionVersion.current) {
         if (snap.questions) {
           // 断线前发出的列表请求可能在新快照之后才返回。
@@ -674,6 +722,7 @@ export function App(): ReactElement {
 
   useLayoutEffect(() => {
     setQuestions([])
+    runnersRef.current = []
     setRunners([])
     setSessions(client?.reading.index() ?? [])
     setProjects([])
@@ -681,12 +730,6 @@ export function App(): ReactElement {
     setSnapshotRead(false)
   }, [client])
 
-  const dropUnread = useCallback((id: string): void => setUnread((old) => {
-    if (!old.has(id)) return old
-    const next = new Set(old)
-    next.delete(id)
-    return next
-  }), [])
   const onSeen = useCallback((): void => { if (activeSessionId) dropUnread(activeSessionId) }, [activeSessionId, dropUnread])
 
   const pendingRead = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -698,6 +741,7 @@ export function App(): ReactElement {
     setSuggestion(undefined)
     setTodos([])
     setChanges(null)
+    setContext(undefined)
     setShowChanges(false)
     setHelpers({ agents: 0, jobs: 0 })
     setChanging(false)
@@ -767,19 +811,20 @@ export function App(): ReactElement {
       case 'ui-request':
       case 'approval-close':
       case 'ui-resolved':
+      case 'ui-deadline':
         if (client) refreshQuestions(client)
         break
       case 'session-seen': {
         const seen = eventSessionId(event)
         if (client && seen) void dismissRemoteNotices(client.connection.deviceId, { sessionId: seen })
-        if (seen) dropUnread(seen)
+        applyDataEvent(event)
         break
       }
       case 'turn-settled':
       case 'agent-error': {
         if (client && sid && sid === activeSessionRef.current) void readSettled(client, sid)
-        const ended = eventSessionId(event)
-        if (ended && tracksUnread.current && (event.payload as { outcome?: string } | undefined)?.outcome !== 'stopped') setUnread((old) => new Set(old).add(ended))
+        // agent-error 之后还可能自动重试，只有 turn-settled 才结算未读状态
+        if (event.channel === 'turn-settled') applyDataEvent(event)
         break
       }
       case 'subagent':
@@ -789,7 +834,7 @@ export function App(): ReactElement {
       default:
         applyDataEvent(event)
     }
-  }, [client, loadHistory, loadSnapshot, readSettled, loadHelpers, dropUnread, refresh, applyDataEvent, refreshQuestions])
+  }, [client, loadHistory, loadSnapshot, readSettled, loadHelpers, refresh, applyDataEvent, refreshQuestions])
 
   useEffect(() => {
     if (!connection || !client) return undefined
@@ -935,6 +980,7 @@ export function App(): ReactElement {
   }
 
   const openPanel = (tab: SidePanelTab): void => {
+    setShowChanges(false)
     setPanelTab(tab)
     if (narrow && panelSize === 'normal') {
       setPanelSize('half')
@@ -964,6 +1010,7 @@ export function App(): ReactElement {
   }
 
   const handlePaired = (conn: Connection): void => {
+    const { connections } = pairing.current
     const next = [conn, ...connections.filter((c) => c.id !== conn.id && c.relay.hostKey !== conn.relay.hostKey)]
     for (const old of connections) {
       if (next.includes(old)) continue
@@ -971,6 +1018,7 @@ export function App(): ReactElement {
       replaced.reading.clear()
       replaced.outbox.clear()
     }
+    pairing.current = { connections: next, activeId: conn.id }
     setConnections(next)
     saveConnections(next)
     setActiveId(conn.id)
@@ -985,6 +1033,7 @@ export function App(): ReactElement {
   }
 
   const handleSwitchConnection = (id: string): void => {
+    pairing.current.activeId = id
     setActiveId(id)
     saveActiveConnectionId(id)
     const target = connections.find(c => c.id === id)
@@ -1006,13 +1055,18 @@ export function App(): ReactElement {
       await disableWebPush(client).catch(() => undefined)
       await client.revokeSelf().catch(() => undefined)
     }
+    const latest = pairing.current
+    if (!latest.connections.includes(connection)) return
     client.outbox.clear()
     client.reading.clear()
     RelayTunnel.for(connection.relay).close()
-    const next = connections.filter((c) => c.id !== connection.id)
+    const next = latest.connections.filter((c) => c !== connection)
+    pairing.current.connections = next
     setConnections(next)
     if (!desktop) saveConnections(next)
+    if (latest.activeId !== connection.id) return
     const nextId = next[0]?.id ?? null
+    pairing.current.activeId = nextId
     setActiveId(nextId)
     saveActiveConnectionId(nextId)
     setPanelTab(null)
@@ -1050,15 +1104,24 @@ export function App(): ReactElement {
   const leaveChat = (): void => { cancelNew(); setSidebarOpen(true) }
 
   // 手机返回键：先关大图预览，再关盖在会话上的右栏（产物预览是右栏的一页），再从会话回首页，都没有才退出 App。并排显示的栏不算盖住
+  const beside = showChanges && !narrow && activeSessionId !== null
   const shellShown = Boolean(connection) && !initialPairing && !addingPair
   useOverlayBack([
     { open: shellShown && lightboxUrl !== null, close: () => setLightboxUrl(null) },
+    { open: shellShown && beside, close: () => setShowChanges(false) },
     { open: shellShown && atHome && panelTab === 'usage', close: () => setPanelTab('settings') },
     { open: shellShown && panelTab !== null && (narrow || panelSize === 'max'), close: () => { setPanelTab(null); setPanelSize('normal') } },
     { open: shellShown && narrow && !sidebarOpen, close: () => leaveChat() }
   ])
 
   // 这条之后不能再调用任何 Hook：配对页提前返回，配对成功后同一个组件多渲染出的 Hook 会让 React 报错白屏（#310）
+  // 装到主屏后状态栏跟着当前这一页的底色走：列表是桌面，会话是纸
+  useEffect(() => {
+    const page = narrow && !atHome ? mainRef.current : null
+    const color = getComputedStyle(page ?? document.body).backgroundColor
+    for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.setAttribute('content', color)
+  }, [narrow, atHome, theme, connection])
+
   if (!connection || initialPairing || addingPair) {
     return (
       <PairView
@@ -1077,8 +1140,8 @@ export function App(): ReactElement {
     ?? activeSession?.cwdName
     ?? sessionState?.cwdName
     ?? ''
-  const activeRunner = runners.find((r) => r.sessionId === activeSessionId && r.running)
-  const isRunning = Boolean(activeRunner || sessionState?.isStreaming || sessionState?.isAgentRunning)
+  const activeRunner = runners.find((r) => r.sessionId === activeSessionId && isRunnerBusy(r))
+  const isRunning = Boolean(activeRunner || sessionState?.isStreaming || sessionState?.isAgentRunning || sessionState?.isCompacting)
   const visibleQuestions = questions.filter((q) => !q.sessionId || q.sessionId === activeSessionId)
   const lastMessage = messages.at(-1)
   const hint = suggestion && lastMessage ? visibleSuggestion({
@@ -1230,18 +1293,19 @@ export function App(): ReactElement {
 
   const menuActions = (id: string, full: boolean): SheetAction[] => {
     const session = sessions.find((s) => s.id === id)
-    const running = runners.some((r) => r.sessionId === id && r.running)
+    const running = runners.some((r) => r.sessionId === id && (isRunnerBusy(r) || (!isRunnerStopped(r) && r.waiting)))
     const title = session?.title || ''
     const list: SheetAction[] = []
+    if (full && activeSessionId && (hasMore || messages.length > 0)) list.push({ key: 'outline', label: '会话大纲', icon: <ListTree size={18} />, onPress: () => setShowOutline(true) })
     if (full) list.push(
-      { key: 'overview', label: '工作台', detail: '概览、活动、配额与设置', icon: <PanelRightIcon size={18} />, onPress: () => openPanel('overview') },
+      { key: 'overview', label: '工作台', icon: <PanelRightIcon size={18} />, onPress: () => openPanel('overview') },
       { key: 'branches', label: 'Git 分支', icon: <BranchIcon size={18} />, onPress: () => openPanel('branches') }
     )
     if (session && !session.archivedAt) list.push(
-      { key: 'rename', label: '重命名', icon: <PencilLine size={18} />, onPress: () => setRenaming({ id, title }) },
+      { key: 'rename', line: full, label: '重命名', icon: <PencilLine size={18} />, onPress: () => setRenaming({ id, title }) },
       { key: 'pin', label: session.pinned ? '取消置顶' : '置顶', icon: session.pinned ? <PinOff size={18} /> : <Pin size={18} />, onPress: () => setFlags(id, { pinned: !session.pinned }) },
-      { key: 'compact', label: '压缩上下文', detail: running ? '任务完成后可用' : '把较早的对话整理成摘要，腾出上下文', icon: <Minimize2 size={18} />, disabled: running || compacting !== null, onPress: () => void onCompact(id) },
-      { key: 'archive', label: '归档', detail: running ? '运行中的会话不能归档' : undefined, icon: <Archive size={18} />, disabled: running, onPress: () => setFlags(id, { archived: true }) }
+      { key: 'compact', label: '压缩上下文', detail: running ? '任务完成后可用' : undefined, icon: <Minimize2 size={18} />, disabled: running || compacting !== null, onPress: () => void onCompact(id) },
+      { key: 'archive', line: true, label: '归档', detail: running ? '任务完成后可用' : undefined, icon: <Archive size={18} />, disabled: running, onPress: () => setFlags(id, { archived: true }) }
     )
     if (session?.archivedAt) list.push(
       { key: 'restore', label: '取消归档', icon: <Undo2 size={18} />, onPress: () => setFlags(id, { archived: false }) },
@@ -1307,8 +1371,10 @@ export function App(): ReactElement {
     : null
 
   // 顶栏右侧的按钮：竖屏放顶栏，横屏触屏放右侧竖栏
-  // 手机上本会话的卡片就在眼前，标题下也写着「等你确认」，只数别的会话
-  const pillCount = narrow ? otherSessionQuestions.length : questions.length
+  // 触屏上别的会话有事等着时，左边列表第一组或下面那条横幅已经说了，顶栏让给标题
+  const listShown = touchSide && sidebarOpen && !beside
+  const pillCount = railMode ? otherSessionQuestions.length : coarse || narrow || beside ? 0 : questions.length
+  const headButton = railMode ? 'v3w-icon-btn' : 'rw-round'
   const headActions = (
     <>
       {pillCount > 0 ? (
@@ -1325,15 +1391,10 @@ export function App(): ReactElement {
           {pillCount}
         </button>
       ) : null}
-      {changes && changes.total > 0 && client ? (
-        <button type="button" className="rw-changes" aria-label={`${changes.total} 个文件有改动`} aria-haspopup="dialog" onClick={() => setShowChanges(true)} data-testid="remote-changes">
-          {changes.added || changes.removed ? <DiffCounts added={changes.added} removed={changes.removed} /> : <span className="rw-counts">{changes.total} 个文件</span>}
-        </button>
-      ) : null}
       {canHalfFold ? (
         <button
           type="button"
-          className={narrow && !railMode ? 'rw-round' : `v3w-icon-btn${manualHalfFold ? ' active' : ''}`}
+          className={railMode && manualHalfFold ? 'v3w-icon-btn active' : headButton}
           title={manualHalfFold ? '退出半折模式' : '半折模式：上面看消息，下面输入'}
           aria-pressed={manualHalfFold}
           onClick={toggleHalfFold}
@@ -1342,35 +1403,10 @@ export function App(): ReactElement {
           <HalfFoldIcon size={16} />
         </button>
       ) : null}
-      {narrow ? null : (
-        <>
-          <button
-            type="button"
-            className={`v3w-icon-btn${panelTab === 'branches' ? ' active' : ''}`}
-            title="Git 分支"
-            onClick={() => (panelTab === 'branches' ? setPanelTab(null) : openPanel('branches'))}
-          >
-            <BranchIcon size={15} />
-          </button>
-          <button
-            type="button"
-            className={`v3w-icon-btn${panelTab !== null ? ' active' : ''}`}
-            title="切换右栏工作台"
-            onClick={() => (panelTab ? setPanelTab(null) : openPanel('overview'))}
-            data-testid="remote-panel-toggle"
-          >
-            <PanelRightIcon size={16} open={panelTab !== null} />
-          </button>
-        </>
-      )}
       {composing ? null : (
         <>
-          {activeSessionId && (hasMore || messages.length > 0) ? (
-            <button type="button" className={narrow && !railMode ? 'rw-round' : 'v3w-icon-btn'} title="会话大纲" aria-label="会话大纲" aria-haspopup="dialog" onClick={() => setShowOutline(true)} data-testid="remote-outline">
-              <ListTree size={16} />
-            </button>
-          ) : null}
-          <button type="button" className={narrow && !railMode ? 'rw-round' : 'v3w-icon-btn'} title="更多" aria-label="更多" aria-haspopup="dialog" onClick={() => setMenu({ id: activeSessionId ?? '', full: true })} data-testid="remote-more">
+          {client ? <UsageRing key={activeSessionId} client={client} context={context} /> : null}
+          <button type="button" className={headButton} title="更多" aria-label="更多" aria-haspopup="dialog" onClick={(event) => setMenu({ id: activeSessionId ?? '', full: true, at: event.currentTarget })} data-testid="remote-more">
             <EllipsisVertical size={18} />
           </button>
         </>
@@ -1413,7 +1449,7 @@ export function App(): ReactElement {
           <span>{errorBanner}</span>
           <button type="button" className="v3w-btn sm" onClick={() => setErrorBanner('')}>关闭</button>
         </div>
-      ) : otherSessionQuestions.length > 0 && !atHome ? (
+      ) : otherSessionQuestions.length > 0 && !atHome && !listShown && !railMode ? (
         <div className="v3w-banner warn">
           <span>其他会话有 {otherSessionQuestions.length} 项等待确认</span>
           <button
@@ -1436,10 +1472,11 @@ export function App(): ReactElement {
 
   return (
     <div data-split={splitPanel ? '' : undefined} className={`v3w-shell${dragging ? ' dragging' : ''}`} data-testid="remote-shell" data-layout={narrow ? 'phone' : 'wide'} data-screen={narrow ? (atHome ? 'home' : 'chat') : undefined} data-book={bookPosture && !bookDetached ? '' : undefined} data-halffold={halfFold ?? undefined} data-rail={railMode ? '' : undefined}>
-      {narrow ? <Home
+      {narrow || touchSide ? <Home
         key={connection.id}
-        hidden={!atHome}
-        covered={panelTab !== null}
+        side={touchSide ? { width: effectiveSideW, active: activeSessionId } : undefined}
+        hidden={touchSide ? !sidebarOpen || beside : !atHome}
+        covered={narrow && panelTab !== null}
         connection={connection}
         connections={connections}
         streamState={streamState}
@@ -1451,16 +1488,16 @@ export function App(): ReactElement {
         runners={runners}
         questions={questions}
         unread={unread}
-        onOpen={(id) => { if (id) openSession(id); else setSidebarOpen(false) }}
+        onOpen={(id) => { if (id) openSession(id); else if (narrow) setSidebarOpen(false) }}
         onNew={startNew}
-        onMenu={(id) => setMenu({ id, full: false })}
+        onMenu={(id, at) => setMenu({ id, full: false, at: narrow ? undefined : at })}
         onSearch={client ? (q) => client.search(q) : undefined}
         onSettings={() => openPanel('settings')}
         onSwitchConnection={handleSwitchConnection}
         onAddDevice={desktopBridge() ? undefined : () => setAddingPair(true)}
         onRepair={() => setAddingPair(true)}
       /> : <Sidebar
-        open={sidebarOpen}
+        open={sidebarOpen && !beside}
         width={effectiveSideW}
         layout={sidebarLayout}
         onToggleOpen={toggleSidebar}
@@ -1479,7 +1516,7 @@ export function App(): ReactElement {
         onPinSession={(id, pinned) => setFlags(id, { pinned })}
         onArchiveSession={(id, archived) => setFlags(id, { archived })}
         onDeleteSession={removeSession}
-        onSessionMenu={(id) => setMenu({ id, full: false })}
+        onSessionMenu={(id, at) => setMenu({ id, full: false, at })}
         onSearch={client ? (q) => client.search(q) : undefined}
         onOpenSettings={() => openPanel('settings')}
         onOpenUsage={() => openPanel('usage')}
@@ -1487,7 +1524,7 @@ export function App(): ReactElement {
       />}
 
       {/* tabIndex：Chromium 会把手指触点修正到附近“可点”的元素上，分隔条不可聚焦时拖动会落到旁边的会话行 */}
-      {!narrow && sidebarOpen && panelSize !== 'max' ? (
+      {!narrow && sidebarOpen && !beside && panelSize !== 'max' ? (
         <div
           className={`v3w-splitter${dragging === 'left' ? ' active' : ''}`}
           role="separator"
@@ -1500,7 +1537,7 @@ export function App(): ReactElement {
         />
       ) : null}
 
-      <main ref={mainRef} inert={atHome} className={`v3w-main${panelTab && panelSize === 'max' ? ' hidden-max' : ''}`}>
+      <main ref={mainRef} inert={atHome} data-beside={beside || undefined} style={beside && bookPosture ? { flexBasis: creaseX() } : undefined} className={`v3w-main${panelTab && !beside && panelSize === 'max' ? ' hidden-max' : ''}`}>
         <header className="v3w-head">
           <div className="v3w-head-left">
             {narrow ? (
@@ -1509,12 +1546,12 @@ export function App(): ReactElement {
               </button>
             ) : (
               <>
-                {sidebarOpen ? null : (
-                  <button type="button" className="v3w-icon-btn" title="展开左栏" onClick={toggleSidebar} data-testid="remote-menu-btn">
+                {sidebarOpen && !beside && !touchSide ? null : (
+                  <button type="button" className={headButton} title={sidebarOpen && !beside ? '收起左栏' : '展开左栏'} onClick={() => { if (beside) { setShowChanges(false); setSidebarOpen(true) } else toggleSidebar() }} data-testid="remote-menu-btn">
                     <PanelLeftIcon size={16} open={false} />
                   </button>
                 )}
-                {composing?.before ? <button type="button" className="v3w-icon-btn" title="取消" aria-label="取消" onClick={cancelNew} data-testid="remote-new-cancel"><X size={16} /></button> : null}
+                {composing?.before ? <button type="button" className={headButton} title="取消" aria-label="取消" onClick={cancelNew} data-testid="remote-new-cancel"><X size={16} /></button> : null}
               </>
             )}
             <div className="v3w-head-crumb">
@@ -1525,7 +1562,7 @@ export function App(): ReactElement {
                 </>
               ) : null}
               <span className="v3w-head-title">{composing ? '新任务' : activeSession?.title || sessionState?.sessionName || (activeSessionId ? '新会话' : 'Inkstone')}</span>
-              {narrow && !composing && (activeProjectName || headStatus) ? (
+              {!composing && (activeProjectName || headStatus) ? (
                 <span className="v3w-head-sub">
                   {headStatus ? <span className={`v3w-dot ${visibleQuestions.length ? 'ask' : 'run'}`} /> : null}
                   <span>{[headStatus, activeProjectName].filter(Boolean).join(' · ')}</span>
@@ -1553,6 +1590,8 @@ export function App(): ReactElement {
             loadingMore={loadingMore}
             loading={!loaded}
             running={isRunning}
+            changes={changes}
+            onOpenChanges={() => setShowChanges(true)}
             jumpTarget={jumpTarget}
             onJumpHandled={() => setJumpTarget(null)}
             ink={pair ? { quote: pair.quote, color: suggestionInk } : undefined}
@@ -1571,7 +1610,7 @@ export function App(): ReactElement {
           sessionId={activeSessionId}
           notice={<>
             {quotaWait && activeSessionId ? (
-              <div className="v3w-banner warn" role="status">
+              <div className="v3w-banner" role="status">
                 <span>额度用尽 · {quotaWait.resetAt ? new Date(quotaWait.resetAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' 自动续跑' : '恢复后自动续跑'}</span>
                 <button type="button" className="v3w-btn sm" disabled={cached} onClick={() => setFlags(activeSessionId, { cancelQuotaResume: quotaWait.armedAt })}>取消自动续跑</button>
               </div>
@@ -1581,11 +1620,12 @@ export function App(): ReactElement {
           </>}
           strip={composing ? (
             <div className="rw-strip rw-strip-row">
-              <button type="button" className="rw-pill" aria-haspopup="dialog" onClick={() => setPickingProject(true)} data-testid="remote-new-project">
+              <button type="button" className="rw-pill" aria-haspopup="dialog" onClick={(event) => setPickingProject(event.currentTarget)} data-testid="remote-new-project">
                 <Folder size={15} /><span className="rw-pill-text">{projects.find((p) => p.id === composing.projectId)?.name ?? '选择项目'}</span><ChevronDown size={12} />
               </button>
             </div>
-          ) : <StatusStrip key={activeSessionId} todos={todos} running={isRunning} agents={helpers.agents} jobs={helpers.jobs} onWork={() => openPanel('activity')} />}
+          ) : null}
+          plan={composing ? null : <StatusStrip key={activeSessionId} todos={todos} running={isRunning} agents={helpers.agents} jobs={helpers.jobs} onWork={() => openPanel('activity')} />}
           dock={<ApprovalAndQuestion questions={visibleQuestions} composerTargetId={answerQuestion?.id ?? null} onChoose={setChosenQuestion} onTarget={setFormTarget} onApprove={onApprove} onAnswer={onAnswer} onProtected={onProtected} />}
           answer={answerTarget}
           suggestion={isPair ? undefined : hint ?? undefined}
@@ -1603,7 +1643,7 @@ export function App(): ReactElement {
             if (sent === true && activeSessionRef.current === activeSessionId) setSuggestion(undefined)
             return sent
           }}
-          onAbort={onAbort}
+          onAbort={activeRunner ? onAbort : undefined}
           speed={speed}
           changing={changing}
           onSelectModel={async m => drafting ? chooseDraftModel(m) : changeControl((c, sid) => c.setModel(sid, m))}
@@ -1638,7 +1678,7 @@ export function App(): ReactElement {
         ) : null}
       </main>
 
-      {!narrow && panelTab && panelSize !== 'max' ? (
+      {!narrow && panelTab && !beside && panelSize !== 'max' ? (
         <div
           className={`v3w-splitter${dragging === 'right' ? ' active' : ''}`}
           role="separator"
@@ -1655,7 +1695,8 @@ export function App(): ReactElement {
         <div className="v3w-scrim" onClick={() => { setPanelTab(null); setPanelSize('normal') }} data-testid="remote-panel-scrim" />
       ) : null}
 
-      {panelTab && client ? (
+      {beside && client ? <ChangesSheet side client={client} sessionId={activeSessionId} rev={changes} onClose={() => setShowChanges(false)} /> : null}
+      {panelTab && client && !beside ? (
         <SidePanel
           tab={panelTab}
           onTabChange={setPanelTab}
@@ -1676,7 +1717,7 @@ export function App(): ReactElement {
           artifact={previewArtifact}
           theme={theme}
           onThemeChange={handleThemeChange}
-          sidebarLayout={sidebarLayout}
+          sidebarLayout={touchSide ? undefined : sidebarLayout}
           onSidebarLayoutChange={handleSidebarLayoutChange}
           onSwitchConnection={handleSwitchConnection}
           onAddDevice={() => { setPanelTab(null); setAddingPair(true) }}
@@ -1685,14 +1726,14 @@ export function App(): ReactElement {
       ) : null}
 
       {menu ? (
-        <ActionSheet title={sessions.find((s) => s.id === menu.id)?.title || (menu.id ? '未命名会话' : 'Inkstone')} actions={menuActions(menu.id, menu.full)} onClose={() => setMenu(null)} />
+        <ActionSheet title={sessions.find((s) => s.id === menu.id)?.title || (menu.id ? '未命名会话' : 'Inkstone')} at={menu.at} actions={menuActions(menu.id, menu.full)} onClose={() => setMenu(null)} />
       ) : null}
       {pickingProject && composing ? (
-        <ActionSheet title="项目" onClose={() => setPickingProject(false)} actions={projects.map((p) => ({
+        <ActionSheet title="项目" at={pickingProject} onClose={() => setPickingProject(null)} actions={projects.map((p) => ({
           key: p.id, label: p.name, icon: p.id === composing.projectId ? <Check size={18} /> : <Folder size={18} />, onPress: () => setComposing({ ...composing, projectId: p.id })
         }))} />
       ) : null}
-      {showChanges && client && activeSessionId ? <ChangesSheet client={client} sessionId={activeSessionId} onClose={() => setShowChanges(false)} /> : null}
+      {showChanges && !beside && client && activeSessionId ? <ChangesSheet side={false} client={client} sessionId={activeSessionId} rev={changes} onClose={() => setShowChanges(false)} /> : null}
       {renaming && client ? (
         <RenameSheet value={renaming.title} onClose={() => setRenaming(null)} onSave={async (name) => {
           await client.renameSession(renaming.id, name)

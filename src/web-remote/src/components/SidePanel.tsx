@@ -66,7 +66,7 @@ interface SidePanelProps {
   artifact: RemoteArtifact | null
   theme: ThemePref
   onThemeChange: (pref: ThemePref) => void
-  sidebarLayout: SidebarLayoutPref
+  sidebarLayout?: SidebarLayoutPref
   onSidebarLayoutChange: (layout: SidebarLayoutPref) => void
   onSwitchConnection: (id: string) => void
   onAddDevice: () => void
@@ -381,20 +381,29 @@ export function SidePanel({
                   </div>
                   {sa.task && sa.task !== sa.title ? <div className="v3w-muted">{sa.task}</div> : null}
                   {sa.diff ? <div className="v3w-muted">{sa.diff.files} 文件 · +{sa.diff.additions} / -{sa.diff.deletions}</div> : null}
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    {sa.diff && sa.diff.files > 0 ? (
-                      <button type="button" className="v3w-btn sm" onClick={() => setPatchOf({ runId: sa.runId, title: sa.title || '子 Agent 的改动' })} data-testid="remote-view-patch">查看改动</button>
-                    ) : null}
-                    {(sa.status === 'running' || sa.status === 'starting') && sessionId ? (
-                      <button type="button" className="v3w-btn danger sm" onClick={() => runActivity(client.stopSubagent(sessionId, sa.runId))}>停止</button>
-                    ) : null}
-                    {sa.review === 'pending' && sessionId ? (
-                      <>
-                        <button type="button" className="v3w-btn primary sm" onClick={() => runActivity(client.reviewSubagent(sessionId, sa.runId, 'merge'))}>合并改动</button>
-                        <button type="button" className="v3w-btn danger sm" onClick={() => { if (window.confirm('确定放弃这个子 Agent 的改动吗？放弃后无法找回。')) runActivity(client.reviewSubagent(sessionId, sa.runId, 'discard')) }}>放弃</button>
-                      </>
-                    ) : null}
-                  </div>
+                  {(() => {
+                    const live = sa.status === 'running' || sa.status === 'starting'
+                    // 旧电脑端不下发 canMerge/canDiscard，退回原 review === 'pending' 判断
+                    const hasFlags = sa.canMerge !== undefined || sa.canDiscard !== undefined
+                    const canMerge = !live && (hasFlags ? Boolean(sa.canMerge) : sa.review === 'pending')
+                    const canDiscard = !live && (hasFlags ? Boolean(sa.canDiscard) : sa.review === 'pending')
+                    return (
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        {sa.diff && sa.diff.files > 0 ? (
+                          <button type="button" className="v3w-btn sm" onClick={() => setPatchOf({ runId: sa.runId, title: sa.title || '子 Agent 的改动' })} data-testid="remote-view-patch">查看改动</button>
+                        ) : null}
+                        {live && sessionId ? (
+                          <button type="button" className="v3w-btn danger sm" onClick={() => runActivity(client.stopSubagent(sessionId, sa.runId))}>停止</button>
+                        ) : null}
+                        {canMerge && sessionId ? (
+                          <button type="button" className="v3w-btn primary sm" onClick={() => runActivity(client.reviewSubagent(sessionId, sa.runId, 'merge'))}>合并改动</button>
+                        ) : null}
+                        {canDiscard && sessionId ? (
+                          <button type="button" className="v3w-btn danger sm" onClick={() => { if (window.confirm('确定放弃这个子 Agent 的改动吗？放弃后无法找回。')) runActivity(client.reviewSubagent(sessionId, sa.runId, 'discard')) }}>放弃</button>
+                        ) : null}
+                      </div>
+                    )
+                  })()}
                 </div>
               ))}
             </div>
@@ -407,7 +416,7 @@ export function SidePanel({
                     <div style={{ fontSize: 12.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{job.command}</div>
                     <div className="v3w-muted">{statusLabel(job.state)}</div>
                   </div>
-                  {job.live && sessionId ? (
+                  {job.live && (job.state === 'running' || job.state === 'timeout') && sessionId ? (
                     <button type="button" className="v3w-btn danger sm" onClick={() => void client.stopJob(sessionId, job.id).then(loadActivity)}>停止</button>
                   ) : null}
                 </div>

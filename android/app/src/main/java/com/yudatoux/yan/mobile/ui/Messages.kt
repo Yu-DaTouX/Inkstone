@@ -12,15 +12,17 @@ import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,6 +39,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -44,11 +47,11 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.yudatoux.yan.mobile.AppModel
 import com.yudatoux.yan.mobile.core.*
+import com.yudatoux.yan.mobile.data.ReadingPoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterIsInstance
-import com.yudatoux.yan.mobile.data.ReadingPoint
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -130,10 +133,11 @@ internal fun List<Item>.userIndex(id: String, hasMore: Boolean): Int? =
     indexOfFirst { it is Item.User && it.m.id == id }.takeIf { it >= 0 }?.let { it + if (hasMore) 1 else 0 }
 
 @Composable
-fun MessageList(model: AppModel, scroll: ChatScroll, modifier: Modifier, space: DockSpace, inset: Dp, onArtifact: (Artifact) -> Unit) {
+fun MessageList(model: AppModel, scroll: ChatScroll, modifier: Modifier, space: DockSpace, inset: Dp, onChanges: () -> Unit, onArtifact: (Artifact) -> Unit) {
     val sid = model.sessionId
     val messages = model.history.messages
     val rows = remember(messages, model.running, model.models.models) { arrange(messages, model.running, model.models.models) }
+    val lastEnd = remember(rows) { rows.lastOrNull { it is Item.End } }
     val list = scroll.list
     val scope = rememberCoroutineScope()
     var viewing by remember(list) { mutableStateOf<ImageBitmap?>(null) }
@@ -237,7 +241,7 @@ fun MessageList(model: AppModel, scroll: ChatScroll, modifier: Modifier, space: 
     Box(modifier) {
         when {
             empty && (model.loadingHistory || !model.pointReady) -> Loading()
-            empty && model.running -> Row(Modifier.fillMaxSize().padding(space).padding(24.dp), Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) { Spinner(14.dp); Note(phase ?: "正在处理…") }
+            empty && model.running -> Row(Modifier.fillMaxSize().padding(space).padding(24.dp), Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) { Pixels("awaitReply"); Note(phase ?: "正在处理…") }
             empty && !model.livePage -> Box(Modifier.fillMaxSize().padding(space), Alignment.Center) { Btn("重新读取") { model.retry() } }
             empty -> Column(Modifier.fillMaxSize().padding(space).padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
                 Logo(40.dp, c.fg3); Text("还没有内容", Modifier.padding(top = 16.dp), c.fg2)
@@ -261,17 +265,21 @@ fun MessageList(model: AppModel, scroll: ChatScroll, modifier: Modifier, space: 
                             is Item.User -> UserBubble(model, row.m) { viewing = it }
                             is Item.Body -> Body(model, row.m, ink.takeIf { row.m === last }, onArtifact) { viewing = it }
                             is Item.Work -> Work(model, row) { viewing = it }
-                            is Item.End -> End(row)
+                            // 卡片挂在这一行里而不是单独占一行：大纲跳转和阅读位置都按行号算
+                            is Item.End -> Column { End(row); if (row === lastEnd) model.changes?.takeIf { it.total > 0 && !model.cached }?.let { ChangesCard(it, onChanges) } }
                             is Item.Shell -> Code("$ ${row.m.bash!!.command}\n${row.m.text.orEmpty()}".trimEnd(), if (row.m.bash.cancelled) "命令 · 已取消" else row.m.bash.exitCode?.let { "命令 · 退出码 $it" } ?: "命令")
                             is Item.Info -> if (!row.m.text.isNullOrBlank()) Note(row.m.text)
                         }
                     }
                 }
-                if (model.running && (phase != null || rows.lastOrNull().let { it !is Item.Work || !it.live })) item(key = "live") { Row(Modifier.widthIn(max = 764.dp).fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { Spinner(14.dp); Note(phase ?: "正在处理…") } }
+                if (model.running && (phase != null || rows.lastOrNull().let { it !is Item.Work || !it.live })) item(key = "live") { Row(Modifier.widthIn(max = 764.dp).fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                    val packing = model.sessionState?.isCompacting == true || model.runner?.compacting == true
+                    Pixels(held(if (packing) "compacting" else if (rows.lastOrNull() is Item.Body) "reply" else "awaitReply")); Note(phase ?: "正在处理…")
+                } }
             }
         }
         if (!scroll.follow && list.canScrollForward) Surface(
-            { scroll.follow = true; scope.launch { list.scrollToItem(Int.MAX_VALUE / 2) } }, Modifier.align(Alignment.BottomEnd).padding(space).padding(end = 16.dp, bottom = 10.dp).size(40.dp), shape = R.pill, color = c.surface, shadowElevation = 4.dp
+            { scroll.follow = true; scope.launch { list.scrollToItem(Int.MAX_VALUE / 2) } }, Modifier.align(Alignment.BottomEnd).padding(space).padding(end = 14.dp, bottom = 12.dp).size(44.dp).lifted(R.ctl, c.dark, high = true), shape = R.ctl, color = c.on(Plane.Lift).surface
         ) { Box(contentAlignment = Alignment.Center) { Ic(Icons.ToEnd, 18.dp, c.fg2, "回到最新") } }
     }
     viewing?.let { ImageViewer(it) { viewing = null } }
@@ -291,10 +299,10 @@ private fun Loading() {
 
 @Composable
 private fun UserBubble(model: AppModel, m: Message, onImage: (ImageBitmap) -> Unit) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Alignment.End) {
-    if (!m.qa.isNullOrEmpty()) Column(Modifier.widthIn(max = 480.dp).clip(R.box).background(c.muted).padding(14.dp, 10.dp), Arrangement.spacedBy(8.dp)) {
+    if (!m.qa.isNullOrEmpty()) Column(Modifier.widthIn(max = 480.dp).clip(R.xl).background(c.muted).padding(16.dp, 12.dp), Arrangement.spacedBy(8.dp)) {
         m.qa.forEach { Column { Note(it.question); Text(it.answer?.ifBlank { null } ?: "已跳过") } }
     } else if (!m.text.isNullOrBlank()) SelectionContainer {
-        Text(m.text, Modifier.padding(start = 40.dp).clip(R.xl).background(c.muted).padding(start = 15.dp, end = 15.dp, top = 10.dp, bottom = 12.dp), style = T.body)
+        Text(m.text, Modifier.padding(start = 40.dp).clip(R.xl).background(c.muted).padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 12.dp), style = T.body)
     }
     Pictures(model, m.id, m.images, onImage)
     m.timestamp?.let { Text(clock(it), color = c.fg3, style = T.tiny) }
@@ -307,13 +315,27 @@ private fun Body(model: AppModel, m: Message, ink: Ink?, onArtifact: (Artifact) 
     if (!m.text.isNullOrBlank()) SelectionContainer { Markdown(m.text, ink = ink) }
     Pictures(model, m.id, m.images, onImage)
     m.artifacts.orEmpty().forEach { a ->
-        Row(Modifier.fillMaxWidth().clip(R.box).border(1.dp, c.line, R.box).background(c.surface).clickable(enabled = !a.unavailable && a.previewable) { onArtifact(a) }.padding(14.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().clip(R.xl).background(c.muted).clickable(enabled = !a.unavailable && a.previewable) { onArtifact(a) }.padding(16.dp, 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Ic(Icons.File, tint = c.accentText); Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) { Text(a.filename, maxLines = 1, overflow = TextOverflow.Ellipsis); Note(if (a.unavailable) "文件已不在" else if (a.previewable) "点按预览" else "请在电脑上打开") }
         }
     }
     m.failure?.let { Row(Modifier.fillMaxWidth().clip(R.ctl).background(c.failBg).padding(12.dp)) { Ic(Icons.Alert, 18.dp, c.fail); Spacer(Modifier.width(10.dp)); SelectionContainer { Text(it, color = c.fail, style = T.small) } } }
 }
+
+/** 工作区里还没提交的改动，点开看差异。电脑端只给得出整个会话的总数，所以只跟在最新一轮后面 */
+@Composable
+private fun ChangesCard(ch: Changes, onClick: () -> Unit) { val touch = remember { MutableInteractionSource() }; Row(
+    Modifier.padding(top = 10.dp).fillMaxWidth().sink(touch).clip(R.xl).background(c.muted).clickable(touch, ripple(), role = Role.Button, onClickLabel = "查看改动", onClick = onClick).heightIn(min = 70.dp).padding(start = 12.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+    Arrangement.spacedBy(14.dp), Alignment.CenterVertically
+) {
+    Box(Modifier.size(46.dp).clip(R.ctl).background(c.bg), Alignment.Center) { Ic(Icons.Code, 20.dp) }
+    Column(Modifier.weight(1f)) {
+        Text("改了 ${ch.total} 个文件", style = T.item, fontWeight = FontWeight.SemiBold)
+        if (ch.added + ch.removed > 0) Counts(ch.added, ch.removed)
+    }
+    Ic(Icons.Right, 16.dp, c.fg3)
+} }
 
 @Composable
 private fun End(row: Item.End) {
@@ -341,7 +363,7 @@ private fun Work(model: AppModel, row: Item.Work, onImage: (ImageBitmap) -> Unit
     val failed = tools.count { it.call.state == "error" }
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.clip(R.ctl).clickable { open = !open }.heightIn(min = 44.dp).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (row.live) Spinner(14.dp) else Ic(if (tools.isEmpty()) Icons.Brain else Icons.Tool, 16.dp, c.fg3)
+            if (row.live) Pixels(held(current?.let { activityGroup(it.call) } ?: if (row.steps.lastOrNull() is Step.Think) "think" else "work")) else Ic(if (tools.isEmpty()) Icons.Brain else Icons.Tool, 16.dp, c.fg3)
             Text(
                 when { current != null -> toolTitle(current.call); tools.isEmpty() -> if (row.live) "正在思考" else "思考过程"; row.live -> "正在处理 · ${tools.size} 步"; else -> workSummary(tools.map { it.call }) + if (failed > 0) "，$failed 步出错" else "" },
                 Modifier.weight(1f, false).padding(horizontal = 10.dp), c.fg2, style = T.small, maxLines = 1, overflow = TextOverflow.Ellipsis
@@ -366,7 +388,7 @@ private fun ToolRow(t: ToolCall) {
         }
         if (open) {
             val edits = remember(t.args) { editLines(t) }
-            if (edits.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(R.box).background(c.surface).heightIn(max = 320.dp).verticalScroll(rememberScrollState())) { edits.take(200).forEach { DiffLine(it, gutter = false) } }
+            if (edits.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(R.box).background(c.muted).heightIn(max = 320.dp).verticalScroll(rememberScrollState())) { edits.take(200).forEach { DiffLine(it, gutter = false) } }
             val input = t.arg("command", "path", "file_path", "pattern", "query", "url")
             // 输出可能有几万行，只排版末尾一段
             val output = t.output.orEmpty().trimEnd().let { if (it.length > 6000) "…（前面的内容在电脑上看）\n" + it.takeLast(6000) else it }

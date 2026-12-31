@@ -32,6 +32,7 @@ object Icons {
     val Image by icon("M5 4h14a1.5 1.5 0 0 1 1.5 1.5v13A1.5 1.5 0 0 1 19 20H5a1.5 1.5 0 0 1-1.5-1.5v-13A1.5 1.5 0 0 1 5 4ZM4 17l5-5 4 4 3-3 4.500 4.500" + circle(15.5, 8.5, 1.3))
     val Close by icon("M6 6l12 12M18 6L6 18")
     val Back by icon("M20 12H5M11 5.500l-6.500 6.500 6.500 6.500")
+    val Up by icon("M6 14.500l6-6 6 6")
     val Down by icon("M6 9.500l6 6 6-6")
     val Right by icon("M9.500 6l6 6-6 6")
     val Check by icon("M5 12.500l4.500 4.500L19 7.500")

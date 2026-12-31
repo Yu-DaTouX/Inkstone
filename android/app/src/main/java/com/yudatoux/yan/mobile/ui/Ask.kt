@@ -48,7 +48,7 @@ const val SHORT = 480
 @Composable
 fun AskDock(model: AppModel, list: List<Question>, hasComposer: Boolean = true) {
     val max = LocalConfiguration.current.screenHeightDp.let { it * if (it < SHORT) .74f else .55f }.dp
-    Column(Modifier.fillMaxWidth().heightIn(max = max).padding(horizontal = 12.dp).padding(bottom = 8.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth().heightIn(max = max).verticalScroll(rememberScrollState()).padding(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 8.dp), Arrangement.spacedBy(8.dp)) {
         list.forEach { q -> key(q.id, q.runId, q.approvalDigest) { AskCard(model, q, hasComposer) } }
     }
 }
@@ -68,8 +68,7 @@ private fun AskCard(model: AppModel, q: Question, hasComposer: Boolean) {
         scope.launch { try { model.reply(q, block) } catch (cause: CancellationException) { throw cause } catch (cause: Exception) { error = cause.message ?: "没有提交成功"; busy = false } }
     }
     val left by produceState(0L, q.deadline) { while (q.deadline > 0) { value = ((q.deadline - System.currentTimeMillis()) / 1000).toLong().coerceAtLeast(0); delay(1000) } }
-    val shape = R.pill
-    Column(Modifier.fillMaxWidth().clip(shape).background(c.surface).solid().border(1.dp, c.ask.copy(alpha = .6f), shape).padding(16.dp), Arrangement.spacedBy(10.dp)) {
+    On(Plane.Lift) { Column(Modifier.fillMaxWidth().lifted(R.pill, c.dark, high = true).clip(R.pill).background(c.surface).solid().padding(16.dp), Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Ic(if (q.isApproval) Icons.Shield else Icons.Ask, 17.dp, c.askText)
             Text(if (q.isApproval) "等你确认" else "等你回答", Modifier.weight(1f).padding(start = 8.dp), c.askText, style = T.small, fontWeight = FontWeight.Medium)
@@ -82,7 +81,7 @@ private fun AskCard(model: AppModel, q: Question, hasComposer: Boolean) {
         Text(info?.headline(q.heading) ?: q.heading, fontWeight = FontWeight.SemiBold)
         if (q.isApproval) Approval(q, info, busy, ::run) else Ask(q, busy, hasComposer, ::run)
         if (error.isNotEmpty()) Text(error, color = c.fail, style = T.small)
-    }
+    } }
 }
 
 @Composable
@@ -163,7 +162,7 @@ private fun Tick(mark: Mark, on: Boolean) {
 @Composable
 private fun Choice(text: String, detail: String?, on: Boolean, enabled: Boolean, mark: Mark, onClick: () -> Unit) {
     val shape = R.ctl
-    Row(Modifier.fillMaxWidth().clip(shape).background(if (on) c.muted else Color.Transparent).border(1.dp, if (on) c.accent else c.line2, shape).clickable(enabled = enabled, onClick = onClick).semantics { if (on) selected = true }.heightIn(min = 46.dp).padding(14.dp, 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clip(shape).background(c.muted).then(if (on) Modifier.border(1.5.dp, c.accent, shape) else Modifier).clickable(enabled = enabled, onClick = onClick).semantics { if (on) selected = true }.heightIn(min = 46.dp).padding(14.dp, 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         if (mark != Mark.None) Tick(mark, on)
         Column(Modifier.weight(1f)) { Text(text); if (!detail.isNullOrBlank()) Note(detail) }
     }

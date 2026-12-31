@@ -22,13 +22,16 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yudatoux.yan.mobile.AppModel
 import com.yudatoux.yan.mobile.core.DiffFile
+import com.yudatoux.yan.mobile.core.SessionDiff
 import com.yudatoux.yan.mobile.core.Subagent
 import com.yudatoux.yan.mobile.core.ToolCall
 import com.yudatoux.yan.mobile.core.str
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
@@ -118,39 +121,42 @@ private fun statusOf(f: PatchFile) = when (f.status) { "A", "?" -> "新增"; "D"
 
 /** 改动特别长的文件先收着，免得把后面的文件顶到看不见 */
 private const val LONG_FILE = 600
+private val HEAD = Squircle(26.dp, bottom = false)
+private val FOOT = Squircle(26.dp, top = false)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun DiffList(files: List<PatchFile>, truncated: Boolean) {
-    val closed = remember(files) { mutableStateMapOf<Int, Boolean>().apply { files.forEachIndexed { i, f -> if (f.lines.size > LONG_FILE) put(i, true) } } }
+private fun DiffList(files: List<PatchFile>, truncated: Boolean, start: Dp = 8.dp) {
+    // 边看边刷新时文件还是那几个，收起的别又展开
+    val closed = remember(files.map { it.path }) { mutableStateMapOf<Int, Boolean>().apply { files.forEachIndexed { i, f -> if (f.lines.size > LONG_FILE) put(i, true) } } }
     val bottom = bottomBar().asPaddingValues().calculateBottomPadding()
     val list = rememberLazyListState()
     LazyColumn(Modifier.fillMaxSize().topFade(c.bg, list::scrolled), list, contentPadding = PaddingValues(bottom = bottom + 28.dp)) {
         if (files.isEmpty()) item { Note("没有改动", Modifier.padding(20.dp)) }
         files.forEachIndexed { i, f ->
             val shut = closed[i] == true
-            stickyHeader(key = "f$i", contentType = "file") { FileHead(f, shut) { closed[i] = !shut } }
+            stickyHeader(key = "f$i", contentType = "file") { FileHead(f, shut, start) { closed[i] = !shut } }
             if (shut) return@forEachIndexed
-            if (f.lines.isEmpty()) item(key = "n$i") { Note(when (f.omitted) { "binary" -> "二进制文件"; "large" -> "内容太长，请在电脑上看"; "sensitive" -> "可能含密钥，请在电脑上看"; null, "" -> "没有文字改动"; else -> "请在电脑上看" }, Modifier.padding(start = 24.dp, top = 10.dp, bottom = 6.dp)) }
-            else items(f.lines.size, key = { "$i:$it" }, contentType = { "line" }) { n -> Box(Modifier.padding(horizontal = 12.dp).then(if (n == f.lines.lastIndex) Modifier.clip(Squircle(12.dp, top = false)) else Modifier).background(c.surface)) { DiffLine(f.lines[n]) } }
+            if (f.lines.isEmpty()) item(key = "n$i") { Box(Modifier.padding(start = start, end = 8.dp).fillMaxWidth().clip(FOOT).background(c.surface)) { Note(when (f.omitted) { "binary" -> "二进制文件"; "large" -> "内容太长，请在电脑上看"; "sensitive" -> "可能含密钥，请在电脑上看"; null, "" -> "没有文字改动"; else -> "请在电脑上看" }, Modifier.padding(start = 16.dp, bottom = 14.dp)) } }
+            else items(f.lines.size, key = { "$i:$it" }, contentType = { "line" }) { n -> Box(Modifier.padding(start = start, end = 8.dp).then(if (n == f.lines.lastIndex) Modifier.clip(FOOT).background(c.surface).padding(bottom = 14.dp) else Modifier.background(c.surface))) { DiffLine(f.lines[n]) } }
         }
         if (truncated) item { Note("改动太多，其余的在电脑上看", Modifier.padding(20.dp)) }
     }
 }
 
 @Composable
-private fun FileHead(f: PatchFile, shut: Boolean, onToggle: () -> Unit) = Box(Modifier.fillMaxWidth().background(c.bg).padding(start = 12.dp, end = 12.dp, top = 12.dp)) {
+private fun FileHead(f: PatchFile, shut: Boolean, start: Dp, onToggle: () -> Unit) = Box(Modifier.fillMaxWidth().background(c.bg).padding(start = start, end = 8.dp, top = 8.dp)) {
     val dir = f.path.substringBeforeLast('/', "")
     Row(
-        Modifier.fillMaxWidth().clip(if (shut) R.box else Squircle(12.dp, bottom = false)).background(c.muted).clickable(role = Role.Button, onClick = onToggle).semantics { stateDescription = if (shut) "已收起" else "已展开" }.heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().clip(if (shut) R.xl else HEAD).background(c.surface).clickable(role = Role.Button, onClick = onToggle).semantics { stateDescription = if (shut) "已收起" else "已展开" }.heightIn(min = 62.dp).padding(horizontal = 16.dp, vertical = 10.dp),
         Arrangement.spacedBy(10.dp), Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(f.path.substringAfterLast('/'), Modifier.weight(1f, false), style = T.small, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                Text(f.path.substringAfterLast('/'), Modifier.weight(1f, false), style = T.item, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                 statusOf(f)?.let { Text(it, color = c.fg3, style = T.tiny) }
             }
-            if (dir.isNotEmpty()) Text(dir, color = c.fg3, style = T.tiny, maxLines = 1, overflow = TextOverflow.StartEllipsis)
+            if (dir.isNotEmpty()) Text(dir, color = c.fg3, style = T.small, maxLines = 1, overflow = TextOverflow.StartEllipsis)
         }
         if (f.added + f.removed > 0) Counts(f.added, f.removed)
         Ic(if (shut) Icons.Right else Icons.Down, 14.dp, c.fg3)
@@ -159,14 +165,20 @@ private fun FileHead(f: PatchFile, shut: Boolean, onToggle: () -> Unit) = Box(Mo
 
 /** 会话工作目录里还没提交的改动 */
 @Composable
-fun ChangesScreen(model: AppModel, onBack: () -> Unit) {
+fun ChangesScreen(model: AppModel, side: Boolean = false, onBack: () -> Unit) {
     val client = model.client ?: return
     val sid = model.sessionId ?: return
-    val state = load(client, sid) { client.diff(sid).let { d -> d to d.files.map(::fileOf) } }
+    var state by remember(client, sid) { mutableStateOf<Loaded<Pair<SessionDiff, List<PatchFile>>>?>(null) }
+    // 并排开着时会话还在往下做，每轮结束改动数一变就重读，读的时候旧内容留着
+    LaunchedEffect(client, sid, model.changes) {
+        try { state = Loaded(client.diff(sid).let { d -> d to d.files.map(::fileOf) }, null) }
+        catch (error: CancellationException) { throw error }
+        catch (error: Exception) { if (state?.value == null) state = Loaded(null, error.message) }
+    }
     Column(Modifier.fillMaxSize()) {
         val d = state?.value?.first
-        TopBar(if (d == null) "改动" else "${d.total} 个文件", d?.branch, left = { BackBtn(onBack) }, right = { if (d != null) Box(Modifier.padding(end = 8.dp)) { Counts(d.added, d.removed) } })
-        Shown(state) { (diff, files) -> DiffList(files, diff.truncated) }
+        TopBar(if (d == null) "改动" else "${d.total} 个文件", d?.branch, left = { if (side) RoundBtn(Icons.Close, "关闭改动", onClick = onBack) else BackBtn(onBack) }, right = { if (d != null) Box(Modifier.padding(end = 8.dp)) { Counts(d.added, d.removed) } })
+        Shown(state) { (diff, files) -> DiffList(files, diff.truncated, if (side) 0.dp else 8.dp) }
     }
 }
 
