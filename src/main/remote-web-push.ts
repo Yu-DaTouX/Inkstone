@@ -10,7 +10,7 @@ import {
   randomBytes
 } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
-import { readStrictJson, validatePersistedDocument } from './persisted-document'
+import { backupCorruptOnce, readStrictJson, validatePersistedDocument, writeIfUnchanged } from './persisted-document'
 import { dirname, join } from 'node:path'
 import { decodeBase64Url, encodeBase64Url } from '../shared/base64url'
 import type { RemoteWebPushSubscription } from '../shared/remote-protocol'
@@ -244,7 +244,8 @@ export class RemoteWebPush {
   private async load(): Promise<StoredPushData> {
     if (this.data) return this.data
     this.loading ??= (async () => {
-      let data = await readStrictJson<StoredPushData | null>(this.filePath, (value) => {
+      let damaged: string | undefined
+      let data = await readStrictJson<StoredPushData | null>(this.filePath, (value, text) => {
         const raw = validatePersistedDocument(value, { vapid: 'object', subscriptions: 'object' }) as unknown as StoredPushData
         if (raw.version !== 1 || typeof raw.vapid.privateKeyPem !== 'string') throw new TypeError(this.filePath)
         const key = createPublicKey(createPrivateKey(raw.vapid.privateKeyPem))
@@ -252,14 +253,20 @@ export class RemoteWebPush {
         if (key.asymmetricKeyDetails?.namedCurve !== 'prime256v1' || toB64u(spki.subarray(-UNCOMPRESSED_P256_BYTES)) !== raw.vapid.publicKey) throw new TypeError(this.filePath)
         for (const [id, sub] of Object.entries(raw.subscriptions)) {
           const valid = validatePushSubscription(sub)
-          if (!valid) throw new TypeError(this.filePath)
-          raw.subscriptions[id] = valid
+          if (valid) raw.subscriptions[id] = valid
+          else {
+            damaged = text
+            delete raw.subscriptions[id]
+          }
         }
         return raw
       }, () => null)
       if (!data) {
         data = { version: 1, vapid: generateVapidKeys(), subscriptions: {} }
         await atomicWriteFile(this.filePath, JSON.stringify(data, null, 2), { createOnly: true, mode: 0o600 })
+      } else if (damaged !== undefined) {
+        await backupCorruptOnce(this.filePath, damaged)
+        await writeIfUnchanged(this.filePath, damaged, JSON.stringify(data, null, 2))
       }
       this.data = data
       return data

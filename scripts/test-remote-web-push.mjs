@@ -145,6 +145,21 @@ await runSuite(import.meta.url, async (ok) => {
     const unchanged = await restarted.vapidPublicKey() === key1
     const subscriptions = await new mod.RemoteWebPush(dir).subscriptionCount()
     ok(injected && unchanged && subscriptions === 1, '读取公钥不能更换推送身份或抹掉已有订阅', JSON.stringify({ injected, unchanged, subscriptions }))
+    const file = join(dir, 'remote-web-push.json')
+    const stored = JSON.parse(await io.readFile(file, 'utf8'))
+    stored.subscriptions.broken = null
+    await io.writeFile(file, JSON.stringify(stored))
+    const recovered = new mod.RemoteWebPush(dir)
+    ok(await recovered.vapidPublicKey() === key1 && await recovered.subscriptionCount() === 1 &&
+      (await io.readdir(dir)).some(name => name.includes('.corrupt-')) &&
+      !Object.hasOwn(JSON.parse(await io.readFile(file, 'utf8')).subscriptions, 'broken'), '坏订阅先留底再移除，身份与有效订阅不变')
+    const restored = await io.readFile(file, 'utf8')
+    stored.vapid.publicKey = 'invalid'
+    const broken = JSON.stringify(stored)
+    await io.writeFile(file, broken)
+    ok(await new mod.RemoteWebPush(dir).vapidPublicKey().then(() => false, () => true) &&
+      await io.readFile(file, 'utf8') === broken, '推送身份损坏时不恢复空表、不更换身份')
+    await io.writeFile(file, restored)
     await push.notify(approvalNotice)
     await push.notify(approvalNotice)
     ok(sent.length === 1, '短时间内相同 tag 自动去重，不重复轰炸')

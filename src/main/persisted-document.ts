@@ -70,7 +70,7 @@ export async function createIfMissing(file: string, text: string): Promise<boole
   }
 }
 
-export async function readStrictJson<T>(file: string, parse: (value: unknown) => T, empty: () => T): Promise<T> {
+export async function readStrictJson<T>(file: string, parse: (value: unknown, text: string) => T, empty: () => T): Promise<T> {
   const text = await readOptionalText(file)
   if (text === null) return empty()
   let value: unknown
@@ -80,7 +80,7 @@ export async function readStrictJson<T>(file: string, parse: (value: unknown) =>
     // JSON.parse 的错误可能含有原文片段。
     throw new SyntaxError(file)
   }
-  return parse(value)
+  return parse(value, text)
 }
 
 export async function readPersistedJson<T>(file: string, parse: (value: unknown) => T, empty: () => T, onRecovered?: (backup: string) => Promise<void>): Promise<T> {
