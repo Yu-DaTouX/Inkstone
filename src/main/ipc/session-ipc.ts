@@ -59,6 +59,9 @@ export async function selectSessionWithHost(host: SessionHost, target: SelectedS
   if (isRestoredReadonly() && target?.preview !== true) {
     return { ok: false, error: restoredReadonlyMessage() }
   }
+  if (target.sessionFile !== undefined && !(await isSessionFileInSessionsDir(target.sessionFile))) {
+    return { ok: false, error: pick('不是会话文件', 'Not a session file') }
+  }
   if (target.sessionFile && sessionMoveInProgress(target.sessionFile)) {
     return { ok: false, error: pick('这条会话正在移动工作目录，稍后再打开', 'This session is moving folders; open it again shortly') }
   }

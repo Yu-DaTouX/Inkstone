@@ -223,6 +223,15 @@ await check('yan:switchSession：运行实例 cwd 是 B，归属保持 project-b
   assert.equal(norm(entry.cwd), norm(dirB))
 })
 
+await check('外部会话文件不能改变当前会话或归属', async () => {
+  const external = join(root, 'outside.jsonl')
+  await writeFile(external, JSON.stringify({ type: 'session', version: 3, id: 'outside', cwd: dirB, timestamp: new Date().toISOString() }) + '\n')
+  const current = selections.at(-1)
+  const result = await switchSession(external)
+  assert.deepEqual({ selected: selections.at(-1), saved: await entryOf('outside'), ok: result.ok },
+    { selected: current, saved: undefined, ok: false })
+})
+
 await check('全局会话被打开时不会被当前目录强行归属到项目', async () => {
   const result = await switchSession(files.global)
   assert.equal(result.ok, true, result.error)
