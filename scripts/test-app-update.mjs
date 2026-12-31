@@ -120,6 +120,64 @@ export async function runAppUpdateTests(ok, compile) {
       }
     }
 
+    {
+      await writeFile(fixturePrefs, JSON.stringify({ automatic: true, autoInstallShown: true }))
+      const active = fixture()
+      ok((await active('status')).automatic, '损坏前自动更新已启用')
+      await writeFile(fixturePrefs, '{"broken_while_running":')
+      await active('whatsNew')
+      const live = (await active('status')).automatic
+      const restarted = (await fixture()('status')).automatic
+      ok(!live && !restarted, '运行时读到损坏偏好，标记说明已读不能恢复旧的自动更新许可',
+        JSON.stringify({ live, restarted }))
+    }
+
+    {
+      const fs = (await import('node:fs/promises')).default
+      const { syncBuiltinESMExports } = await import('node:module')
+      const active = fixture()
+      await active('automatic', false)
+      await writeFile(fixturePrefs, '{"late_corrupt":')
+      const original = fs.readFile
+      const entered = Promise.withResolvers()
+      const release = Promise.withResolvers()
+      fs.readFile = async (file, ...args) => {
+        const raw = await original(file, ...args)
+        if (file === fixturePrefs) {
+          entered.resolve()
+          await release.promise
+        }
+        return raw
+      }
+      syncBuiltinESMExports()
+      const late = active('whatsNew')
+      try {
+        await entered.promise
+        await active('automatic', true)
+      } finally {
+        fs.readFile = original
+        syncBuiltinESMExports()
+        release.resolve()
+        await late
+      }
+      ok((await active('status')).automatic && (await fixture()('status')).automatic, '迟到的损坏读取不撤销刚落盘的开启')
+
+      await writeFile(fixturePrefs, '{"cannot_backup":')
+      const write = fs.writeFile
+      fs.writeFile = async (file, ...args) => {
+        if (String(file).includes('.corrupt-')) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+        return write(file, ...args)
+      }
+      syncBuiltinESMExports()
+      try {
+        await active('whatsNew')
+        ok(!(await active('status')).automatic && await readFile(fixturePrefs, 'utf8') === '{"cannot_backup":', '损坏备份失败仍关闭且不覆盖原件')
+      } finally {
+        fs.writeFile = write
+        syncBuiltinESMExports()
+      }
+    }
+
     // 关闭自动更新写盘失败后，后续写其他字段成功时应一并落盘 automatic: false
     {
       const fsPromises = (await import('node:fs/promises')).default

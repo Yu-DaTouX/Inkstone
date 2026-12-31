@@ -1,8 +1,7 @@
 import { app, BrowserWindow, dialog, net } from 'electron'
 import type { AppUpdater } from 'electron-updater'
 import { createHash } from 'node:crypto'
-import { constants } from 'node:fs'
-import { copyFile, readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { compareAppVersions, friendlyUpdateError, installRestartRecord, installRestartsExhausted, normalizeInstallExe, signatureProblemKind, signatureProblemText, startupInstallDue, updateChangedText, type AppUpdateFailedStage, type AppUpdateInstallStage, type InstallRestartRecord, type AppUpdateStatus, type AppUpdateWhatsNew } from '../shared/app-update'
 import { displayVersion } from '../shared/app-version'
@@ -267,13 +266,13 @@ export function registerAppUpdate(
     | { kind: 'ok'; value: UpdatePreferences }
     | { kind: 'missing' }
     | { kind: 'corrupt' }
-    | { kind: 'error'; error: unknown }
+    | { kind: 'error'; error: unknown; corrupt?: boolean }
   let prefsReadFailure: unknown
   // 按损坏内容哈希去重备份且不删除原文件：既保证只留一份备份，也避免写回失败后重启退回默认值或误删并发写入的新文件
   const backupCorruptPrefs = async (raw: string): Promise<void> => {
     const hash = createHash('sha256').update(raw, 'utf8').digest('hex').slice(0, 12)
     try {
-      await copyFile(preferences, `${preferences}.corrupt-${hash}`, constants.COPYFILE_EXCL)
+      await writeFile(`${preferences}.corrupt-${hash}`, raw, { flag: 'wx' })
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
     }
@@ -289,7 +288,7 @@ export function registerAppUpdate(
           (value.autoInstallShown !== undefined && typeof value.autoInstallShown !== 'boolean')) throw new Error('Invalid update preferences')
         return { kind: 'ok', value }
       } catch {
-        await backupCorruptPrefs(raw)
+        try { await backupCorruptPrefs(raw) } catch (error) { return { kind: 'error', error, corrupt: true } }
         return { kind: 'corrupt' }
       }
     } catch (error) {
@@ -308,7 +307,7 @@ export function registerAppUpdate(
   let pendingLocal: Array<{ seq: number; apply: (draft: UpdatePreferences) => void }> = []
   let prefsWrite: Promise<void> = Promise.resolve()
   const commitPrefs = <T = void>(
-    mutate?: (draft: UpdatePreferences) => { apply?: (live: UpdatePreferences) => void; value?: T; abort?: boolean } | void,
+    mutate?: (draft: UpdatePreferences) => { value?: T; abort?: boolean } | void,
     options: { sticky?: boolean } = {}
   ): Promise<T> => {
     const seq = ++prefsSeq
@@ -342,9 +341,10 @@ export function registerAppUpdate(
         if (recoveredBase) installStalled = installRestartsExhausted(readTriedFrom(recoveredBase, prefs.pending))
         return outcome.value as T
       }
-      await atomicWriteFile(preferences, JSON.stringify(draft), { durable: true, strictReplace: true })
-      // 仅把本次非粘性改动应用到最新内存 prefs，随后重放写盘期间新入队的粘性改动，防止旧写盘覆写后发生的改动
-      if (!options.sticky && outcome?.apply) outcome.apply(prefs)
+      // 计数已提交到启动安装器之间，不能留下会越过同步回滚的异步替换。
+      if (approval || intent?.counted) atomicWriteFileSync(preferences, JSON.stringify(draft), { durable: true })
+      else await atomicWriteFile(preferences, JSON.stringify(draft), { durable: true, strictReplace: true })
+      prefs = draft
       pendingLocal = pendingLocal.filter((entry) => entry.seq > seq)
       for (const entry of pendingLocal) entry.apply(prefs)
       if (recoveredBase) installStalled = installRestartsExhausted(readTriedFrom(recoveredBase, prefs.pending))
@@ -385,7 +385,8 @@ export function registerAppUpdate(
   }
   let preparing: Promise<AutomaticInstallPreparation> | null = null
   let prepareAbort: AbortController | null = null
-  let intent: { source: InstallExitSource; backup?: BackupSummary; target: string; earlier?: InstallRestartRecord } | null = null
+  type RestartIntent = { source: InstallExitSource; backup?: BackupSummary; target: string; counted?: boolean; earlier?: InstallRestartRecord }
+  let intent: RestartIntent | null = null
   let approval: { restart: boolean; requiresAutomatic: boolean; counted: boolean; countedInPrepare?: boolean; target: string; earlier?: InstallRestartRecord } | null = null
   const rollbackPreparedCount = (prepared: typeof approval): void => {
     if (!prepared?.countedInPrepare) return
@@ -395,7 +396,7 @@ export function registerAppUpdate(
   }
   const requestRestart = async (source: InstallExitSource, target: string, backup?: BackupSummary): Promise<boolean> => {
     if (!isVerified(target)) return false
-    const next: { source: InstallExitSource; backup?: BackupSummary; target: string; earlier?: InstallRestartRecord } = { source, backup, target }
+    const next: RestartIntent = { source, backup, target }
     intent = next
     let earlier: InstallRestartRecord | undefined
     try {
@@ -403,9 +404,10 @@ export function registerAppUpdate(
         const prev = readTriedFrom(draft, target)
         const record: InstallRestartRecord = { version: target, from: state.current, count: (prev?.count ?? 0) + 1 }
         applyTried(draft, record)
-        return { apply: (live) => applyTried(live, record), value: prev }
+        return { value: prev }
       })
       next.earlier = earlier
+      next.counted = true
     } catch (error) {
       if (intent === next) intent = null
       state.error = error instanceof Error ? error.message : String(error)
@@ -543,7 +545,7 @@ export function registerAppUpdate(
           }
           const record: InstallRestartRecord = { version: target, from: state.current, count: (prev?.count ?? 0) + 1 }
           applyTried(draft, record)
-          return { apply: (live) => applyTried(live, record), value: { stalled: false, earlier: prev } }
+          return { value: { stalled: false, earlier: prev } }
         })
         if (counted.stalled) return { install: false, reason: 'disabled' }
         const earlier = counted.earlier
@@ -733,10 +735,7 @@ export function registerAppUpdate(
     if (!isVerified(version) || installing || installStalled || automatic !== state.automatic) return false
     if (automatic) {
       if (!prefs.autoInstallShown) {
-        await commitPrefs((draft) => {
-          draft.autoInstallShown = true
-          return { apply: (live) => { live.autoInstallShown = true } }
-        })
+        await commitPrefs((draft) => { draft.autoInstallShown = true })
       }
       if (!isVerified(version) || installing || installStalled || !state.automatic) return false
       manualQuitVersion = undefined
@@ -874,52 +873,33 @@ export function registerAppUpdate(
   }
   ipc.handle('yan:update:status', async () => { await prefsLoaded; return snapshot() })
   ipc.handle('yan:update:check', check)
-  let automaticSeq = 0
-  ipc.handle('yan:update:automatic', async (enabled: boolean) => {
-    await prefsLoaded
-    const seq = ++automaticSeq
-    const automatic = !IS_PORTABLE && enabled === true
-    const prevAutomatic = state.automatic
-    const prevAsked = askedVersion
-    const prevPaused = pausedVersion
-    const enabling = automatic && !state.automatic
-    if (automatic !== state.automatic) askedVersion = undefined
-    // 自己打开开关就是同意自动安装，不用再提醒一次
-    if (enabling) pausedVersion = undefined
-    if (!automatic && approval?.requiresAutomatic) {
+  let automaticRevision = 0
+  const disableAutomatic = (): Promise<void> => {
+    if (state.automatic) askedVersion = undefined
+    state.automatic = false
+    if (approval?.requiresAutomatic) {
       const prepared = approval
       approval = null
       rollbackPreparedCount(prepared)
     }
-    state.automatic = automatic
-    try {
-      if (automatic) {
-        await commitPrefs((draft) => {
-          draft.automatic = true
-          if (enabling) draft.autoInstallShown = true
-          return {
-            apply: (live) => {
-              live.automatic = true
-              if (enabling) live.autoInstallShown = true
-            }
-          }
-        })
-      } else {
-        // 用户关闭自动更新时即刻置粘性态：本次写盘失败仍抛错，但后续任何成功写入都会一并落盘为 false
-        await commitPrefs((draft) => { draft.automatic = false }, { sticky: true })
+    return commitPrefs((draft) => { draft.automatic = false }, { sticky: true })
+  }
+  ipc.handle('yan:update:automatic', async (enabled: boolean) => {
+    await prefsLoaded
+    if (IS_PORTABLE || enabled !== true) {
+      await disableAutomatic()
+    } else {
+      const enabling = !state.automatic
+      await commitPrefs((draft) => {
+        draft.automatic = true
+        if (enabling) draft.autoInstallShown = true
+      })
+      // 较晚的关闭已经重放；只有真正落盘且未被关闭的开启才授权。
+      if (prefs.automatic) {
+        ++automaticRevision
+        state.automatic = true
+        if (enabling) askedVersion = pausedVersion = undefined
       }
-    } catch (error) {
-      if (automatic && automaticSeq === seq) {
-        state.automatic = prevAutomatic
-        askedVersion = prevAsked
-        pausedVersion = prevPaused
-        if (approval?.requiresAutomatic) {
-          const prepared = approval
-          approval = null
-          rollbackPreparedCount(prepared)
-        }
-      }
-      throw error
     }
     if (state.phase === 'available' && state.automatic) startDownload()
     return snapshot()
@@ -927,8 +907,17 @@ export function registerAppUpdate(
   ipc.handle('yan:update:whatsNew', async (): Promise<AppUpdateWhatsNew | null> => {
     await prefsLoaded
     // 只刷新发布说明，不能用并发读取的旧偏好恢复已取消的授权或覆盖待装版本。
+    const revision = automaticRevision
     const disk = await readPrefsFromDisk()
-    if (disk.kind === 'error') return null
+    if (disk.kind === 'error' || disk.kind === 'corrupt') {
+      if (revision !== automaticRevision) return null
+      if (disk.kind === 'error') {
+        if (!disk.corrupt) return null
+        prefsReadFailure = disk.error
+      }
+      await disableAutomatic().catch(() => undefined)
+      return null
+    }
     const saved = disk.kind === 'ok' ? disk.value : {}
     const seenVersion = saved.seenVersion
     const savedNotes = saved.notes?.version === state.current ? saved.notes : undefined
@@ -1108,7 +1097,7 @@ export function registerAppUpdate(
     await getUpdater().catch(() => undefined)
     // 没有待装的版本（已经装上了，或从没下载过）：清掉 electron-updater 缓存里留下的安装包。
     // 要在启动检查之前做完，免得清到这次新下载的文件
-    if (!prefs.pending && !IS_PORTABLE) await clearInstallerCache()
+    if ((loaded.kind === 'ok' || loaded.kind === 'missing') && !prefs.pending && !IS_PORTABLE) await clearInstallerCache()
     if (prefs.pending) logUpdate(`launch current=${state.current} pending=${prefs.pending} restarts=${tried?.count ?? 0} stalled=${installStalled ? 'yes' : 'no'} exe=${process.execPath}`)
     if (installStalled && tried && !tried.notified) {
       void savePrefs((draft) => applyTried(draft, { ...tried, notified: true }), { sticky: true })
