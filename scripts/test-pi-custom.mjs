@@ -496,6 +496,16 @@ await runSuite(import.meta.url, async (ok) => {
     const kept = await readFile(appendFile, 'utf8')
     ok(kept.includes('- 保留') && kept.includes('套用后新加的') && !kept.includes('安全审计') && (await readSettings()).defaultThinkingLevel === 'max', '套用后用户自己改的内容与设置在取消时保留')
 
+    const brief = { id: 'user:brief', name: '简洁', description: '', appendSystem: '简洁' }
+    ok((await profiles.savePiProfile(brief, dataDir)).ok, '已保存简短预设')
+    const originalSentence = '要求：简洁\r\n'
+    await writeFile(appendFile, originalSentence)
+    ok((await profiles.applyPiProfile(brief.id, 'project', projectDir, dirs)).ok, '已追加同文预设')
+    await writeFile(appendFile, originalSentence)
+    await profiles.cancelPiProfile('project', projectDir, dirs)
+    const remaining = await readFile(appendFile, 'utf8').catch(() => null)
+    ok(remaining === originalSentence, '手动删掉追加段后再取消不应截掉原句', JSON.stringify({ originalSentence, remaining }))
+
     const fresh = join(dir, 'fresh')
     await mkdir(fresh)
     await profiles.applyPiProfile('builtin:deep-dev', 'project', fresh, dirs)

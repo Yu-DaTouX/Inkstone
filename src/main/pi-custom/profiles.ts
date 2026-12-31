@@ -189,8 +189,6 @@ function badSettings(path: string): Error {
   return new Error(pick(`${path} 不是有效的 JSON 对象，未改动任何文件`, `${path} is not a valid JSON object. Nothing was changed`))
 }
 
-const withLf = (text: string): string => text.replace(/\r\n/g, '\n')
-
 function appended(before: string | null, block: string): string {
   const own = before?.trimEnd() ?? ''
   return own ? `${own}\n\n${block}\n` : `${block}\n`
@@ -199,19 +197,20 @@ function appended(before: string | null, block: string): string {
 /** 返回去掉预设后的内容；null 表示应删除文件，undefined 表示找不到预设原文。 */
 function withoutBlock(current: string, record: AppliedProfile): string | null | undefined {
   if (!record.block) return undefined
-  if (current === appended(record.appendBefore, record.block)) return record.appendBefore
-  const text = withLf(current)
-  const at = text.lastIndexOf(withLf(record.block))
-  if (at < 0) return undefined
-  const rest = [text.slice(0, at).trimEnd(), text.slice(at + withLf(record.block).length).trim()].filter(Boolean).join('\n\n')
-  if (!rest) return null
-  return current.includes('\r\n') ? `${rest}\n`.replace(/\n/g, '\r\n') : `${rest}\n`
+  const expected = appended(record.appendBefore, record.block)
+  if (current === record.appendBefore) return undefined
+  if (current === expected) return record.appendBefore
+  // 只有原文和追加位置都没变，才有把握移除这一段。后续手写内容逐字保留。
+  if (!current.startsWith(expected)) return undefined
+  const suffix = current.slice(expected.length)
+  if (suffix.includes(record.block)) return undefined
+  return (record.appendBefore ?? '') + (record.appendBefore && !record.appendBefore.endsWith('\n') ? '\n' : '') + suffix
 }
 
 async function stillApplied(record: AppliedProfile, scope: ProfileScope, cwd: string, agentDir: string): Promise<boolean> {
   const path = targets(scope, cwd, agentDir)
   const text = await readText(path.append).catch(() => null)
-  if (record.block && text && withLf(text).includes(withLf(record.block))) return true
+  if (text && withoutBlock(text, record) !== undefined) return true
   const settings = await readJson(path.settings)
   return Object.entries(record.settings).some(([key, { value, before }]) => value !== before && settings?.[key] === value)
 }
