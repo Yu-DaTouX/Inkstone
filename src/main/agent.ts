@@ -3773,7 +3773,9 @@ export class AgentController extends EventEmitter {
   }
 
   async abortBash(): Promise<void> {
-    await this.rpc?.command('abort_bash').catch(() => null)
+    if (!this.rpc) throw new Error(pick('pi 尚未就绪', 'pi is not ready'))
+    const result = await this.rpc.command('abort_bash')
+    if (!result.success) throw new Error(result.error || pick('pi 尚未就绪', 'pi is not ready'))
   }
 
   hasRunningBash(): boolean {

@@ -42,19 +42,19 @@ console.log('▌中止 bash：只认渲染端给出的目标')
   ok(calls.join(',') === 'abort:A', '目标一致时只中止目标实例', calls)
 
   calls.length = 0
-  await abortBashFor(host, { runId: 'r1', sessionId: 'A', generation: 4 })
+  await assert.rejects(abortBashFor(host, { runId: 'r1', sessionId: 'A', generation: 4 }))
   ok(calls.length === 0, 'runner 换代后过期目标不中止任何实例', calls)
 
   calls.length = 0
-  await abortBashFor(host, { runId: 'r2', sessionId: 'A', generation: 7 })
+  await assert.rejects(abortBashFor(host, { runId: 'r2', sessionId: 'A', generation: 7 }))
   ok(calls.length === 0, '会话与运行实例不一致时不中止', calls)
 
   calls.length = 0
-  await abortBashFor(host, { runId: 'r1', sessionId: 'B', generation: 5 })
+  await assert.rejects(abortBashFor(host, { runId: 'r1', sessionId: 'B', generation: 5 }))
   ok(calls.length === 0, '目标会话已被别的视图占用时不中止', calls)
 
   calls.length = 0
-  await abortBashFor(host, { runId: 'gone', generation: 1 })
+  await assert.rejects(abortBashFor(host, { runId: 'gone', generation: 1 }))
   ok(calls.length === 0, '目标实例已退出时不回退到活动实例', calls)
 }
 
@@ -71,7 +71,7 @@ console.log('▌渲染端拿不到 owner 的路径')
 {
   ok((await lastAssistantTextFor(host, { runId: 'r1', sessionId: 'A', generation: 6 })) === null, '切换后旧 generation 不读新实例')
   calls.length = 0
-  await abortBashFor(host, { runId: 'r1', sessionId: 'A', generation: 6 })
+  await assert.rejects(abortBashFor(host, { runId: 'r1', sessionId: 'A', generation: 6 }))
   ok(calls.length === 0, '切换后旧 generation 不中止新实例')
 }
 

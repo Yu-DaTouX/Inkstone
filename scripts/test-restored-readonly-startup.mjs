@@ -117,6 +117,27 @@ try {
     process.env[RESTORED_READONLY_ENV] = '0'
     assert.deepEqual(await handlers.get('yan:runBash')('fixture-command'), { ok: true })
     assert.equal(calls.admission, 1)
+    const owner = { runId: 'r1', sessionId: 'A', generation: 3 }
+    agent.getState = () => ({ sessionId: 'A' })
+    registry = { statuses: () => [owner], agentOf: id => id === 'r1' ? agent : null }
+    let running = true
+    const abort = async expected => {
+      try { return await handlers.get('yan:abortBash')(expected) }
+      catch (error) { return { ok: false, error: error.message } }
+    }
+    const missed = []
+    for (const fault of ['stale', 'refused', 'rejected', 'offline']) {
+      agent.rpc = fault === 'offline' ? null : { command: async () => {
+        if (fault === 'rejected') throw new Error('fixture disconnected')
+        if (fault === 'refused') return { success: false, error: 'fixture refused' }
+        running = false
+        return { success: true }
+      } }
+      const result = await abort(fault === 'stale' ? { ...owner, generation: 2 } : owner)
+      assert.ok(running, '过期目标不能中止当前命令')
+      if (result?.ok !== false || !result.error) missed.push({ fault, result: String(result) })
+    }
+    assert.deepEqual(missed, [], '未能中止的命令必须向调用者报告失败')
     // 只加载主进程的偏好分发逻辑，不运行 Electron 启动过程。
     const dispatch = tree.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'applyToAllAgents')
     const { outputText } = ts.transpileModule(dispatch.getText(tree), { compilerOptions: { target: ts.ScriptTarget.ES2022 } })
