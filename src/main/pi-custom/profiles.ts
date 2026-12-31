@@ -3,7 +3,7 @@ import { isRestoredReadonly } from '../restored-readonly'
 import { readFile, rm, rmdir } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { atomicWriteFile } from '../atomic-write'
-import { modifyPiSettings, readJson, withPiSettingsLock } from '../native-compaction-line'
+import { readJson, withPiSettingsLock } from '../native-compaction-line'
 import { PI_AGENT_DIR, YAN_DIR } from '../paths'
 import { readPersistedJson } from '../persisted-document'
 import { pick } from '../../shared/ui-lang'
@@ -238,23 +238,18 @@ async function stillApplied(record: AppliedProfile, scope: ProfileScope, cwd: st
 
 async function restore(record: AppliedProfile, scope: ProfileScope, cwd: string, agentDir: string): Promise<{ edited: boolean }> {
   const path = targets(scope, cwd, agentDir)
-  const settings = await readJson(path.settings)
-  if (!settings) throw badSettings(path.settings)
-
-  const changed = Object.entries(record.settings).filter(([key, item]) => settings[key] === item.value && item.before !== item.value)
-  if (changed.length > 0) {
-    const empty = await withPiSettingsLock(() => modifyPiSettings<boolean>(path.settings, (doc) => {
-      if (!doc) throw badSettings(path.settings)
-      const next = { ...doc }
-      for (const [key, item] of changed) {
-        if (next[key] !== item.value) continue
-        if (item.before === undefined) delete next[key]
-        else next[key] = item.before
-      }
-      return { next, result: Object.keys(next).length === 0 }
-    }))
-    if (empty && !record.settingsExisted) await rm(path.settings, { force: true })
-  }
+  await withPiSettingsLock(() => withPiSettingsFileLock(path.settings, async () => {
+    const settings = await readJson(path.settings)
+    if (!settings) throw badSettings(path.settings)
+    const changed = Object.entries(record.settings).filter(([key, item]) => settings[key] === item.value && item.before !== item.value)
+    if (!changed.length) return
+    for (const [key, item] of changed) {
+      if (item.before === undefined) delete settings[key]
+      else settings[key] = item.before
+    }
+    const remove = !record.settingsExisted && !Object.keys(settings).length
+    await replaceText(path.settings, remove ? null : JSON.stringify(settings, null, 2) + '\n')
+  }))
 
   let edited = false
   const current = await readText(path.append)
@@ -275,7 +270,7 @@ async function replaceText(file: string, content: string | null): Promise<void> 
 }
 
 // 提交前 applied 始终指向旧预设。只回滚仍与本次写入一致的文件，不覆盖退出后的手工编辑。
-async function recoverSwitch(doc: ProfilesDoc, scope: ProfileScope, cwd: string, opts: ProfileDirs): Promise<void> {
+async function recoverSwitch(doc: ProfilesDoc, scope: ProfileScope, cwd: string, opts: ProfileDirs, locked = false): Promise<void> {
   const key = scopeKey(scope, cwd)
   const journal = doc.pending?.[key]
   if (!journal || isRestoredReadonly()) return
@@ -283,9 +278,11 @@ async function recoverSwitch(doc: ProfilesDoc, scope: ProfileScope, cwd: string,
   const { before, after } = journal
   if (before.append !== after.append && await readText(path.append) === after.append) await replaceText(path.append, before.append)
   if (before.settings !== after.settings && await readText(path.settings) === after.settings) {
-    await withPiSettingsLock(() => withPiSettingsFileLock(path.settings, async () => {
+    const rollback = async () => {
       if (await readText(path.settings) === after.settings) await replaceText(path.settings, before.settings)
-    }))
+    }
+    if (locked) await rollback()
+    else await withPiSettingsLock(() => withPiSettingsFileLock(path.settings, rollback))
   }
   const pending = { ...doc.pending }
   delete pending[key]
@@ -362,61 +359,58 @@ export function applyPiProfile(profileId: string, scope: ProfileScope, cwd = '',
     const key = scopeKey(scope, cwd)
     await recoverSwitch(doc, scope, cwd, opts)
     const path = targets(scope, cwd, agentDir)
-    const before = { append: await readText(path.append), settings: await readText(path.settings) }
-    const settings = await readJson(path.settings)
-    if (!settings) throw badSettings(path.settings)
-    const original = JSON.stringify(settings)
-    let appendBefore = before.append
-    let settingsExisted = before.settings !== null
-    const previous = doc.applied[key]
-    if (previous) {
-      if (appendBefore !== null) {
-        const rest = withoutBlock(appendBefore, previous)
-        if (rest !== undefined) appendBefore = rest
+    await withPiSettingsLock(() => withPiSettingsFileLock(path.settings, async () => {
+      const before = { append: await readText(path.append), settings: await readText(path.settings) }
+      const settings = await readJson(path.settings)
+      if (!settings) throw badSettings(path.settings)
+      const original = JSON.stringify(settings)
+      let appendBefore = before.append
+      let settingsExisted = before.settings !== null
+      const previous = doc.applied[key]
+      if (previous) {
+        if (appendBefore !== null) {
+          const rest = withoutBlock(appendBefore, previous)
+          if (rest !== undefined) appendBefore = rest
+        }
+        for (const [name, item] of Object.entries(previous.settings)) {
+          if (settings[name] !== item.value) continue
+          if (item.before === undefined) delete settings[name]
+          else settings[name] = item.before
+        }
+        if (!previous.settingsExisted && !Object.keys(settings).length) settingsExisted = false
       }
-      for (const [name, item] of Object.entries(previous.settings)) {
-        if (settings[name] !== item.value) continue
-        if (item.before === undefined) delete settings[name]
-        else settings[name] = item.before
-      }
-      if (!previous.settingsExisted && !Object.keys(settings).length) settingsExisted = false
-    }
 
-    const block = profile.appendSystem ?? null
-    const wanted = Object.entries({
-      defaultProvider: profile.defaultProvider,
-      defaultModel: profile.defaultModel,
-      defaultThinkingLevel: profile.defaultThinkingLevel
-    }).filter((entry): entry is [string, string] => !!entry[1])
-    const record: AppliedProfile = {
-      id: profile.id,
-      name: profile.name,
-      appendBefore,
-      block,
-      settingsExisted,
-      settings: Object.fromEntries(wanted.map(([name, value]) => [name, { value, ...(settings[name] === undefined ? {} : { before: settings[name] }) }]))
-    }
-    Object.assign(settings, Object.fromEntries(wanted))
-    const after = {
-      append: block ? appended(appendBefore, block) : appendBefore,
-      settings: !settingsExisted && !Object.keys(settings).length ? null
-        : JSON.stringify(settings) === original ? before.settings : JSON.stringify(settings, null, 2) + '\n'
-    }
-    const pending = { ...doc.pending, [key]: { before, after } }
-    await writeDoc({ ...doc, pending }, opts.dataDir)
-    try {
-      if (before.append !== after.append) await replaceText(path.append, after.append)
-      if (before.settings !== after.settings) {
-        await withPiSettingsLock(() => withPiSettingsFileLock(path.settings, async () => {
-          if (await readText(path.settings) !== before.settings) throw badSettings(path.settings)
-          await replaceText(path.settings, after.settings)
-        }))
+      const block = profile.appendSystem ?? null
+      const wanted = Object.entries({
+        defaultProvider: profile.defaultProvider,
+        defaultModel: profile.defaultModel,
+        defaultThinkingLevel: profile.defaultThinkingLevel
+      }).filter((entry): entry is [string, string] => !!entry[1])
+      const record: AppliedProfile = {
+        id: profile.id,
+        name: profile.name,
+        appendBefore,
+        block,
+        settingsExisted,
+        settings: Object.fromEntries(wanted.map(([name, value]) => [name, { value, ...(settings[name] === undefined ? {} : { before: settings[name] }) }]))
       }
-      await writeDoc({ ...doc, applied: { ...doc.applied, [key]: record } }, opts.dataDir)
-    } catch (error) {
-      await recoverSwitch({ ...doc, pending }, scope, cwd, opts)
-      throw error
-    }
+      Object.assign(settings, Object.fromEntries(wanted))
+      const after = {
+        append: block ? appended(appendBefore, block) : appendBefore,
+        settings: !settingsExisted && !Object.keys(settings).length ? null
+          : JSON.stringify(settings) === original ? before.settings : JSON.stringify(settings, null, 2) + '\n'
+      }
+      const pending = { ...doc.pending, [key]: { before, after } }
+      await writeDoc({ ...doc, pending }, opts.dataDir)
+      try {
+        if (before.append !== after.append) await replaceText(path.append, after.append)
+        if (before.settings !== after.settings) await replaceText(path.settings, after.settings)
+        await writeDoc({ ...doc, applied: { ...doc.applied, [key]: record } }, opts.dataDir)
+      } catch (error) {
+        await recoverSwitch({ ...doc, pending }, scope, cwd, opts, true)
+        throw error
+      }
+    }))
     return { ok: true, message: pick(`已使用预设「${profile.name}」，新会话或重载后生效`, `Using profile "${profile.name}". Applies to new sessions or after reload`) }
   })
 }

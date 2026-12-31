@@ -513,6 +513,47 @@ await runSuite(import.meta.url, async (ok) => {
     await profiles.cancelPiProfile('project', fresh, dirs)
     ok((await readdir(fresh)).length === 0, '取消后不留下空文件或空目录')
 
+    const lockfile = (await import('proper-lockfile')).default
+    const lock = lockfile.lock
+    const rival = async (file, value) => {
+      const release = await lock(file, { realpath: false })
+      try { await writeFile(file, JSON.stringify(value)) } finally { await release() }
+    }
+    await reset()
+    const emptyProject = join(dir, 'competing')
+    const emptySettings = join(emptyProject, '.pi', 'settings.json')
+    await mkdir(emptyProject)
+    let entered = false, exited = false
+    try {
+      // 竞争写者先拿到文件锁、提交并释放，预设随后获得锁。
+      lockfile.lock = async (file, options) => {
+        if (file === settingsFile && !entered) {
+          entered = true
+          await rival(file, { ...settingsBefore, defaultThinkingLevel: 'medium' })
+        }
+        return lock(file, options)
+      }
+      ok((await profiles.applyPiProfile('user:sec-audit', 'project', projectDir, dirs)).ok && entered &&
+        (await readSettings()).defaultThinkingLevel === 'high', '竞争写者完成后成功套用预设')
+      ok((await profiles.cancelPiProfile('project', projectDir, dirs)).ok, '取消有原始设置的预设')
+      ok((await profiles.applyPiProfile('user:sec-audit', 'project', emptyProject, dirs)).ok, '空项目已套用预设')
+      // 第二名写者在取消操作交还锁之后合法写入。
+      lockfile.lock = async (file, options) => {
+        const release = await lock(file, options)
+        return async () => {
+          await release()
+          if (file === emptySettings && !exited) {
+            exited = true
+            await rival(file, { defaultModel: 'new-model' })
+          }
+        }
+      }
+      ok((await profiles.cancelPiProfile('project', emptyProject, dirs)).ok && exited, '取消释放文件锁后提交新设置')
+    } finally { lockfile.lock = lock }
+    const level = (await readSettings()).defaultThinkingLevel
+    const saved = JSON.parse(await readFile(emptySettings, 'utf8').catch(() => 'null'))
+    ok(level === 'medium' && saved?.defaultModel === 'new-model', '取消要恢复最后一次合法基线，并保留解锁后的新设置', JSON.stringify({ level, saved }))
+
     await writeFile(join(agentDir, 'settings.json'), '{ broken')
     const globalAppend = await readFile(join(agentDir, 'APPEND_SYSTEM.md'), 'utf8')
     const refused = await profiles.applyPiProfile('builtin:deep-dev', 'global', '', dirs)
