@@ -17,6 +17,7 @@ const [ZH, EN] = defineLabels({
   translateSessionOff: ['显示原文', 'Show original'],
   translateSessionBusy: ['正在翻译，点击显示原文', 'Translating. Click to show the original'],
   sessionBarNoRoom: ['会话栏已自动收起，变宽后恢复', 'Session bar auto-hidden, returns when there is room'],
+  sessionBar: ['会话栏', 'Session bar'],
   showSessionBar: ['显示会话栏', 'Show session bar'],
   hideSessionBar: ['隐藏会话栏', 'Hide session bar'],
   sessionMenu: ['会话操作', 'Session actions'],

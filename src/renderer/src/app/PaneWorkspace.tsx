@@ -226,7 +226,7 @@ export function PaneWorkspace({ model, children }: { model: PaneWorkspaceModel; 
                 data-floating={bar.floating ? '' : undefined}
                 data-no-enter={bar.skipEnter ? '' : undefined}
                 data-closing={bar.presence.closing && !bar.floating ? '' : undefined}
-                aria-label={lang === 'en-US' ? 'Session bar' : '会话栏'}
+                aria-label={v3Text(lang).sessionBar}
                 data-testid="v3-sessionbar"
                 onKeyDown={bar.floating ? (event) => {
                   if (event.key !== 'Escape' || event.defaultPrevented) return
