@@ -613,6 +613,47 @@ async function portableLockTests(ok, compile, root) {
 
   const otherFile = join(dir, 'oauth-accounts.json')
   await writeFile(otherFile, `inkstone-sealed:v1:pw-000000000000:${createHash('sha256').update('AAAA').digest('hex').slice(0, 16)}:AAAA\n`)
+  {
+    const testDir = join(root, 'portable-read-failure')
+    await mkdir(testDir, { recursive: true })
+    const testLock = new v.CredentialLock(testDir)
+    await testLock.setup('fixture password')
+    const testVault = v.createCredentialVault({ cipher: testLock.cipher(), plaintext: () => false, log: () => undefined, plaintextBackups: false })
+    const target = join(testDir, 'api-keys.json')
+    await testVault.write(target, '{}')
+    const { default: io } = await import('node:fs/promises')
+    const { syncBuiltinESMExports } = await import('node:module')
+    const original = io.readFile
+    let injected = false
+    io.readFile = async (file, ...args) => {
+      if (!injected && file === target) {
+        injected = true
+        throw Object.assign(new Error('synthetic EBUSY'), { code: 'EBUSY' })
+      }
+      return original(file, ...args)
+    }
+    syncBuiltinESMExports()
+    try {
+      await v.setAsideLockedCredentials(testLock, testDir).catch(() => undefined)
+    } finally {
+      io.readFile = original
+      syncBuiltinESMExports()
+    }
+    ok(injected && await exists(target) && await testLock.exists(), '有密文未能移开时不能单独移走原锁并进入重设流程')
+    const move = io.rename
+    io.rename = async (file, ...args) => {
+      if (file === testLock.file) throw Object.assign(new Error('synthetic EPERM'), { code: 'EPERM' })
+      return move(file, ...args)
+    }
+    syncBuiltinESMExports()
+    try {
+      ok(!!await errorOf(() => v.setAsideLockedCredentials(testLock, testDir)) && await exists(target) && await testLock.exists(), '移锁失败回滚已移开的密文')
+    } finally {
+      io.rename = move
+      syncBuiltinESMExports()
+    }
+  }
+
   const moved = await v.setAsideLockedCredentials(again, dir)
   const names = await readdir(dir)
   ok(moved.length === 2 && !(await exists(apiKeys)) && !(await exists(join(dir, 'search-config.json'))) && names.some((name) => name.startsWith('api-keys.json.locked-')), '忘记密码：用这把锁加密的凭据改名移到一边，不删除', moved.join(','))
