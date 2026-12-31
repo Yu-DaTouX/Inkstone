@@ -58,14 +58,18 @@ await runSuite(import.meta.url, async ok => {
     try {
       await writeFile(file, '[{"id":"')
       const retry = open()
-      assert.equal((await retry.execute('phone', 'send-test-3', 'fp3', run)).code, 'send_uncertain')
-      assert.equal(await readFile(file, 'utf8'), '[{"id":"')
-      await writeFile(file, '[]')
+      const backups = async () => (await readdir(dir)).filter(name => name.includes('.corrupt-')).length
+      assert.equal(await retry.lookup('phone', 'lost'), 'pending')
+      const count = await backups()
+      assert.equal(await open().lookup('phone', 'lost'), 'pending')
+      assert.equal(await backups(), count, '重启不会重复备份同一个坏表')
       assert.equal((await retry.execute('phone', 'send-test-3', 'fp3', run)).ok, true)
-      const [row] = JSON.parse(await readFile(file, 'utf8'))
+      const row = JSON.parse(await readFile(file, 'utf8')).find(row => row.state === 'accepted')
       await writeFile(file, JSON.stringify([row, null, { id: 'bad' }]))
       ok(await open().lookup('phone', 'send-test-3') === 'accepted' && (await readdir(dir)).some(name => name.includes('.corrupt-')), '损坏回执保留可查的行，不把未知请求当成新请求')
       assert.equal(await open().lookup('phone', 'send-test-4'), 'pending')
+      now += 49 * 3600_000
+      assert.equal(await open().lookup('phone', 'send-test-4'), 'missing')
     } finally {
       console.warn = warn
     }

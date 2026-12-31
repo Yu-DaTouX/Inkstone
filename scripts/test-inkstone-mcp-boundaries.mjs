@@ -143,6 +143,11 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline, tempDir })
     assert.equal((await retry('send', { text, request_id, ...changed })).code, 'idempotency_key_reused')
   }
   receipts.clear()
+  const pendingRetry = useClient({
+    'session.receipt': () => ({ state: 'pending' }),
+    'session.send': () => { sends++; return { accepted: true } }
+  })
+  assert.equal((await pendingRetry('send', { text, request_id })).code, 'send_uncertain')
   const expired = await retry('send', { text, request_id })
   assert.equal(sends, 1, '过期或丢失回执后不能把重试当作新消息')
   ok(expired.sent === 'unknown' && !expired.accepted, '超时重试复用原键、拒绝参数变化，回执失效时不猜测结果')

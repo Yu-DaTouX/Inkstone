@@ -1,6 +1,6 @@
 import { constants, copyFileSync } from 'node:fs'
 import { copyFile, readFile } from 'node:fs/promises'
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { atomicWriteFile } from './atomic-write'
 import { pick } from '../shared/ui-lang'
 
@@ -27,6 +27,15 @@ function corruptPath(file: string): string {
 
 export function backupCorruptFileSync(file: string): void {
   copyFileSync(file, corruptPath(file), constants.COPYFILE_EXCL)
+}
+
+export async function backupCorruptOnce(file: string, text: string): Promise<void> {
+  const hash = createHash('sha256').update(text).digest('hex')
+  try {
+    await copyFile(file, `${file}.corrupt-${hash}.bak`, constants.COPYFILE_EXCL)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+  }
 }
 
 export async function backupCorruptFile(file: string): Promise<string> {
