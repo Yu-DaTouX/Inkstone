@@ -11,7 +11,7 @@ import { countSessionMessages, forgetSessionMessageCounts } from './session-mess
 import { parseSubagentNotice } from '../shared/subagent-notice'
 import { parseSessionMessage } from '../shared/session-message'
 import { ArtifactStore, readSessionId } from './artifacts'
-import { readStrictJson } from './persisted-document'
+import { backupCorruptOnce, readOptionalText } from './persisted-document'
 import { atomicWriteFile } from './atomic-write'
 import { sessionSkillsDir } from './capabilities/acquired-skills'
 import { plainTitleText } from '../shared/title-text'
@@ -594,11 +594,21 @@ function serialPurge<T>(job: () => Promise<T>): Promise<T> {
 }
 
 async function readPurgeQueue(): Promise<PurgeItem[]> {
-  return readStrictJson(PURGE_QUEUE_FILE, (parsed) => {
-    if (!Array.isArray(parsed) || !parsed.every((item) => typeof item?.sessionId === 'string' && item.sessionId &&
-        (item.fileName === undefined || typeof item.fileName === 'string'))) throw new TypeError(PURGE_QUEUE_FILE)
-    return parsed as PurgeItem[]
-  }, () => [])
+  const text = await readOptionalText(PURGE_QUEUE_FILE)
+  if (text === null) return []
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error
+  }
+  const items: PurgeItem[] = Array.isArray(parsed) ? parsed.filter((item) => typeof item?.sessionId === 'string' && item.sessionId &&
+    (item.fileName === undefined || typeof item.fileName === 'string')) : []
+  if (!Array.isArray(parsed) || items.length !== parsed.length) {
+    await backupCorruptOnce(PURGE_QUEUE_FILE, text)
+    await writePurgeQueue(items)
+  }
+  return items
 }
 
 async function writePurgeQueue(items: PurgeItem[]): Promise<void> {

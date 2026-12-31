@@ -110,6 +110,25 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(purged.length === 1, '处理过的队列条目不再重复触发')
     ok(!existsSync(join(trashDir, old)) && readdirSync(trashDir).some((item) => item.endsWith(fileB)), '新删除的会话仍在回收站')
 
+    {
+      const queue = join(yan, 'trash', 'session-purge-queue.json')
+      const live = 'sess-damaged-0100'
+      const stale = 'sess-expired-0101'
+      const filename = id => `2026-11-03T00-00-00-000Z_${id}.jsonl`
+      writeFileSync(join(sessions, filename(live)), '')
+      const expired = join(trashDir, `${Date.now() - 9 * 86400000}-abc123-0-${filename(stale)}`)
+      writeFileSync(expired, '{')
+      writeFileSync(queue, JSON.stringify([null, { sessionId: live }, { sessionId: 'sess-old-0102' }]))
+      const api = await sessionsApi()
+      const seen = []
+      api.onSessionPurged(async id => { seen.push(id) })
+      const trigger = join(sessions, filename('sess-trigger-0103'))
+      writeFileSync(trigger, header('sess-trigger-0103'))
+      await api.deleteSession(trigger)
+      await api.runSessionPurgeQueue()
+      ok(!existsSync(expired) && !seen.includes(live) && seen.includes(stale) && seen.includes('sess-old-0102') &&
+        readdirSync(join(yan, 'trash')).some(n => n.startsWith('session-purge-queue.json.corrupt-')), '坏队列留底保留有效项，坏会话头用文件名保护存活项并清理过期项')
+    }
     const idLive = 'sess-live-0009'
     const liveFile = join(sessions, `2026-11-03T00-00-00-000Z_${idLive}.jsonl`)
     writeFileSync(liveFile, header(idLive))
