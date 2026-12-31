@@ -34,6 +34,28 @@ export async function backupCorruptFile(file: string): Promise<string> {
   return target
 }
 
+export async function readOptionalText(file: string): Promise<string | null> {
+  try {
+    return await readFile(file, 'utf8')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw error
+  }
+}
+
+export async function readStrictJson<T>(file: string, parse: (value: unknown) => T, empty: () => T): Promise<T> {
+  const text = await readOptionalText(file)
+  if (text === null) return empty()
+  let value: unknown
+  try {
+    value = JSON.parse(text.replace(/^\uFEFF/, ''))
+  } catch {
+    // JSON.parse 的错误可能含有原文片段。
+    throw new SyntaxError(file)
+  }
+  return parse(value)
+}
+
 export async function readPersistedJson<T>(file: string, parse: (value: unknown) => T, empty: () => T, onRecovered?: (backup: string) => Promise<void>): Promise<T> {
   let text: string
   try {

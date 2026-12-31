@@ -321,6 +321,41 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(boot.includes(`'${'AB'.repeat(32)}'`) && boot.includes('exit 97') && boot.length < 600, '提权命令行只带短引导，核对脚本哈希后从内存执行')
 
   // 9. 一键配置流程（假的提权和检测）
+  await withTestDir('inkstone-ssh-revoke-', async (dir) => {
+    const file = join(dir, 'remote-ssh-state.json')
+    await writeFile(file, JSON.stringify({
+      version: 1, devices: { [DEVICE]: { keyFile: join(dir, 'fixture'), elevated: true } }
+    }))
+    let cleaned = false
+    const setup = new S.RemoteSshProvisioner({
+      dir, platform: 'win32', detect: async () => base,
+      runElevated: async () => {
+        cleaned = true
+        return { exitCode: 0, result: { ok: true, keyRemoved: true } }
+      }
+    })
+    const { default: io } = await import('node:fs/promises')
+    const { syncBuiltinESMExports } = await import('node:module')
+    const original = io.readFile
+    let injected = false
+    io.readFile = async (candidate, ...args) => {
+      if (!injected && candidate === file) {
+        injected = true
+        throw Object.assign(new Error('synthetic EPERM'), { code: 'EPERM' })
+      }
+      return original(candidate, ...args)
+    }
+    syncBuiltinESMExports()
+    try {
+      await setup.status().catch(() => undefined)
+    } finally {
+      io.readFile = original
+      syncBuiltinESMExports()
+    }
+    const job = await setup.disable({ deviceId: DEVICE })
+    ok(injected && cleaned && job?.keyRemoved, '状态页首次读错后，撤销仍须清理已登记的 SSH 授权', JSON.stringify({ injected, cleaned, job: job?.phase ?? null }))
+  })
+
   await withTestDir('inkstone-ssh-provision-', async (dir) => {
     const calls = []
     const userKeys = []
