@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useI18n } from '../../i18n'
 import { useStore } from '../../state/store'
-import { currentPanelEntry, subagentSurface, useRightPanel } from '../../state/right-panel'
+import { currentPanelEntry, subagentSurface, usePanelKey, useRightPanel } from '../../state/right-panel'
 import { openPanelSurface } from '../workbench/panel-actions'
 import { useSubagentStopping } from '../../state/subagent-stopping'
 import { subagentPaneId, subagentRunOfPane } from '../workbench/subagent-panes'
@@ -48,15 +48,17 @@ export async function retrySubagent(run: SubagentRun): Promise<void> {
 // 右栏可能同时开着好几个子代理标签，只有正在看的那个算选中
 export function useSubagentPaneActive(runId: string): boolean {
   const id = subagentPaneId(runId)
+  const key = usePanelKey()
   return useRightPanel((s) => {
-    const entry = s.byKey[s.key]
+    const entry = s.byKey[key]
     return !!entry?.open && entry.active === id
   })
 }
 
 export function useFocusedSubagentRun(): string | null {
+  const key = usePanelKey()
   return useRightPanel((s) => {
-    const entry = s.byKey[s.key]
+    const entry = s.byKey[key]
     return entry?.open ? subagentRunOfPane(entry.active) : null
   })
 }

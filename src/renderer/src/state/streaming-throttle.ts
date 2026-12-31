@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useStore, type Store } from './store'
+import { useSessionScope } from './session-scope'
 
 const STREAMING_INTERVAL_MS = 250
 
@@ -31,8 +32,10 @@ export function useStreamingThrottledStore<T>(
   selectorRef.current = selector
   const equalsRef = useRef(equals)
   equalsRef.current = equals
+  const scope = useSessionScope()
+  const viewOf = (state: Store): Store => (scope ? scope.project(state) : state)
   // 初始化与订阅都只经 ref 取选择器：直接捕获参数会让常驻的订阅闭包一直留着首次渲染的选择器及其所在作用域
-  const [value, setValue] = useState(() => selectorRef.current(useStore.getState()))
+  const [value, setValue] = useState(() => selectorRef.current(viewOf(useStore.getState())))
   const valueRef = useRef(value)
 
   useEffect(() => {
@@ -41,13 +44,14 @@ export function useStreamingThrottledStore<T>(
     const publish = (): void => {
       timer = null
       lastAt = performance.now()
-      const next = selectorRef.current(useStore.getState())
+      const next = selectorRef.current(viewOf(useStore.getState()))
       if (equalsRef.current(next, valueRef.current)) return
       valueRef.current = next
       setValue(() => next)
     }
     publish()
-    const unsubscribe = useStore.subscribe((s) => {
+    const unsubscribe = useStore.subscribe((state) => {
+      const s = viewOf(state)
       if (equalsRef.current(selectorRef.current(s), valueRef.current)) return
       if (!streamingNow(s)) {
         if (timer) clearTimeout(timer)
@@ -61,7 +65,7 @@ export function useStreamingThrottledStore<T>(
       unsubscribe()
       if (timer) clearTimeout(timer)
     }
-  }, [intervalMs])
+  }, [intervalMs, scope])
 
   return value
 }

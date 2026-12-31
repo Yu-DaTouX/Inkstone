@@ -125,7 +125,10 @@ export function registerShellIpc(ipc: IpcRegistrar, deps: ShellIpcDeps): void {
       void ac()?.refreshTodos()
     }
     const browser = deps.browser()
-    if (browser) push({ ch: 'browser-state', payload: browser.getState() })
+    if (browser) {
+      browser.resetPaneSurfaces()
+      push({ ch: 'browser-state', payload: browser.getState() })
+    }
     pushRunners()
     void reclaimQueuedMessages()
     setGuardSettingsNoticeSink((message) => push({ ch: 'notify', payload: { id: `guard-settings-${Date.now()}-${message.length}`, method: 'notify', notifyType: 'warning', message } }))

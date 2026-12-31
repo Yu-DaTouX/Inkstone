@@ -242,6 +242,8 @@ export class RunnerRegistry {
       now?: () => number
       freeMemory?: () => number
       isSessionVisible?: (state: ReturnType<AgentController['getState']>) => boolean
+      /** 分屏里另一格的会话要留着自己的实例，不能被同目录的会话借走 */
+      staysOnScreen?: (state: ReturnType<AgentController['getState']>, target: SelectTarget, active: boolean) => boolean
       isParentProtected?: (sessionId: string | undefined, runId: string) => boolean
       hasRunningSubagents?: (sessionId: string) => boolean
       onReclaimed?: (entry: { id: string; sessionId?: string; idleMs: number; remaining: number }) => void
@@ -698,9 +700,10 @@ export class RunnerRegistry {
     const reusableBackgroundIdle = idleCandidates.find(
       (runner) => runner.id !== this.activeId && !(this.opts.isSessionVisible?.(runner.agent.getState()) ?? false)
     )
-    const idle = idleCandidates.find((runner) => canonicalCwd(runner.cwd) === canonicalCwd(target.cwd)) ??
+    const reusable = idleCandidates.filter((runner) => !(this.opts.staysOnScreen?.(runner.agent.getState(), target, runner.id === this.activeId) ?? false))
+    const idle = reusable.find((runner) => canonicalCwd(runner.cwd) === canonicalCwd(target.cwd)) ??
       (this.runners.size >= this.limit
-        ? idleCandidates[0]
+        ? reusable[0] ?? idleCandidates[0]
         : this.runners.size >= Math.min(this.limit, IDLE_RUNNER_KEEP_LIMIT + 1)
           ? reusableBackgroundIdle
           : undefined)

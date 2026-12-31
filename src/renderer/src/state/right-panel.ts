@@ -1,5 +1,7 @@
+import { createContext, useContext, type RefObject } from 'react'
 import { create } from 'zustand'
 import { WORKBENCH_TABS, type WorkbenchTabId } from '../features/workbench/types'
+import { usePaneLayout } from './pane-layout'
 
 export type PanelToolKind = Exclude<WorkbenchTabId, 'preview'>
 export type PrDetailTab = 'summary' | 'timeline' | 'code'
@@ -53,6 +55,8 @@ export const PANEL_WIDTH_DEFAULT = 720
 export const PANEL_WIDTH_MAX_FRACTION = 0.7
 export const PANEL_GROUPS_MAX = 3
 export const PANEL_GROUP_MIN_WIDTH = 280
+/** 分屏里一格本来就窄，右栏可以窄到右栏自己分栏时一栏的最小宽 */
+export const PANE_PANEL_WIDTH_MIN = PANEL_GROUP_MIN_WIDTH
 export const DOCK_LEFT_DEFAULT = 360
 export const DOCK_LEFT_MIN = 260
 export const DOCK_BOTTOM_DEFAULT = 280
@@ -124,18 +128,18 @@ export function terminalTabIds(entry: RightPanelEntry | undefined): string[] {
   return panelGroups(entry).flatMap((group) => group.surfaces.flatMap((surface) => (surface.kind === 'terminalTab' ? [surface.terminalId] : [])))
 }
 
-export function panelMaxWidth(room: number): number {
-  return Number.isFinite(room) ? Math.max(PANEL_WIDTH_MIN, Math.floor(room)) : Number.POSITIVE_INFINITY
+export function panelMaxWidth(room: number, min = PANEL_WIDTH_MIN): number {
+  return Number.isFinite(room) ? Math.max(min, Math.floor(room)) : Number.POSITIVE_INFINITY
 }
 
-export function panelRoom(viewportWidth: number, rowWidth: number, siblingMin: number): number {
-  return panelMaxWidth(Math.min(viewportWidth * PANEL_WIDTH_MAX_FRACTION, rowWidth - siblingMin))
+export function panelRoom(viewportWidth: number, rowWidth: number, siblingMin: number, min = PANEL_WIDTH_MIN): number {
+  return panelMaxWidth(Math.min(viewportWidth * PANEL_WIDTH_MAX_FRACTION, rowWidth - siblingMin), min)
 }
 
-export function clampPanelWidth(value: number, room = Number.POSITIVE_INFINITY): number {
-  const max = panelMaxWidth(room)
+export function clampPanelWidth(value: number, room = Number.POSITIVE_INFINITY, min = PANEL_WIDTH_MIN): number {
+  const max = panelMaxWidth(room, min)
   if (!Number.isFinite(value)) return Math.min(PANEL_WIDTH_DEFAULT, max)
-  return Math.round(Math.min(max, Math.max(PANEL_WIDTH_MIN, value)))
+  return Math.round(Math.min(max, Math.max(min, value)))
 }
 
 function sameSurface(a: RightPanelSurface, b: RightPanelSurface): boolean {
@@ -637,16 +641,9 @@ export function writeRightPanel(snapshot: RightPanelSnapshot, store: Pick<Storag
   }
 }
 
-export interface RightPanelState {
-  key: string
-  byKey: Record<string, RightPanelEntry>
-  order: string[]
-  width: number
-  dockLeft: number
-  dockBottom: number
-  load: (sessionId: string | null | undefined) => void
-  open: (surface: RightPanelSurface, key?: string) => void
-  updateSurface: (key: string, surface: RightPanelSurface) => void
+/** 只作用在一个会话的右栏上的操作 */
+export interface PanelActions {
+  open: (surface: RightPanelSurface) => void
   activate: (id: string) => void
   insertNear: (surface: RightPanelSurface, nearId: string) => void
   close: (id: string) => void
@@ -668,6 +665,18 @@ export interface RightPanelState {
   toggle: () => void
   setMaximized: (on: boolean) => void
   setWidth: (width: number) => void
+}
+
+export interface RightPanelState extends PanelActions {
+  key: string
+  byKey: Record<string, RightPanelEntry>
+  order: string[]
+  width: number
+  dockLeft: number
+  dockBottom: number
+  load: (sessionId: string | null | undefined) => void
+  open: (surface: RightPanelSurface, key?: string) => void
+  updateSurface: (key: string, surface: RightPanelSurface) => void
   drop: (ids: readonly string[]) => void
 }
 
@@ -689,6 +698,33 @@ function withoutClosedHome(snapshot: RightPanelSnapshot): RightPanelSnapshot {
 
 const initial = withoutClosedHome(readRightPanel())
 
+type EntryUpdate = (fn: (entry: RightPanelEntry) => RightPanelEntry) => void
+
+function entryActions(update: EntryUpdate): Omit<PanelActions, 'open' | 'setDockSize' | 'setWidth'> {
+  return {
+    activate: (id) => update((entry) => activateSurface(entry, id)),
+    insertNear: (surface, nearId) => update((entry) => insertSurfaceNear(entry, surface, nearId)),
+    close: (id) => update((entry) => closeSurface(entry, id)),
+    closeOthers: (id) => update((entry) => closeOtherSurfaces(entry, id)),
+    closeRight: (id) => update((entry) => closeSurfacesToRight(entry, id)),
+    closeAll: () => update(closeAllSurfaces),
+    move: (id, toIndex) => update((entry) => moveSurface(entry, id, toIndex)),
+    moveToGroup: (id, group, toIndex) => update((entry) => moveSurfaceToGroup(entry, id, group, toIndex)),
+    split: (id) => update((entry) => splitSurface(entry, id)),
+    moveToDock: (id, side) => update((entry) => moveSurfaceToDock(entry, id, side)),
+    moveToRight: (id) => update((entry) => moveSurfaceToRight(entry, id)),
+    closeGroup: (index) => update((entry) => closeGroup(entry, index)),
+    focusGroup: (index) => update((entry) => focusGroup(entry, index)),
+    resizeGroups: (index, leftShare) => update((entry) => resizeGroups(entry, index, leftShare)),
+    step: (delta) => update((entry) => stepSurface(entry, delta)),
+    replace: (fromId, surface) => update((entry) => replaceSurface(entry, fromId, surface)),
+    setOpen: (open) =>
+      update((entry) => (entry.open === open ? entry : { ...entry, open, maximized: open ? entry.maximized : false })),
+    toggle: () => update((entry) => ({ ...entry, open: !entry.open, maximized: entry.open ? false : entry.maximized })),
+    setMaximized: (on) => update((entry) => (entry.maximized === on || (on && !entry.open) ? entry : { ...entry, maximized: on }))
+  }
+}
+
 export const useRightPanel = create<RightPanelState>((set, get) => {
   const update = (fn: (entry: RightPanelEntry) => RightPanelEntry, key = get().key): void => {
     const state = get()
@@ -698,6 +734,7 @@ export const useRightPanel = create<RightPanelState>((set, get) => {
     set(entryKeyed(state, key, next))
   }
   return {
+    ...entryActions(update),
     key: HOME_PANEL_KEY,
     byKey: initial.byKey,
     order: initial.order,
@@ -723,30 +760,10 @@ export const useRightPanel = create<RightPanelState>((set, get) => {
       const next = updateSurface(current, surface)
       if (next !== current) set({ byKey: { ...state.byKey, [key]: next } })
     },
-    activate: (id) => update((entry) => activateSurface(entry, id)),
-    insertNear: (surface, nearId) => update((entry) => insertSurfaceNear(entry, surface, nearId)),
-    close: (id) => update((entry) => closeSurface(entry, id)),
-    closeOthers: (id) => update((entry) => closeOtherSurfaces(entry, id)),
-    closeRight: (id) => update((entry) => closeSurfacesToRight(entry, id)),
-    closeAll: () => update(closeAllSurfaces),
-    move: (id, toIndex) => update((entry) => moveSurface(entry, id, toIndex)),
-    moveToGroup: (id, group, toIndex) => update((entry) => moveSurfaceToGroup(entry, id, group, toIndex)),
-    split: (id) => update((entry) => splitSurface(entry, id)),
-    moveToDock: (id, side) => update((entry) => moveSurfaceToDock(entry, id, side)),
-    moveToRight: (id) => update((entry) => moveSurfaceToRight(entry, id)),
     setDockSize: (side, size) => {
       const next = clampDockSize(side, size)
       if (side === 'left' ? next !== get().dockLeft : next !== get().dockBottom) set(side === 'left' ? { dockLeft: next } : { dockBottom: next })
     },
-    closeGroup: (index) => update((entry) => closeGroup(entry, index)),
-    focusGroup: (index) => update((entry) => focusGroup(entry, index)),
-    resizeGroups: (index, leftShare) => update((entry) => resizeGroups(entry, index, leftShare)),
-    step: (delta) => update((entry) => stepSurface(entry, delta)),
-    replace: (fromId, surface) => update((entry) => replaceSurface(entry, fromId, surface)),
-    setOpen: (open) =>
-      update((entry) => (entry.open === open ? entry : { ...entry, open, maximized: open ? entry.maximized : false })),
-    toggle: () => update((entry) => ({ ...entry, open: !entry.open, maximized: entry.open ? false : entry.maximized })),
-    setMaximized: (on) => update((entry) => (entry.maximized === on || (on && !entry.open) ? entry : { ...entry, maximized: on })),
     setWidth: (width) => {
       const next = clampPanelWidth(width)
       if (next !== get().width) set({ width: next })
@@ -762,12 +779,87 @@ export const useRightPanel = create<RightPanelState>((set, get) => {
   }
 })
 
+const boundActions = new Map<string, PanelActions>()
+
+/** 固定作用在某个会话上的右栏操作：分屏里没有焦点的那一格也能开合、切标签，宽度记在这一格自己名下 */
+export function panelActionsFor(key: string): PanelActions {
+  const known = boundActions.get(key)
+  if (known) return known
+  const update: EntryUpdate = (fn) => {
+    const state = useRightPanel.getState()
+    const current = state.byKey[key] ?? EMPTY_PANEL
+    const next = fn(current)
+    if (next !== current) useRightPanel.setState(entryKeyed(state, key, next))
+  }
+  const actions: PanelActions = {
+    ...entryActions(update),
+    open: (surface) => update((entry) => upsertSurface(entry, surface)),
+    setDockSize: (side, size) => usePaneLayout.getState().patch(key, side === 'left' ? { dockLeft: clampDockSize('left', size) } : { dockBottom: clampDockSize('bottom', size) }),
+    setWidth: (width) => usePaneLayout.getState().patch(key, { panelWidth: clampPanelWidth(width, Number.POSITIVE_INFINITY, PANE_PANEL_WIDTH_MIN) })
+  }
+  boundActions.set(key, actions)
+  return actions
+}
+
+/** 分屏里的一格：右栏组件在它里面渲染时，读写的是这一格自己的会话，不是当前焦点会话 */
+export interface PanelPane {
+  key: string
+  /** 焦点在不在这一格；单字母快捷键、「新标签」菜单只归有焦点的一格 */
+  live: boolean
+  root: RefObject<HTMLElement | null>
+}
+
+export const PanelPaneContext = createContext<PanelPane | null>(null)
+
+export function usePanelPane(): PanelPane | null {
+  return useContext(PanelPaneContext)
+}
+
+export function usePanelKey(): string {
+  const pane = useContext(PanelPaneContext)
+  const current = useRightPanel((state) => state.key)
+  return pane?.key ?? current
+}
+
+// 操作函数建好后不再换，取一次就够；不能每次返回最新状态对象，否则拿它当依赖的地方每次都重算
+const currentActions: PanelActions = useRightPanel.getState()
+
+export function usePanelActions(): PanelActions {
+  const pane = useContext(PanelPaneContext)
+  return pane ? panelActionsFor(pane.key) : currentActions
+}
+
+export interface PanelSizes {
+  width: number
+  dockLeft: number
+  dockBottom: number
+}
+
+export function panelSizesOf(state: Pick<RightPanelState, 'width' | 'dockLeft' | 'dockBottom'>, key: string | null): PanelSizes {
+  const own = key ? usePaneLayout.getState().byKey[key] : undefined
+  return { width: own?.panelWidth ?? state.width, dockLeft: own?.dockLeft ?? state.dockLeft, dockBottom: own?.dockBottom ?? state.dockBottom }
+}
+
+export function usePanelSizes(): PanelSizes {
+  const pane = useContext(PanelPaneContext)
+  const width = useRightPanel((state) => state.width)
+  const dockLeft = useRightPanel((state) => state.dockLeft)
+  const dockBottom = useRightPanel((state) => state.dockBottom)
+  const own = usePaneLayout((state) => (pane ? state.byKey[pane.key] : undefined))
+  return { width: own?.panelWidth ?? width, dockLeft: own?.dockLeft ?? dockLeft, dockBottom: own?.dockBottom ?? dockBottom }
+}
+
+export function panelEntryOf(key: string, state: Pick<RightPanelState, 'byKey'> = useRightPanel.getState()): RightPanelEntry {
+  return state.byKey[key] ?? EMPTY_PANEL
+}
+
 export function currentPanelEntry(state: Pick<RightPanelState, 'key' | 'byKey'> = useRightPanel.getState()): RightPanelEntry {
   return state.byKey[state.key] ?? EMPTY_PANEL
 }
 
 export function useRightPanelEntry(): RightPanelEntry {
-  return useRightPanel((state) => state.byKey[state.key] ?? EMPTY_PANEL)
+  const pane = useContext(PanelPaneContext)
+  return useRightPanel((state) => state.byKey[pane?.key ?? state.key] ?? EMPTY_PANEL)
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null

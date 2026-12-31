@@ -12,7 +12,7 @@
   .t3-frame__main {
     position: relative;
   }
-  /* 输入框一族（外壳、横幅、计划卡、命令菜单）共用 --r-composer：默认 --r-box，分屏旁观输入框设为胶囊 */
+  /* 输入框一族（外壳、横幅、计划卡、命令菜单）共用 --r-composer：默认 --r-box */
   .t3-frame__surface {
     border-radius: var(--r-composer, var(--r-box));
     transition: background-color var(--dur-1) var(--ease-linear);

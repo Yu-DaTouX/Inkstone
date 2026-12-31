@@ -8,7 +8,7 @@ import { Sheet, SheetPopup } from '../ui-coss/sheet'
 import { useI18n } from '../i18n'
 import { useStore, type Store } from '../state/store'
 import { useRunnerVisibility } from '../lib/use-runner-visibility'
-import { displayedSessionOf, reconcileSplit, splitColumns, useSplitView, type SplitSessionRef } from '../state/split-view'
+import { displayedSessionOf, reconcileSplit, useSplitView, type SplitSessionRef } from '../state/split-view'
 import { watchHotkeyFocus } from '../lib/modalLayer'
 import { dismissBootSplash } from '../lib/boot-splash'
 import { afterPanelSlide, panelSliding } from '../lib/panel-slide'
@@ -60,8 +60,9 @@ import { activateWorkspaceOwner, captureActivationTarget } from '../features/wor
 import { WORKBENCH_ACTIVE_TABS, WORKBENCH_TABS, type WorkbenchTabId } from '../features/workbench/types'
 import { usePruneSubagentSurfaces } from '../features/workbench/use-subagent-surfaces'
 import { useTerminalRunning } from '../features/terminal/use-terminal-running'
-import { EMPTY_PANEL, currentPanelEntry, panelGroups, toolSurface, useRightPanel, useRightPanelEntry, type PanelToolKind } from '../state/right-panel'
+import { EMPTY_PANEL, currentPanelEntry, panelGroups, panelKeyFor, toolSurface, useRightPanel, useRightPanelEntry, type PanelToolKind } from '../state/right-panel'
 import { panelLayoutOf } from '../state/panel-layout'
+import { usePaneLayout } from '../state/pane-layout'
 import { railText } from '../features/workbench/rail-text'
 import { LANE_GAP, MESSAGE_MIN_WIDTH, TILES_WIDTH_DEFAULT, TILES_WIDTH_MAX, TILES_WIDTH_MIN, TILES_WIDTH_STEP, clampTilesWidth, readTilesWidth, tilesWidthRoom, writeTilesWidth } from './tiles-width'
 import { createFrameBatch } from './frame-batch'
@@ -205,10 +206,13 @@ export default function ShellV3(): ReactElement {
   const privacyCaptureOpen = usePrivacyCapture((s) => s.open)
 
   const sidebarOpen = useUiV3((s) => s.sidebarOpen)
-  const panelEntry = useRightPanelEntry()
+  const currentEntry = useRightPanelEntry()
   const panelStoredWidth = useRightPanel((s) => s.width)
   const hasMessages = useStore((s) => s.messages.length > 0)
   const sessionBarOn = useStore((s) => s.settings?.workspaceTiles !== false)
+  const inSplit = useSplitView((s) => (s.split?.tiles.length ?? 0) > 1)
+  // 分屏时右栏和会话栏画在每一格里（PaneWorkspace），外壳这一份都不出现
+  const panelEntry = inSplit ? EMPTY_PANEL : currentEntry
   const panelOpen = route.name === 'chat' && panelEntry.open
   const [sessionBarWidth] = useState(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--size-tiles')) || 300)
   useLayoutEffect(() => {
@@ -246,9 +250,13 @@ export default function ShellV3(): ReactElement {
   const panelDocked = panelGroups(panelShownEntry).some((group) => !!group.side)
   useSidebarYield(panelNeedsSidebarRoom({ panelOpen: panelOpen || panelDocked, compact: sidebarCompact, windowWidth, sidebarWidth, inlineMin: panelLayout.need }), sidebarOpen, sidebarCompact)
   const liveSessionId = useStore((s) => s.session?.sessionId ?? null)
+  // 分屏里每个会话都用自己的右栏，没有运行实例的也一样；关掉分屏后，在分屏里出现过的会话照旧
+  const paneSessionId = useStore((s) => s.peekedSessionId ?? s.session?.sessionId ?? null)
+  const ownsPanel = usePaneLayout((s) => !!s.byKey[panelKeyFor(paneSessionId)])
+  const panelSessionId = inSplit || ownsPanel ? paneSessionId : liveSessionId
   useEffect(() => {
-    useRightPanel.getState().load(liveSessionId)
-  }, [liveSessionId])
+    useRightPanel.getState().load(panelSessionId)
+  }, [panelSessionId])
 
   useEffect(() => {
     startBoot()
@@ -377,7 +385,6 @@ export default function ShellV3(): ReactElement {
   useSplitPersistence()
   const paneLayout = collapsedPanes(split, splitParked, splitFit)
   const singlePane = !paneLayout
-  const laneMinWidth = paneLayout ? splitColumns(paneLayout.tiles).length * MESSAGE_MIN_WIDTH : MESSAGE_MIN_WIDTH
   useLayoutEffect(() => {
     if (route.name !== 'chat') return
     const chat = chatRef.current
@@ -407,12 +414,12 @@ export default function ShellV3(): ReactElement {
   useEffect(() => {
     document.documentElement.style.setProperty('--toast-inset-right', `${toastInset}px`)
   }, [toastInset])
-  const sessionBarFitsNow = chatWidth - (sessionBarWidth + LANE_GAP) >= laneMinWidth
+  const sessionBarFitsNow = chatWidth - (sessionBarWidth + LANE_GAP) >= MESSAGE_MIN_WIDTH
   const sessionBarFitsRef = useRef(sessionBarFitsNow)
   const layoutDragging = document.documentElement.dataset.rpDragging !== undefined || (document.documentElement.dataset.splitterDragging !== undefined && !document.querySelector('.v3-tiles-resizer[data-dragging]'))
   const sessionBarFits = layoutDragging ? sessionBarFitsRef.current && sessionBarFitsNow : sessionBarFitsNow
   sessionBarFitsRef.current = sessionBarFits
-  const sessionBarWanted = route.name === 'chat' && (hasMessages || !singlePane) && sessionBarOn
+  const sessionBarWanted = route.name === 'chat' && hasMessages && singlePane && sessionBarOn
   const sessionBarShown = sessionBarWanted && sessionBarFits
   const prevSessionBarRef = useRef({ shown: sessionBarShown, fits: sessionBarFits })
   const sessionBarSkipEnterRef = useRef(false)
@@ -441,7 +448,7 @@ export default function ShellV3(): ReactElement {
       delete root.dataset.sidebarSliding
     }
   }, [sideShown, sidebarCompact, panelMotionMs])
-  const tilesRoom = tilesWidthRoom(chatWidth, LANE_GAP, laneMinWidth)
+  const tilesRoom = tilesWidthRoom(chatWidth, LANE_GAP, MESSAGE_MIN_WIDTH)
   const shownTilesWidthNow = clampTilesWidth(tilesWidth, tilesRoom)
   const shownTilesWidthRef = useRef(shownTilesWidthNow)
   const shownTilesWidth = layoutDragging ? shownTilesWidthRef.current : shownTilesWidthNow
@@ -449,8 +456,8 @@ export default function ShellV3(): ReactElement {
   const tilesMaxShown = clampTilesWidth(TILES_WIDTH_MAX, tilesRoom)
   measuredChatWidthRef.current = measuredChatWidth
   chatLayoutKeyRef.current = (width) => {
-    const room = tilesWidthRoom(width, LANE_GAP, laneMinWidth)
-    return `${splitColumnsThatFit(width, SPLIT_MIN_PANE_PX)}|${width - (sessionBarWidth + LANE_GAP) >= laneMinWidth}|${clampTilesWidth(tilesWidth, room)}|${clampTilesWidth(TILES_WIDTH_MAX, room)}`
+    const room = tilesWidthRoom(width, LANE_GAP, MESSAGE_MIN_WIDTH)
+    return `${splitColumnsThatFit(width, SPLIT_MIN_PANE_PX)}|${width - (sessionBarWidth + LANE_GAP) >= MESSAGE_MIN_WIDTH}|${clampTilesWidth(tilesWidth, room)}|${clampTilesWidth(TILES_WIDTH_MAX, room)}`
   }
   const tilesAxis = TILES_WIDTH_MAX + TILES_WIDTH_MIN
 
@@ -618,7 +625,7 @@ export default function ShellV3(): ReactElement {
             onSettings={openSettingsFromHeader}
             onBack={goBackFromHeader}
             sessionBarOpen={sessionBarOn}
-            sessionBarHidden={route.name === 'chat' && sessionBarOn && (hasMessages || !singlePane) && !sessionBarShown}
+            sessionBarHidden={route.name === 'chat' && sessionBarOn && hasMessages && !sessionBarShown}
             onToggleSessionBar={toggleSessionBar}
             sessionBarShown={sessionBarShown}
             splitActive={!singlePane}
@@ -669,7 +676,7 @@ export default function ShellV3(): ReactElement {
           </div>
           <div className="v3-dock-slot" ref={setDockBottomSlot} />
         </main>
-        {route.name === 'chat' ? (
+        {route.name === 'chat' && singlePane ? (
           <PanelErrorBoundary name="panel">
           <RightPanelT3
             panelMotionMs={panelMotionMs}
@@ -687,7 +694,7 @@ export default function ShellV3(): ReactElement {
           </PanelErrorBoundary>
         ) : null}
         <div className="v3-window-chrome" data-over-drawer={drawerPresence.present || undefined}>
-          <WindowControls panelOpen={panelOpen} onTogglePanel={route.name === 'chat' ? toggleWorkspaceFromChrome : undefined} />
+          <WindowControls panelOpen={panelOpen} onTogglePanel={route.name === 'chat' && singlePane ? toggleWorkspaceFromChrome : undefined} />
         </div>
       </div>
       {paletteMounted ? (

@@ -81,6 +81,7 @@ export function SurfaceIcon({ surface }: { surface: TabSurface }): ReactNode {
 }
 
 export interface TabChipProps {
+  idPrefix?: string
   surface: TabSurface
   active: boolean
   compact?: boolean
@@ -157,7 +158,7 @@ export function TabChip(props: TabChipProps) {
         ) : null}
       </button>
       <TooltipTrigger isDisabled={!surface.detail && !(props.compact && !active)}>
-        <button type="button" role="tab" id={`rp-tab-${surface.id}`} aria-selected={active} aria-controls={props.controls} tabIndex={props.focusable === false ? -1 : 0} className="t3-tab-chip__tab" onClick={props.onActivate}>
+        <button type="button" role="tab" id={`${props.idPrefix ?? ''}rp-tab-${surface.id}`} aria-selected={active} aria-controls={props.controls} tabIndex={props.focusable === false ? -1 : 0} className="t3-tab-chip__tab" onClick={props.onActivate}>
           <span className="t3-tab-chip__label">{surface.label}</span>
         </button>
         <Tooltip placement="bottom" offset={8}><TooltipHint label={title} /></Tooltip>

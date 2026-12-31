@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { useRightPanel, workflowSurface } from '../../state/right-panel'
+import { usePanelKey, useRightPanel, workflowSurface } from '../../state/right-panel'
 import { openPanelSurface } from '../workbench/panel-actions'
 
 interface WorkflowFocus {
@@ -23,8 +23,9 @@ export function openWorkflowPane(runId: string, name: string, index?: number): v
 }
 
 export function useWorkflowPaneShown(runId: string): boolean {
+  const key = usePanelKey()
   return useRightPanel((s) => {
-    const entry = s.byKey[s.key]
+    const entry = s.byKey[key]
     return !!entry?.open && entry.active === `workflow:${runId}`
   })
 }

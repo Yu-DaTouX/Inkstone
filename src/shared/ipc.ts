@@ -1994,10 +1994,11 @@ export interface YanBridge {
     userBrowserStatus(): Promise<UserBrowserStatusView>
     showUserBrowserExtension(): Promise<void>
     setPermission(permission: string, origin: string, allowed: boolean): Promise<{ ok: boolean; error?: string }>
-    setBounds(bounds: BrowserBounds): Promise<void>
-    setVisible(visible: boolean): Promise<void>
-    snapshot(): Promise<string | null>
-    setViewport(viewport: BrowserViewport): Promise<void>
+    /** 不带 sessionId：整窗那一块右栏；带：分屏里那个会话自己的位置，几边可以同时显示 */
+    setBounds(bounds: BrowserBounds, sessionId?: string): Promise<void>
+    setVisible(visible: boolean, sessionId?: string): Promise<void>
+    snapshot(sessionId?: string): Promise<string | null>
+    setViewport(viewport: BrowserViewport, sessionId?: string): Promise<void>
     localServers(): Promise<LocalServerSnapshot>
     stopLocalServer(port: number): Promise<LocalServerStopResult>
   }

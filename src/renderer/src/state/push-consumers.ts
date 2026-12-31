@@ -24,6 +24,7 @@ export interface PushContext {
   pushNotice(list: Notice[], type: Notice['type'], text: string, id?: string, sessionScoped?: boolean | string): Notice[]
   applyBrowserVisibility(): void
   revealBrowser(): void
+  syncPaneBrowser(sessionId: string, agentArrived: boolean): void
   revealTerminal(owner: string, terminalId: string): void
   resyncSubagents(): void
   t(key: MessageKey, vars?: TVars): string
@@ -100,7 +101,12 @@ export function consumeShellPush(m: MainPush, s: Store, ctx: PushContext): boole
       break
     case 'browser-state': {
       const browserStates = m.payload.sessionId ? withBrowserState(s.browserStates, m.payload.sessionId, m.payload) : s.browserStates
-      if (m.payload.sessionId && m.payload.sessionId !== (s.peekedSessionId ?? s.session?.sessionId ?? 'workspace')) { set({ browserStates }); break }
+      if (m.payload.sessionId && m.payload.sessionId !== (s.peekedSessionId ?? s.session?.sessionId ?? 'workspace')) {
+        const known = s.browserStates[m.payload.sessionId]
+        set({ browserStates })
+        ctx.syncPaneBrowser(m.payload.sessionId, m.payload.open && m.payload.agentSessionId === m.payload.sessionId && !(known?.open && known.agentSessionId))
+        break
+      }
       if (!m.payload.open) releaseResource(browserResourceKey(m.payload.sessionId))
       const viewSessionId = s.peekedSessionId ?? s.session?.sessionId
       const agentArrived = m.payload.open && !!m.payload.agentSessionId && m.payload.agentSessionId === viewSessionId && (!s.browserState.open || s.browserState.agentSessionId !== m.payload.agentSessionId)

@@ -87,6 +87,29 @@ export async function runRunnerReclaimTests(ok) {
   ok(visibility.update([]) && !visibility.includes(state), '空显示集合允许回收非活动会话')
 
   {
+    // 分屏里同一个项目的两个会话：各留各的进程，一边要用时不借走另一边的
+    const visibility = new RunnerVisibility()
+    const f = make({ isSessionVisible: value => visibility.includes(value), staysOnScreen: (value, target, active) => visibility.staysOnScreen(value, target, active) })
+    const one = { cwd: 'C:/p', sessionId: 'one', sessionFile: 'C:/one.jsonl' }, two = { cwd: 'C:/p', sessionId: 'two', sessionFile: 'C:/two.jsonl' }, three = { cwd: 'C:/p', sessionId: 'three', sessionFile: 'C:/three.jsonl' }
+    visibility.update([one])
+    const first = await f.reg.select(one)
+    f.agents[0].state.sessionId = 'one'
+    visibility.update([one, two])
+    const second = await f.reg.select(two)
+    f.agents[1].state.sessionId = 'two'
+    ok(first.ok && second.ok && second.via === 'new' && f.reg.size === 2 && f.agents[0].state.sessionFile === one.sessionFile, '分屏两边同项目：各有各的实例')
+    const third = await f.reg.select(three)
+    ok(third.ok && third.id === second.id && f.agents[0].state.sessionFile === one.sessionFile, '分屏里换掉一格：只借这一格的实例，另一格不动')
+    f.agents[1].state.sessionId = 'three'
+    visibility.update([three])
+    const back = await f.reg.select(two)
+    ok(back.ok && back.via === 'reuse' && f.reg.size === 2, '不分屏时照旧复用空闲实例，不多开')
+    visibility.reset()
+    ok(!visibility.staysOnScreen({ sessionId: 'one' }, two, false), '显示集合未知时不改变复用')
+    await f.reg.stopAll()
+  }
+
+  {
     const f = await setup()
     f.at(T - 1)
     ok(await f.reg.reclaimIdle() === null, '实际扫描未到阈值不回收')

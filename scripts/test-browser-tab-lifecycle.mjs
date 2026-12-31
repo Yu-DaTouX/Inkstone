@@ -76,6 +76,7 @@ function harness(options = {}) {
     control: { forget: (id) => { (log.forgotten ??= []).push(id) } },
     lastDownloads: new Map(),
     blockedRequests: new Map(),
+    ownSurfaces: new Map(),
     lastAgentSessionId: undefined,
     external: null,
     guardGate: options.guardGate ?? null,
@@ -150,6 +151,19 @@ function harness(options = {}) {
   ok(log.externalClosed === 0, '关闭非焦点会话不影响当前正在看的会话的外接 Chrome')
   ok(log.scriptsDisposed?.join() === 'A', '关闭会话时只回收该会话的常驻脚本进程', log.scriptsDisposed)
   ok(log.forgotten?.join() === 'A', '关闭会话时只清掉该会话的接管、自动化归属与下载记录', log.forgotten)
+}
+
+{
+  const { host, log, addTabs } = harness()
+  addTabs('A', 1)
+  addTabs('B', 1)
+  const pane = { bounds: { x: 700, y: 0, width: 600, height: 800 }, visible: true }
+  host.ownSurfaces.set('A', { bounds: { x: 0, y: 0, width: 600, height: 800 }, visible: true })
+  host.ownSurfaces.set('B', pane)
+  await host.closeSession('A')
+  ok(!host.ownSurfaces.has('A') && host.ownSurfaces.get('B') === pane, '分屏里关闭一个会话，只忘掉它那一格的网页位置')
+  await host.closeSession('从没打开过浏览器')
+  ok(host.tabs.has('B-0') && host.ownSurfaces.size === 1 && log.errors.length === 0, '关闭从没打开过浏览器的会话时，不动别的会话也不报错')
 }
 
 {

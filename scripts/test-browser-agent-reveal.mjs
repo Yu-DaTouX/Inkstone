@@ -24,7 +24,7 @@ try {
   })
 
   const makeCtx = () => {
-    const calls = { reveal: 0 }
+    const calls = { reveal: 0, pane: [] }
     const ctx = {
       get: () => state,
       set: (patch) => { state = { ...state, ...patch } },
@@ -32,6 +32,7 @@ try {
       pushNotice: (list) => list,
       applyBrowserVisibility: () => {},
       revealBrowser: () => { calls.reveal += 1 },
+      syncPaneBrowser: (sessionId, agentArrived) => { calls.pane.push([sessionId, agentArrived]) },
       t: (key) => key
     }
     return { ctx, calls }
@@ -80,11 +81,15 @@ try {
 
   await check('后台会话推进来的浏览器状态不会覆盖当前会话的浏览器状态', () => {
     reset({ open: true, url: 'https://mine.test/', agentSessionId: 'sid-a' })
-    const { ctx } = makeCtx()
+    const { ctx, calls } = makeCtx()
     consumeShellPush(push({ open: true, url: 'https://other.test/', agentSessionId: 'sid-b', sessionId: 'sid-b' }), state, ctx)
     assert.equal(state.browserStates['sid-b'].url, 'https://other.test/')
     assert.equal(state.browserState.url, 'https://mine.test/')
     assert.equal(state.browserState.agentSessionId, 'sid-a')
+    assert.equal(calls.reveal, 0)
+    assert.deepEqual(calls.pane, [['sid-b', true]], '交给分屏里那一格自己处理')
+    consumeShellPush(push({ open: true, url: 'https://other.test/2', agentSessionId: 'sid-b', sessionId: 'sid-b' }), state, ctx)
+    assert.deepEqual(calls.pane[1], ['sid-b', false], '后续状态不再当成刚打开')
   })
 
   console.log('test-browser-agent-reveal: 全部通过')

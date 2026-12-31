@@ -35,6 +35,8 @@ export interface PreviewPanelShellProps {
   testId?: string;
   toggleSelector?: string;
   inlineSize?: PreviewPanelInlineSize;
+  /** 面板贴着窗口右边：宽度变化时把窗口顶部的按钮一起推开 */
+  windowChrome?: boolean;
   onKeyDown?: KeyboardEventHandler<HTMLDivElement>;
   children: ReactNode;
 }
@@ -67,6 +69,7 @@ function ResizablePreviewPanelShell(props: PreviewPanelShellProps) {
     room: props.room,
     siblingMinWidth: dock !== undefined ? 0 : undefined,
     minWidth: props.minWidth,
+    windowChrome: props.windowChrome,
     onWidth,
   });
   return <PreviewPanelShellFrame {...props} onWidth={onWidth} inlineSize={inlineSize} />;
@@ -146,12 +149,14 @@ function PreviewPanelShellFrame(props: PreviewPanelShellProps & { inlineSize: Pr
     slidOpen.current = open;
     return markRightPanelSliding(host);
   }, [open, slides]);
+  const windowChrome = props.windowChrome ?? true;
   const chromeWidth = isInline && open && !maximized ? width : 0;
   useLayoutEffect(() => {
+    if (!windowChrome) return undefined;
     const dock = props.dock;
     syncRightPanelChrome(chromeWidth, dock);
     return () => syncRightPanelChrome(0, dock);
-  }, [chromeWidth, props.dock]);
+  }, [windowChrome, chromeWidth, props.dock]);
 
   return (
     <div

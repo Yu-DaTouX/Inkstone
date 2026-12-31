@@ -95,6 +95,8 @@ export interface LauncherProps {
   primary?: readonly string[]
   hints?: Readonly<Record<string, string>>
   moreLabel?: string
+  /** 单字母快捷键全窗口有效；同屏有好几个启动器时只留一个接 */
+  hotkeys?: boolean
 }
 
 function LauncherTile(props: { action: LauncherAction; hint?: string; highlighted: boolean; onHighlight: () => void; onClearHighlight: () => void }) {
@@ -143,11 +145,13 @@ export function Launcher(props: LauncherProps) {
     action.onPick()
   })
 
+  const hotkeys = props.hotkeys ?? true
   useEffect(() => {
+    if (!hotkeys) return undefined
     const handler = (event: KeyboardEvent) => handleShortcut(event)
     window.addEventListener('keydown', handler, true)
     return () => window.removeEventListener('keydown', handler, true)
-  }, [])
+  }, [hotkeys])
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return

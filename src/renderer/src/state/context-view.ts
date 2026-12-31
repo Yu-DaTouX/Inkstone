@@ -47,16 +47,19 @@ function buildPreview(selection: SessionSelection, session: SessionState | null,
   }
 }
 
+const CONTEXT_VIEWS_KEPT = 6
+
 function createContextViewSelector(): (s: ContextViewState) => ContextView {
-  let deps: readonly unknown[] = []
-  let view: ContextView = { session: null, contextUsage: undefined }
+  // 分屏里几个会话轮流来取，只记一份会互相顶掉、每次都换新对象
+  let kept: { deps: readonly unknown[]; view: ContextView }[] = []
   return (s) => {
     const live = s.stats?.contextUsage
     const selection = live ? undefined : previewSelection(s)
-    const next = [s.session, live, selection, selection ? s.models : undefined]
-    if (next.every((value, i) => value === deps[i]) && deps.length) return view
-    deps = next
-    view = selection ? buildPreview(selection, s.session, s.models) : { session: s.session, contextUsage: live }
+    const deps = [s.session, live, selection, selection ? s.models : undefined]
+    const found = kept.find((item) => item.deps.every((value, i) => value === deps[i]))
+    if (found) return found.view
+    const view: ContextView = selection ? buildPreview(selection, s.session, s.models) : { session: s.session, contextUsage: live }
+    kept = [{ deps, view }, ...kept].slice(0, CONTEXT_VIEWS_KEPT)
     return view
   }
 }

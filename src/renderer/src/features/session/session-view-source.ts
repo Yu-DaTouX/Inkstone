@@ -6,6 +6,7 @@ import { viewingSessionId } from '../../state/push-routing'
 import { restorePreviewText } from '../../state/session-message-merge'
 import { displayedSessionOf, sameSplitSession, type SplitSessionRef } from '../../state/split-view'
 import { newestMessages } from '../../state/split-snapshots'
+import { sharePaneHistory } from '../../state/session-scope'
 import { sameComposerView, type ComposerSubmitIdentity } from '../../state/composer-recovery'
 import type { TurnSubagentScope } from '../../state/subagent-view'
 import type { TurnScope } from './turn-scope'
@@ -50,7 +51,7 @@ const NO_QUESTION_LOG: QuestionLogEntry[] = []
 const NO_APPROVAL_LOG: ApprovalReceipt[] = []
 const ownsStoreSubmission = (identity: ComposerSubmitIdentity): boolean => sameComposerView(useStore.getState(), identity)
 
-const paneKey = (target: SplitSessionRef): string => target.path ?? target.sessionId ?? ''
+export const paneKey = (target: SplitSessionRef): string => target.path ?? target.sessionId ?? ''
 
 function storeOwnsPane(state: Store, target: SplitSessionRef, peerHasMessages: boolean): boolean {
   if (state.peekedSessionId || state.peekedPath) return true
@@ -105,6 +106,10 @@ export function useSessionViewSource(pane?: SessionPaneBinding): SessionViewSour
   }, [hasPane, fromStore, cached?.length, targetPath, targetId])
 
   const damaged = useStore((s) => fromStore ? s.peekNote?.damaged : history ? snapshot?.damaged : undefined)
+  const sharedPane = target ? paneKey(target) : ''
+  const sharedHistory = snapshot && !snapshot.partial && snapshot.path === targetPath && snapshot.owner === targetId ? snapshot.messages : null
+  useEffect(() => (sharedPane && sharedHistory?.length ? sharePaneHistory(sharedPane, sharedHistory) : undefined), [sharedPane, sharedHistory])
+
   const messages = useStore((s) => (fromStore ? s.messages : NO_MESSAGES))
   const session = useStore((s) => (fromStore ? s.session : null))
   const loggedSession = useStore((s) => (fromStore ? viewingSessionId(s) ?? null : null))

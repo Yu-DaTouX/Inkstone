@@ -214,6 +214,11 @@ interface ExternalTarget {
   chromeTabs: BrowserTabState[]
 }
 
+interface BrowserSurface {
+  bounds: BrowserBounds | null
+  visible: boolean
+}
+
 interface TargetParts {
   cdp: CdpChannel
   registry: ElementRegistry
@@ -252,8 +257,10 @@ export class BrowserController {
   }
   userSession(sessionId?: string): this {
     const target = sessionId || this.viewerSessionId
-    const changed = target !== this.ambientFocusSessionId || target !== this.viewerSessionId
-    this.viewerSessionId = target
+    // 分屏里没有焦点的一格自己有位置，在那边点网页不等于换了正在看的会话
+    const viewer = this.ownSurfaces.has(target) ? this.viewerSessionId : target
+    const changed = target !== this.ambientFocusSessionId || viewer !== this.viewerSessionId
+    this.viewerSessionId = viewer
     this.ambientFocusSessionId = target
     if (changed) this.showOnlyOwnedView(this.activeBySession.get(target) ?? null)
     return this.sessionScope.bind(this, target)
@@ -290,7 +297,10 @@ export class BrowserController {
   private readonly blockedRequests = new Map<string, BrowserBlockedRequest[]>()
   private readonly permissionGrants = new Set<string>()
   private readonly privateDns = new PrivateDnsGuard()
-  private viewVisibleRequested = false
+  /** 整窗那一块右栏的位置：跟着正在看的会话走，换会话时直接沿用 */
+  private readonly sharedSurface: BrowserSurface = { bounds: null, visible: false }
+  /** 分屏里各会话自己的位置：几边的网页可以同时显示，互不影响 */
+  private readonly ownSurfaces = new Map<string, BrowserSurface>()
   private readonly stateFlush = createStateFlush(() => this.updateState())
   private external: ExternalTarget | null = null
   private externalOpening: Promise<BrowserActionResult> | null = null
@@ -483,9 +493,8 @@ export class BrowserController {
   }
 
   private publish(): void {
-    this.push({ ch: 'browser-state', payload: this.getState(this.viewerSessionId) })
-    if (this.focusSessionId !== this.viewerSessionId) {
-      this.push({ ch: 'browser-state', payload: this.getState(this.focusSessionId) })
+    for (const sessionId of new Set([this.viewerSessionId, this.focusSessionId, ...this.ownSurfaces.keys()])) {
+      this.push({ ch: 'browser-state', payload: this.getState(sessionId) })
     }
   }
 
@@ -1008,6 +1017,7 @@ export class BrowserController {
     this.control.forget(sessionId)
     this.lastDownloads.delete(sessionId)
     this.blockedRequests.delete(sessionId)
+    this.ownSurfaces.delete(sessionId)
     if (this.lastAgentSessionId === sessionId) this.lastAgentSessionId = undefined
     if (!options.keepExternal && this.focusSessionId === sessionId) await this.closeExternalChrome()
     this.updateState()
@@ -1020,7 +1030,8 @@ export class BrowserController {
     await this.closeExternalChrome()
     this.control.clear()
     this.lastAgentSessionId = undefined
-    this.viewVisibleRequested = false
+    this.sharedSurface.visible = false
+    this.ownSurfaces.clear()
     this.stateFlush.cancel()
     this.updateState()
     return this.getState()
@@ -1029,10 +1040,35 @@ export class BrowserController {
   private showOnlyOwnedView(activeId: string | null): void {
     const shownId = this.viewerSessionId === this.focusSessionId ? activeId : this.activeBySession.get(this.viewerSessionId) ?? null
     for (const tab of this.tabs.values()) {
-      const visible = ownedViewVisible(shownId, tab.id, this.viewVisibleRequested)
+      const viewer = tab.sessionId === this.viewerSessionId
+      const visible = ownedViewVisible(viewer ? shownId : this.activeBySession.get(tab.sessionId) ?? null, tab.id, this.surfaceOf(tab.sessionId)?.visible ?? false)
       if (visible) void this.placeTab(tab)
       tab.view.setVisible(visible)
     }
+  }
+
+  private surfaceOf(sessionId: string): BrowserSurface | undefined {
+    return this.ownSurfaces.get(sessionId) ?? (sessionId === this.viewerSessionId ? this.sharedSurface : undefined)
+  }
+
+  /** 不带会话的调用管整窗那一块；带会话的管分屏里那个会话自己的一块 */
+  private surfaceFor(sessionId?: string): BrowserSurface {
+    if (!sessionId) return this.sharedSurface
+    let surface = this.ownSurfaces.get(sessionId)
+    if (!surface) this.ownSurfaces.set(sessionId, surface = { bounds: null, visible: false })
+    return surface
+  }
+
+  /** 页面重新加载后分屏还没画出来，先收掉上一次留下的网页，免得盖在新界面上 */
+  resetPaneSurfaces(): void {
+    if (!this.ownSurfaces.size) return
+    this.ownSurfaces.clear()
+    if (this.activeMode === 'embedded') this.showOnlyOwnedView(this.activeTabId)
+  }
+
+  private shownTab(sessionId = this.viewerSessionId): BrowserTab | null {
+    const active = this.activeBySession.get(sessionId) ?? null
+    return active ? this.tabs.get(active) ?? null : null
   }
 
   private hideOwnedViews(): void {
@@ -1467,38 +1503,35 @@ export class BrowserController {
     }
   }
 
-  setViewVisible(visible: boolean): void {
-    this.viewVisibleRequested = visible
-    if (!visible) {
-      this.hideOwnedViews()
+  setViewVisible(visible: boolean, sessionId?: string): void {
+    this.surfaceFor(sessionId).visible = visible
+    if (this.activeMode !== 'embedded') {
+      if (!visible) this.hideOwnedViews()
       return
     }
-    if (this.activeMode !== 'embedded') return
     this.showOnlyOwnedView(this.activeTabId)
   }
 
-  setBounds(bounds: BrowserBounds): void {
+  setBounds(bounds: BrowserBounds, sessionId?: string): void {
     if (this.external && this.activeMode === 'external') return
-    const viewerActive = this.activeBySession.get(this.viewerSessionId) ?? null
-    const tab = viewerActive ? this.tabs.get(viewerActive) ?? null : null
+    const tab = this.shownTab(sessionId)
     if (!tab) return
     const win = this.getWindow()
     const zoom = win && !win.isDestroyed() ? win.webContents.getZoomFactor() || 1 : 1
     if (![bounds.x, bounds.y, bounds.width, bounds.height].every((value) => typeof value === 'number' && Number.isFinite(value))) return
-    const clean = {
+    // 关掉分屏后这个会话回到整窗的右栏，不再用它在分屏里的位置
+    if (!sessionId) this.ownSurfaces.delete(this.viewerSessionId)
+    this.surfaceFor(sessionId).bounds = {
       x: Math.max(0, Math.round(bounds.x * zoom)),
       y: Math.max(0, Math.round(bounds.y * zoom)),
       width: Math.max(1, Math.round(bounds.width * zoom)),
       height: Math.max(1, Math.round(bounds.height * zoom))
     }
-    this.pane = clean
     void this.placeTab(tab)
   }
 
-  private pane: BrowserBounds | null = null
-
   private placeTab(tab: BrowserTab): Promise<void> {
-    const pane = this.pane
+    const pane = (this.ownSurfaces.get(tab.sessionId) ?? this.sharedSurface).bounds
     const viewport = tab.state.viewport ?? 'responsive'
     if (!pane || tab.view.webContents.isDestroyed()) return Promise.resolve()
     const fitted = viewportRect(pane, viewport)
@@ -1540,20 +1573,18 @@ export class BrowserController {
     await tab.cdp.send('Emulation.setTouchEmulationEnabled', { enabled: mobile, maxTouchPoints: mobile ? 5 : 1 }).catch(() => undefined)
   }
 
-  async setViewport(value: unknown): Promise<void> {
+  async setViewport(value: unknown, sessionId?: string): Promise<void> {
     const viewport = isBrowserViewport(value) ? value : 'responsive'
-    const viewerActive = this.activeBySession.get(this.viewerSessionId) ?? null
-    const tab = viewerActive ? this.tabs.get(viewerActive) ?? null : null
+    const tab = this.shownTab(sessionId)
     if (!tab || (tab.state.viewport ?? 'responsive') === viewport) return
     tab.state.viewport = viewport
     this.updateState()
     await this.placeTab(tab)
   }
 
-  async snapshot(): Promise<string | null> {
+  async snapshot(sessionId?: string): Promise<string | null> {
     if (this.external && this.activeMode === 'external') return null
-    const viewerActive = this.activeBySession.get(this.viewerSessionId) ?? null
-    const tab = viewerActive ? this.tabs.get(viewerActive) ?? null : null
+    const tab = this.shownTab(sessionId)
     if (!tab || tab.view.webContents.isDestroyed()) return null
     const image = await tab.view.webContents.capturePage().catch(() => null)
     if (!image || image.isEmpty()) return null
@@ -1724,8 +1755,7 @@ export class BrowserController {
         if (this.tabs.get(tab.id) === tab) win.contentView.addChildView(tab.view)
         else parking.removeChildView(tab.view)
         win.contentView.removeChildView(parking)
-        const viewerActiveId = this.activeBySession.get(this.viewerSessionId) ?? null
-        if (viewerActiveId === tab.id && this.viewVisibleRequested && this.activeMode === 'embedded') {
+        if (this.shownTab(tab.sessionId) === tab && this.surfaceOf(tab.sessionId)?.visible && this.activeMode === 'embedded') {
           this.showOnlyOwnedView(this.activeTabId)
         }
       }

@@ -75,7 +75,6 @@ function useCompactionHistory(visible: boolean, sessionId: string | null, reload
     const attempt = (tries: number): void => {
       void loadCompactionHistory((request) => window.yan.nativeSession(request), sessionId).then((load) => {
         if (run !== generation.current) return
-        if (useStore.getState().session?.sessionId !== sessionId) return
         if (!load.ok && tries < HISTORY_RETRY_MS.length) {
           timer = window.setTimeout(() => attempt(tries + 1), HISTORY_RETRY_MS[tries])
           return

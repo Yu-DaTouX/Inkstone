@@ -105,14 +105,17 @@ type SubagentViewMetrics = Readonly<{ total: number; live: number; tokens: numbe
 
 const NO_CLEARED: ClearedSubagentUsage[] = []
 
-const viewMetrics = new WeakMap<SubagentRun[], {
+interface KeptMetrics {
   cleared: ClearedSubagentUsage[]
   runners: SubagentViewInput['runners']
   sessionId: string | undefined
   path: string | undefined
   conversationId: string | undefined
   metrics: SubagentViewMetrics
-}>()
+}
+
+const VIEW_METRICS_KEPT = 6
+const viewMetrics = new WeakMap<SubagentRun[], KeptMetrics[]>()
 
 export function viewSubagentMetrics(input: SubagentViewInput & { subagents: SubagentRun[]; clearedSubagentUsage?: ClearedSubagentUsage[] }): SubagentViewMetrics {
   const peeking = !!(input.peekedSessionId || input.peekedPath)
@@ -120,8 +123,9 @@ export function viewSubagentMetrics(input: SubagentViewInput & { subagents: Suba
   const path = peeking ? input.peekedPath ?? undefined : input.session?.sessionFile
   const conversationId = peeking ? undefined : input.session?.conversationId
   const { subagents, runners, clearedSubagentUsage: cleared = NO_CLEARED } = input
-  const cached = viewMetrics.get(subagents)
-  if (cached && cached.cleared === cleared && cached.runners === runners && cached.sessionId === sessionId && cached.path === path && cached.conversationId === conversationId) return cached.metrics
+  const kept = viewMetrics.get(subagents) ?? []
+  const cached = kept.find((item) => item.cleared === cleared && item.runners === runners && item.sessionId === sessionId && item.path === path && item.conversationId === conversationId)
+  if (cached) return cached.metrics
   const runs = viewSubagentRuns(input)
   const scope = subagentScopeForView(input)
   const ids = new Set(scope.sessionIds)
@@ -133,7 +137,7 @@ export function viewSubagentMetrics(input: SubagentViewInput & { subagents: Suba
     tokens: spent.reduce((sum, item) => sum + item.tokens, subagentTokens(runs)),
     cost: spent.reduce((sum, item) => sum + item.cost, subagentCost(runs))
   }
-  viewMetrics.set(subagents, { cleared, runners, sessionId, path, conversationId, metrics })
+  viewMetrics.set(subagents, [{ cleared, runners, sessionId, path, conversationId, metrics }, ...kept].slice(0, VIEW_METRICS_KEPT))
   return metrics
 }
 

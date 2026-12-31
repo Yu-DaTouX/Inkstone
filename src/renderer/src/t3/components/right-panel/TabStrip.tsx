@@ -82,6 +82,8 @@ interface TabScrollState {
 const NO_OVERFLOW: TabScrollState = { hasOverflow: false, canScrollLeft: false, canScrollRight: false }
 
 export interface TabStripProps {
+  /** 同屏有好几条标签条时区分元素 id */
+  idPrefix?: string
   tabs: readonly TabSurface[]
   activeId: string | null
   actions: readonly LauncherAction[]
@@ -425,7 +427,8 @@ export function TabStrip(props: TabStripProps) {
                 active={surface.id === props.activeId}
                 compact={compact}
                 focusable={props.tabs.some((tab) => tab.id === props.activeId) ? surface.id === props.activeId : surface.id === props.tabs[0]?.id}
-                controls={`rp-surface-${surface.panelId ?? surface.id}`}
+                idPrefix={props.idPrefix}
+                controls={`${props.idPrefix ?? ''}rp-surface-${surface.panelId ?? surface.id}`}
                 closeLabel={closeLabelOf(surface)}
                 dragging={drag?.id === surface.id}
                 offsetX={drag?.id === surface.id ? drag.offsetX : 0}

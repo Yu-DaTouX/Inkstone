@@ -25,10 +25,11 @@ export function RightPanelFrame(props: PanelFrameProps): ReactNode {
     onKeyDown,
     children,
     sheet,
+    pane = false,
     testId = "rp",
   } = props;
   const presence = usePresence(open, { animate: mode === "inline" && !maximized && props.inlineExitMs !== 0, exit: props.inlineExitMs ?? "sheet" });
-  const sheetOpen = mode === "sheet" && open;
+  const sheetOpen = mode === "sheet" && open && !pane;
 
   useEffect(() => {
     if (!sheetOpen) return undefined;
@@ -54,6 +55,7 @@ export function RightPanelFrame(props: PanelFrameProps): ReactNode {
       testId={testId}
       toggleSelector={toggleSelector}
       onKeyDown={onKeyDown}
+      windowChrome={!pane}
     >
       {tabbar ? (
         <div
@@ -71,6 +73,25 @@ export function RightPanelFrame(props: PanelFrameProps): ReactNode {
       </div>
     </PreviewPanelShell>
   );
+
+  if (mode === "sheet" && pane) {
+    return (
+      <aside
+        className="t3-rp-frame__float"
+        aria-label={label}
+        data-open={open ? "" : undefined}
+        data-testid={`${testId}-float`}
+        inert={!open}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || event.defaultPrevented) return;
+          event.preventDefault();
+          sheet?.onClose();
+        }}
+      >
+        {content("sheet")}
+      </aside>
+    );
+  }
 
   if (mode === "sheet") {
     return (

@@ -61,6 +61,7 @@ import {
 } from './session-runtime'
 import { routePush, viewingSessionId } from './push-routing'
 import { useSplitView } from './split-view'
+import { withSessionScope } from './session-scope'
 import { pushBelongsToView, viewIdentityOf } from './view-identity'
 import { consumeQuestionPush, consumeShellPush, consumeSubagentPush, consumeTaskStatePush } from './push-consumers'
 import { releaseResource } from './resource-owners'
@@ -69,7 +70,7 @@ import type { SubmittingMessage } from './submitting-messages'
 import { compactionErrorText } from './compaction-view'
 import { uiText } from '../i18n/ui-text'
 import { piCall, pushNotice, type SliceContext } from './slices/shared'
-import { applyBrowserVisibility, createBrowserSlice, revealBrowserPane, revealTerminalPane } from './slices/browser'
+import { applyBrowserVisibility, createBrowserSlice, revealBrowserPane, revealTerminalPane, syncPaneBrowser } from './slices/browser'
 import { createSettingsSlice } from './slices/settings'
 import {
   EMPTY_QUEUE,
@@ -518,7 +519,7 @@ function restoreMissingUiRequests(runners: readonly RunnerStatus[]): void {
   if (missing) void restorePendingUiRequests().catch(() => undefined)
 }
 
-export const useStore = create<Store>((rawSet, get) => {
+export const useStore = withSessionScope(create<Store>((rawSet, get) => {
   const set = (partial: Partial<Store>): void => {
     rawSet((state) => {
       const notices = partial.notices
@@ -966,7 +967,7 @@ export const useStore = create<Store>((rawSet, get) => {
       flushRoutePatch()
       set(partial)
     }
-    const ctx = { get, set: consumerSet, alertAttention, pushNotice, applyBrowserVisibility: () => applyBrowserVisibility(get), revealBrowser: () => revealBrowserPane(get, false), revealTerminal: (owner: string, terminalId: string) => revealTerminalPane(get, owner, terminalId), resyncSubagents, t: uiText }
+    const ctx = { get, set: consumerSet, alertAttention, pushNotice, applyBrowserVisibility: () => applyBrowserVisibility(get), revealBrowser: () => revealBrowserPane(get, false), syncPaneBrowser: (sessionId: string, agentArrived: boolean) => syncPaneBrowser(get, sessionId, agentArrived), revealTerminal: (owner: string, terminalId: string) => revealTerminalPane(get, owner, terminalId), resyncSubagents, t: uiText }
     if (consumeShellPush(m, s, ctx) || consumeQuestionPush(m, s, ctx) || consumeSubagentPush(m, s, ctx) || consumeTaskStatePush(m, s, ctx)) {
       flushRoutePatch()
       return
@@ -1247,7 +1248,7 @@ export const useStore = create<Store>((rawSet, get) => {
   },
 
   }
-})
+}))
 
 useStore.subscribe((state, previous) => {
   if (state.pendingSends === previous.pendingSends && state.session === previous.session && state.activeRunnerId === previous.activeRunnerId) return

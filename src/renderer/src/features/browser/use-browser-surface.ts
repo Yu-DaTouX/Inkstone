@@ -1,5 +1,6 @@
 import { useEffect, useState, type RefObject } from 'react'
 import { useStore } from '../../state/store'
+import { setPaneBrowserActive } from '../../state/slices/browser'
 import { BrowserBoundsSync, type NativeBounds } from './bounds'
 import { BrowserSurfaceClaim } from './ownership'
 import { rectOf, findClipElement } from './layout'
@@ -7,28 +8,33 @@ import { BLOCKING_OVERLAY_SELECTOR, blocksSurface } from './overlay'
 import { createOverlayBlockerLifecycle } from './overlay-lifecycle'
 import { boxesOverlap } from '../../ui/toast-layout'
 
-const OVERLAY_TOKEN = 'browser-overlay'
+export const OVERLAY_TOKEN = 'browser-overlay'
 const BOUNDS_SETTLE_MS = 80
 
 const surfaceClaim = new BrowserSurfaceClaim()
 // 默认值放在模块里：作为 effect 依赖时引用不变
-const browserSetBounds = (bounds: NativeBounds): Promise<void> => window.yan.browser.setBounds(bounds)
-const acquireBrowserOverlay = (): (() => void) => useStore.getState().acquireOverlayBlocker(OVERLAY_TOKEN)
+export const browserSetBounds = (bounds: NativeBounds): Promise<void> => window.yan.browser.setBounds(bounds)
+export const acquireBrowserOverlay = (): (() => void) => useStore.getState().acquireOverlayBlocker(OVERLAY_TOKEN)
 
 /** 窄窗口的右侧浮层还没打开或正在滑动；网页是系统原生视图，跟不上滑动，要等停稳再摆放 */
 function sheetMoving(el: Element): boolean {
-  const sheet = el.closest('.ui-sheet--retained')
+  const sheet = el.closest('.ui-sheet--retained, .t3-rp-frame__float')
   return !!sheet && (!sheet.hasAttribute('data-open') || sheet.getAnimations().length > 0)
 }
 
-export function useBrowserSurfaceActive(active: boolean, ownerKey: string): void {
+/** paneSession：分屏里那一格的会话，各开各的；没有就是整窗那一块，同一时间只归一个会话 */
+export function useBrowserSurfaceActive(active: boolean, ownerKey: string, paneSession?: string): void {
   useEffect(() => {
     if (!active) return
+    if (paneSession) {
+      setPaneBrowserActive(paneSession, true)
+      return () => setPaneBrowserActive(paneSession, false)
+    }
     if (surfaceClaim.claim(ownerKey)) useStore.getState().setBrowserSurfaceActive(true)
     return () => {
       if (surfaceClaim.release(ownerKey)) useStore.getState().setBrowserSurfaceActive(false)
     }
-  }, [active, ownerKey])
+  }, [active, ownerKey, paneSession])
 }
 
 /** setBounds：同样挂在主窗口上的其它原生视图（「控制其他电脑」面板）也用这套量法 */

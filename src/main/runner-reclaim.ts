@@ -54,7 +54,13 @@ export class RunnerVisibility {
     return true
   }
 
-  includes(state: Pick<SessionState, 'sessionId' | 'sessionFile'> | null): boolean {
+  /** 分屏时这条会话接下来还留在屏幕上：要用的会话就在另一格，或者被换掉的不是它这一格 */
+  staysOnScreen(state: Pick<SessionState, 'sessionId' | 'sessionFile'> | null, target: { sessionId?: string; sessionFile?: string }, active: boolean): boolean {
+    if (!this.sessions || this.sessions.length < 2 || !this.includes(state)) return false
+    return !active || this.includes({ sessionId: target.sessionId ?? '', sessionFile: target.sessionFile })
+  }
+
+  includes(state: { sessionId: string; sessionFile?: string } | null): boolean {
     if (!this.sessions) return true
     return this.sessions.some((item) =>
       (!!item.sessionId && item.sessionId === state?.sessionId) ||
