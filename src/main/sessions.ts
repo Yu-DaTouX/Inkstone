@@ -11,6 +11,7 @@ import { countSessionMessages, forgetSessionMessageCounts } from './session-mess
 import { parseSubagentNotice } from '../shared/subagent-notice'
 import { parseSessionMessage } from '../shared/session-message'
 import { ArtifactStore, readSessionId } from './artifacts'
+import { readStrictJson } from './persisted-document'
 import { atomicWriteFile } from './atomic-write'
 import { sessionSkillsDir } from './capabilities/acquired-skills'
 import { plainTitleText } from '../shared/title-text'
@@ -593,24 +594,22 @@ function serialPurge<T>(job: () => Promise<T>): Promise<T> {
 }
 
 async function readPurgeQueue(): Promise<PurgeItem[]> {
-  try {
-    const parsed: unknown = JSON.parse(await readFile(PURGE_QUEUE_FILE, 'utf8'))
-    if (!Array.isArray(parsed)) return []
-    return parsed.filter((item): item is PurgeItem => !!item && typeof (item as PurgeItem).sessionId === 'string' && ((item as PurgeItem).fileName === undefined || typeof (item as PurgeItem).fileName === 'string'))
-  } catch {
-    return []
-  }
+  return readStrictJson(PURGE_QUEUE_FILE, (parsed) => {
+    if (!Array.isArray(parsed) || !parsed.every((item) => typeof item?.sessionId === 'string' && item.sessionId &&
+        (item.fileName === undefined || typeof item.fileName === 'string'))) throw new TypeError(PURGE_QUEUE_FILE)
+    return parsed as PurgeItem[]
+  }, () => [])
 }
 
 async function writePurgeQueue(items: PurgeItem[]): Promise<void> {
-  await atomicWriteFile(PURGE_QUEUE_FILE, JSON.stringify(items.slice(-PURGE_QUEUE_MAX)))
+  await atomicWriteFile(PURGE_QUEUE_FILE, JSON.stringify(items), { durable: true, strictReplace: true })
 }
 
-function enqueuePurge(item: PurgeItem): Promise<void> {
-  return serialPurge(async () => {
-    const queue = await readPurgeQueue()
-    if (!queue.some((entry) => entry.sessionId === item.sessionId && entry.fileName === item.fileName)) await writePurgeQueue([...queue, item])
-  })
+async function enqueuePurge(item: PurgeItem): Promise<void> {
+  const queue = await readPurgeQueue()
+  if (queue.some((entry) => entry.sessionId === item.sessionId && entry.fileName === item.fileName)) return
+  if (queue.length >= PURGE_QUEUE_MAX) throw new RangeError(PURGE_QUEUE_FILE)
+  await writePurgeQueue([...queue, item])
 }
 
 async function liveSessionIds(): Promise<Set<string>> {
@@ -709,10 +708,14 @@ async function pruneTrash(): Promise<void> {
       if (!deletion) continue
       const deletedAt = Number(deletion[1])
       if (!Number.isSafeInteger(deletedAt) || deletedAt <= 0 || now - deletedAt <= TRASH_MAX_AGE_MS) continue
-      const sessionId = entry.isFile() && entry.name.endsWith('.jsonl') ? await readSessionId(target) : null
-      if (systemTrash) await systemTrash(target)
-      else await rm(target, { recursive: true, force: true })
-      if (sessionId) await enqueuePurge({ sessionId, fileName: /^\d+-[a-z0-9]+-\d+-(.+\.jsonl)$/.exec(entry.name)?.[1] }).catch(() => undefined)
+      const sessionId = entry.isFile() && entry.name.endsWith('.jsonl') ? await readSessionId(target, true) : null
+      const remove = () => systemTrash ? systemTrash(target) : rm(target, { recursive: true, force: true })
+      if (!sessionId) await remove()
+      else await serialPurge(async () => {
+        // 入队和移除之间不能让扫描器把仍在回收站的条目当成存活会话丢弃。
+        await enqueuePurge({ sessionId, fileName: /^\d+-[a-z0-9]+-\d+-(.+\.jsonl)$/.exec(entry.name)?.[1] })
+        await remove()
+      })
     } catch {
     }
   }

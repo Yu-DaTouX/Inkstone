@@ -120,6 +120,37 @@ await runSuite(import.meta.url, async (ok, compile) => {
     await third.runSessionPurgeQueue()
     ok(skipped.join() === 'sess-gone-0010', '有存活会话仍在使用同一个 id 时不清理它的旁路数据，条目直接丢弃', skipped.join())
     ok(JSON.parse(readFileSync(join(yan, 'trash', 'session-purge-queue.json'), 'utf8')).length === 0, '处理完的队列清空')
+
+    {
+      const queue = join(yan, 'trash', 'session-purge-queue.json')
+      const pending = 'sess-previous-0011'
+      writeFileSync(queue, JSON.stringify([{ sessionId: pending }]))
+      const expired = join(trashDir, `${Date.now() - 9 * 24 * 3600 * 1000}-bbbbbbbb-0-expired.jsonl`)
+      writeFileSync(expired, header('sess-expired-0012'))
+      const next = await sessionsApi()
+      const handled = []
+      next.onSessionPurged(async id => { handled.push(id) })
+      const { default: io } = await import('node:fs/promises')
+      const { syncBuiltinESMExports } = await import('node:module')
+      const original = io.readFile
+      let injected = false
+      io.readFile = async (file, ...args) => {
+        if (!injected && file === queue) {
+          injected = true
+          throw Object.assign(new Error('synthetic EIO'), { code: 'EIO' })
+        }
+        return original(file, ...args)
+      }
+      syncBuiltinESMExports()
+      try {
+        await next.deleteSession(liveFile).catch(() => undefined)
+      } finally {
+        io.readFile = original
+        syncBuiltinESMExports()
+      }
+      await next.runSessionPurgeQueue()
+      ok(injected && readFileSync(expired, 'utf8') === header('sess-expired-0012') && handled.includes(pending), '首次读清理队列失败时，追加过期会话不能丢失已有待清理记录', handled.join())
+    }
   } finally {
     for (const [key, value] of Object.entries(saved)) {
       if (value === undefined) delete process.env[key]
