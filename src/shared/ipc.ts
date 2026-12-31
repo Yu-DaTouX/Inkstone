@@ -1149,6 +1149,7 @@ import type { SubagentPatch, SubagentRunPush } from './subagent-push'
 export type { SubagentPatch, SubagentRunPush } from './subagent-push'
 
 export interface SubagentBridge {
+  snapshot(): Promise<{ runs: SubagentRun[]; cleared: ClearedSubagentUsage[] }>
   list(): Promise<SubagentRun[]>
   get(id: string): Promise<SubagentRun | null>
   start(

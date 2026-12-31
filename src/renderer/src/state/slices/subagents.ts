@@ -7,12 +7,16 @@ import { pushNotice, type SliceContext } from './shared'
 export type SubagentsSlice = Pick<Store, 'subagents' | 'clearedSubagentUsage' | 'loadSubagents' | 'startSubagent' | 'askSideQuestion' | 'stopSubagent'>
 
 export function createSubagentsSlice({ set, get }: SliceContext): SubagentsSlice {
+  let request = 0
   return {
   subagents: [],
   clearedSubagentUsage: [],
   loadSubagents: async () => {
     try {
-      const [runs, cleared] = await Promise.all([window.yan.subagents.list(), window.yan.subagents.clearedUsage()])
+      const id = ++request
+      const previous = get().clearedSubagentUsage
+      const { runs, cleared } = await window.yan.subagents.snapshot()
+      if (id !== request || previous !== get().clearedSubagentUsage) return
       set({ subagents: runs, clearedSubagentUsage: cleared })
       useSubagentStopping.getState().prune(runs.filter((r) => r.status === 'starting' || r.status === 'running').map((r) => r.id))
     } catch {

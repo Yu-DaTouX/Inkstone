@@ -103,8 +103,10 @@ export class SubagentHistory {
     this.ledger = mergeClearedUsage([...this.ledger, ...gone])
   }
 
-  clearedUsage(): ClearedSubagentUsage[] {
-    return mergeClearedUsage([...this.ledger, ...this.hidden.values()])
+  clearedUsage(live?: ReadonlyMap<string, unknown>): ClearedSubagentUsage[] {
+    const items = [...this.ledger]
+    for (const [id, usage] of this.hidden) if (!live?.has(id)) items.push(usage)
+    return mergeClearedUsage(items)
   }
 
   list(): SubagentHistoryRecord[] {
@@ -188,7 +190,7 @@ export class SubagentHistory {
     return record && !('cleared' in record) ? record.run.transcript : []
   }
 
-  async save(run: SubagentRun, rootCwd: string, extra: Record<string, unknown> = {}): Promise<void> {
+  async save(run: SubagentRun, rootCwd: string, extra: Record<string, unknown> = {}, hide = false): Promise<void> {
     if (!validId(run.id)) throw new Error('无效的子代理运行身份')
     const snapshot = JSON.parse(JSON.stringify(run)) as SubagentRun
     const previous = this.writes.get(run.id) ?? Promise.resolve()
@@ -202,7 +204,7 @@ export class SubagentHistory {
         ? { ...snapshot, dismissedAt }
         : snapshot
       const resume = (extra.resume as ResumeMeta | undefined) ?? this.records.get(run.id)?.resume
-      const record = { ...extra, ...(resume ? { resume } : {}), ...saved, rootCwd, schemaVersion: 1, hidden: this.hidden.has(run.id) }
+      const record = { ...extra, ...(resume ? { resume } : {}), ...saved, rootCwd, schemaVersion: 1, hidden: hide || this.hidden.has(run.id) }
       await atomicWriteFile(join(this.dir, `${run.id}.json`), JSON.stringify(record, null, 2), { durable: true, strictReplace: true })
       this.records.set(run.id, { run: withoutTranscript(saved), rootCwd, resume })
     })
@@ -211,8 +213,8 @@ export class SubagentHistory {
   }
 
   async hide(run: SubagentRun, rootCwd: string): Promise<void> {
+    await this.save(run, rootCwd, {}, true)
     this.hidden.set(run.id, clearedUsageOf(run))
-    try { await this.save(run, rootCwd) } catch (error) { this.hidden.delete(run.id); throw error }
     this.records.delete(run.id)
   }
 

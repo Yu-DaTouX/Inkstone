@@ -103,7 +103,8 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(visible.join() === 'sub-1,sub-2,sub-3', '错误形状的参数不能隐藏全部记录', JSON.stringify(visible))
 
     await ctrl.clearFinished(['sub-1'])
-    const after = total(ctrl.list(), ctrl.clearedUsage())
+    const { runs, cleared } = await channels.get('yan:subagents:snapshot')()
+    const after = total(runs, cleared)
     ok(after.total === 1 && after.cost === 4 && after.tokens === 2240, '清除后列表变短，费用和用量不变', JSON.stringify(after))
     ok(total(ctrl.list(), ctrl.clearedUsage(), 'b').cost === 10, '清除的花费不算到其他会话')
 
@@ -121,6 +122,24 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(total(history.list().map((item) => item.run), history.clearedUsage()).cost === 4, '自动清理后合计不变')
     await history.forget(['sub-1', 'sub-none'])
     ok(history.clearedUsage()[0].cost === 4, '重复清理同一条不重复计费')
+  })
+
+  await withTestDir('inkstone-inflight-cost-', async dir => {
+    const ctrl = new SubagentController({ cwd: dir, archiveDir: dir, onChange() {}, pruneHistory: () => false })
+    await ctrl.loadHistory()
+    const run = record('sub-finished', 'pending:r1', 2, {
+      parentRunId: 'r1', parentGeneration: 4, workspace: { rootCwd: dir },
+      reviewDecided: true, worktreeDone: true, userMessages: [], pendingMessages: []
+    })
+    ctrl.runs.set(run.id, run)
+    const view = (id = 'pending:r1') => total(ctrl.list(), ctrl.clearedUsage(), id)
+    ok(view().total === 1 && view().cost === 2, '已结束的任务仍在父会话的列表中')
+    const saving = ctrl.clearFinished([run.id])
+    const during = view()
+    await saving
+    const after = view()
+    ok(during.cost === 2 && during.tokens === 1120 && after.cost === 2 && after.total === 0,
+      '清理尚未写完时另一视图也只能计入一笔费用', JSON.stringify({ during, after }))
   })
 
   await withTestDir('inkstone-cleared-prune-', async (dir) => {

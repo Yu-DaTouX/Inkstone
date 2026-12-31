@@ -12,6 +12,7 @@ import { cachedSubagentStorageUsage } from '../subagent-prune'
 const invalidId = () => ({ ok: false, error: pick('子 Agent id 不合法', 'Invalid subagent id') })
 
 const READ_ONLY_SUBAGENT_CHANNELS = new Set<IpcChannel>([
+  'yan:subagents:snapshot',
   'yan:subagents:list',
   'yan:subagents:get',
   'yan:subagents:watch',
@@ -43,6 +44,10 @@ export function registerSubagentsIpc(ipc: IpcRegistrar, deps: SubagentsIpcDeps):
     }
   })
   const { service, parentContext } = deps
+  handle('yan:subagents:snapshot', async () => {
+    const ctrl = await service.get()
+    return { runs: ctrl.list(), cleared: ctrl.clearedUsage() }
+  })
   handle('yan:subagents:list', async () => (await service.get()).list())
   handle('yan:subagents:get', async (id: unknown) => (typeof id === 'string' ? (await (await service.get()).getFull(id)) ?? null : null))
   handle('yan:subagents:start', async (task: string, model?: string, isolation?: string, expectedRuntime?: unknown) => {

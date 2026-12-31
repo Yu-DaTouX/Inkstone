@@ -916,7 +916,7 @@ export class SubagentController {
   }
 
   clearedUsage(): ClearedSubagentUsage[] {
-    return this.history.clearedUsage()
+    return this.history.clearedUsage(this.runs)
   }
 
   get(id: string): SubagentRun | undefined {
