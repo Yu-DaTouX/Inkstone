@@ -1,9 +1,11 @@
-import { DOCK_LEFT_MIN, PANEL_WIDTH_MAX_FRACTION, PANEL_WIDTH_MIN, panelGroups, panelRoom, rightGroupCount, type RightPanelEntry } from './right-panel'
+import { DOCK_LEFT_MIN, PANEL_WIDTH_MAX_FRACTION, PANEL_WIDTH_MIN, PANE_PANEL_WIDTH_MIN, panelGroups, panelRoom, rightGroupCount, type RightPanelEntry } from './right-panel'
 
 export const CHAT_MIN_WIDTH_PX = 420
 /** 有左磁贴时聊天夹在两块面板之间，需要比单侧时更宽才可读 */
 export const CHAT_MIN_WITH_LEFT_PX = 480
 export const PANEL_OVERLAY_GUTTER_PX = 120
+/** 分屏里一格的对话最窄多少，和分屏一列允许的最小宽（SPLIT_MIN_PANE_PX）一致 */
+export const PANE_CHAT_MIN_WIDTH_PX = 320
 
 export interface PanelLayoutInput {
   /** 行宽：窗口宽减去占位的侧栏 */
@@ -17,6 +19,8 @@ export interface PanelLayoutInput {
   /** 右栏、左磁贴的保存宽度 */
   width: number
   leftWidth: number
+  /** 行是分屏里的一格，不是整个窗口：对话和右栏都用更小的最小宽 */
+  pane?: boolean
 }
 
 export interface PanelLayout {
@@ -45,15 +49,17 @@ const clamp = (value: number, min: number, max: number): number => Math.round(Ma
  * sheet 时磁贴不在行内显示。
  */
 export function panelLayout(input: PanelLayoutInput): PanelLayout {
-  const { row, viewport, open, left: hasLeft, bottom: hasBottom } = input
-  const chatMin = hasLeft ? CHAT_MIN_WITH_LEFT_PX : CHAT_MIN_WIDTH_PX
+  const { row, viewport, open, left: hasLeft, bottom: hasBottom, pane = false } = input
+  const baseChatMin = pane ? PANE_CHAT_MIN_WIDTH_PX : CHAT_MIN_WIDTH_PX
+  const panelMin = pane ? PANE_PANEL_WIDTH_MIN : PANEL_WIDTH_MIN
+  const chatMin = hasLeft && !pane ? CHAT_MIN_WITH_LEFT_PX : baseChatMin
   const leftMin = hasLeft ? DOCK_LEFT_MIN : 0
-  const rightMin = PANEL_WIDTH_MIN * Math.max(1, input.rightColumns)
+  const rightMin = panelMin * Math.max(1, input.rightColumns)
   // 什么都没开时沿用打开一列右栏的门槛，关面板的退场过程中模式不跳变
-  const need = !open && !hasLeft && !hasBottom ? CHAT_MIN_WIDTH_PX + PANEL_WIDTH_MIN : chatMin + leftMin + (open ? rightMin : 0)
+  const need = !open && !hasLeft && !hasBottom ? baseChatMin + panelMin : chatMin + leftMin + (open ? rightMin : 0)
   const mode = row > 0 && row < need ? 'sheet' : 'inline'
   if (mode === 'sheet') {
-    return { mode, need, chatMin, left: 0, leftMax: 0, bottom: false, right: 0, rightMin: PANEL_WIDTH_MIN, rightDock: 0, room: panelRoom(viewport, row, PANEL_OVERLAY_GUTTER_PX) }
+    return { mode, need, chatMin, left: 0, leftMax: 0, bottom: false, right: 0, rightMin: panelMin, rightDock: 0, room: panelRoom(viewport, row, PANEL_OVERLAY_GUTTER_PX, panelMin) }
   }
   const rightCap = Math.max(rightMin, Math.min(row - chatMin - leftMin, Math.floor(viewport * PANEL_WIDTH_MAX_FRACTION)))
   const right = clamp(input.width, rightMin, rightCap)
@@ -67,6 +73,7 @@ export function panelLayout(input: PanelLayoutInput): PanelLayout {
 export interface PanelSpace {
   row: number
   viewport: number
+  pane?: boolean
 }
 
 export function panelLayoutOf(entry: RightPanelEntry, open: boolean, space: PanelSpace, sizes: { width: number; leftWidth: number }): PanelLayout {

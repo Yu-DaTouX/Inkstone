@@ -1954,6 +1954,7 @@ async function doStartAgent(restore?: { sessionFile?: string }): Promise<{ ok: b
 
   runners = new RunnerRegistry({
     isSessionVisible: (state) => runnerVisibility.includes(state),
+    staysOnScreen: (state, target, active) => runnerVisibility.staysOnScreen(state, target, active),
     isParentProtected: (sessionId, runId) => (subagentService.current()?.hasActiveParentRun(sessionId, runId) ?? false) || sessionMessages().mailbox.protects(sessionId),
     hasRunningSubagents: (sessionId) => (subagentService.current()?.runningSiblings({ parentSessionId: sessionId }) ?? 0) > 0,
     onReclaimed: ({ id, sessionId, idleMs, remaining }) => {

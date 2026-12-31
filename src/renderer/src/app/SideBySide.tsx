@@ -33,6 +33,9 @@ import {
   weightsForLeft,
   type PairMetrics
 } from './split-resizer-model'
+import { noteTileInteraction } from '../state/split-interaction'
+import { PanelPaneContext } from '../state/right-panel'
+import { PaneToggles, PaneWorkspace, usePaneWorkspace } from './PaneWorkspace'
 import './SideBySide.css'
 
 const COMPOSER_SETTLE_MS = 250
@@ -188,6 +191,8 @@ const PaneFrame = memo(function PaneFrame({
     return (state: Parameters<typeof selectAsk>[0]) => inactive && !!selectAsk(state)
   }, [inactive, target.sessionId]))
   const onClose = useCallback(() => closeSplitPane(index), [index])
+  const root = useRef<HTMLElement | null>(null)
+  const workspace = usePaneWorkspace(target, live, root)
 
   const startDrag = (event: ReactPointerEvent<HTMLElement>): void => {
     if ((event.target as HTMLElement).closest('[data-tile-action]')) return
@@ -206,11 +211,15 @@ const PaneFrame = memo(function PaneFrame({
     if (!inactive || event.button !== 0) return
     const node = event.target as HTMLElement
     if (node.closest('[data-tile-action], .v3-stream, .v3-split-peer-ask')) return
-    focusSplitSession(target)
+    // 点的是这一格的右栏或会话栏：焦点会话跟过来，光标留在点的地方，不跳进输入框
+    const beside = !root.current?.contains(node) || !!node.closest('.t3-rp, .t3-rp-frame__float, .rp-dock, .v3-sessionbar')
+    focusSplitSession(target, { composer: !beside })
   }
 
   return (
+    <PanelPaneContext.Provider value={workspace.pane}>
     <section
+      ref={root}
       className="v3-split-col"
       role="region"
       aria-label={title || t('split.untitled')}
@@ -242,6 +251,7 @@ const PaneFrame = memo(function PaneFrame({
           </span>
         ) : null}
         {project ? <span className="v3-split-proj" title={project}>{project}</span> : null}
+        <PaneToggles model={workspace} />
         <IconButton
           size="sm"
           className="v3-split-action"
@@ -254,8 +264,9 @@ const PaneFrame = memo(function PaneFrame({
           <Icon name="close" size={14} />
         </IconButton>
       </header>
-      <PaneBody target={target} live={live} />
+      <PaneWorkspace model={workspace}><PaneBody target={target} live={live} /></PaneWorkspace>
     </section>
+    </PanelPaneContext.Provider>
   )
 })
 
@@ -295,6 +306,7 @@ const PaneBody = memo(function PaneBody({ target, live }: { target: SplitSession
       className="v3-split-peer"
       data-testid={live ? undefined : 'v3-split-peer'}
       onClickCapture={live ? undefined : (event) => {
+        noteTileInteraction(() => focusSplitSession(target, { composer: false }))
         if ((event.target as HTMLElement).closest('a, button, input, textarea, select, summary, [role="button"], [role="link"], .v3-md-code-link, [data-split-own]')) return
         const selection = window.getSelection()
         if (selection && !selection.isCollapsed && event.currentTarget.contains(selection.anchorNode)) return

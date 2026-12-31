@@ -42,6 +42,7 @@ import { clickUrl, doubleClickUrl } from './link-open'
 import { openSessionCitation, resolveSessionCitation, type ResolvedSessionLink } from './open-session'
 import { fillTerminalCommand, terminalCommandOf } from '../terminal/terminal-fill'
 import { currentWorkspaceOwner } from '../workbench/use-owner'
+import { focusInteractedTile } from '../../state/split-interaction'
 import '../../patterns/highlighted-code.css'
 
 type PluginList = NonNullable<Options['rehypePlugins']>
@@ -505,6 +506,7 @@ function CodeBlock({ lang, source, children }: { lang?: string; source: string; 
   const command = live || typeof window.yan?.terminal?.write !== 'function' ? null : terminalCommandOf(lang, source)
   const fillTerminal = (): void => {
     if (!command) return
+    focusInteractedTile()
     void fillTerminalCommand(currentWorkspaceOwner().key, command).then((result) => {
       if (result === 'filled') return
       copyText(command)

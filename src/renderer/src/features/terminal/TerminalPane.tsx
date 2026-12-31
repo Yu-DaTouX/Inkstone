@@ -8,7 +8,7 @@ import { useI18n, useT } from '../../i18n'
 import { resourceOwner } from '../../state/resource-owners'
 import { useStore } from '../../state/store'
 import { useTerminalJobs } from '../../state/terminal-jobs'
-import { panelKeyFor, terminalTabIds, terminalTabSurface, useRightPanel } from '../../state/right-panel'
+import { panelKeyFor, terminalTabIds, terminalTabSurface, usePanelActions, usePanelPane, useRightPanel } from '../../state/right-panel'
 import { showPreview } from '../workbench/preview-bindings'
 import { isMacPlatform, resolveTerminalPath, terminalSelectionBlock, type TerminalFileLink, type TerminalLinkMatch } from './terminal-links'
 import { terminalText } from './terminal-text'
@@ -147,11 +147,12 @@ export function TerminalPane({ owner, visible = true, only }: TerminalPaneProps)
   detachedRef.current = new Set(detachedKey ? detachedKey.split('|') : [])
   const onlyRef = useRef(only)
   onlyRef.current = only
+  const panel = usePanelActions()
+  const inPane = usePanelPane() !== null
   const dropTile = useCallback((): void => {
     const id = onlyRef.current
-    const panel = useRightPanel.getState()
-    if (id && panel.key === panelKeyFor(ownerRef.current.sessionId)) panel.close(terminalTabSurface(id).id)
-  }, [])
+    if (id && (inPane || useRightPanel.getState().key === panelKeyFor(ownerRef.current.sessionId))) panel.close(terminalTabSurface(id).id)
+  }, [panel, inPane])
   const [active, setActive] = useState<string | null>(null)
   const [states, setStates] = useState<Record<string, TerminalViewState>>({})
   const [phase, setPhase] = useState<PanePhase>('idle')
@@ -396,7 +397,7 @@ export function TerminalPane({ owner, visible = true, only }: TerminalPaneProps)
       onActivateTerminal((key, id) => {
         if (key !== ownerRef.current.key || onlyRef.current) return false
         if (detachedRef.current.has(id)) {
-          useRightPanel.getState().activate(terminalTabSurface(id).id)
+          panel.activate(terminalTabSurface(id).id)
           return true
         }
         const tabKey = findTerminalTabKey(tabs, statesRef.current, id)
@@ -405,7 +406,7 @@ export function TerminalPane({ owner, visible = true, only }: TerminalPaneProps)
         focusTerminal(tabKey)
         return true
       }),
-    [tabs, focusTerminal, owner.key, only, detachedKey]
+    [tabs, focusTerminal, owner.key, only, detachedKey, panel]
   )
 
   useEffect(
@@ -413,7 +414,7 @@ export function TerminalPane({ owner, visible = true, only }: TerminalPaneProps)
       onTerminalTabRequest((request) => {
         if (request.ownerKey !== ownerRef.current.key || onlyRef.current) return
         if (detachedRef.current.has(request.terminalId)) {
-          useRightPanel.getState().activate(terminalTabSurface(request.terminalId).id)
+          panel.activate(terminalTabSurface(request.terminalId).id)
           return
         }
         if (loadedFor.current !== ownerRef.current.key) {

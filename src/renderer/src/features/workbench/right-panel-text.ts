@@ -39,6 +39,7 @@ export interface RightPanelText {
   toRightPanel: string
   restore: string
   hidePanel: string
+  remoteFollowsFocus: string
   resize: string
   launcherTitle: string
   openInOwnTab: (name: string) => string
@@ -81,6 +82,7 @@ const [ZH, EN] = defineLabels<RightPanelText>({
   toRightPanel: ['移回右栏', 'Move back to right panel'],
   restore: ['还原面板', 'Restore panel'],
   hidePanel: ['收起右侧面板', 'Hide right panel'],
+  remoteFollowsFocus: ['那台电脑的画面同一时间只能显示在一格里，点一下这一格就换过来', 'That computer can only show in one pane at a time. Click this pane to bring it here.'],
   resize: ['调整右侧面板宽度', 'Resize right panel'],
   launcherTitle: ['打开一个面板', 'Open a surface'],
   openInOwnTab: [(name) => `在单独标签打开「${name}」`, (name) => `Open ${name} in its own tab`],

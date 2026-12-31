@@ -6,6 +6,7 @@ import { toastHeadline } from '../../../shared/toast-text'
 import { pick } from '../../../shared/ui-lang'
 import { useT, type TFunc } from '../i18n'
 import { useStore, type Notice } from '../state/store'
+import { acquirePaneBrowserBlocker, usePaneBrowsers } from '../state/slices/browser'
 import { showToast, showToastDetails, toastQueue, ToastRegion, type ToastContent, type ToastSource } from '../ui'
 import { boxesOverlap } from '../ui/toast-layout'
 import { manualUpdateStatus } from '../features/update/update-watch'
@@ -25,15 +26,26 @@ function visibleBox(selector: string): DOMRect | null {
 // 走与弹窗相同的遮挡登记，让浏览器换成静态截图，其余情况提醒已由 --toast-inset-right 让开。
 function useToastNativeViewGuard(): void {
   useEffect(() => {
-    let release: (() => void) | null = null
+    // 分屏时每一格都可能有网页，只让被提醒盖到的那一格换成截图；整窗那一块记在空名字下
+    const releases = new Map<string, () => void>()
     let frame = 0
     const apply = (): void => {
       frame = 0
-      const overlap = toastQueue.visibleToasts.length > 0 && boxesOverlap(visibleBox('.ui-toast-region'), visibleBox('.v3-browser__viewport'))
-      if (overlap && !release) release = useStore.getState().acquireOverlayBlocker(NATIVE_GUARD_TOKEN)
-      else if (!overlap && release) {
+      const toasts = toastQueue.visibleToasts.length > 0 ? visibleBox('.ui-toast-region') : null
+      const covered = new Set<string>()
+      if (toasts) {
+        for (const viewport of document.querySelectorAll<HTMLElement>('.v3-browser__viewport')) {
+          const rect = viewport.getBoundingClientRect()
+          if (rect.width > 0 && rect.height > 0 && boxesOverlap(toasts, rect)) covered.add(viewport.dataset.paneSession ?? '')
+        }
+      }
+      for (const [session, release] of releases) {
+        if (covered.has(session)) continue
+        releases.delete(session)
         release()
-        release = null
+      }
+      for (const session of covered) {
+        if (!releases.has(session)) releases.set(session, session ? acquirePaneBrowserBlocker(session, NATIVE_GUARD_TOKEN) : useStore.getState().acquireOverlayBlocker(NATIVE_GUARD_TOKEN))
       }
     }
     const schedule = (): void => {
@@ -43,6 +55,7 @@ function useToastNativeViewGuard(): void {
     const unsubscribeBrowser = useStore.subscribe((state, previous) => {
       if (state.browserNativeVisible !== previous.browserNativeVisible) schedule()
     })
+    const unsubscribePanes = usePaneBrowsers.subscribe(schedule)
     const observer = new MutationObserver(schedule)
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] })
     window.addEventListener('resize', schedule)
@@ -50,10 +63,12 @@ function useToastNativeViewGuard(): void {
     return () => {
       unsubscribe()
       unsubscribeBrowser()
+      unsubscribePanes()
       observer.disconnect()
       window.removeEventListener('resize', schedule)
       if (frame) cancelAnimationFrame(frame)
-      release?.()
+      for (const release of releases.values()) release()
+      releases.clear()
     }
   }, [])
 }

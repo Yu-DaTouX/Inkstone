@@ -2,6 +2,7 @@ import type { FilePreview } from '../../../../shared/ipc'
 import { fileResourceKey } from '../../../../shared/file-resource'
 import { uiText } from '../../i18n/ui-text'
 import type { Store } from '../store'
+import { focusInteractedTile } from '../split-interaction'
 import { pushNotice, type SliceContext } from './shared'
 
 export interface FilePreviewState {
@@ -21,6 +22,7 @@ export function createPreviewSlice({ set, get }: SliceContext): PreviewSlice {
   return {
   filePreview: null,
   previewFile: async (path, line, cwd, lineEnd) => {
+    focusInteractedTile()
     set({ filePreview: { path, cwd, line, lineEnd, loading: true, data: null } })
     let data: Awaited<ReturnType<typeof window.yan.readPreview>>
     try { data = await window.yan.readPreview(path, line, cwd, lineEnd) }

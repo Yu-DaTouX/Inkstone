@@ -102,13 +102,16 @@ export function viewSubagentRuns(input: SubagentViewInput & { subagents: Subagen
 
 type SubagentViewMetrics = Readonly<{ total: number; live: number; tokens: number; cost: number }>
 
-const viewMetrics = new WeakMap<SubagentRun[], {
+interface KeptMetrics {
   runners: SubagentViewInput['runners']
   sessionId: string | undefined
   path: string | undefined
   conversationId: string | undefined
   metrics: SubagentViewMetrics
-}>()
+}
+
+const VIEW_METRICS_KEPT = 6
+const viewMetrics = new WeakMap<SubagentRun[], KeptMetrics[]>()
 
 export function viewSubagentMetrics(input: SubagentViewInput & { subagents: SubagentRun[] }): SubagentViewMetrics {
   const peeking = !!(input.peekedSessionId || input.peekedPath)
@@ -116,8 +119,9 @@ export function viewSubagentMetrics(input: SubagentViewInput & { subagents: Suba
   const path = peeking ? input.peekedPath ?? undefined : input.session?.sessionFile
   const conversationId = peeking ? undefined : input.session?.conversationId
   const { subagents, runners } = input
-  const cached = viewMetrics.get(subagents)
-  if (cached && cached.runners === runners && cached.sessionId === sessionId && cached.path === path && cached.conversationId === conversationId) return cached.metrics
+  const kept = viewMetrics.get(subagents) ?? []
+  const cached = kept.find((item) => item.runners === runners && item.sessionId === sessionId && item.path === path && item.conversationId === conversationId)
+  if (cached) return cached.metrics
   const runs = viewSubagentRuns(input)
   const metrics = {
     total: runs.length,
@@ -125,7 +129,7 @@ export function viewSubagentMetrics(input: SubagentViewInput & { subagents: Suba
     tokens: subagentTokens(runs),
     cost: subagentCost(runs)
   }
-  viewMetrics.set(subagents, { runners, sessionId, path, conversationId, metrics })
+  viewMetrics.set(subagents, [{ runners, sessionId, path, conversationId, metrics }, ...kept].slice(0, VIEW_METRICS_KEPT))
   return metrics
 }
 

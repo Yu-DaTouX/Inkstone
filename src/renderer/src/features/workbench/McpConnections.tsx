@@ -8,6 +8,7 @@ import { Button, Notice, RailRow, RailValue, Switch, type StatusDotKind } from '
 import type { McpSettingsService, McpSettingsSnapshot } from '../../../../shared/mcp-settings'
 import type { CapabilitySettingsSnapshot } from '../../../../shared/ipc'
 import type { WorkspaceOwner } from './types'
+import { usePanelPane } from '../../state/right-panel'
 import { summarizeMcpStatus } from '../settings/capabilities/mcp-status-summary'
 
 export function useMcpConnections(owner: WorkspaceOwner | null, running: boolean) {
@@ -26,7 +27,12 @@ export function useMcpConnections(owner: WorkspaceOwner | null, running: boolean
     return !!owner?.active && !!owner.sessionId && owner.sessionId === state.session?.sessionId && !state.peekedSessionId && !state.peekedPath
   }
   const active = !!owner?.active && !!owner.sessionId && owner.sessionId === sessionKey?.[1] && !sessionKey[2] && !sessionKey[3]
+  // 主进程只回答当前会话的 MCP 列表：分屏里没有焦点的一格留着上次读到的，焦点回来再刷新
+  const live = usePanelPane()?.live ?? true
+  const liveRef = useRef(live)
+  useEffect(() => { liveRef.current = live }, [live])
   const refresh = useCallback(async (): Promise<void> => {
+    if (!liveRef.current) return
     const id = ++requestId.current
     const view = mcpViewKey()
     const [services, status] = await Promise.allSettled([window.yan.capabilities.mcpServices(), window.yan.capabilities.snapshot()])
@@ -45,8 +51,8 @@ export function useMcpConnections(owner: WorkspaceOwner | null, running: boolean
     return () => { requestId.current++ }
   }, [sessionKey, owner?.key, active, refresh])
   useEffect(() => {
-    if (active) void refresh()
-  }, [active, running, sessionBusy, lang, refresh])
+    if (active && live) void refresh()
+  }, [active, live, running, sessionBusy, lang, refresh])
   useEffect(() => {
     const changed = (): void => { if (active) void refresh() }
     window.addEventListener(MCP_SETTINGS_CHANGED, changed)

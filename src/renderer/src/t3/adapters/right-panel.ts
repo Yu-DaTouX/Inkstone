@@ -7,8 +7,8 @@ import type { WorkspaceOwner } from '../../features/workbench/types'
 import { panelToolLabel, usePanelTexts } from '../../features/workbench/use-panel-actions'
 import { subagentPaneName } from '../../features/session/subagent-pane-name'
 import { useTerminalTabTitle } from '../../state/terminal-tabs'
-import { canMoveSurfaceToDock, canSplitSurface, clampPanelWidth, currentPanelEntry, panelGroups, rightGroupCount, useRightPanel, useRightPanelEntry, type PanelToolKind, type RightPanelSurface } from '../../state/right-panel'
-import { reopenLastClosed } from '../../state/right-panel-reopen'
+import { PANEL_WIDTH_MIN, PANE_PANEL_WIDTH_MIN, canMoveSurfaceToDock, canSplitSurface, clampPanelWidth, panelEntryOf, panelGroups, rightGroupCount, usePanelActions, usePanelKey, usePanelPane, usePanelSizes, useRightPanelEntry, type PanelToolKind, type RightPanelSurface } from '../../state/right-panel'
+import { reopenLast as takeLastClosed } from '../../state/right-panel-reopen'
 import { useStore } from '../../state/store'
 import { useLauncherActions } from './launcher'
 import { blockedKindsOf, t3SurfaceOf, type SurfaceLabelContext } from './surfaces'
@@ -29,6 +29,8 @@ export interface PanelPageMenu {
 }
 
 export interface PanelMenu {
+  /** 菜单是在哪个会话的右栏上打开的 */
+  key: string
   id: string
   anchor: HTMLElement | null
   items: readonly PanelMenuItem[]
@@ -92,7 +94,8 @@ const usePanelMenuStore = create<PanelMenuState>((set) => ({
 }))
 
 export function usePanelMenu(): PanelMenu | null {
-  return usePanelMenuStore((state) => state.menu)
+  const key = usePanelKey()
+  return usePanelMenuStore((state) => (state.menu?.key === key ? state.menu : null))
 }
 
 export function closePanelMenu(): void {
@@ -150,7 +153,11 @@ export function useSurfaceLabelContext(owner: WorkspaceOwner | null, surfaces?: 
 export function useRightPanelAdapter(input: RightPanelAdapterInput): RightPanelAdapterProps {
   const { owner, mode, room } = input
   const entry = useRightPanelEntry()
-  const width = useRightPanel((state) => state.width)
+  const pane = usePanelPane()
+  const panelKey = usePanelKey()
+  const panel = usePanelActions()
+  const { width } = usePanelSizes()
+  const minWidth = pane ? PANE_PANEL_WIDTH_MIN : PANEL_WIDTH_MIN
   const texts = usePanelTexts()
   const labels = useSurfaceLabelContext(owner, entry.surfaces)
   const settings = useStore((state) => state.settings)
@@ -174,7 +181,7 @@ export function useRightPanelAdapter(input: RightPanelAdapterInput): RightPanelA
 
   const onContextMenu = useCallback(
     (id: string, anchor: HTMLElement | null, page?: PanelPageMenu) => {
-      const entry = currentPanelEntry()
+      const entry = panelEntryOf(panelKey)
       const groups = panelGroups(entry)
       const column = groups.findIndex((group) => group.surfaces.some((item) => item.id === id))
       const surfaces = groups[column]?.surfaces ?? []
@@ -182,7 +189,6 @@ export function useRightPanelAdapter(input: RightPanelAdapterInput): RightPanelA
       if (!surface) return
       const index = surfaces.indexOf(surface)
       const text = texts.panel
-      const panel = useRightPanel.getState()
       const rights = rightGroupCount(groups)
       const docked = !!groups[column]?.side
       const items: PanelMenuItem[] = [
@@ -193,46 +199,48 @@ export function useRightPanelAdapter(input: RightPanelAdapterInput): RightPanelA
         ...(mode === 'inline' && canMoveSurfaceToDock(entry, id, 'left') ? [{ id: 'dock-left', label: text.toDockLeft, onSelect: () => panel.moveToDock(id, 'left') }] : []),
         ...(mode === 'inline' && canMoveSurfaceToDock(entry, id, 'bottom') ? [{ id: 'dock-bottom', label: text.toDockBottom, onSelect: () => panel.moveToDock(id, 'bottom') }] : []),
         ...(mode === 'inline' && docked ? [{ id: 'dock-right', label: text.toRightPanel, onSelect: () => panel.moveToRight(id) }] : []),
-        { id: 'close', label: text.close, onSelect: page ? page.close : () => useRightPanel.getState().close(id) },
-        { id: 'close-others', label: text.closeOthers, disabled: page ? page.single : surfaces.length <= 1, onSelect: page ? page.closeOthers : () => useRightPanel.getState().closeOthers(id) },
-        { id: 'close-right', label: text.closeRight, disabled: index >= surfaces.length - 1, onSelect: () => useRightPanel.getState().closeRight(id) },
-        ...(mode === 'inline' && groups.length > 1 ? [{ id: 'close-column', label: text.closeColumn, onSelect: () => useRightPanel.getState().closeGroup(column) }] : []),
+        { id: 'close', label: text.close, onSelect: page ? page.close : () => panel.close(id) },
+        { id: 'close-others', label: text.closeOthers, disabled: page ? page.single : surfaces.length <= 1, onSelect: page ? page.closeOthers : () => panel.closeOthers(id) },
+        { id: 'close-right', label: text.closeRight, disabled: index >= surfaces.length - 1, onSelect: () => panel.closeRight(id) },
+        ...(mode === 'inline' && groups.length > 1 ? [{ id: 'close-column', label: text.closeColumn, onSelect: () => panel.closeGroup(column) }] : []),
         // sheet 里只显示当前列的标签，“全部”只指看得见的这些
-        { id: 'close-all', label: text.closeAll, danger: true, onSelect: () => (mode === 'sheet' && groups.length > 1 ? useRightPanel.getState().closeGroup(column) : useRightPanel.getState().closeAll()) }
+        { id: 'close-all', label: text.closeAll, danger: true, onSelect: () => (mode === 'sheet' && groups.length > 1 ? panel.closeGroup(column) : panel.closeAll()) }
       ]
-      usePanelMenuStore.getState().open({ id, anchor, items })
+      usePanelMenuStore.getState().open({ key: panelKey, id, anchor, items })
     },
-    [texts, mode]
+    [texts, mode, panel, panelKey]
   )
 
   const onCopyPath = useCallback(
     (id: string) => {
-      const state = useRightPanel.getState()
-      const surface = state.byKey[state.key]?.surfaces.find((item) => item.id === id)
+      const surface = panelEntryOf(panelKey).surfaces.find((item) => item.id === id)
       if (surface) copyPathOf(surface, texts.panel.copyPath)
     },
-    [texts]
+    [texts, panelKey]
   )
 
-  const activate = useCallback((id: string) => useRightPanel.getState().activate(id), [])
-  const close = useCallback((id: string) => useRightPanel.getState().close(id), [])
-  const closeOthers = useCallback((id: string) => useRightPanel.getState().closeOthers(id), [])
-  const closeRight = useCallback((id: string) => useRightPanel.getState().closeRight(id), [])
-  const closeAll = useCallback(() => useRightPanel.getState().closeAll(), [])
-  const move = useCallback((id: string, toIndex: number) => useRightPanel.getState().move(id, toIndex), [])
+  const activate = panel.activate
+  const close = panel.close
+  const closeOthers = panel.closeOthers
+  const closeRight = panel.closeRight
+  const closeAll = panel.closeAll
+  const move = panel.move
   const pick = useCallback((action: LauncherAction) => pickTool(action.kind as PanelToolKind), [pickTool])
   const closeMenu = useCallback(() => closePanelMenu(), [])
-  const reopenLast = useCallback(() => void reopenLastClosed(), [])
-  const setWidth = useCallback((next: number) => useRightPanel.getState().setWidth(clampPanelWidth(next, room)), [room])
-  const toggleMaximized = useCallback(() => useRightPanel.getState().setMaximized(!currentPanelEntry().maximized), [])
-  const hide = useCallback(() => useRightPanel.getState().setOpen(false), [])
+  const reopenLast = useCallback(() => {
+    const surface = takeLastClosed(panelKey)
+    if (surface) panel.open(surface)
+  }, [panel, panelKey])
+  const setWidth = useCallback((next: number) => panel.setWidth(clampPanelWidth(next, room, minWidth)), [panel, room, minWidth])
+  const toggleMaximized = useCallback(() => panel.setMaximized(!panelEntryOf(panelKey).maximized), [panel, panelKey])
+  const hide = useCallback(() => panel.setOpen(false), [panel])
 
   return {
     mode,
     open: entry.open,
     maximized: mode === 'inline' && entry.maximized,
     room,
-    width: clampPanelWidth(width, room),
+    width: clampPanelWidth(width, room, minWidth),
     tabs,
     activeId: entry.active,
     actions,

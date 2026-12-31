@@ -85,7 +85,7 @@ export const Header = memo(function Header({ sidebarOverlay = false, sidebarOpen
   }, [route, peekedSessionId, sessionName, namedTitle, firstUserTitle, hasMessages, t, lang, text.newSessionTitle])
 
   return (
-    <header className="v3-head" data-chat={route === 'chat' ? '' : undefined}>
+    <header className="v3-head" data-chat={route === 'chat' ? '' : undefined} data-split={route === 'chat' && splitActive ? '' : undefined}>
       <div className="v3-head-left">
         {route === 'chat' ? (
           sidebarOverlay ? (
@@ -153,7 +153,7 @@ export const Header = memo(function Header({ sidebarOverlay = false, sidebarOpen
         >
           <Pin size={16} />
         </IconButton>
-        {route === 'chat' ? (
+        {route === 'chat' && !splitActive ? (
           <IconButton
             aria-label={sessionBarLabel}
             tooltip={sessionBarLabel}

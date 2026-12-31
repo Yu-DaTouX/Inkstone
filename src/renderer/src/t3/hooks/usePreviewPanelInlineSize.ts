@@ -20,6 +20,7 @@ export function usePreviewPanelInlineSize(options: {
   readonly room?: number | undefined;
   readonly siblingMinWidth?: number | undefined;
   readonly minWidth?: number | undefined;
+  readonly windowChrome?: boolean | undefined;
   readonly onWidth: (width: number) => void;
   readonly container?: HTMLElement | null | undefined;
 }): PreviewPanelInlineSize {
@@ -28,7 +29,7 @@ export function usePreviewPanelInlineSize(options: {
   const container = options.container;
   const siblingMin = options.siblingMinWidth ?? SIBLING_COLUMN_MIN_WIDTH;
   const [measuredCap, setMeasuredCap] = useState(() =>
-    maxWidthFor(typeof window === "undefined" ? 1280 : window.innerWidth, undefined, siblingMin),
+    maxWidthFor(typeof window === "undefined" ? 1280 : window.innerWidth, undefined, siblingMin, minWidth),
   );
   const room = Number.isFinite(options.room) ? Math.floor(options.room as number) : Infinity;
   const maxWidth = Math.max(minWidth, Math.min(room, measuredCap));
@@ -37,13 +38,14 @@ export function usePreviewPanelInlineSize(options: {
     minWidth,
     maxWidth,
     edge: "left",
+    windowChrome: options.windowChrome,
     onWidth: options.onWidth,
   });
   const observeRow = useCallback(
     (host: HTMLElement) => {
       const row = container ?? (enabled ? host.parentElement : null) ?? null;
       const measure = () => {
-        setMeasuredCap(maxWidthFor(window.innerWidth, row?.clientWidth, siblingMin));
+        setMeasuredCap(maxWidthFor(window.innerWidth, row?.clientWidth, siblingMin, minWidth));
       };
       measure();
       let frame = 0;
@@ -62,14 +64,14 @@ export function usePreviewPanelInlineSize(options: {
         stopObserving?.();
       };
     },
-    [container, enabled, siblingMin],
+    [container, enabled, siblingMin, minWidth],
   );
   return { width, maxWidth, handlers, observeRow };
 }
 
-function maxWidthFor(viewportWidth: number, containerWidth: number | undefined, siblingMin: number): number {
+function maxWidthFor(viewportWidth: number, containerWidth: number | undefined, siblingMin: number, minWidth: number): number {
   const fractionCap = Math.floor(viewportWidth * PANEL_MAX_WIDTH_FRACTION);
   const containerCap =
     containerWidth === undefined ? Infinity : Math.floor(containerWidth) - siblingMin;
-  return Math.max(PANEL_MIN_WIDTH, Math.min(fractionCap, containerCap));
+  return Math.max(minWidth, Math.min(fractionCap, containerCap));
 }

@@ -30,6 +30,7 @@ export interface UseResizableWidthOptions {
   readonly minWidth: number;
   readonly maxWidth: number;
   readonly edge: "left" | "right";
+  readonly windowChrome?: boolean | undefined;
   readonly onWidth: (width: number) => void;
 }
 
@@ -158,7 +159,7 @@ export function useResizableWidth(options: UseResizableWidthOptions): {
   readonly width: number;
   readonly handlers: ResizableWidthHandlers;
 } {
-  const { width, minWidth, maxWidth, edge, onWidth } = options;
+  const { width, minWidth, maxWidth, edge, windowChrome = true, onWidth } = options;
 
   const clamp = (value: number): number => {
     if (!Number.isFinite(value)) return minWidth;
@@ -187,7 +188,7 @@ export function useResizableWidth(options: UseResizableWidthOptions): {
           const dock = Number.parseFloat(host?.style.getPropertyValue("--rp-dock") ?? "");
           if (Number.isFinite(dock)) {
             host?.toggleAttribute("data-rp-overlay", rounded > dock);
-            syncRightPanelChrome(rounded, dock);
+            if (windowChrome) syncRightPanelChrome(rounded, dock);
           }
         }
         return rounded;
@@ -204,7 +205,7 @@ export function useResizableWidth(options: UseResizableWidthOptions): {
           const dock = Number.parseFloat(host?.style.getPropertyValue("--rp-dock") ?? "");
           if (Number.isFinite(dock)) {
             host?.toggleAttribute("data-rp-overlay", startWidth > dock);
-            syncRightPanelChrome(startWidth, dock);
+            if (windowChrome) syncRightPanelChrome(startWidth, dock);
           }
         }
       },

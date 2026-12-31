@@ -3,7 +3,7 @@ import { VList, type VListHandle } from 'virtua'
 import type { UIMessage } from '../../../../shared/ipc'
 import { useI18n } from '../../i18n'
 import { locateMessageInView } from '../../state/message-locator'
-import { currentPanelEntry, useRightPanel } from '../../state/right-panel'
+import { usePanelActions, usePanelPane, useRightPanelEntry } from '../../state/right-panel'
 import { useStore } from '../../state/store'
 import { viewIdentityOf } from '../../state/view-identity'
 import { workspaceKeyFor } from '../../state/workspace-key'
@@ -51,6 +51,9 @@ function VisibleTrace({ owner }: { owner: WorkspaceOwner }) {
   const { lang } = useI18n()
   const text = lang === 'en-US' ? TEXT.en : TEXT.zh
   const tt = useSessionText()
+  const pane = usePanelPane()
+  const panel = usePanelActions()
+  const entry = useRightPanelEntry()
   const messages = useStore((s) => {
     const identity = viewIdentityOf(s)
     const key = workspaceKeyFor({ sessionId: identity.sessionId ?? undefined, path: identity.sessionFile ?? undefined })
@@ -95,7 +98,8 @@ function VisibleTrace({ owner }: { owner: WorkspaceOwner }) {
   }, [anchor, targetIndex])
 
   const reveal = (event: TraceEvent): void => {
-    if (document.documentElement.dataset.rpSheetOpen === '1' || currentPanelEntry().maximized) useRightPanel.getState().setOpen(false)
+    const covered = pane ? !!pane.root.current?.querySelector('.t3-rp-frame__float[data-open]') : document.documentElement.dataset.rpSheetOpen === '1'
+    if (covered || entry.maximized) panel.setOpen(false)
     void locateMessageInView(event.messageId, event.call?.id, owner)
   }
 

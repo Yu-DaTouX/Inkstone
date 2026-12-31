@@ -15,6 +15,7 @@ const [zh, en] = defineLabels({
   resizeColumns: ['调整面板列宽', 'Resize pane columns'],
   resizeRows: ['调整面板行高', 'Resize pane rows'],
   grip: ['拖动换位，方向键左右移动', 'Drag to reorder, or use the arrow keys'],
+  floatSessionBar: ['这一格放不下会话栏，点一下浮出来看', 'No room for the session bar here; click to show it on top'],
   prevPane: ['上一个会话', 'Previous session'],
   nextPane: ['下一个会话', 'Next session'],
   activate: [(title: string): string => `切换到「${title}」`, (title: string) => `Switch to “${title}”`],

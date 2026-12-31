@@ -64,6 +64,8 @@ export interface PanelFrameProps {
   onKeyDown?: KeyboardEventHandler<HTMLDivElement>;
   children: ReactNode;
   sheet?: SheetChrome;
+  /** 分屏里某一格自己的右栏：不推窗口顶部的按钮，放不下时浮在这一格里而不是盖住整个窗口 */
+  pane?: boolean;
   testId?: string;
 }
 

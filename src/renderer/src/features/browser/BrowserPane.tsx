@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactElement } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactElement } from 'react'
 import { ArrowLeft, ArrowRight, Camera, ExternalLink, Globe, LogIn, Monitor, MonitorSmartphone, Plus, RotateCw, Server, Smartphone, Tablet, X } from '../../ui/icons'
 import { useI18n, useT } from '../../i18n'
 import { useStore } from '../../state/store'
@@ -34,7 +34,11 @@ import { useLoginImport } from './use-login-import'
 import { LoginImportConfirm } from './LoginImportConfirm'
 import { LoginImportGuide } from './LoginImportGuide'
 import { LocalServerList } from './LocalServerList'
-import { useBrowserBoundsSync, useBrowserOverlayBlocker, useBrowserSurfaceActive } from './use-browser-surface'
+import { OVERLAY_TOKEN, acquireBrowserOverlay, browserSetBounds, useBrowserBoundsSync, useBrowserOverlayBlocker, useBrowserSurfaceActive } from './use-browser-surface'
+import type { NativeBounds } from './bounds'
+import { usePanelPane } from '../../state/right-panel'
+import { acquirePaneBrowserBlocker, paneBrowserOf, usePaneBrowsers } from '../../state/slices/browser'
+import { withBrowserState } from '../../state/push-consumers'
 import { useBrowserSubTabs } from './use-browser-subtabs'
 import { usePaneChrome } from '../workbench/pane-chrome'
 import './browser.css'
@@ -84,6 +88,11 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
   const viewportRef = useRef<HTMLDivElement>(null)
 
   const ownerSessionId = owner.sessionId ?? 'workspace'
+  // 分屏里每一格的浏览器各有自己的位置和遮挡；整窗时沿用全局那一块
+  const paneSession = usePanelPane() ? ownerSessionId : undefined
+  const setBounds = useMemo(() => (paneSession ? (bounds: NativeBounds) => window.yan.browser.setBounds(bounds, paneSession) : browserSetBounds), [paneSession])
+  const block = useCallback((token: string) => (paneSession ? acquirePaneBrowserBlocker(paneSession, token) : useStore.getState().acquireOverlayBlocker(token)), [paneSession])
+  const acquireOverlay = useMemo(() => (paneSession ? () => block(OVERLAY_TOKEN) : acquireBrowserOverlay), [paneSession, block])
   const resource = browserResourceKey(ownerSessionId)
   const browserOwnerKey = resourceOwner(resource)
   const adoptable = owner.active && state.open && browserOwnerKey === undefined
@@ -109,7 +118,7 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
     const target = canvasChatTarget()
     setShooting(true)
     try {
-      const dataUrl = await window.yan.browser.snapshot().catch(() => null)
+      const dataUrl = await window.yan.browser.snapshot(paneSession).catch(() => null)
       const image = dataUrl ? imageAttachmentFromDataUrl(dataUrl, 'browser') : null
       if (!image) showToast(text.shotFailed, { tone: 'danger' })
       else if (!sendToChat({ images: [image] }, target)) showToast(text.shotNoComposer, { tone: 'danger' })
@@ -118,25 +127,28 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
     }
   }
 
-  const inView = useBrowserBoundsSync(control, viewportRef)
+  const inView = useBrowserBoundsSync(control, viewportRef, setBounds)
   const surfaceActive = control && inView
-  useBrowserSurfaceActive(surfaceActive, owner.key)
-  useBrowserOverlayBlocker(surfaceActive, viewportRef)
+  useBrowserSurfaceActive(surfaceActive, owner.key, paneSession)
+  useBrowserOverlayBlocker(surfaceActive, viewportRef, acquireOverlay)
 
   const startPage = control && state.mode !== 'external' && isBlankAddress(state.url)
   useEffect(() => {
     if (!startPage) return
-    return useStore.getState().acquireOverlayBlocker(START_PAGE_TOKEN)
-  }, [startPage])
+    return block(START_PAGE_TOKEN)
+  }, [startPage, block])
   const loadFailed = control && state.mode !== 'external' && !!state.loadError
   const failureReason = state.loadError ? text.loadFailureReason(state.loadError) : null
   useEffect(() => {
     if (!loadFailed) return
-    return useStore.getState().acquireOverlayBlocker(LOAD_ERROR_TOKEN)
-  }, [loadFailed])
+    return block(LOAD_ERROR_TOKEN)
+  }, [loadFailed, block])
 
-  const nativeVisible = useStore((s) => s.browserNativeVisible)
-  const cover = useStore((s) => s.browserCover)
+  const sharedVisible = useStore((s) => s.browserNativeVisible)
+  const sharedCover = useStore((s) => s.browserCover)
+  const paneBrowser = usePaneBrowsers((s) => (paneSession ? paneBrowserOf(paneSession, s) : null))
+  const nativeVisible = paneBrowser ? paneBrowser.shown : sharedVisible
+  const cover = paneBrowser ? paneBrowser.cover : sharedCover
   const [coverHeld, setCoverHeld] = useState(false)
   useEffect(() => {
     if (!nativeVisible) {
@@ -232,16 +244,20 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
   useEffect(() => {
     if (!owner.active) return
     let current = true
-    void window.yan.browser.activateSession(ownerSessionId).then((next) => {
-      if (current) useStore.setState({ browserState: next })
+    // 分屏里没有焦点的一格只读自己的状态，不能把「正在看的会话」抢过来
+    const read = paneSession ? window.yan.browser.getState(paneSession) : window.yan.browser.activateSession(ownerSessionId)
+    void read.then((next) => {
+      if (!current) return
+      if (paneSession) useStore.setState((s) => ({ browserStates: withBrowserState(s.browserStates, paneSession, next), ...(s.browserState.sessionId === paneSession ? { browserState: next } : {}) }))
+      else useStore.setState({ browserState: next })
     }).catch(() => undefined)
     return () => {
       current = false
     }
-  }, [owner.active, ownerSessionId])
+  }, [owner.active, ownerSessionId, paneSession])
 
   const chrome = usePaneChrome()
-  useBrowserSubTabs(state, owner.active && state.open && owns, t('browser.newTab'))
+  useBrowserSubTabs(state, owner.active && state.open && owns, t('browser.newTab'), paneSession)
 
   const navigate = async (target?: string): Promise<void> => {
     if (!controlRef.current) return
@@ -251,7 +267,7 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
     let ok = false
     let message: string | undefined
     try {
-      const result = await window.yan.browser.navigate(value)
+      const result = await window.yan.browser.navigate(value, paneSession)
       ok = result.ok
       message = result.error
     } catch (cause) {
@@ -329,17 +345,17 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
       size="sm"
       data-testid="browser-pane-new-tab"
       onPress={() => {
-        if (controlRef.current) void window.yan.browser.newTab()
+        if (controlRef.current) void window.yan.browser.newTab(undefined, paneSession)
       }}
     >
       <Plus size={14} aria-hidden="true" />
     </IconButton>
   )
   const selectBrowserTab = (id: string): void => {
-    if (controlRef.current && id !== state.activeTabId) void window.yan.browser.switchTab(id)
+    if (controlRef.current && id !== state.activeTabId) void window.yan.browser.switchTab(id, paneSession)
   }
   const closeBrowserTab = (id: string): void => {
-    if (controlRef.current) void window.yan.browser.closeTab(id)
+    if (controlRef.current) void window.yan.browser.closeTab(id, paneSession)
   }
   const tabEntries = tabs.map((tab) => {
     const blank = isBlankAddress(tab.url)
@@ -379,7 +395,7 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
             compact
             onOpen={(url) => {
               servers.setOpen(false)
-              if (controlRef.current) void window.yan.browser.newTab(url)
+              if (controlRef.current) void window.yan.browser.newTab(url, paneSession)
             }}
           />
         </PopoverPopup>
@@ -427,7 +443,7 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
           data-testid="browser-pane-back"
           isDisabled={!state.canGoBack}
           onPress={() => {
-            if (controlRef.current) void window.yan.browser.back()
+            if (controlRef.current) void window.yan.browser.back(paneSession)
           }}
         >
           <ArrowLeft size={14} aria-hidden="true" />
@@ -438,7 +454,7 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
           data-testid="browser-pane-forward"
           isDisabled={!state.canGoForward}
           onPress={() => {
-            if (controlRef.current) void window.yan.browser.forward()
+            if (controlRef.current) void window.yan.browser.forward(paneSession)
           }}
         >
           <ArrowRight size={14} aria-hidden="true" />
@@ -449,8 +465,8 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
           data-testid={state.loading ? 'browser-pane-stop' : 'browser-pane-reload'}
           onPress={() => {
             if (!controlRef.current) return
-            if (state.loading) void window.yan.browser.stop()
-            else void window.yan.browser.reload()
+            if (state.loading) void window.yan.browser.stop(paneSession)
+            else void window.yan.browser.reload(paneSession)
           }}
         >
           {state.loading ? <X size={14} aria-hidden="true" /> : <RotateCw size={14} aria-hidden="true" />}
@@ -527,7 +543,7 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
               <MenuRadioGroup
                 value={viewport}
                 onValueChange={(key) => {
-                  if (isBrowserViewport(key) && controlRef.current) void window.yan.browser.setViewport(key)
+                  if (isBrowserViewport(key) && controlRef.current) void window.yan.browser.setViewport(key, paneSession)
                 }}
               >
                 {VIEWPORTS.map((item) => (
@@ -605,6 +621,7 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
         ref={viewportRef}
         aria-label={text.viewportLabel}
         data-testid="browser-pane-viewport"
+        data-pane-session={paneSession}
       >
         {occludedShot ? <img className="v3-browser__frozen" src={occludedShot} alt="" aria-hidden="true" draggable={false} /> : null}
         {startPage ? (

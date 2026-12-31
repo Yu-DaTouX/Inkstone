@@ -36,8 +36,37 @@
   .ui-sheet-overlay--retained[data-open] .t3-rp-frame__sheet.ui-sheet--retained {
     transform: none;
   }
-  .t3-rp-frame__sheet .t3-rp--floating {
+  .t3-rp-frame__sheet .t3-rp--floating,
+  .t3-rp-frame__float .t3-rp--floating {
     background: transparent;
+  }
+  /* 分屏里一格放不下右栏时浮在这一格里：左边露出一条对话，盖不到别的格 */
+  .t3-rp-frame__float {
+    position: absolute;
+    inset-block: 0 var(--float-panel-gap);
+    inset-inline-end: var(--float-panel-gap);
+    z-index: var(--z-panel);
+    width: min(100% - var(--s-48), 28rem);
+    overflow: hidden;
+    border: var(--hair, 1px) solid var(--line);
+    border-radius: var(--r-lg);
+    background: var(--surface-0);
+    box-shadow: var(--shadow-pop-drop);
+    transition:
+      translate var(--panel-dur, var(--dur-sheet)) var(--ease-linear),
+      visibility var(--panel-dur, var(--dur-sheet));
+  }
+  .t3-rp-frame__float:not([data-open]) {
+    visibility: hidden;
+    translate: calc(100% + var(--float-panel-gap)) 0;
+  }
+  :root[data-reduce-motion='true'] .t3-rp-frame__float {
+    transition: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .t3-rp-frame__float {
+      transition: none;
+    }
   }
   @media (width < 760px) {
     .t3-rp-frame__sheet {

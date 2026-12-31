@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { useStore, type Store } from '../../state/store'
+import { useSessionScope } from '../../state/session-scope'
 import { createAutoRefreshGate, type AutoRefreshGate } from './autorefresh-gate'
 
 const TAIL = 4
@@ -30,6 +31,7 @@ export function useChangesAutoRefresh(visible: boolean, refresh: () => void): vo
   refreshRef.current = refresh
   const visibleRef = useRef(visible)
   visibleRef.current = visible
+  const scope = useSessionScope()
   const gateRef = useRef<AutoRefreshGate | null>(null)
   gateRef.current ??= createAutoRefreshGate({
     fire: () => refreshRef.current(),
@@ -42,9 +44,14 @@ export function useChangesAutoRefresh(visible: boolean, refresh: () => void): vo
   useEffect(() => {
     const gate = gateRef.current
     if (!gate) return undefined
-    let running = runningOf(useStore.getState())
-    let signature = toolActivitySignature(useStore.getState())
-    const unsubscribe = useStore.subscribe((s, previous) => {
+    const viewOf = (state: Store): Store => (scope ? scope.project(state) : state)
+    let seen = viewOf(useStore.getState())
+    let running = runningOf(seen)
+    let signature = toolActivitySignature(seen)
+    const unsubscribe = useStore.subscribe((state) => {
+      const previous = seen
+      const s = viewOf(state)
+      seen = s
       const nextRunning = runningOf(s)
       if (running && !nextRunning) {
         running = nextRunning
@@ -73,7 +80,7 @@ export function useChangesAutoRefresh(visible: boolean, refresh: () => void): vo
       if (hasDocument) document.removeEventListener('visibilitychange', onVisibility)
       gate.dispose()
     }
-  }, [])
+  }, [scope])
 
   useEffect(() => {
     if (visible) gateRef.current?.shown()

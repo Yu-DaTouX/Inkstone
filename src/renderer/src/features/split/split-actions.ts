@@ -1,5 +1,8 @@
 import { useStore } from '../../state/store'
 import { useUiV3 } from '../../state/ui-v3'
+import { useRightPanel } from '../../state/right-panel'
+import { isSessionSwitchInFlight } from '../../state/session-activation'
+import { activateWorkspaceOwner, captureActivationTarget } from '../workbench/activation'
 import {
   displayedSessionOf,
   indexOfSession,
@@ -77,6 +80,22 @@ export function focusSplitSession(target: SplitSessionRef, options: { composer?:
   if (options.composer !== false) store.requestComposerFocus(target)
   if (sameSplitSession(displayedSessionOf(store), target)) return
   switchSplitFocus(target)
+  // 紧接着的操作（点文件、开终端）要落在这一格的右栏里，等不到下一次渲染再换
+  if (useSplitView.getState().split && target.sessionId) useRightPanel.getState().load(target.sessionId)
+}
+
+const SWITCH_WAIT_MAX_MS = 5000
+
+/** 把焦点移到这一格并确保它的会话已激活：在没有焦点的一格里开终端、浏览器时用 */
+export async function activateSplitSession(target: SplitSessionRef): Promise<boolean> {
+  focusSplitSession(target, { composer: false })
+  const started = performance.now()
+  // 刚移过去时切换还没做完，这时激活会被当成「正在切换」拒掉
+  while (isSessionSwitchInFlight() && performance.now() - started < SWITCH_WAIT_MAX_MS) {
+    await new Promise((resolve) => window.setTimeout(resolve, 16))
+  }
+  if (!sameSplitSession(displayedSessionOf(useStore.getState()), target)) return false
+  return activateWorkspaceOwner(captureActivationTarget())
 }
 
 function transitionSplitLayout(update: () => void, settleOn: SplitSessionRef | null): void {

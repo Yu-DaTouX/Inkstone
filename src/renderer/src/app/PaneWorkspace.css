@@ -1,0 +1,56 @@
+@layer features {
+  .v3-pane-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+  .v3-pane-row {
+    /* 不挨着窗口右上角，标签条不用给窗口按钮让位 */
+    --v3-win-space: var(--s-8);
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    overflow: clip;
+  }
+  .v3-pane-row [data-right-panel-tabbar] {
+    -webkit-app-region: no-drag;
+  }
+  .v3-pane-row > .t3-rp {
+    flex: none;
+    height: 100%;
+  }
+  .v3-pane-lane {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+  .v3-pane-row[data-panel='maximized'] > .v3-pane-lane {
+    visibility: hidden;
+  }
+  .v3-pane-lane > .v3-split-peer {
+    margin-right: calc((var(--size-tiles) + var(--s-12) * 2) * var(--bar-open));
+  }
+  /* 放不下时点开的会话栏：盖在这一格的对话上，不挤对话 */
+  .v3-sessionbar[data-floating] {
+    inset-block-start: var(--s-4);
+    width: min(var(--size-tiles), 100% - var(--s-48));
+    max-height: calc(100% - var(--s-16));
+    border: var(--hair, 1px) solid var(--line);
+    background: var(--surface-0);
+    box-shadow: var(--shadow-pop-drop);
+    clip-path: none;
+  }
+  .v3-pane-toggles {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: var(--s-2);
+  }
+}

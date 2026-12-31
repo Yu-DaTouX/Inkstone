@@ -110,12 +110,13 @@ export function registerBrowserIpc(
   rawHandle('yan:browser:stopLocalServer', async (_e, port: unknown) =>
     typeof port === 'number' && Number.isInteger(port) && serverControl ? serverControl.stop(port) : { ok: false, code: 'failed' }
   )
-  rawHandle('yan:browser:setBounds', (_e, bounds: { x: number; y: number; width: number; height: number }) => {
-    browserOf()?.setBounds(bounds)
+  const surfaceId = (sessionId: unknown): string | undefined => (typeof sessionId === 'string' && sessionId ? sessionId : undefined)
+  rawHandle('yan:browser:setBounds', (_e, bounds: { x: number; y: number; width: number; height: number }, sessionId?: unknown) => {
+    browserOf()?.setBounds(bounds, surfaceId(sessionId))
   })
-  rawHandle('yan:browser:setVisible', (_e, visible: unknown) => {
-    browserOf()?.setViewVisible(visible !== false)
+  rawHandle('yan:browser:setVisible', (_e, visible: unknown, sessionId?: unknown) => {
+    browserOf()?.setViewVisible(visible !== false, surfaceId(sessionId))
   })
-  rawHandle('yan:browser:snapshot', () => browserOf()?.snapshot() ?? null)
-  rawHandle('yan:browser:setViewport', (_e, viewport: unknown) => browserOf()?.setViewport(viewport))
+  rawHandle('yan:browser:snapshot', (_e, sessionId?: unknown) => browserOf()?.snapshot(surfaceId(sessionId)) ?? null)
+  rawHandle('yan:browser:setViewport', (_e, viewport: unknown, sessionId?: unknown) => browserOf()?.setViewport(viewport, surfaceId(sessionId)))
 }

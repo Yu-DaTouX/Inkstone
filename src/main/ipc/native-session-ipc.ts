@@ -26,10 +26,17 @@ function argumentPath(raw: string | undefined, cwd: string): string | undefined 
   return isAbsolute(unquoted) ? unquoted : resolve(cwd, unquoted)
 }
 
+// 分屏里没有焦点的一格也要读自己的会话树和条目：只读请求交给那条会话自己的实例，改动类仍只认当前会话
+function readingAgent(host: SessionHost, input: unknown): AgentController | null {
+  const { action, expectedSessionId } = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
+  if ((action !== 'tree' && action !== 'entries') || typeof expectedSessionId !== 'string') return null
+  return host.runners()?.agentForSession(expectedSessionId) ?? null
+}
+
 export function registerNativeSessionIpc(ipc: IpcRegistrar, host: SessionHost, ports: NativeSessionPorts): void {
   const operations = new WeakSet<AgentController>()
   ipc.handle('yan:nativeSession', async (input: unknown): Promise<NativeSessionHostResult> => {
-    const agent = host.ac()
+    const agent = readingAgent(host, input) ?? host.ac()
     const check = validateNativeSessionRequest(input, agent?.getState() ?? null, !!agent && (agent.hasRunningBash() || agent.pendingUiRequests().length > 0))
     if (!check.ok || !agent) return check.ok ? { ok: false, error: pick('pi 未运行', 'pi is not running') } : check
     const request = check.request

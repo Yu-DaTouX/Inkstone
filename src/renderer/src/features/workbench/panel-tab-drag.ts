@@ -9,11 +9,16 @@ import {
   moveSurfaceToDock,
   moveSurfaceToGroup,
   moveSurfaceToRight,
+  panelActionsFor,
+  panelEntryOf,
   panelGroups,
+  panelSizesOf,
   rightGroupCount,
   splitSurface,
   useRightPanel,
+  type PanelActions,
   type PanelEdgeDock,
+  type PanelPane,
   type RightPanelEntry,
   type RightPanelSurface
 } from '../../state/right-panel'
@@ -165,9 +170,28 @@ export function predictedDockBox(layout: PanelDropLayout, drop: PanelTabDrop, si
 }
 
 const toRect = (rect: DOMRect): DropRect => ({ left: rect.left, top: rect.top, width: rect.width, height: rect.height })
-const rectOf = (selector: string): DropRect | null => {
-  const el = document.querySelector<HTMLElement>(selector)
+const rectOf = (root: ParentNode, selector: string): DropRect | null => {
+  const el = root.querySelector<HTMLElement>(selector)
   return el ? toRect(el.getBoundingClientRect()) : null
+}
+
+/** 拖的是哪一块右栏：整窗那一块，或分屏里某一格自己的 */
+export interface PanelDragHost {
+  root: () => ParentNode
+  chat: string
+  entry: () => RightPanelEntry
+  actions: () => PanelActions
+  dockBottom: () => number
+}
+
+export function panelDragHost(pane: PanelPane | null): PanelDragHost {
+  return {
+    root: () => pane?.root.current ?? document,
+    chat: pane ? '.v3-pane-lane' : '.v3-body',
+    entry: () => (pane ? panelEntryOf(pane.key) : currentPanelEntry()),
+    actions: () => (pane ? panelActionsFor(pane.key) : useRightPanel.getState()),
+    dockBottom: () => panelSizesOf(useRightPanel.getState(), pane?.key ?? null).dockBottom
+  }
 }
 
 export interface PanelTabSeed {
@@ -186,29 +210,30 @@ export function dropFits(fit: PanelFit, before: RightPanelEntry, next: RightPane
   return fit(before).mode === 'sheet' || fit(next).mode === 'inline'
 }
 
-export function startPanelTabDrag(start: DragStart, id: string, label: string, fit: PanelFit, text: PanelTabDragText, seed?: PanelTabSeed): void {
+export function startPanelTabDrag(start: DragStart, id: string, label: string, fit: PanelFit, text: PanelTabDragText, host: PanelDragHost, seed?: PanelTabSeed): void {
   let release: (() => void) | null = null
-  const panelEntry = (): RightPanelEntry => seededPanelEntry(currentPanelEntry(), seed)
+  const panelEntry = (): RightPanelEntry => seededPanelEntry(host.entry(), seed)
   trackPointerDrag(start, () => {
-    const host = document.querySelector<HTMLElement>('.rp-columns')
-    const columnEls = [...document.querySelectorAll<HTMLElement>('.rp-columns > .rp-column')]
+    const root = host.root()
+    const columnsEl = root.querySelector<HTMLElement>('.rp-columns')
+    const columnEls = [...root.querySelectorAll<HTMLElement>('.rp-columns > .rp-column')]
     const entry = panelEntry()
     const groups = panelGroups(entry)
     const rights = rightGroupCount(groups)
-    const columns = host && columnEls.length === rights ? columnEls.map((el) => toRect(el.getBoundingClientRect())) : []
+    const columns = columnsEl && columnEls.length === rights ? columnEls.map((el) => toRect(el.getBoundingClientRect())) : []
     const layout: PanelDropLayout = {
       columns,
-      chat: rectOf('.v3-body'),
-      left: rectOf('[data-testid="rp-dock-left"]'),
-      bottom: rectOf('[data-testid="rp-dock-bottom"]')
+      chat: rectOf(root, host.chat),
+      left: rectOf(root, '[data-testid="rp-dock-left"]'),
+      bottom: rectOf(root, '[data-testid="rp-dock-bottom"]')
     }
     if (!layout.columns.length && !layout.chat) return null
     const source = groups.findIndex((group) => group.surfaces.some((surface) => surface.id === id))
     const headEl = source >= 0 && source < columnEls.length ? columnEls[source].querySelector<HTMLElement>('.rp-column-head') : null
     const sourceHead = headEl ? toRect(headEl.getBoundingClientRect()) : null
-    const box = host?.getBoundingClientRect()
+    const box = columnsEl?.getBoundingClientRect()
     const frame: PanelFrame | null = box ? { right: box.right, top: box.top, height: box.height } : null
-    const dockBottom = useRightPanel.getState().dockBottom
+    const dockBottom = host.dockBottom()
     release = useStore.getState().acquireOverlayBlocker(OVERLAY_TOKEN)
     let target: PanelTabDrop | null = null
     const badgeFor = (drop: PanelTabDrop): DropBadge | null => {
@@ -244,13 +269,13 @@ export function startPanelTabDrag(start: DragStart, id: string, label: string, f
         if (!target) return
         const before = panelEntry()
         if (droppedEntry(before, id, target) === before) return
-        const panel = useRightPanel.getState()
+        const panel = host.actions()
         if (seed) panel.insertNear(seed.surface, seed.near)
         if (target.kind === 'dock') panel.moveToDock(id, target.side)
         else if (target.kind === 'right') panel.moveToRight(id)
         else if (target.kind === 'split') panel.split(id)
         else if (target.kind === 'group') panel.moveToGroup(id, target.index)
-        else panel.moveToGroup(id, target.side === 'left' ? -1 : panelGroups(currentPanelEntry()).length)
+        else panel.moveToGroup(id, target.side === 'left' ? -1 : panelGroups(host.entry()).length)
       },
       end: () => {
         setSplitBadge(null)
