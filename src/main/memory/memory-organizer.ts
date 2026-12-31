@@ -233,16 +233,16 @@ export class MemoryOrganizer {
 
   async run(options: { manual: boolean; model?: string }): Promise<{ ran: boolean; added?: number; skipped?: string }> {
     if (this.running) return { ran: false, skipped: 'running' }
-    const settings = await this.deps.getSettings()
-    const model = (options.model ?? settings.memoryOrganizeModel ?? '').trim()
-    if (!model) {
-      if (options.manual) {
-        throw new Error(pick('请先在下方选择用于整理的模型', 'Select a model for organizing first'))
-      }
-      return { ran: false, skipped: 'no_model' }
-    }
     this.running = true
     try {
+      const settings = await this.deps.getSettings()
+      const model = (options.model ?? settings.memoryOrganizeModel ?? '').trim()
+      if (!model) {
+        if (options.manual) {
+          throw new Error(pick('请先在下方选择用于整理的模型', 'Select a model for organizing first'))
+        }
+        return { ran: false, skipped: 'no_model' }
+      }
       const now = this.now()
       const status = await this.deps.memory.candidates.status()
       if (!options.manual) {

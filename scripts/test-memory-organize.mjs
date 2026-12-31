@@ -122,6 +122,28 @@ await runSuite(import.meta.url, async (ok, compile) => {
       }
     ])
 
+    const raceRoot = join(base, 'overlap')
+    await mkdir(raceRoot)
+    const shared = new ProjectMemory({ root: raceRoot, sessions, readonly: false, now: () => now, resolveProject: async () => 'P1' })
+    await shared.manage({ action: 'configure', enabled: true })
+    const settings = Promise.withResolvers()
+    const variants = ['改代码前先核对需求并确认方案', '动手前须把计划交给用户审核']
+    const parallel = new MemoryOrganizer({
+      memory: shared, sessionsRoot: sessions, isIdle: () => true, now: () => now,
+      getSettings: () => settings.promise,
+      listSessions: async () => summaries, recentUserMessages: async () => utterances,
+      invokeModel: async () => {
+        const candidate = { ...JSON.parse(mockReply)[0], text: variants.shift() }
+        return { text: JSON.stringify([candidate]), model: selectedModel, durationMs: 10 }
+      }
+    })
+    const run = () => parallel.run({ manual: true, model: selectedModel })
+    const pending = Promise.all([run(), run()])
+    settings.resolve({ memoryOrganizeModel: selectedModel })
+    const results = await pending
+    const suggestions = (await shared.manage()).candidates.map(item => item.text)
+    ok(suggestions.length === 1, '双击整理不应对同一份证据生成两份建议', JSON.stringify({ results, suggestions }))
+
     const organizer = new MemoryOrganizer({
       memory,
       sessionsRoot: sessions,
