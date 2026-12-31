@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { YAN_DIR } from './paths'
-import { readStrictJson } from './persisted-document'
+import { createIfMissing, readOptionalText, readStrictJson, writeIfUnchanged } from './persisted-document'
 import { atomicWriteFile } from './atomic-write'
 import { reviewSkillFiles, formatSkillSecurityReview, skillSecurityWarnings, type SkillSecurityFinding } from '../shared/skill-security'
 import { legacyPlaybookToSkill, userSkillMarkdown, validateUserSkill, type UserSkillInput } from '../shared/user-skill'
@@ -83,10 +83,12 @@ export async function saveUserSkill(
 
   const dir = join(userSkillsDir(opts.root), name)
   const file = join(dir, 'SKILL.md')
-  const exists = existsSync(file)
-  if (exists && raw.replace !== true) {
-    return { ok: false, code: 'exists', error: pick(`技能「${name}」已存在；确认要覆盖时传 replace: true`, `Skill "${name}" already exists. Pass replace: true to overwrite`) }
-  }
+  const snapshot = await readOptionalText(file)
+  const exists = snapshot !== null
+  const conflict = (): SaveUserSkillResult => ({
+    ok: false, code: 'exists', error: pick(`技能「${name}」已存在；确认要覆盖时传 replace: true`, `Skill "${name}" already exists. Pass replace: true to overwrite`)
+  })
+  if (exists && raw.replace !== true) return conflict()
   if (opts.confirm) {
     const decision = await opts.confirm({ ...checked.value, replaced: exists, warnings: skillSecurityWarnings(review) })
     if (!decision.ok) {
@@ -98,8 +100,8 @@ export async function saveUserSkill(
       return { ok: false, code: 'declined', error }
     }
   }
-  await mkdir(dir, { recursive: true })
-  await atomicWriteFile(file, content)
+  if (exists) await writeIfUnchanged(file, snapshot, content)
+  else if (!await createIfMissing(file, content)) return conflict()
   return { ok: true, name, path: file, replaced: exists }
 }
 
