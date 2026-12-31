@@ -69,11 +69,14 @@ try {
   }
   syncBuiltinESMExports()
   try {
-    trusted = await mod.trustStatus(alias).then(status => status.trusted, () => false)
+    trusted = (await mod.trustStatus(alias)).trusted
   } finally {
     io.realpath = original
     syncBuiltinESMExports()
   }
+  assert.equal(injected, true)
+  settings('always')
+  assert.equal((await mod.trustStatus(join(linked, 'missing'))).trusted, false)
   assert.equal(trusted, false, '解析实际目录失败时不可用上层授权覆盖明确拒绝')
   table({ [realpathSync(realClone)]: true })
   assert.equal((await mod.trustStatus(join(linked, 'clone'))).trusted, true, '按真实路径信任过的目录经链接打开也算信任')
