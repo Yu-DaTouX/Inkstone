@@ -149,7 +149,7 @@ try {
                 : path === '../data-restore-launch'
                 ? 'export const launchRestoredData=async()=>{};'
                 : path === '../storage-move'
-                ? `const f=globalThis.__backupApplyFixture; export const storageMovable=()=>true; export const storageSize=async()=>123; export const scheduleStorageMove=async()=>f.scheduleResult; export const cancelStorageMove=()=>{f.cancelledMoves++};`
+                ? `const f=globalThis.__backupApplyFixture; export const storageMovable=()=>true; export const storageSize=async()=>123; export const storageInfo=()=>({pendingTarget:f.pendingTarget}); export const scheduleStorageMove=async target=>{if(f.scheduleResult instanceof Error) throw f.scheduleResult; if(f.scheduleResult.ok) f.pendingTarget=target; return f.scheduleResult}; export const cancelStorageMove=()=>{f.cancelledMoves++; f.pendingTarget=null};`
                 : path === '../data-restore'
                 ? `import { restoreDataBackup as real } from ${JSON.stringify(resolve('src/main/data-restore.ts'))}; export async function restoreDataBackup(...args){ const res = await real(...args); if (globalThis.__backupApplyFixture.overrideAppliedPath) return { ...res, path: globalThis.__backupApplyFixture.overrideAppliedPath }; return res; }`
                 : `import * as realFsp from 'node:fs/promises'; export * from 'node:fs/promises'; export async function rm(target, opts){ if (globalThis.__backupApplyFixture.failRm) throw new Error('EBUSY locked'); return realFsp.rm(target, opts); }`,
@@ -163,7 +163,11 @@ try {
     registerApply(
       { handle(ch, fn) { applyHandlers.set(ch, fn) } },
       () => ({}),
-      async () => ({ action: applyMock.relaunchAction })
+      () => {
+        if (applyMock.replaceTarget) applyMock.pendingTarget = applyMock.replaceTarget
+        if (applyMock.relaunchAction instanceof Error) throw applyMock.relaunchAction
+        return Promise.resolve({ action: applyMock.relaunchAction })
+      }
     )
     const runApply = () => applyHandlers.get('yan:backup')('apply', { sourcePath: backup.summary.path })
     const listAppliedDirs = async () => (await readdir(applyRoot)).filter((name) => name.startsWith('Inkstone-'))
@@ -175,6 +179,14 @@ try {
     check((await listAppliedDirs()).length === 0, '安排切换失败后本次刚还原的目录被删除')
     check((await applyHandlers.get('yan:backup:incomplete')()).length === 0, '目录已删除时不留未完成记录')
 
+    // 控制目录写入前失败，仍有另一操作成功预约的切换。
+    applyMock.pendingTarget = siblingKeep
+    applyMock.scheduleResult = Object.assign(new Error('control directory unavailable'), { code: 'EIO' })
+    const rejected = await runApply()
+    check(!rejected.ok && rejected.error.includes('control directory unavailable') && !(await listAppliedDirs()).length,
+      '预约抛错时保留原错误并清理本次副本')
+    check(applyMock.pendingTarget === siblingKeep, '未成功预约的恢复不能全局撤销已有的存储切换')
+
     // 2. 重启被取消时应取消切换并删除刚还原出的目录
     applyMock.scheduleResult = { ok: true }
     applyMock.relaunchAction = 'cancelled'
@@ -183,6 +195,17 @@ try {
     check(!failRelaunch.ok && applyMock.cancelledMoves === beforeCancels + 1, '重启被取消时撤销待切换')
     check((await listAppliedDirs()).length === 0, '重启被取消后本次刚还原的目录被删除')
     check((await applyHandlers.get('yan:backup:incomplete')()).length === 0, '重启取消且清理成功后不留未完成记录')
+
+    applyMock.replaceTarget = siblingKeep
+    for (const action of ['cancelled', new Error('relaunch failed')]) {
+      applyMock.relaunchAction = action
+      const result = await runApply()
+      check(!result.ok && applyMock.pendingTarget === siblingKeep && !(await listAppliedDirs()).length, '等待重启时被替换的预约不可撤销')
+    }
+    applyMock.replaceTarget = null
+    const own = await runApply()
+    check(!own.ok && own.error.includes('relaunch failed') && !applyMock.pendingTarget, '重启抛错时撤销本次预约')
+    applyMock.relaunchAction = 'cancelled'
 
     // 3. 删除前核对路径，不删别的目录
     applyMock.overrideAppliedPath = siblingKeep

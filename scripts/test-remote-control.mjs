@@ -288,12 +288,41 @@ await runSuite(import.meta.url, async (ok, compile) => {
         // 先触发 load() 把记录读入内存，再把目标文件换成目录制造写盘失败
         const initial = await rollbackTest.list()
         ok(initial.length === 2, '回滚测试预加载两条记录')
+        {
+          const fs = (await import('node:fs/promises')).default
+          const { syncBuiltinESMExports } = await import('node:module')
+          const rename = fs.rename
+          let failOnce = true
+          fs.rename = async (from, to) => {
+            if (to === blockedFile && failOnce) {
+              failOnce = false
+              throw Object.assign(new Error('first save failed'), { code: 'EIO' })
+            }
+            return rename(from, to)
+          }
+          syncBuiltinESMExports()
+          try {
+            const first = rollbackTest.saveComputer('paired-1', '先改')
+            const last = rollbackTest.saveComputer('paired-1', '后改')
+            await Promise.all([assert.rejects(first, /first save failed/), last])
+            const memory = (await rollbackTest.list()).find(c => c.id === 'paired-1')?.nickname
+            const disk = JSON.parse(await readFile(blockedFile, 'utf8')).computers.find(c => c.id === 'paired-1')?.nickname
+            ok(memory === '后改' && disk === '后改', '较早写入失败不能撤销后一次成功的备注修改', JSON.stringify({ memory, disk }))
+          } finally {
+            fs.rename = rename
+            syncBuiltinESMExports()
+          }
+          await rollbackTest.saveComputer('paired-1', '原备注')
+        }
         await rm(blockedFile, { force: true })
         await mkdir(blockedFile, { recursive: true })
 
-        await assert.rejects(rollbackTest.saveComputer('paired-1', '坏备注'))
+        const linuxId = initial.find(c => c.linuxHost === 'keep-box').id
+        for (const [id, host] of [['paired-1'], [linuxId, 'keep-box']]) {
+          await Promise.all(['坏备注', '第二次失败'].map(name => assert.rejects(rollbackTest.saveComputer(id, name, host))))
+        }
         await assert.rejects(rollbackTest.saveComputer('', '坏Linux', 'new-box'))
-        await assert.rejects(rollbackTest.saveComputer('ssh:existing', '改坏名', 'keep-box'))
+        await assert.rejects(rollbackTest.saveComputer(linuxId, '改坏名', 'keep-box'))
 
         const afterFail = await rollbackTest.list()
         ok(afterFail.find(c => c.id === 'paired-1')?.nickname === '原备注', '保存失败后配对电脑备注回滚到原值', afterFail)

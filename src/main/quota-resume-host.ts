@@ -30,7 +30,7 @@ export function createQuotaHost(file: string, push: (msg: MainPush) => void, err
     error,
     isArchived: isSessionArchived,
     quota,
-    async resume(target, claim, pending) {
+    async resume(target, claim, pending, rejected) {
       const { sessionId, errorAt, provider } = target
       const resolved = await resolveChainSession(sessionId, { allowUnsaved: true })
       if (!pending()) return
@@ -46,7 +46,12 @@ export function createQuotaHost(file: string, push: (msg: MainPush) => void, err
           service.cancel(sessionId)
           return { ok: false }
         }
-        return agent.send(QUOTA_RESUME_PROMPT, undefined, undefined, undefined, generation, undefined, () => matches() && claim())
+        const result = await agent.send(QUOTA_RESUME_PROMPT, undefined, undefined, undefined, generation, undefined, () => matches() && claim())
+        if (result.quotaRejected && matches() && !await isSessionArchived(sessionId)) {
+          const latest = quotaTail(await agent.getMessages(), target.manual)
+          if (latest === errorAt && matches()) rejected()
+        }
+        return result
       }, false, true)
     }
   })
@@ -66,9 +71,7 @@ export function createQuotaHost(file: string, push: (msg: MainPush) => void, err
       }
       if (!isSafeSessionId(id)) return false
       if (action === 'cancel') {
-        if (!armedAt || service.view(id)?.armedAt !== armedAt) return false
-        service.cancel(id)
-        return true
+        return !!armedAt && service.cancelArmed(id, armedAt)
       }
       if (action !== 'arm' || !agent) return false
       const state = agent.getState()

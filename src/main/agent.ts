@@ -3257,7 +3257,7 @@ export class AgentController extends EventEmitter {
     expectGeneration?: number,
     expectedTaskId?: string,
     quotaClaim?: () => boolean
-  ): Promise<{ ok: boolean; error?: string }> {
+  ): Promise<{ ok: boolean; error?: string; quotaRejected?: boolean }> {
     if (expectedTaskId && this.state?.taskId !== expectedTaskId) return { ok: false, error: GENERATION_MISMATCH_ERROR }
     if (isRestoredReadonly()) return { ok: false, error: restoredReadonlyMessage() }
     if (!autoContinue) this.autoContinue.invalidate()
@@ -3327,7 +3327,7 @@ export class AgentController extends EventEmitter {
     autoContinue?: AutoContinueScope,
     expectedTaskId?: string,
     quotaClaim?: () => boolean
-  ): Promise<{ ok: boolean; error?: string }> {
+  ): Promise<{ ok: boolean; error?: string; quotaRejected?: boolean }> {
     if (this.acp.connection) return { ok: false, error: pick('会话模型已切换，请重新发送。', 'The session model changed. Send the message again.') }
     if (!autoContinue) {
       this.autoContinue.restart()
@@ -3388,6 +3388,8 @@ export class AgentController extends EventEmitter {
       if (quotaClaim && (this.stopping || this.executionActive() || !this.queue.isEmpty() || !quotaClaim())) return { ok: false, error: GENERATION_MISMATCH_ERROR }
       if (!this.executionActive()) this.runFromUser = !automated
       const res = await this.queue.submit('prompt', text, effectiveImages, mode === 'steer' ? 'steering' : 'followUp', payload)
+      // 只有 prompt 预检的否定回执能证明未接收；超时、断连和发送后刷新失败均不能重投。
+      if (quotaClaim && res.success === false) return { ok: false, error: res.error, quotaRejected: true }
       if (!res.success) return { ok: false, error: res.error }
       if (this.rpc !== rpc || this.state?.sessionId !== sessionId || this.capabilityOpts?.runnerGeneration !== generation) return { ok: false, error: pick('会话已切换，发送结果未应用到当前会话', 'Session changed; the send result was not applied to the current session') }
       if (titleOnSend) void this.maybeGenerateTitle({ prompt: { text: parseAgentMessage(text)?.body ?? text, images: effectiveImages } })

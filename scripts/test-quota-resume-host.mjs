@@ -18,6 +18,7 @@ await runSuite(import.meta.url, async (ok, _, { compileInline, tempDir, withEnv 
     const M = await compileInline(`
       export { CodexRpc } from './src/main/codex-rpc'
       export { installCodexLogin, codexInstances, removeCodexAccount } from './src/main/codex-accounts'
+      export { AgentController } from './src/main/agent'
       export { RunnerRegistry } from './src/main/runners'
       export { configureRemoteHost } from './src/main/remote-host'
       export { readSessionMessages } from './src/main/session-reader'
@@ -25,7 +26,7 @@ await runSuite(import.meta.url, async (ok, _, { compileInline, tempDir, withEnv 
       export { setSessionFlags, archiveSessionsBatch } from './src/main/session-layout'
       export { modelErrorNotice } from './src/shared/model-errors'
       export { QUOTA_RESUME_PROMPT } from './src/shared/quota-resume'
-    `, { plugins: [remoteHostElectronStub()] })
+    `, { plugins: [remoteHostElectronStub()], external: ['@modelcontextprotocol/*'] })
     const account = name => ({ type: 'oauth', accountId: name, expires: Date.now() + 3600000, refresh: 'fake',
       access: 'test.' + Buffer.from(JSON.stringify({ 'https://api.openai.com/auth': { chatgpt_account_id: name, chatgpt_user_id: name } })).toString('base64url') + '.sig' })
     const signal = new AbortController().signal
@@ -118,6 +119,65 @@ await runSuite(import.meta.url, async (ok, _, { compileInline, tempDir, withEnv 
       ok(awake.at(-1) === false, '放弃续跑也释放唤醒')
       ok(sent.length === 1 && !service.view(id), '历史已有新任务时不续跑')
       messages = history
+      const originalSend = background.send
+      const ctl = new M.AgentController({ cwd: dir, push() {} })
+      ctl.state = background.getState()
+      ctl.messages = history
+      ctl.refreshState = async () => {}
+      let calls = 0
+      let respond = () => ({ success: false, error: 'prompt not accepted' })
+      ctl.rpc = { running: true, command: async type => {
+        assert.equal(type, 'prompt')
+        calls++
+        assert.equal(JSON.parse(await readFile(disk, 'utf8')).waits.length, 0)
+        return respond()
+      } }
+      let armedAt
+      const attempt = async () => {
+        service.arm({ sessionId: id, provider, errorAt })
+        armedAt = service.view(id).armedAt
+        service.waits.get(id).resetAt = errorAt
+        service.lastStart = -Infinity
+        await check()
+      }
+      try {
+        background.send = (...args) => {
+          ctl.capabilityOpts = { runnerGeneration: args[4] }
+          return ctl.send(...args)
+        }
+        await attempt()
+        const persisted = JSON.parse(await readFile(disk, 'utf8')).waits
+        ok(calls === 1 && ctl.queue.isEmpty() && service.view(id) && persisted.some(w => w.sessionId === id && w.provider === provider && w.errorAt === errorAt && w.resetAt > Date.now()),
+          'RPC 明确拒收且原错误仍在时，恢复持久等待并退避', JSON.stringify({ calls, empty: ctl.queue.isEmpty(), persisted }))
+        service.lastStart = -Infinity
+        await check()
+        ok(calls === 1, '退避期间不重复提交')
+        respond = () => { throw new Error('timed out') }
+        await attempt()
+        await check()
+        ok(calls === 2 && !service.view(id) && !JSON.parse(await readFile(disk, 'utf8')).waits.length, '超时结果不明，不能恢复或重发')
+        for (const invalidate of [
+          () => next.command('cancel', id, armedAt, background), () => service.accountChanged(provider),
+          () => { messages = [...history, { role: 'user', text: 'new' }] }
+        ]) {
+          service.cancel(id)
+          respond = async () => { await invalidate(); return { success: false } }
+          const before = calls
+          await attempt()
+          ok(calls === before + 1 && !service.view(id), '取消、换号或历史变化后拒收不复活')
+          messages = history
+        }
+        service.cancel(id)
+        ctl.refreshState = async () => { throw new Error('refresh failed after acceptance') }
+        respond = () => ({ success: true, data: { disposition: 'queued' } })
+        const before = calls
+        await attempt()
+        await check()
+        ok(calls === before + 1 && !ctl.queue.isEmpty() && !service.view(id), '已接收只发送一次')
+      } finally {
+        background.send = originalSend
+        service.cancel(id)
+      }
       await M.removeCodexAccount(slots.get(provider))
       service.arm({ sessionId: id, provider, errorAt })
       service.waits.get(id).resetAt = errorAt; service.lastStart = -Infinity

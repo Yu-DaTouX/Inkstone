@@ -205,13 +205,17 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
     return loading
   }
 
-  const save = (): Promise<void> => {
+  const save = (edit?: (list: RemoteComputerConnection[], hosts: typeof linux) => () => void): Promise<void> => {
     const pending = saving.then(async () => {
       if (!records) return
       await mkdir(dirname(deps.file), { recursive: true })
       const temporary = `${deps.file}.${process.pid}.tmp`
-      await writeFile(temporary, JSON.stringify({ v: FILE_VERSION, computers: records, linux: Array.from(linux, ([host, record]) => ({ host, ...record })) }, null, 2), { encoding: 'utf8', mode: 0o600 })
+      const list = edit ? records.slice() : records
+      const hosts = edit ? new Map(linux) : linux
+      const publish = edit?.(list, hosts)
+      await writeFile(temporary, JSON.stringify({ v: FILE_VERSION, computers: list, linux: Array.from(hosts, ([host, record]) => ({ host, ...record })) }, null, 2), { encoding: 'utf8', mode: 0o600 })
       await rename(temporary, deps.file)
+      publish?.()
     })
     saving = pending.catch((error: unknown) => {
       deps.log?.(pick(`保存配对的电脑失败：${error instanceof Error ? error.message : String(error)}`, `Failed to save paired computers: ${error instanceof Error ? error.message : String(error)}`), 'error')
@@ -496,39 +500,31 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
     },
 
     async saveComputer(id, nickname, linuxHost) {
-      const list = await load()
+      await load()
       const name = localName(nickname)
-      let rollback: (() => void) | null = null
-      let added = ''
-      if (linuxHost !== undefined) {
-        if (!validHost(linuxHost)) throw new Error(pick('OpenSSH Host 别名格式无效', 'Invalid OpenSSH Host alias'))
-        const conflict = id
-          ? id !== linux.get(linuxHost)?.id
-          : linux.size >= MAX_COMPUTERS || [...linux.keys()].some(h => h.toLowerCase() === linuxHost.toLowerCase())
-        if (conflict) {
-          throw new Error(pick('请使用未重复的 OpenSSH Host 别名（字母、数字、点、短横线、下划线）', 'Use a unique OpenSSH Host alias (letters, numbers, dots, hyphens or underscores)'))
+      const added = linuxHost !== undefined && !id ? `ssh:${randomUUID()}` : ''
+      await save((list, hosts) => {
+        if (linuxHost !== undefined) {
+          if (!validHost(linuxHost)) throw new Error(pick('OpenSSH Host 别名格式无效', 'Invalid OpenSSH Host alias'))
+          const previous = hosts.get(linuxHost)
+          const conflict = id
+            ? id !== previous?.id
+            : hosts.size >= MAX_COMPUTERS || [...hosts.keys()].some(h => h.toLowerCase() === linuxHost.toLowerCase())
+          if (conflict) {
+            throw new Error(pick('请使用未重复的 OpenSSH Host 别名（字母、数字、点、短横线、下划线）', 'Use a unique OpenSSH Host alias (letters, numbers, dots, hyphens or underscores)'))
+          }
+          const next = { id: id || added, nickname: name }
+          hosts.set(linuxHost, next)
+          return () => {
+            if (linux.get(linuxHost) === previous) linux.set(linuxHost, next)
+          }
         }
-        const had = linux.has(linuxHost)
-        const prev = linux.get(linuxHost)
-        added = id ? '' : `ssh:${randomUUID()}`
-        linux.set(linuxHost, { id: id || added, nickname: name })
-        rollback = () => {
-          if (had && prev) linux.set(linuxHost, prev)
-          else linux.delete(linuxHost)
-        }
-      } else {
-        const record = list.find(item => item.id === id)
+        const index = list.findIndex(item => item.id === id)
+        const record = list[index]
         if (!record) throw new Error(pick('没有这台电脑', 'Unknown computer'))
-        const prevNickname = record.nickname
-        record.nickname = name
-        rollback = () => { record.nickname = prevNickname }
-      }
-      try {
-        await save()
-      } catch (error) {
-        rollback()
-        throw error
-      }
+        list[index] = { ...record, nickname: name }
+        return () => { record.nickname = name }
+      })
       changed()
       if (added) void checkLinux(added)
     },

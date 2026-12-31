@@ -112,6 +112,25 @@ await runSuite(import.meta.url, async (ok, compile) => {
     })
     await patchPrefs({ automatic: true, autoInstallShown: true })
 
+    {
+      const previouslyApproved = await launch()
+      await previouslyApproved.call('automatic', false)
+      await blockPrefs(async () => {
+        const attempts = await Promise.allSettled([
+          previouslyApproved.call('automatic', true),
+          previouslyApproved.call('automatic', true)
+        ])
+        ok(attempts.every(result => result.status === 'rejected'), '两次开启都未能落盘')
+      })
+      const status = await previouslyApproved.call('status')
+      const pre = await previouslyApproved.control.prepareInstallOnQuit()
+      const disk = JSON.parse(await readFile(prefsFile, 'utf8'))
+      ok(!status.automatic && !status.scheduled && !pre.install && !disk.automatic,
+        '并发开启均失败，不能从另一个未提交的开启恢复授权',
+        JSON.stringify({ automatic: status.automatic, scheduled: status.scheduled, install: pre.install, disk: disk.automatic }))
+      await patchPrefs({ automatic: true })
+    }
+
     const recent = await launch()
     ok(exits.length === 0 && (await recent.call('status')).scheduled, '没等满三天，下次启动不安装，只等空闲或退出')
     await patchPrefs({ pendingSince: longAgo() })
@@ -392,6 +411,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
         model.installs = []
         const origReadFile = fsPromises.readFile
         const origOpen = fsPromises.open
+        const clears = model.cacheClears ?? 0
         let failFirstRead = true
         let failWrites = true
         fsPromises.readFile = async (path, ...rest) => {
@@ -412,6 +432,8 @@ await runSuite(import.meta.url, async (ok, compile) => {
           const control = mod.registerAppUpdate({ handle: (channel, fn) => handlers.set(channel, fn) }, () => false, requestExit, backup, { verifyDownload: async () => null })
           const call = (name, ...args) => handlers.get(`yan:update:${name}`)(...args)
           for (let i = 0; i < 200 && !['available', 'downloaded', 'error'].includes((await call('status')).phase); i++) await wait(5)
+          ok((model.cacheClears ?? 0) === clears, '启动偏好暂不可读不能当成没有待装版本而清理安装包缓存',
+            JSON.stringify({ clears: (model.cacheClears ?? 0) - clears, initialCount }))
           inst = { call, control }
           await inst.call('download', '0.3.6')
           for (let i = 0; i < 100 && (await inst.call('status')).phase !== 'downloaded'; i++) await wait(5)
@@ -446,17 +468,37 @@ await runSuite(import.meta.url, async (ok, compile) => {
       const rb = await launch()
       ok((await rb.control.prepareInstallOnQuit()).install, '退出预检已落盘 count=2')
       ok(JSON.parse(readFileSync(prefsFile, 'utf8')).installTried?.count === 2, '调用安装器前计数为 2')
-      const origQai = (await import('node:events')) && null
-      void origQai
+      const fs = (await import('node:fs/promises')).default
+      const { syncBuiltinESMExports } = await import('node:module')
+      const rename = fs.rename
+      const entered = Promise.withResolvers()
+      const release = Promise.withResolvers()
+      fs.rename = async (from, to) => {
+        if (to === prefsFile) {
+          entered.resolve()
+          await release.promise
+        }
+        return rename(from, to)
+      }
+      syncBuiltinESMExports()
+      const seen = rb.call('whatsNewSeen', model.current)
       // 通过给 model.installs.push 注入异常模拟 quitAndInstall 同步抛错
       const realPush = model.installs.push
       model.installs.push = () => { throw new Error('launch failed') }
       try {
+        await Promise.race([entered.promise, seen])
         ok(!rb.control.installAfterShutdown(), '安装器启动抛错返回 false')
         ok(JSON.parse(readFileSync(prefsFile, 'utf8')).installTried?.count === 1, '安装器启动失败后计数立即同步回滚落盘为 1', readFileSync(prefsFile, 'utf8'))
       } finally {
+        release.resolve()
+        fs.rename = rename
+        syncBuiltinESMExports()
         model.installs.push = realPush
+        await seen
       }
+      const final = JSON.parse(await readFile(prefsFile, 'utf8'))
+      ok(final.installTried?.count === 1, '迟到的已读偏好不能覆盖安装失败后的同步计数回滚',
+        JSON.stringify({ count: final.installTried?.count, seen: final.seenVersion }))
     }
 
     // 4) 计数写盘期间发生回滚（如退出预检超时取消），回滚结果不被先前的计数写入盖掉
