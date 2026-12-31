@@ -50,11 +50,11 @@ export function SkillsSection({ cwd, sessionId, run }: { cwd: string; sessionId:
   }, [refresh, cwd, sessionId])
 
   const act = async (action: 'promote' | 'remove', skill: CapabilitySkillSettingView): Promise<void> => {
+    const expectedSessionId = sessionId?.trim()
+    if (!expectedSessionId) return
     setBusySkill(skill.id)
     setNotice(null)
     setProblem(null)
-    const expectedSessionId = sessionId?.trim()
-    if (!expectedSessionId) return
     try {
       if (action === 'promote') {
         const result = await window.yan.capabilities.sessionSkill('promote', skill.title, expectedSessionId)

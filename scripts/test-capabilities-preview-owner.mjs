@@ -60,6 +60,15 @@ await runSuite(import.meta.url, async (ok, compile) => {
   try {
     await render()
     ok(app.textContent.includes('A-private') && remove(), '活动会话可管理本会话技能', app.textContent)
+    const blank = { ...runner, sessionId: ' ' }
+    Object.assign(window.view, { session: blank, runners: [blank] })
+    const snapshot = window.yan.capabilities.snapshot
+    window.yan.capabilities.snapshot = async () => ({ skills, servers: [], configWarning: false })
+    await render()
+    ok(remove() && !remove().disabled, '模拟迟到快照仍有可用操作')
+    await act(async () => { remove().click() })
+    ok(!remove().disabled, '没有有效会话标识时不会把操作留在忙碌状态')
+    window.yan.capabilities.snapshot = snapshot
     Object.assign(window.view, { session: null, pendingActivation: preview, peekedSessionId: 'B', peekedPath: preview.sessionFile })
     await render()
     ok(app.querySelector('[data-testid="caps-project"]').textContent === 'B' && app.textContent.includes('shared'), '预览 B 仍显示通用技能', app.textContent)
