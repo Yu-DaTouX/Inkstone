@@ -166,6 +166,21 @@ await check('损坏队列先保留原件，移不开时不允许保存或清除�
   await saveQueue({ sessionId: id, steering: ['可重试'] })
 })
 
+await check('仅缺一侧时保留副本并回填另一侧为草稿，不接受类型错误', async () => {
+  const id = 'half'
+  const raw = JSON.stringify({ version: 1, sessionId: id, steering: ['草稿'] })
+  await writeFile(fileOf(id), raw)
+  const draft = await loadQueue(id, { onArchiveFailure: assert.fail })
+  assert.deepEqual(draft.items, { steering: [{ text: '草稿' }], followUp: [] })
+  const backup = (await readdir(QUEUE_RECOVERY_DIR)).find(name => name.startsWith(id + '.json.corrupt-'))
+  assert.equal(await readFile(join(QUEUE_RECOVERY_DIR, backup), 'utf8'), raw)
+  assert.equal(await loadQueue(id), null)
+  for (const invalid of [{ followUp: null }, { version: 3 }, { sessionId: 'other' }]) {
+    await writeFile(fileOf(id), JSON.stringify({ ...JSON.parse(raw), ...invalid }))
+    assert.equal(await loadQueue(id), null)
+  }
+})
+
 await check('版本或会话不匹配时不采用', async () => {
   const target = fileOf('session-version')
   await writeFile(target, JSON.stringify({ version: 3, sessionId: 'session-version', at: 1, steering: ['未来格式'], followUp: [], images: 0 }))
