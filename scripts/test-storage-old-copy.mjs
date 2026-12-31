@@ -1,5 +1,5 @@
 import './lib/test-isolate.mjs'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runSuite } from './lib/test-suite.mjs'
@@ -88,6 +88,11 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const switched = move.storageInfo().realDir === partial
     ok(!schedule.ok && queued.ok && !ran?.ok && !switched, '预约和执行附加都不得启用未完成的恢复目录',
       JSON.stringify({ scheduled: schedule.ok, queued: queued.ok, applied: ran?.ok, switched }))
+
+    ok(!move.hasPendingStorageMove(), '已执行的失败预约不在重启时重跑')
+    const control = join(appdata, 'yan-desktop')
+    writeFileSync(join(control, 'storage-move.json'), '{')
+    ok(!move.hasPendingStorageMove() && !move.storageInfo().pendingTarget && readdirSync(control).some(n => n.startsWith('storage-move.json.corrupt-')), '坏预约旁置后正常启动和查看设置')
 
     // Attach existing directory (e.g. after OS reinstall)
     const preExisting = join(root, 'existing-drive-data')

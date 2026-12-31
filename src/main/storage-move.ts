@@ -532,7 +532,7 @@ export function assertStorageStartupSafe(): void {
   }
 }
 
-function readPendingMove(): { target: string; mode?: 'attach' | 'move'; text: string } | undefined {
+function readPendingMove(): { target: string; mode?: 'attach' | 'move' } | undefined {
   const file = PENDING_FILE()
   let text: string
   try {
@@ -541,10 +541,17 @@ function readPendingMove(): { target: string; mode?: 'attach' | 'move'; text: st
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
     throw error
   }
-  const pending = JSON.parse(text) as { target?: unknown; mode?: unknown }
-  if (typeof pending?.target !== 'string' || !isAbsolute(pending.target) || pending.target.includes('\0') ||
-      (pending.mode !== undefined && pending.mode !== 'move' && pending.mode !== 'attach')) throw new TypeError(file)
-  return { target: pending.target, mode: pending.mode, text }
+  try {
+    const pending = JSON.parse(text) as { target?: unknown; mode?: unknown }
+    if (typeof pending?.target === 'string' && isAbsolute(pending.target) && !pending.target.includes('\0') &&
+        (pending.mode === undefined || pending.mode === 'move' || pending.mode === 'attach')) {
+      return { target: pending.target, mode: pending.mode }
+    }
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error
+  }
+  renameSync(file, `${file}.corrupt-${randomUUID()}`)
+  return undefined
 }
 
 export function hasPendingStorageMove(): boolean {
@@ -575,9 +582,8 @@ export async function runPendingStorageMove(onProgress?: (progress: StorageMoveP
     const from = activeDataRoot()
     const to = resolve(pending.target)
     appLog('info', 'storage-move', `start mode=${pending.mode === 'attach' ? 'attach' : 'move'} from=${from} to=${to}`)
-    const result = pending.mode === 'attach' ? await attachExistingRoot(from, to) : await copyAndSwitch(from, to, onProgress)
-    if (result.ok && readPendingMove()?.text === pending.text) rmSync(PENDING_FILE(), { force: true })
-    return result
+    rmSync(PENDING_FILE())
+    return pending.mode === 'attach' ? await attachExistingRoot(from, to) : await copyAndSwitch(from, to, onProgress)
   } finally {
     rmSync(LOCK_FILE(), { force: true })
   }
