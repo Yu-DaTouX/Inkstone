@@ -68,30 +68,57 @@ export async function clearIncompleteMarker(dir: string): Promise<void> {
   await rm(join(dir, RESTORE_INCOMPLETE_MARKER), { force: true })
 }
 
-async function hasCompletedMarker(dir: string): Promise<boolean> {
+type CompletedState = 'complete' | 'missing' | 'unreadable'
+
+async function readCompletedState(dir: string): Promise<CompletedState> {
+  let raw: string
   try {
-    const marker = JSON.parse(await readFile(join(dir, RESTORE_COMPLETE_MARKER), 'utf8')) as { format?: unknown }
-    return marker?.format === 'inkstone-restored'
+    raw = await readFile(join(dir, RESTORE_COMPLETE_MARKER), 'utf8')
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException)?.code
+    if (code === 'ENOENT' || code === 'ENOTDIR') return 'missing'
+    return 'unreadable'
+  }
+  try {
+    const marker = JSON.parse(raw) as { format?: unknown }
+    return marker?.format === 'inkstone-restored' ? 'complete' : 'missing'
   } catch {
-    return false
+    return 'missing'
   }
 }
 
-async function readMarker(dir: string): Promise<{ error?: string } | null> {
+type MarkerState =
+  | { kind: 'incomplete'; error?: string }
+  | { kind: 'absent' }
+  | { kind: 'uncertain' }
+
+async function readMarker(dir: string): Promise<MarkerState> {
+  let raw: string
+  try {
+    raw = await readFile(join(dir, RESTORE_INCOMPLETE_MARKER), 'utf8')
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException)?.code
+    if (code === 'ENOENT' || code === 'ENOTDIR') return { kind: 'absent' }
+    return { kind: 'uncertain' }
+  }
   let marker: { format?: unknown; error?: unknown }
   try {
-    marker = JSON.parse(await readFile(join(dir, RESTORE_INCOMPLETE_MARKER), 'utf8')) as { format?: unknown; error?: unknown }
+    marker = JSON.parse(raw) as { format?: unknown; error?: unknown }
   } catch {
-    return null
+    return { kind: 'absent' }
   }
-  if (marker?.format !== 'inkstone-restore-incomplete') return null
+  if (marker?.format !== 'inkstone-restore-incomplete') return { kind: 'absent' }
   const hasError = typeof marker.error === 'string' && marker.error.length > 0
-  // 未完成标记尚未写入 error（仅开始标记）且 restored.json 完整，才是写完后被强杀；已记录明确 error 时必须保留失败态
-  if (!hasError && await hasCompletedMarker(dir)) {
-    await rm(join(dir, RESTORE_INCOMPLETE_MARKER), { force: true }).catch(() => undefined)
-    return null
+  // 未完成标记尚未写入 error（仅开始标记）时检查 restored.json：完整则视为已完成；暂不可读则保留登记、禁止误回收
+  if (!hasError) {
+    const completed = await readCompletedState(dir)
+    if (completed === 'unreadable') return { kind: 'uncertain' }
+    if (completed === 'complete') {
+      await rm(join(dir, RESTORE_INCOMPLETE_MARKER), { force: true }).catch(() => undefined)
+      return { kind: 'absent' }
+    }
   }
-  return hasError ? { error: marker.error as string } : {}
+  return hasError ? { kind: 'incomplete', error: marker.error as string } : { kind: 'incomplete' }
 }
 
 export function registerIncompleteRestore(file: string, dir: string): Promise<void> {
@@ -114,12 +141,20 @@ export function listIncompleteRestores(file: string): Promise<IncompleteRestore[
   return serial(async () => {
     const entries = await readRegistry(file)
     const live: IncompleteRestore[] = []
+    const kept: RegistryEntry[] = []
     for (const item of entries) {
-      if (isRestoring(item.path)) continue
-      const marker = await readMarker(item.path)
-      if (marker) live.push({ path: item.path, at: item.at, ...(marker.error ? { error: marker.error } : {}) })
+      if (isRestoring(item.path)) {
+        kept.push(item)
+        continue
+      }
+      const state = await readMarker(item.path)
+      if (state.kind === 'incomplete') {
+        live.push({ path: item.path, at: item.at, ...(state.error ? { error: state.error } : {}) })
+        kept.push(item)
+      } else if (state.kind === 'uncertain') {
+        kept.push(item)
+      }
     }
-    const kept = entries.filter((item) => isRestoring(item.path) || live.some((entry) => entry.path === item.path))
     if (kept.length !== entries.length) await writeRegistry(file, kept)
     return live
   })
@@ -129,7 +164,9 @@ export function trashIncompleteRestore(file: string, dir: string, trash: (path: 
   return serial(async () => {
     const entries = await readRegistry(file)
     const entry = entries.find((item) => same(item.path, dir))
-    if (!entry || isRestoring(entry.path) || !(await readMarker(entry.path))) return false
+    if (!entry || isRestoring(entry.path)) return false
+    const state = await readMarker(entry.path)
+    if (state.kind !== 'incomplete') return false
     await trash(entry.path)
     await writeRegistry(file, entries.filter((item) => item !== entry))
     return true

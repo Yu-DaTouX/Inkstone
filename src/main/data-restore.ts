@@ -10,6 +10,7 @@ import type { BackupProgress, BackupSummary, DamagedSessionRecords } from '../sh
 import { hashBackupFile, inside, readDataBackup, type BackupProgressCallback } from './data-backup'
 import { CREDENTIAL_BUNDLE_FILE, decryptCredentialBundle, importCredentialBundle } from './backup-credentials'
 import { rebaseDataRoot } from './data-rebase'
+import { atomicWriteFile } from './atomic-write'
 import { clearIncompleteMarker, writeIncompleteMarker } from './restore-incomplete'
 
 function pathKey(value: string): string {
@@ -269,8 +270,8 @@ export async function restoreDataBackup(backup: string, parent: string, protecte
     if (mode === 'preview') {
       for (const dir of ['electron', 'downloads', 'workspace']) await mkdir(join(path, dir), { recursive: true })
     }
-    // 先落盘完成标记，再清理未完成标记；若中途崩溃导致双标记并存，以完整 restored.json 为准
-    await writeFile(
+    // 先在同目录临时文件写满刷盘再原子改名发布完成标记，之后才清未完成标记；若中途刷盘失败绝不在最终路径留下 restored.json
+    await atomicWriteFile(
       join(path, 'restored.json'),
       JSON.stringify(
         {
@@ -287,7 +288,7 @@ export async function restoreDataBackup(backup: string, parent: string, protecte
         null,
         2
       ),
-      { flag: 'wx', mode: 0o600, flush: true }
+      { mode: 0o600, durable: true, strictReplace: true }
     )
     try {
       await clearIncompleteMarker(path)

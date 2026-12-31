@@ -41,6 +41,24 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const listed = await m.listIncompleteRestores(registry)
     ok(listed.length === 1 && listed[0].path === dir && listed[0].error === marker.error, '失败的目录登记到未完成清单，下次进入设置页可以列出')
 
+    {
+      const read = fs.readFile
+      fs.readFile = async (path, ...args) => {
+        if (path === join(dir, 'restore-incomplete.json')) throw Object.assign(new Error('temporary fault'), { code: 'EIO' })
+        return read(path, ...args)
+      }
+      syncBuiltinESMExports()
+      try {
+        await m.listIncompleteRestores(registry).catch(() => undefined)
+      } finally {
+        fs.readFile = read
+        syncBuiltinESMExports()
+      }
+      const retried = await m.listIncompleteRestores(registry)
+      ok(retried.some(item => item.path === dir && item.error === marker.error),
+        '失败标记短暂不可读不能永久移除登记；重试仍能定位原失败目录', JSON.stringify({ count: retried.length }))
+    }
+
     let good2
     const fine = mkdtempSync(join(tmpdir(), 'inkstone-restore-fine-src-'))
     try {
@@ -57,10 +75,11 @@ await runSuite(import.meta.url, async (ok, compile) => {
     }
 
     const write = fs.writeFile
+    const origOpen = fs.open
     let interrupted
     let markerDuringWrite = false
-    fs.writeFile = async (path, ...rest) => {
-      if (!String(path).endsWith('restored.json')) return write(path, ...rest)
+    fs.open = async (path, ...rest) => {
+      if (!String(path).includes('restored.json.')) return origOpen(path, ...rest)
       interrupted = dirname(path)
       markerDuringWrite = existsSync(join(interrupted, 'restore-incomplete.json'))
       throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
@@ -75,8 +94,76 @@ await runSuite(import.meta.url, async (ok, compile) => {
       ok(entries.some(item => item.path === interrupted && item.error === 'disk full'), '捕获完成记录写入错误后，未完成清单可定位失败目录')
       await m.forgetIncompleteRestore(registry, interrupted)
     } finally {
-      fs.writeFile = write
+      fs.open = origOpen
       syncBuiltinESMExports()
+    }
+
+    {
+      // 同一磁盘故障延续到补写 error：恢复过程中写下的开始标记是唯一可靠的失败线索。
+      const open = fs.open
+      let faultDir
+      fs.writeFile = async (path, content, options) => {
+        if (!String(path).endsWith('restored.json')) return write(path, content, options)
+        faultDir = dirname(path)
+        await write(path, content, { ...options, flush: false })
+        throw Object.assign(new Error('flush failed'), { code: 'EIO' })
+      }
+      fs.open = async (path, ...args) => {
+        if (faultDir && String(path).startsWith(join(faultDir, 'restore-incomplete.json.'))) {
+          throw Object.assign(new Error('volume still offline'), { code: 'EIO' })
+        }
+        return open(path, ...args)
+      }
+      syncBuiltinESMExports()
+      let rejected
+      try {
+        rejected = await m.restoreDataBackup(good2.path, out, [], hooks).then(() => false, () => true)
+      } finally {
+        fs.writeFile = write
+        fs.open = open
+        syncBuiltinESMExports()
+      }
+      const entries = await m.listIncompleteRestores(registry)
+      // 改为先同步临时文件再发布时，最终路径上不会再有这次直接写入。
+      ok(faultDir ? rejected && entries.some(item => item.path === faultDir) : !rejected,
+        '完成记录刷盘与补写失败原因连续失败，仍应能找到失败目录',
+        JSON.stringify({ rejected, marker: faultDir && existsSync(join(faultDir, 'restore-incomplete.json')) }))
+      if (faultDir) await m.forgetIncompleteRestore(registry, faultDir)
+    }
+
+    {
+      // 临时文件发布方案下：临时文件 sync 失败且补写 error 也失败时，不留下 restored.json 且开始标记仍保留失败目录
+      const open = fs.open
+      let tempFaultDir
+      fs.open = async (path, ...args) => {
+        if (String(path).includes('restored.json.')) {
+          tempFaultDir = dirname(path)
+          const handle = await open(path, ...args)
+          const realSync = handle.sync.bind(handle)
+          handle.sync = async () => {
+            await realSync().catch(() => undefined)
+            throw Object.assign(new Error('temp sync failed'), { code: 'EIO' })
+          }
+          return handle
+        }
+        if (tempFaultDir && String(path).startsWith(join(tempFaultDir, 'restore-incomplete.json.'))) {
+          throw Object.assign(new Error('volume still offline'), { code: 'EIO' })
+        }
+        return open(path, ...args)
+      }
+      syncBuiltinESMExports()
+      let rejected
+      try {
+        rejected = await m.restoreDataBackup(good2.path, out, [], hooks).then(() => false, () => true)
+      } finally {
+        fs.open = open
+        syncBuiltinESMExports()
+      }
+      const entries = await m.listIncompleteRestores(registry)
+      ok(rejected && tempFaultDir && !existsSync(join(tempFaultDir, 'restored.json')) && entries.some(item => item.path === tempFaultDir),
+        '临时完成记录 sync 与补写错误标记连续失败时，不发布 restored.json 且清单仍可定位失败目录',
+        JSON.stringify({ rejected, hasRestored: tempFaultDir && existsSync(join(tempFaultDir, 'restored.json')), entries }))
+      if (tempFaultDir) await m.forgetIncompleteRestore(registry, tempFaultDir)
     }
 
     const warnings = []
@@ -120,6 +207,24 @@ await runSuite(import.meta.url, async (ok, compile) => {
     writeFileSync(join(bothComplete, 'restore-incomplete.json'), JSON.stringify({ format: 'inkstone-restore-incomplete', version: 1, source: bad.path, startedAt: new Date().toISOString() }))
     writeFileSync(join(bothComplete, 'restored.json'), JSON.stringify({ format: 'inkstone-restored', version: 1, mode: 'preview', source: bad.path, restoredAt: new Date().toISOString() }))
     await m.registerIncompleteRestore(registry, bothComplete)
+    {
+      const read = fs.readFile
+      let offered = false
+      fs.readFile = async (path, ...args) => {
+        if (path === join(bothComplete, 'restored.json')) throw Object.assign(new Error('temporary read failure'), { code: 'EIO' })
+        return read(path, ...args)
+      }
+      syncBuiltinESMExports()
+      try {
+        await m.listIncompleteRestores(registry).catch(() => undefined)
+        await m.trashIncompleteRestore(registry, bothComplete, async () => { offered = true }).catch(() => undefined)
+      } finally {
+        fs.readFile = read
+        syncBuiltinESMExports()
+      }
+      const retained = JSON.parse(readFileSync(registry, 'utf8')).entries.some(item => item.path === bothComplete)
+      ok(!offered && retained, '完成记录暂不可读时保留登记，不能把已完成目录交给回收站', JSON.stringify({ offered, retained }))
+    }
     ok(!(await m.trashIncompleteRestore(registry, bothComplete, trash)) && existsSync(bothComplete), '双标记并存且 restored.json 完整时拒绝移入回收站')
     ok((await m.listIncompleteRestores(registry)).length === 0 && !existsSync(join(bothComplete, 'restore-incomplete.json')), '双标记并存且 restored.json 完整时不列为未完成，并顺带清掉残留未完成标记')
 
@@ -132,22 +237,23 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok((await m.listIncompleteRestores(registry)).some((item) => item.path === halfWritten), 'restored.json 残缺且仍有未完成标记时仍识别为未完成')
     await m.forgetIncompleteRestore(registry, halfWritten)
 
-    // restored.json 内容写完但 flush 报错：恢复函数已报告失败并写入 error，列清单时必须保留未完成记录而不删掉失败标记
+    // restored.json 临时文件写完但 sync 报错：恢复函数已报告失败并写入 error，列清单时必须保留未完成记录而不删掉失败标记
     {
-      const origWrite = fs.writeFile
+      const open = fs.open
       let flushDir
-      fs.writeFile = async (path, content, opts) => {
-        if (!String(path).endsWith('restored.json')) return origWrite(path, content, opts)
+      fs.open = async (path, ...args) => {
+        const handle = await open(path, ...args)
+        if (!String(path).includes('restored.json.')) return handle
         flushDir = dirname(path)
-        await origWrite(path, content, { ...(typeof opts === 'object' ? opts : {}), flush: false })
-        throw Object.assign(new Error('flush failed'), { code: 'EIO' })
+        handle.sync = async () => { throw Object.assign(new Error('flush failed'), { code: 'EIO' }) }
+        return handle
       }
       syncBuiltinESMExports()
       try {
         const failed = await m.restoreDataBackup(good2.path, out, [], hooks).then(() => false, () => true)
-        ok(failed && flushDir && existsSync(join(flushDir, 'restore-incomplete.json')), 'restored.json flush 失败时恢复报错并保留未完成标记')
+        ok(failed && flushDir && !existsSync(join(flushDir, 'restored.json')) && existsSync(join(flushDir, 'restore-incomplete.json')), 'restored.json 刷盘失败时恢复报错、不发布完成标记并保留未完成标记')
       } finally {
-        fs.writeFile = origWrite
+        fs.open = open
         syncBuiltinESMExports()
       }
       const listedAfterFlush = await m.listIncompleteRestores(registry)
