@@ -1,5 +1,5 @@
 import './lib/test-isolate.mjs'
-import { mkdtemp, writeFile, readFile } from 'node:fs/promises'
+import { mkdtemp, readdir, writeFile, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -131,6 +131,13 @@ export async function runApiKeyPoolTests(ok) {
     ok((await store()).providers.example?.some(row => row.id === damaged.id && row.key === damaged.key),
       '单条备注损坏不能使其他供应商的写入删掉仍可恢复的 key')
 
+    const partial = JSON.stringify({ version: 1, providers: { example: [damaged, null] } })
+    await writeFile(storePath, partial)
+    for (let i = 0; i < 2; i++) {
+      ok((await pool.listApiKeyPools()).example?.some(row => row.id === damaged.id), '坏记录不妨碍读取其他有效项')
+    }
+    ok(!(await pool.addApiKey('example', 'fixture')).ok && await readFile(storePath, 'utf8') === partial &&
+      (await readdir(yanDir)).filter(name => name.startsWith('api-keys.json.corrupt-')).length === 1, '坏表拒绝覆盖且同一内容只备份一次')
     await writeFile(storePath, '{bad json')
     ok(!(await pool.addApiKey('deepseek', 'sk-z')).ok, '列表文件损坏时拒绝写入，保护已存的 key')
   } finally {
