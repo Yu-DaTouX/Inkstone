@@ -115,6 +115,29 @@ await runSuite(import.meta.url, async (ok, compile) => {
       const again = S.createRemoteControlSsh({ dir, platform: 'linux', allowedHost: () => true, restrictFile: async (file) => { calls.push(file) } })
       await again.publicKey()
       ok(calls.length === 2 && calls[0].endsWith('.tmp') && calls[1] === join(dir, 'id_ed25519'), '新钥匙写入前收紧，已有的钥匙再取时补收紧', calls)
+      const publicFile = join(dir, 'id_ed25519.pub')
+      const before = await first.publicKey()
+      const reopen = () => S.createRemoteControlSsh({ dir, platform: 'linux', allowedHost: () => true, restrictFile: async () => {} })
+      const { default: io } = await import('node:fs/promises')
+      const { syncBuiltinESMExports } = await import('node:module')
+      const original = io.readFile
+      let injected = false
+      io.readFile = async (file, ...args) => {
+        if (!injected && file === publicFile) {
+          injected = true
+          throw Object.assign(new Error('synthetic EBUSY'), { code: 'EBUSY' })
+        }
+        return original(file, ...args)
+      }
+      syncBuiltinESMExports()
+      try {
+        await reopen().publicKey().catch(() => undefined)
+      } finally {
+        io.readFile = original
+        syncBuiltinESMExports()
+      }
+      ok(injected && await reopen().publicKey() === before, '公钥临时不可读不能静默更换已经登记的 SSH 身份')
+
       const failing = S.createRemoteControlSsh({ dir: join(dir, 'fresh'), platform: 'linux', allowedHost: () => true, restrictFile: async () => { throw new Error('acl') } })
       ok(await failing.publicKey().then(() => false, () => true) && !existsSync(join(dir, 'fresh', 'id_ed25519')), '收紧失败时不留下权限过宽的私钥')
     })

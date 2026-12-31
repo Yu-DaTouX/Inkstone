@@ -5,7 +5,7 @@
 import { execFile, spawn } from 'node:child_process'
 import { generateKeyPairSync, randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { chmod, link, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { delimiter, isAbsolute, join } from 'node:path'
 import { parseSshEd25519PublicKey } from '../shared/remote-ssh'
 import type { RemoteSshClientInstallResult, RemoteSshOpenResult, RemoteSshPrepareResult, RemoteSshTarget } from '../shared/remote-control'
@@ -90,15 +90,15 @@ async function restrictPrivateFile(file: string): Promise<void> {
 }
 
 async function writePrivate(file: string, text: string, restrict: (file: string) => Promise<void>): Promise<void> {
-  const temporary = `${file}.${process.pid}.tmp`
-  await writeFile(temporary, text, { encoding: 'utf8', mode: 0o600 })
+  const temporary = `${file}.${randomBytes(8).toString('hex')}.tmp`
+  await writeFile(temporary, text, { encoding: 'utf8', mode: 0o600, flag: 'wx' })
   try {
     await restrict(temporary)
-  } catch (error) {
+    // 硬链接保留已收紧的 ACL，且不会覆盖同时发布的身份。
+    await link(temporary, file)
+  } finally {
     await rm(temporary, { force: true }).catch(() => undefined)
-    throw error
   }
-  await rename(temporary, file)
 }
 
 export interface RemoteControlSsh {
@@ -185,9 +185,16 @@ export function createRemoteControlSsh(deps: RemoteControlSshDeps): RemoteContro
   const ensureKey = (): Promise<string> => {
     pending ??= (async () => {
       await mkdir(deps.dir, { recursive: true })
-      const existing = await readFile(`${keyFile}.pub`, 'utf8').catch(() => '')
-      const parsed = parseSshEd25519PublicKey(existing)
-      if (parsed && existsSync(keyFile)) {
+      const inspect = (file: string) => lstat(file).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return null
+        throw error
+      })
+      const secret = await inspect(keyFile)
+      const pub = await inspect(`${keyFile}.pub`)
+      if (secret || pub) {
+        if (!secret?.isFile() || !secret.size || !pub?.isFile()) throw new Error(KEY_FILE)
+        const parsed = parseSshEd25519PublicKey(await readFile(`${keyFile}.pub`, 'utf8'))
+        if (!parsed) throw new Error(KEY_FILE)
         // 旧版只 chmod 过，Windows 上权限仍是继承来的，每次启动补收紧一次
         await restrict(keyFile)
         return parsed
@@ -196,7 +203,7 @@ export function createRemoteControlSsh(deps: RemoteControlSshDeps): RemoteContro
       if (seed.length !== 32 || publicKey.length !== 32) throw new Error(pick('生成 SSH 密钥失败', 'Failed to generate an SSH key'))
       await writePrivate(keyFile, encodeOpenSshPrivateKey(seed, publicKey), restrict)
       const line = `ssh-ed25519 ${ed25519PublicBlob(publicKey).toString('base64')}`
-      await writeFile(`${keyFile}.pub`, `${line} ${KEY_COMMENT}\n`, 'utf8')
+      await writeFile(`${keyFile}.pub`, `${line} ${KEY_COMMENT}\n`, { encoding: 'utf8', flag: 'wx' })
       return line
     })().catch((error: unknown) => {
       pending = null
