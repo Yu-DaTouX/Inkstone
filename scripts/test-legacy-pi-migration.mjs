@@ -164,6 +164,39 @@ await runSuite(import.meta.url, async (ok, compile) => {
       ok(appLog.appLogDir() === join(root, 'appdata', 'yan-desktop', 'logs'), '安装版日志在控制目录，不在迁移源或目标的 yan 里', appLog.appLogDir())
       ok(logText.includes(`legacy start mode=default choice=move from=${legacy3}`) && /ERROR \[migration\] legacy failed step=prepare-target\n.*code=E[A-Z]+/.test(logText) && logText.includes('legacyIntact=true'), '日志记下迁移方案、失败步骤、错误码与失败后状态', logText)
 
+      {
+        const from = join(root, 'unreadable-target-source')
+        const to = join(root, 'unreadable-target')
+        const dest = join(to, 'pi-agent')
+        await mkdir(join(from, 'yan'), { recursive: true })
+        await mkdir(dest, { recursive: true })
+        await writeFile(join(from, 'yan', 'desktop.json'), '{}')
+        await writeFile(join(from, 'AGENTS.md'), 'incoming')
+        await writeFile(join(dest, 'AGENTS.md'), 'keep-me')
+        let result
+        const { default: io } = await import('node:fs')
+        const { syncBuiltinESMExports } = await import('node:module')
+        const original = io.readdirSync
+        let injected = false
+        io.readdirSync = (file, ...args) => {
+          if (!injected && file === dest) {
+            injected = true
+            throw Object.assign(new Error('synthetic EIO'), { code: 'EIO' })
+          }
+          return original(file, ...args)
+        }
+        syncBuiltinESMExports()
+        try {
+          const migration = await compile('src/main/legacy-pi-migration.ts')
+          result = await migration.runLegacyPiMigration(pathsMod.resolveLegacyMigrationTarget(from, to))
+        } finally {
+          io.readdirSync = original
+          syncBuiltinESMExports()
+        }
+        const retained = result.asideDir ? join(result.asideDir, 'pi-agent') : dest
+        ok(await readFile(join(retained, 'AGENTS.md'), 'utf8') === 'keep-me', '目标目录列举失败不能跳过原有指令备份', JSON.stringify({ injected, migrated: result.ok, aside: !!result.asideDir }))
+      }
+
       // 7. 已受影响的用户：上次失败后新位置被当成空目录打开过（有 desktop.json 和新会话），重试时旧数据优先、新会话并回、原有内容挪开不删
       const home4 = join(root, 'home4')
       const legacy4 = join(home4, '.pi', 'agent')

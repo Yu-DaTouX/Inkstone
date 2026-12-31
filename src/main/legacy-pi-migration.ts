@@ -371,8 +371,9 @@ function hasContent(path: string): boolean {
     const info = lstatSync(path)
     if (!info.isDirectory()) return true
     return readdirSync(path).some((name) => !SKIP_TOP_LEVEL.has(name))
-  } catch {
-    return false
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
+    throw error
   }
 }
 
