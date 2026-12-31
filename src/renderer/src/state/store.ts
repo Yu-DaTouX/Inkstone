@@ -120,6 +120,8 @@ export interface Notice {
 }
 
 export interface RewindTarget {
+  /** 卡片上列着的文件：给了就只撤这一轮，没有恢复的也会列出来 */
+  files?: string[]
   recordId: string | null
   entryId: string | null
   /** 弹窗里引用的那句话 */

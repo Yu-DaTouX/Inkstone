@@ -41,6 +41,23 @@
     font-size: var(--t-footnote);
   }
 
+  .rewind-kept {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-4);
+  }
+
+  .rewind-kept .rewind-files {
+    max-height: 160px;
+  }
+
+  .rewind-why {
+    flex: none;
+    margin-left: auto;
+    color: var(--fg3);
+    font-size: var(--t-footnote);
+  }
+
   .rewind-dim {
     color: var(--fg3);
     font-size: var(--t-footnote);

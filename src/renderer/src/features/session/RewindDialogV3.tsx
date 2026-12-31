@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type JSX } from 'react'
-import type { CheckpointPreview, CheckpointRestoreResult } from '../../../../shared/checkpoints'
+import type { CheckpointKept, CheckpointPreview, CheckpointRestoreResult } from '../../../../shared/checkpoints'
 import { useI18n } from '../../i18n'
 import { defineLabels } from '../../i18n/define-labels'
 import { useStore } from '../../state/store'
@@ -13,6 +13,14 @@ import { moveConversationBefore, prepareConversationRewind, returnConversationTo
 import './rewind-dialog.css'
 
 const CHANGE_TONE: Record<'A' | 'D' | 'M', BadgeTone> = { A: 'fail', D: 'ok', M: 'stall' }
+
+const KEPT_REASON = {
+  changed: 'rewind.keptChanged',
+  later: 'rewind.keptLater',
+  unsaved: 'rewind.keptUnsaved',
+  link: 'rewind.keptLink',
+  failed: 'rewind.keptFailed'
+} as const satisfies Record<CheckpointKept['reason'], string>
 
 type Phase = 'loading' | 'ready' | 'working' | 'done' | 'undone' | 'failed'
 type Mode = 'both' | 'chat' | 'files' | 'fork'
@@ -34,8 +42,8 @@ function failure(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-async function restoreFiles(recordId: string): Promise<CheckpointRestoreResult> {
-  return window.yan.checkpoints.restore(recordId).catch((error: unknown) => ({ ok: false, error: failure(error), restored: 0 }))
+async function restoreFiles(recordId: string, shown: string[] | undefined): Promise<CheckpointRestoreResult> {
+  return window.yan.checkpoints.restore(recordId, shown).catch((error: unknown) => ({ ok: false, error: failure(error), restored: 0 }))
 }
 
 // 「回到这里」：以前的编辑、回退代码、分支三个按钮合成一个，在这里选对话和文件怎么回去
@@ -49,6 +57,7 @@ export function RewindDialogV3({ ownerKey, active }: { ownerKey: string; active:
   const [preview, setPreview] = useState<CheckpointPreview | null>(null)
   const [outcome, setOutcome] = useState<Outcome>({})
   const [message, setMessage] = useState('')
+  const [kept, setKept] = useState<CheckpointKept[]>([])
   const recordId = rewind?.recordId ?? null
   const entryId = rewind?.entryId ?? null
 
@@ -77,6 +86,7 @@ export function RewindDialogV3({ ownerKey, active }: { ownerKey: string; active:
     setPreview(null)
     setOutcome({})
     setMessage('')
+    setKept([])
     if (!rewind.recordId) {
       setPhase('ready')
       return invalidate
@@ -88,10 +98,11 @@ export function RewindDialogV3({ ownerKey, active }: { ownerKey: string; active:
       setMode((selected) => selected === 'fork' ? selected : null)
       setPhase(rewind.entryId ? 'ready' : 'failed')
     }
-    void window.yan.checkpoints.preview(rewind.recordId).then((result) => {
+    void window.yan.checkpoints.preview(rewind.recordId, rewind.files).then((result) => {
       if (generation.current !== gen) return
       if (!result.ok || !Number.isSafeInteger(result.total) || result.total < 0 || !Array.isArray(result.changes)) return unreadable(result.error ?? '')
       setPreview(result)
+      setKept(result.kept ?? [])
       setPhase('ready')
     }).catch((error: unknown) => {
       if (generation.current !== gen) return
@@ -133,7 +144,7 @@ export function RewindDialogV3({ ownerKey, active }: { ownerKey: string; active:
     let undoId: string | undefined
     let restored = 0
     if ((mode === 'files' || mode === 'both') && filesToRestore && recordId) {
-      const result = await restoreFiles(recordId)
+      const result = await restoreFiles(recordId, rewind.files)
       if (generation.current !== gen) return
       // 安全检查可能在存档之后、改文件之前拒绝
       undoId = result.ok || result.mayHaveChanged === true ? result.undoId : undefined
@@ -144,6 +155,7 @@ export function RewindDialogV3({ ownerKey, active }: { ownerKey: string; active:
         return
       }
       restored = result.restored
+      setKept(result.kept ?? [])
     }
     if (!conversation) {
       setOutcome({ undoId })
@@ -180,15 +192,18 @@ export function RewindDialogV3({ ownerKey, active }: { ownerKey: string; active:
       }
       setOutcome({ undoId: outcome.undoId })
     }
+    let left: CheckpointKept[] = []
     if (outcome.undoId) {
-      const result = await window.yan.checkpoints.undo(outcome.undoId).catch((error: unknown) => ({ ok: false, error: failure(error), restored: 0 }))
+      const result: CheckpointRestoreResult = await window.yan.checkpoints.undo(outcome.undoId).catch((error: unknown) => ({ ok: false, error: failure(error), restored: 0 }))
       if (generation.current !== gen) return
       if (!result.ok) {
         setMessage(t('rewind.failed', { error: result.error ?? '' }))
         setPhase('failed')
         return
       }
+      left = result.kept ?? []
     }
+    setKept(left)
     setOutcome(filesOnly ? { conversation: outcome.conversation } : {})
     setMessage(filesOnly || outcome.navigationFailed ? labels.filesRecovered : t('rewind.undone'))
     setPhase(filesOnly ? 'failed' : 'undone')
@@ -253,7 +268,7 @@ export function RewindDialogV3({ ownerKey, active }: { ownerKey: string; active:
             {preview.folderMissing ? <Notice tone="info" compact>{t('rewind.folderMissing')}</Notice> : null}
             {preview.gitDirLost ? <Notice tone="stall" compact data-testid="rewind-git-lost">{t('rewind.gitLost')}</Notice> : null}
             {preview.unsavedLost?.length ? <Notice tone="stall" compact data-testid="rewind-large-lost">{t('rewind.largeLost', { files: preview.unsavedLost.join('、') })}</Notice> : null}
-            {preview.total === 0 ? <div className="rewind-dim">{t('rewind.nothing')}</div> : counts ? (
+            {preview.total === 0 ? kept.length ? null : <div className="rewind-dim">{t('rewind.nothing')}</div> : counts ? (
               <>
                 <div className="rewind-counts">{t('rewind.counts', { m: counts.m, a: counts.a, d: counts.d })}</div>
                 <ul className="rewind-files" data-testid="rewind-files">
@@ -265,12 +280,14 @@ export function RewindDialogV3({ ownerKey, active }: { ownerKey: string; active:
                   ))}
                   {preview.total > preview.changes.length ? <li className="rewind-dim">{t('rewind.more', { n: preview.total - preview.changes.length })}</li> : null}
                 </ul>
-                <div className="rewind-dim">{t('rewind.note')}</div>
               </>
             ) : null}
+            <KeptFiles title={t('rewind.willKeep', { n: kept.length })} files={kept} />
+            <div className="rewind-dim">{t('rewind.note')}</div>
           </div>
         ) : null}
         {status ? (phase === 'failed' || previewError ? <Notice tone="fail" compact>{status}</Notice> : <div className="rewind-dim" role="status">{status}</div>) : null}
+        {phase === 'done' || phase === 'undone' ? <KeptFiles title={t('rewind.wasKept', { n: kept.length })} files={kept} /> : null}
         {recoverFiles ? <Notice tone="stall" compact>{labels.recoverFiles}</Notice> : null}
       </FormDialogBody>
       <FormDialogFooter>
@@ -280,5 +297,23 @@ export function RewindDialogV3({ ownerKey, active }: { ownerKey: string; active:
         {choosing ? <Button onClick={() => void run()} disabled={!canRun} data-testid="rewind-confirm">{confirmLabel}</Button> : null}
       </FormDialogFooter>
     </FormDialog>
+  )
+}
+
+function KeptFiles({ title, files }: { title: string; files: readonly CheckpointKept[] }): JSX.Element | null {
+  const { t } = useI18n()
+  if (!files.length) return null
+  return (
+    <div className="rewind-kept" data-testid="rewind-kept">
+      <div className="rewind-counts">{title}</div>
+      <ul className="rewind-files">
+        {files.map((file) => (
+          <li key={file.path}>
+            <span className="rewind-path" title={file.path}>{file.path}</span>
+            <span className="rewind-why">{t(KEPT_REASON[file.reason])}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }

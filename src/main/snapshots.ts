@@ -17,6 +17,8 @@ const MAX_DIFF_CELLS = 1_200_000
 
 interface Side extends FileSnapshotSide {
   content?: string
+  bytes?: Buffer
+  mtimeMs?: number
 }
 
 export type { FileDiff, FileSnapshotSide }
@@ -24,18 +26,35 @@ export type { FileDiff, FileSnapshotSide }
 interface Entry {
   path: string
   readPath: string
-  before: Side
+  before: FileSides['before']
   at: number
+  group: string
 }
 
+/** 一次写文件前后的样子；同一个文件同时开始的几次写共用一个 group */
+export interface FileSides {
+  path: string
+  group: string
+  /** late：读到时文件刚被改过，可能已经是写完甚至写到一半的样子 */
+  before: Side & { late?: boolean }
+  after: Side
+}
+
+// 开始写的通知和写本身只差几毫秒，主进程忙的时候会晚一步读到
+const LATE_MS = 2_000
+const MAX_WRITTEN = 400
+
 const pending = new Map<string, Entry>()
+/** 每个文件上一次写完的指纹：和它一样，就不是读晚了 */
+const written = new Map<string, string>()
 
 export function captureSide(path: string): Side {
   let st
   try {
     st = statSync(path)
-  } catch {
-    return { exists: false, size: 0 }
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    return { exists: code !== 'ENOENT' && code !== 'ENOTDIR', size: 0 }
   }
   if (!st.isFile()) return { exists: false, size: 0 }
 
@@ -47,6 +66,8 @@ export function captureSide(path: string): Side {
       exists: true,
       size: buf.byteLength,
       content: buf.toString('utf8'),
+      bytes: buf,
+      mtimeMs: st.mtimeMs,
       hash: createHash('sha256').update(buf).digest('hex').slice(0, 16)
     }
   } catch {
@@ -54,9 +75,12 @@ export function captureSide(path: string): Side {
   }
 }
 
-export function snapshotBefore(callId: string, path: string, readPath = path): void {
-  const before = captureSide(readPath)
-  pending.set(callId, { path, readPath, before, at: Date.now() })
+/** replyAt：叫这个工具的那条回复开始的时刻，文件在它之后动过才可能是读晚了 */
+export function snapshotBefore(callId: string, path: string, readPath = path, replyAt = Date.now() - LATE_MS): void {
+  const before: FileSides['before'] = captureSide(readPath)
+  before.late = before.mtimeMs !== undefined && before.mtimeMs > replyAt && written.get(readPath) !== before.hash
+  const peer = [...pending.values()].find((entry) => entry.readPath === readPath)
+  pending.set(callId, { path, readPath, before, at: Date.now(), group: peer?.group ?? callId })
   while (pending.size > MAX_ENTRIES) {
     const oldest = pending.keys().next().value
     if (oldest === undefined) break
@@ -64,11 +88,15 @@ export function snapshotBefore(callId: string, path: string, readPath = path): v
   }
 }
 
-export function snapshotAfter(callId: string): FileDiff | null {
+export function snapshotAfter(callId: string, onWritten?: (sides: FileSides) => void): FileDiff | null {
   const entry = pending.get(callId)
   if (!entry) return null
   pending.delete(callId)
   const after = captureSide(entry.readPath)
+  written.delete(entry.readPath)
+  if (after.hash) written.set(entry.readPath, after.hash)
+  if (written.size > MAX_WRITTEN) written.delete(written.keys().next().value as string)
+  onWritten?.({ path: entry.readPath, group: entry.group, before: entry.before, after })
   return compareFileSides(entry.path, entry.before, after)
 }
 
@@ -101,12 +129,11 @@ function compareFileSides(path: string, before: Side, after: Side): FileDiff {
         : !before.exists && !after.exists
           ? { added: 0, removed: 0, patch: '' }
           : diffStats(before.content, after.content)
-  const beforeMeta = { ...before, content: undefined }
-  const afterMeta = { ...after, content: undefined }
+  const meta = ({ exists, size, hash, tooLarge }: Side): FileSnapshotSide => ({ exists, size, hash, tooLarge })
   return {
     path,
-    before: beforeMeta,
-    after: afterMeta,
+    before: meta(before),
+    after: meta(after),
     added: stats.added,
     removed: stats.removed,
     patch: stats.patch,
@@ -138,6 +165,7 @@ export function writePathOf(args: unknown): string | undefined {
 
 export function clearSnapshots(): void {
   pending.clear()
+  written.clear()
   for (const tree of activeTrees.values()) tree.cancelled = true
   activeTrees.clear()
   evictedTrees.clear()

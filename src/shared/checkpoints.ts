@@ -12,6 +12,12 @@ export interface CheckpointChange {
   status: 'M' | 'A' | 'D'
 }
 
+/** 存档里没有、回退时留着没动的文件，和留着的原因 */
+export interface CheckpointKept {
+  path: string
+  reason: 'changed' | 'later' | 'unsaved' | 'link' | 'failed'
+}
+
 export interface CheckpointPreview {
   ok: boolean
   error?: string
@@ -23,6 +29,7 @@ export interface CheckpointPreview {
   gitDirLost?: boolean
   /** 存档时超过单文件上限没存、现在又不见的文件 */
   unsavedLost?: string[]
+  kept?: CheckpointKept[]
 }
 
 export interface CheckpointRestoreResult {
@@ -31,6 +38,7 @@ export interface CheckpointRestoreResult {
   undoId?: string
   mayHaveChanged?: boolean
   restored: number
+  kept?: CheckpointKept[]
 }
 
 export interface SessionChangeFile {

@@ -160,7 +160,7 @@ export function TurnChanges({ turn, sessionId, changes, deliverables = NO_DELIVE
     </>
   )
   const undo = checkpoint && prompt ? (
-    <Button size="sm" variant="ghost" className="v3-chg-undo" aria-label={text.undo} title={text.undo} icon={<Undo2 size={13} />} onPress={() => openRewind({ recordId: checkpoint.id, entryId: null, preview: prompt.text, composerText: '' })} data-testid="v3-turn-changes-undo">
+    <Button size="sm" variant="ghost" className="v3-chg-undo" aria-label={text.undo} title={text.undo} icon={<Undo2 size={13} />} onPress={() => openRewind({ recordId: checkpoint.id, entryId: null, preview: prompt.text, composerText: '', files: [...changedPaths, ...deliverables.map((file) => file.path)] })} data-testid="v3-turn-changes-undo">
       {text.undo}
     </Button>
   ) : null
