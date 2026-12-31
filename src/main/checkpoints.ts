@@ -2,11 +2,13 @@ import { createHash, randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { copyFile, lstat, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { dirname, isAbsolute, join, parse, resolve, sep } from 'node:path'
+import { dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
 import { YAN_DIR } from './paths'
 import { atomicWriteFile } from './atomic-write'
 import { gitRun } from './git-service'
 import { createGitDeadline, type GitDeadline } from './git-run-policy'
+import { NO_EDITS, appendFileEdit, applyFileEdits, planFileEdits, pruneFileEdits, readFileEdits, saveForUndo, type EditPlan } from './file-edits'
+import type { FileSides } from './snapshots'
 import {
   textFingerprint,
   type CheckpointChange,
@@ -638,7 +640,42 @@ function previewLosses(cwd: string, record: StoredRecord): Pick<CheckpointPrevie
   return { ...(gitDirLost ? { gitDirLost } : {}), ...(unsavedLost.length ? { unsavedLost } : {}) }
 }
 
-export function previewCheckpoint(cwd: string, recordId: string, sessionKey?: string): Promise<CheckpointPreview> {
+function projectPath(cwd: string, path: string): string | null {
+  return safeSessionPath(cwd, relative(resolve(cwd), resolve(cwd, path)).split(sep).join('/'))
+}
+
+/** 写文件工具每写完一次记一笔：被忽略的文件不进存档，撤销靠这个 */
+export async function noteFileWritten(cwd: string, sessionKey: string | undefined, { path: written, group, before, after }: FileSides): Promise<void> {
+  const path = isCheckpointablePath(cwd) ? projectPath(cwd, written) : null
+  const dir = projectDir(cwd)
+  if (!path || !sessionKey || !existsSync(join(dir, 'index.json'))) return
+  await appendFileEdit(dir, { session: sessionKey, at: Date.now(), path, group }, before, after, async () =>
+    (await shadowGit(cwd, dir, ['check-ignore', '--quiet', '--', path], { allowFailure: true, timeout: 10_000 })).ok
+  )
+}
+
+/** 存档管不到的那部分；shown 是卡片上列着的文件，给了就只撤这一轮 */
+async function editPlan(cwd: string, dir: string, index: Index, record: StoredRecord, plan: { changes: CheckpointChange[]; oversized: string[] }, shown?: readonly string[]): Promise<EditPlan | null> {
+  const all = await readFileEdits(dir).catch(() => null)
+  if (!all) return null
+  const edits = all.filter((edit) => record.kind === 'restore' ? edit.restore === record.id : edit.session === record.sessionKey && edit.at >= record.at)
+  if (!edits.length && !shown?.length) return NO_EDITS
+  const saved = await savedPaths(dir, record.sha)
+  if (!saved) return null
+  const key = (path: string): string => process.platform === 'win32' ? path.toLowerCase() : path
+  const archived = new Set([...saved, ...plan.changes.map((change) => change.path), ...plan.oversized].map(key))
+  const next = shown && index.records.find((r) => r.kind === 'turn' && r.sessionKey === record.sessionKey && r.at > record.at)
+  return planFileEdits({
+    dir,
+    cwd,
+    edits,
+    until: next?.at,
+    archived: (path) => archived.has(key(path)),
+    shown: shown?.flatMap((path) => projectPath(cwd, path) ?? [])
+  })
+}
+
+export function previewCheckpoint(cwd: string, recordId: string, sessionKey?: string, shown?: readonly string[]): Promise<CheckpointPreview> {
   return serialized(projectDir(cwd), async () => {
     const dir = projectDir(cwd)
     const index = await readIndex(dir, cwd)
@@ -657,8 +694,15 @@ export function previewCheckpoint(cwd: string, recordId: string, sessionKey?: st
     if (!snapshot) return { ok: false, error: pick('没能读取项目文件当前的状态', 'Cannot read the current state of the project files'), changes: [], total: 0 }
     const plan = await restorePlan(cwd, dir, record)
     if ('error' in plan) return { ok: false, error: plan.error, changes: [], total: 0 }
-    return { ok: true, ...losses, changes: plan.changes.slice(0, MAX_LISTED_CHANGES), total: plan.changes.length }
+    const edits = await editPlan(cwd, dir, index, record, plan, shown)
+    if (!edits) return { ok: false, error: editsUnreadable(), changes: [], total: 0 }
+    const changes = [...edits.changes.map(({ path, status }) => ({ path, status })), ...plan.changes]
+    return { ok: true, ...losses, changes: changes.slice(0, MAX_LISTED_CHANGES), total: changes.length, ...(edits.kept.length ? { kept: edits.kept } : {}) }
   })
+}
+
+function editsUnreadable(): string {
+  return pick('没能读取这一轮写文件的记录，已取消，文件没有改动', 'Could not read the file write log; canceled, files unchanged')
 }
 
 async function treeWithout(cwd: string, dir: string, sha: string, current: string, paths: string[]): Promise<string | null> {
@@ -672,7 +716,7 @@ async function treeWithout(cwd: string, dir: string, sha: string, current: strin
   return tree.ok && back.ok && /^[0-9a-f]{40}$/.test(out) ? out : null
 }
 
-export function restoreCheckpoint(cwd: string, recordId: string, sessionKey: string): Promise<CheckpointRestoreResult> {
+export function restoreCheckpoint(cwd: string, recordId: string, sessionKey: string, shown?: readonly string[]): Promise<CheckpointRestoreResult> {
   return serialized(projectDir(cwd), async () => {
     const dir = projectDir(cwd)
     const index = await readIndex(dir, cwd)
@@ -695,6 +739,10 @@ export function restoreCheckpoint(cwd: string, recordId: string, sessionKey: str
     if (!undo || !beforeSha || !undo.unarchived) return { ok: false, error: pick('无法确认撤销存档，已取消回退', 'Cannot verify the undo checkpoint. Rollback canceled.'), restored: 0 }
     const plan = await restorePlan(cwd, dir, target)
     if ('error' in plan) return { ok: false, error: plan.error, restored: 0 }
+    const edits = await editPlan(cwd, dir, saved, target, plan, shown)
+    if (!edits) return { ok: false, error: editsUnreadable(), restored: 0 }
+    const stored = await saveForUndo(dir, cwd, edits.changes).then(() => true, () => false)
+    if (!stored) return { ok: false, error: pick('回退前没能存下被忽略的文件，已取消，文件没有改动', 'Could not save the ignored files before rollback; canceled, files unchanged'), restored: 0 }
     // inspectMissing 已逐项检查 D；仅这些将写入的文件可在撤销时从被忽略的目录中移除。
     const skipped = new Set(plan.oversized)
     const omitted = unarchivedPaths(undo)
@@ -717,7 +765,9 @@ export function restoreCheckpoint(cwd: string, recordId: string, sessionKey: str
       undoId: before.id,
       restored: 0
     }
-    return { ok: true, undoId: before.id, restored: plan.changes.length }
+    const undone = await applyFileEdits(dir, cwd, edits.changes, { session: before.sessionKey, restore: before.id })
+    const left = [...edits.kept, ...undone.kept]
+    return { ok: true, undoId: before.id, restored: plan.changes.length + undone.applied, ...(left.length ? { kept: left } : {}) }
   })
 }
 
@@ -924,6 +974,7 @@ export async function pruneCheckpoints(now = Date.now()): Promise<void> {
         await rm(dir, { recursive: true, force: true })
         return
       }
+      await pruneFileEdits(dir, Math.min(...kept.map((r) => r.at))).catch(() => undefined)
       const alive = new Set(kept.map((r) => shaOf(r)).filter((s): s is string => !!s))
       const dropped = new Set(index.records.map((r) => shaOf(r)).filter((s): s is string => !!s && !alive.has(s)))
       const cwd = index.cwd

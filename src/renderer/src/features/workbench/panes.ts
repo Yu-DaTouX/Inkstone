@@ -24,7 +24,7 @@ function lazyPane<P extends object>(load: () => Promise<{ default: ComponentType
 }
 
 export const WORKBENCH_PANES: WorkbenchPaneComponents = {
-  changes: lazyPane<ChangesPaneProps>(() => import('../changes/ChangesPane').then((mod) => ({ default: mod.ChangesPane }))),
+  changes: lazyPane<ChangesPaneProps>(() => import('../changes/ChangesTab').then((mod) => ({ default: mod.ChangesTab }))),
   terminal: lazyPane<TerminalPaneProps>(() => import('../terminal/TerminalPane').then((mod) => ({ default: mod.TerminalPane }))),
   files: lazyPane<FilesPaneProps>(() => import('../files/FilesPane').then((mod) => ({ default: mod.FilesPane }))),
   browser: lazyPane<BrowserPaneProps>(() => import('../browser/BrowserPane').then((mod) => ({ default: mod.BrowserPane }))),

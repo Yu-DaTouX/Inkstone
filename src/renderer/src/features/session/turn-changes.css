@@ -1,37 +1,121 @@
 @layer features {
+  .v3-chg {
+    container: v3-chg / inline-size;
+    min-width: 0;
+  }
+
+  /* 左右都和下面的文件行对齐：左边对图标，右边按钮文字对增减数 */
   .v3-chg-head {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: 0 var(--s-10);
-    min-height: var(--size-btn);
-    padding: var(--s-2) var(--s-4) var(--s-2) var(--s-12);
+    gap: var(--s-10);
+    min-height: calc(var(--size-btn) + var(--s-2) * 2);
+    padding-inline: calc(var(--s-4) + var(--s-8) + var(--s-6)) calc(var(--s-12) + var(--s-8) - var(--s-6));
   }
 
+  /* 永远一行：右边那几项从后往前，放不下的整项收走，不截半个词 */
   .v3-chg-title,
-  .v3-chg-actions {
-    min-width: 0;
+  .v3-chg-open {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
+    flex: 1 1 auto;
+    align-items: baseline;
+    gap: var(--s-8);
+    min-width: 0;
+    color: var(--fg2);
+    font-size: var(--t-footnote);
+    line-height: var(--t-footnote-lh);
+    white-space: nowrap;
   }
 
-  .v3-chg-title {
-    gap: 0 var(--s-8);
+  .v3-result-label {
+    flex: none;
+    color: var(--fg);
+    font-weight: var(--w-medium);
   }
 
   .v3-chg-summary {
-    color: var(--fg);
-    font-size: var(--t-footnote);
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .v3-chg-notes {
+    display: flex;
+    flex: 1 1 0;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--s-8);
+    min-width: 0;
+    height: var(--t-footnote-lh);
+    margin-inline-start: calc(var(--s-8) * -1);
+    overflow: hidden;
+    color: var(--fg3);
+  }
+
+  /* 占住第一行，第一项放不下时也能折到看不见的第二行 */
+  .v3-chg-notes::before {
+    content: '\200b';
   }
 
   .v3-chg-actions {
+    display: flex;
+    flex: none;
+    align-items: center;
     gap: var(--s-4);
   }
 
   .v3-chg-stats {
     flex: none;
+  }
+
+  .v3-chg[data-strip] {
+    position: relative;
+  }
+
+  .v3-chg-open {
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: none;
+    font-family: inherit;
+    text-align: start;
+    cursor: default;
+  }
+
+  /* 整条都能点；撤销叠在它上面，点撤销不会打开右栏 */
+  .v3-chg-open::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: var(--r-md);
+  }
+
+  .v3-chg-open[aria-current]::after,
+  .v3-chg-open:hover::after {
+    background: var(--hover);
+  }
+
+  .v3-chg-open:active::after {
+    background: var(--press);
+  }
+
+  .v3-chg-open:focus-visible::after {
+    box-shadow: var(--ring-focus-inset);
+  }
+
+  .v3-chg[data-strip] .v3-chg-actions {
+    position: relative;
+  }
+
+  .v3-chg-go {
+    flex: none;
+    margin-inline-end: var(--s-6);
+    color: var(--fg3);
+  }
+
+  .v3-chg-open:is(:hover, :focus-visible, [aria-current]) ~ .v3-chg-go {
+    color: var(--fg);
   }
 
   .v3-chg-list {
@@ -51,9 +135,8 @@
     font-size: var(--t-footnote);
   }
 
-  .v3-chg-row:is([data-kind='deliverable'], [data-kind='more']) {
+  .v3-chg-row[data-kind='deliverable'] {
     justify-content: flex-start;
-    padding-inline-start: var(--s-2);
   }
 
   .ui-btn:is(.v3-chg-path, .v3-chg-file) {
@@ -110,7 +193,9 @@
     color: var(--fg3);
   }
 
-  .v3-chg-more {
-    color: var(--fg3);
+  @container v3-chg (width < 340px) {
+    .v3-chg-undo > .ui-btn__label {
+      display: none;
+    }
   }
 }

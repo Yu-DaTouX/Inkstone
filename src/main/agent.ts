@@ -137,6 +137,7 @@ import type { ApprovalOwner } from '../shared/approval'
 import { taskPlanLogEntry, type TaskAction, type TaskPlanRequest } from '../shared/task-plan'
 import { titleSampleImages, titleSamples, titleSampleText, type TitleSampleMessage } from '../shared/title-samples'
 import { diskFlush, writesSession } from './disk-flush'
+import { noteFileWritten } from './checkpoints'
 import { beginTreeSnapshot, endTreeSnapshot, isShellTool, isWriteTool, snapshotAfter, snapshotBefore, writePathOf } from './snapshots'
 import type { QueueEditOp } from '../shared/ipc'
 import type { BrowserActionOptions, BrowserActionReceipt, BrowserObserveOptions } from './browser/receipt'
@@ -780,6 +781,8 @@ export class AgentController extends EventEmitter {
   private quotaExhausted = false
 
   private readonly turn = new TurnTimingTracker()
+  /** 最近一条模型回复开始的时刻（pi 的钟） */
+  private replyAt?: number
   private pendingRequestMono?: number
 
   private state: SessionState | null = null
@@ -2254,6 +2257,7 @@ export class AgentController extends EventEmitter {
 
       case 'message_end': {
         const m = evt.message as PiMessage | undefined
+        if (m?.role === 'assistant') this.replyAt = m.timestamp
         if (m?.role !== 'assistant' || !this.streaming) break
 
         const s = this.streaming
@@ -2342,7 +2346,7 @@ export class AgentController extends EventEmitter {
         this.turn.tools.start(call.id, call.name)
         if (isWriteTool(call.name)) {
           const path = writePathOf(call.args)
-          if (path) snapshotBefore(`${this.turn.taskId}:${call.id}`, path, isAbsolute(path) ? path : resolve(this.cwd, path))
+          if (path) snapshotBefore(`${this.turn.taskId}:${call.id}`, path, isAbsolute(path) ? path : resolve(this.cwd, path), this.replyAt)
         } else if (isShellTool(call.name)) {
           void beginTreeSnapshot(call.id, this.cwd, this.state?.sessionId)
         }
@@ -2365,7 +2369,9 @@ export class AgentController extends EventEmitter {
           cancelled: (evt as { cancelled?: boolean }).cancelled
         }, Date.now())
         if (!call) break
-        const diff = isWriteTool(call.name) ? snapshotAfter(`${this.turn.taskId}:${call.id}`) : null
+        const diff = isWriteTool(call.name)
+          ? snapshotAfter(`${this.turn.taskId}:${call.id}`, (sides) => void noteFileWritten(this.cwd, this.state?.conversationId ?? this.state?.sessionId, sides).catch(() => undefined))
+          : null
         if (isWriteTool(call.name)) {
           const path = writePathOf(call.args)
           if (path) diskFlush.touch(resolve(this.cwd, path))

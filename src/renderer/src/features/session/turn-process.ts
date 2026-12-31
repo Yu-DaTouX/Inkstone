@@ -2,7 +2,7 @@ import type { UIMessage, UIToolCall } from '../../../../shared/ipc'
 import { mcpTarget } from '../../../../shared/mcp-approval'
 import type { AssistantTurn, TurnSegment, TurnThinking } from '../../../../shared/turns'
 import { countedWorkCalls, isWebTool, normalizeToolPath, subagentStartCount, summarizeToolRun, toolCategory } from './tool-run-model'
-import { callPath, collectTurnChanges, readAntigravityDiffs, readFileDiff, readPiDiff, readPrimaryFileDiff, type TurnChanges, type TurnFileChange } from './turn-changes'
+import { callPath, collectFileEdits, collectTurnChanges, readAntigravityDiffs, readFileDiff, readPiDiff, readPrimaryFileDiff, type TurnChanges, type TurnFileChange, type TurnFileEdit } from './turn-changes'
 import { isHistoryQuestionCall } from './question-receipt'
 import { searchStepOf } from './web-search/model'
 import { isSubagentNotice } from '../../../../shared/subagent-notice'
@@ -805,9 +805,17 @@ export function turnSpanMs(messages: readonly RunMessage[], sourceIds: readonly 
   return end > start ? end - start : undefined
 }
 
-export function turnChangeSet(turn: AssistantTurn, cwd?: string): TurnChanges | null {
+function changeFallback(turn: AssistantTurn): typeof estimatedFileChange | undefined {
   const snapshotsOnly = turn.model?.startsWith('antigravity/') || !turn.segments.length || turn.tools.some((tool) => tool.status === 'running')
-  return collectTurnChanges(turn.tools, cwd, snapshotsOnly ? undefined : estimatedFileChange)
+  return snapshotsOnly ? undefined : estimatedFileChange
+}
+
+export function turnChangeSet(turn: AssistantTurn, cwd?: string): TurnChanges | null {
+  return collectTurnChanges(turn.tools, cwd, changeFallback(turn))
+}
+
+export function turnFileEdits(turn: AssistantTurn, cwd?: string): Map<string, TurnFileEdit[]> {
+  return collectFileEdits(turn.tools, cwd, changeFallback(turn))
 }
 
 function estimatedFileChange(call: UIToolCall): TurnFileChange | null {

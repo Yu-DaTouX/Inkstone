@@ -1731,8 +1731,9 @@ export interface YanBridge {
   listAllSessionRefs(): Promise<Array<Pick<SessionSummary, 'id' | 'path' | 'cwd' | 'projectId' | 'archivedAt'>>>
   checkpoints: {
     list(): Promise<CheckpointRecord[]>
-    preview(recordId: string): Promise<CheckpointPreview>
-    restore(recordId: string): Promise<CheckpointRestoreResult>
+    /** shown：卡片上列着的文件，给了就只撤那一轮 */
+    preview(recordId: string, shown?: string[]): Promise<CheckpointPreview>
+    restore(recordId: string, shown?: string[]): Promise<CheckpointRestoreResult>
     undo(undoId: string): Promise<CheckpointRestoreResult>
     assess(cwd: string): Promise<WorkspaceFit | null>
     sessionChanges(): Promise<SessionChanges>

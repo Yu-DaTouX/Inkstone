@@ -118,6 +118,28 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(attempts.join(',') === 'original,original,original', '重试始终使用回退前的快照 ID')
     ok(!button('undo') && document.body.textContent.includes('rewind.undone'), '撤销成功后隐藏操作')
 
+    const kept = [{ path: 'out/later.txt', reason: 'later' }, { path: 'out/none.txt', reason: 'unsaved' }]
+    const asked = []
+    const openCard = async (preview, result) => {
+      window.fixture = { rewind: { recordId: 'card', entryId: null, preview: 'fixture', files: ['out/a.txt'] }, closeRewind() {} }
+      window.yan = { checkpoints: {
+        preview: async (...args) => { asked.push(args); return { ok: true, changes: [], ...preview } },
+        restore: async (...args) => { asked.push(args); return { ok: true, undoId: 'back', ...result } },
+        undo: async () => ({ ok: true, restored: 1, kept: [{ path: 'out/again.txt', reason: 'changed' }] })
+      } }
+      await render()
+    }
+    await openCard({ total: 0, kept })
+    ok(shown('rewind.willKeep') && shown('out/later.txt') && shown('rewind.keptUnsaved') && !shown('rewind.nothing') && button('confirm').disabled, '全都恢复不了时逐个写明原因，不说「不用恢复」')
+    await openCard({ total: 0 })
+    ok(shown('rewind.nothing') && shown('rewind.note'), '什么都没变时才说不用恢复')
+    await openCard({ total: 1, changes: [{ path: 'out/a.txt', status: 'A' }], kept }, { restored: 1, kept })
+    ok(shown('rewind.counts') && shown('out/a.txt') && shown('rewind.willKeep'), '动手之前列出会删的和不会恢复的')
+    await click('confirm')
+    ok(shown('rewind.done') && shown('rewind.wasKept') && shown('out/none.txt') && JSON.stringify(asked.at(-1)) === '["card",["out/a.txt"]]', '恢复完仍写明哪些没有恢复，并只撤卡片那一轮')
+    await click('undo')
+    ok(shown('rewind.undone') && shown('out/again.txt') && !shown('out/none.txt'), '撤回来时没能变回去的也写明')
+
     for (const preview of [async () => ({ ok: false, error: 'unreadable' }), async () => { throw new Error('unreadable') }]) {
       const calls = await openChat({ preview })
       ok(shown('unreadable') && !button('mode-both') && button('mode-files').disabled, '预览失败或抛错不再展示完整回退')

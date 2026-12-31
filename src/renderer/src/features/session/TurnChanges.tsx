@@ -1,40 +1,35 @@
 import { useEffect, useMemo, useState, type JSX } from 'react'
 import { defineLabels } from '../../i18n/define-labels'
 import { useShallow } from 'zustand/react/shallow'
-import { Undo2 } from '../../ui/icons'
+import { PanelRight, Undo2 } from '../../ui/icons'
 import { Button, DiffStat } from '../../ui'
 import { FileTypeIcon } from '../../ui/FileTypeIcon'
 import { useI18n, type Lang } from '../../i18n'
 import { useStore } from '../../state/store'
+import { leaveTurnChanges, showTurnChanges, useTurnChangesShown } from '../changes/turn-view'
 import { openPanelTool } from '../workbench/panel-actions'
 import { matchCheckpoint } from '../../../../shared/checkpoints'
 import type { UIMessage } from '../../../../shared/ipc'
 import type { AssistantTurn } from '../../../../shared/turns'
-import { changeRows, type TurnChangeRow, type TurnChanges as TurnChangeSet, type TurnFileStatus } from './turn-changes'
+import { CHANGE_ROWS_MAX, changeRows, type TurnChangeRow, type TurnChanges as TurnChangeSet, type TurnFileStatus } from './turn-changes'
 import type { ReplyFileLink } from './turn-outcome'
+import { turnFileEdits } from './turn-process'
+import { useTurnScope } from './turn-scope'
 import './turn-changes.css'
-
-const ROW_LIMIT = 6
 
 type ChangesText = typeof ZH
 
 const [ZH, EN] = defineLabels({
   title: ['本轮改动', 'Changes this turn'],
-  summary: [
-    (c: Record<TurnFileStatus, number>): string => [
-      c.created ? `新建 ${c.created} 个文件` : '',
-      c.modified ? `编辑 ${c.modified} 个文件` : '',
-      c.deleted ? `删除 ${c.deleted} 个文件` : ''
-    ].filter(Boolean).join(' · '),
-    (c: Record<TurnFileStatus, number>) => [
-      c.created ? `Created ${c.created} ${c.created === 1 ? 'file' : 'files'}` : '',
-      c.modified ? `Edited ${c.modified} ${c.modified === 1 ? 'file' : 'files'}` : '',
-      c.deleted ? `Deleted ${c.deleted} ${c.deleted === 1 ? 'file' : 'files'}` : ''
-    ].filter(Boolean).join(' · '),
-  ],
+  files: [(n: number): string => `${n} 个文件`, (n: number) => `${n} files`],
+  created: [(n: number): string => `新建 ${n}`, (n: number) => `${n} created`],
+  modified: [(n: number): string => `编辑 ${n}`, (n: number) => `${n} edited`],
+  deleted: [(n: number): string => `删除 ${n}`, (n: number) => `${n} deleted`],
+  onlyCreated: [(n: number): string => `新建 ${n} 个文件`, (n: number) => `Created ${n} ${n === 1 ? 'file' : 'files'}`],
+  onlyModified: [(n: number): string => `编辑 ${n} 个文件`, (n: number) => `Edited ${n} ${n === 1 ? 'file' : 'files'}`],
+  onlyDeleted: [(n: number): string => `删除 ${n} 个文件`, (n: number) => `Deleted ${n} ${n === 1 ? 'file' : 'files'}`],
   deliverables: [(n: number): string => `${n} 个交付文件`, (n: number) => `${n} ${n === 1 ? 'deliverable' : 'deliverables'}`],
-  more: [(n: number): string => `展开其余 ${n} 个文件`, (n: number) => `Show ${n} more ${n === 1 ? 'file' : 'files'}`],
-  less: ['收起文件列表', 'Show fewer files'],
+  openTurn: ['在右栏查看', 'View in right panel'],
   view: ['查看更改', 'View changes'],
   undo: ['撤销', 'Undo'],
   ignoredAll: ['Git 已忽略', 'Ignored by Git'],
@@ -44,6 +39,19 @@ const [ZH, EN] = defineLabels({
 
 function changesText(lang: Lang): ChangesText {
   return lang === 'en-US' ? EN : ZH
+}
+
+const STATUSES = ['created', 'modified', 'deleted'] as const
+const ONLY = { created: 'onlyCreated', modified: 'onlyModified', deleted: 'onlyDeleted' } as const
+
+/** 只有一种改动时一句话说完；几种混着时先报总数，再按种类拆开 */
+function summaryOf(text: ChangesText, counts: Record<TurnFileStatus, number> | undefined, deliverables: number): { lead: string; notes: string[] } {
+  const present = counts ? STATUSES.filter((status) => counts[status] > 0) : []
+  const extra = deliverables ? [text.deliverables(deliverables)] : []
+  if (!counts || !present.length) return { lead: extra.join(''), notes: [] }
+  if (present.length === 1) return { lead: text[ONLY[present[0]]](counts[present[0]]), notes: extra }
+  const total = present.reduce((sum, status) => sum + counts[status], 0)
+  return { lead: text.files(total), notes: [present.map((status) => text[status](counts[status])).join(' \u00b7 '), ...extra] }
 }
 
 function promptBefore(messages: readonly UIMessage[], sourceIds: readonly string[]): { text: string; timestamp?: number } | null {
@@ -57,9 +65,11 @@ function promptBefore(messages: readonly UIMessage[], sourceIds: readonly string
 
 const NO_DELIVERABLES: readonly ReplyFileLink[] = []
 
-function useIgnoredCount(cwd: string | undefined, paths: readonly string[]): number {
+const NOT_IGNORED: ReadonlySet<string> = new Set()
+
+function useIgnoredPaths(cwd: string | undefined, paths: readonly string[]): ReadonlySet<string> {
   const key = paths.length ? JSON.stringify(paths) : ''
-  const [result, setResult] = useState<{ cwd: string; key: string; count: number } | null>(null)
+  const [result, setResult] = useState<{ cwd: string; key: string; ignored: ReadonlySet<string> } | null>(null)
   useEffect(() => {
     if (!key || !cwd) return undefined
     const git = typeof window === 'undefined' ? undefined : window.yan?.git
@@ -68,18 +78,19 @@ function useIgnoredCount(cwd: string | undefined, paths: readonly string[]): num
     git
       .screenPaths(cwd, JSON.parse(key) as string[])
       .then((screen) => {
-        if (alive) setResult({ cwd, key, count: screen?.ignored?.length ?? 0 })
+        if (alive) setResult({ cwd, key, ignored: new Set(screen?.ignored) })
       })
       .catch(() => { if (alive) setResult(null) })
     return () => {
       alive = false
     }
   }, [key, cwd])
-  return result && result.cwd === cwd && result.key === key ? result.count : 0
+  return result && result.cwd === cwd && result.key === key ? result.ignored : NOT_IGNORED
 }
 
-export function TurnChanges({ turn, changes, deliverables = NO_DELIVERABLES, cwd, previewCwd, readOnly, rewindOwner }: {
+export function TurnChanges({ turn, sessionId, changes, deliverables = NO_DELIVERABLES, cwd, previewCwd, readOnly, rewindOwner }: {
   turn: AssistantTurn
+  sessionId: string | null
   changes: TurnChangeSet | null
   deliverables?: readonly ReplyFileLink[]
   cwd?: string
@@ -88,7 +99,10 @@ export function TurnChanges({ turn, changes, deliverables = NO_DELIVERABLES, cwd
   rewindOwner: string | null
 }): JSX.Element | null {
   const { lang } = useI18n()
-  const [expanded, setExpanded] = useState(false)
+  const scope = useTurnScope()
+  // 消息编号只在一个会话里唯一，分屏、子代理页同时开着时要带上会话
+  const viewKey = `${sessionId ?? scope?.view?.key ?? ''}:${turn.id}`
+  const shown = useTurnChangesShown(viewKey)
   const openRewind = useStore((s) => s.openRewind)
   const previewFile = useStore((s) => s.previewFile)
   const wantsCheckpoint = !!changes && !readOnly && !!rewindOwner
@@ -104,58 +118,87 @@ export function TurnChanges({ turn, changes, deliverables = NO_DELIVERABLES, cwd
   }, [anchor, owned])
   const rows = useMemo(() => (changes ? changeRows(changes.files, cwd) : []), [changes, cwd])
   const changedPaths = useMemo(() => rows.map((row) => row.file.path), [rows])
-  const ignored = useIgnoredCount(cwd || previewCwd, changedPaths)
+  const ignored = useIgnoredPaths(cwd || previewCwd, changedPaths)
   if (!rows.length && !deliverables.length) return null
-  const allIgnored = ignored > 0 && ignored >= changedPaths.length
+  const allIgnored = changedPaths.length > 0 && changedPaths.every((path) => ignored.has(path))
 
   const text = changesText(lang)
   const prompt = checkpointId ? anchor : null
   const checkpoint = checkpointId ? { id: checkpointId } : null
-  const summary = [changes ? text.summary(changes.counts) : '', deliverables.length ? text.deliverables(deliverables.length) : ''].filter(Boolean).join(' \u00b7 ')
-  const more = rows.length > ROW_LIMIT + 1 ? rows.length - ROW_LIMIT : 0
-  const shownRows = more && !expanded ? rows.slice(0, ROW_LIMIT) : rows
+  const { lead, notes } = summaryOf(text, changes?.counts, deliverables.length)
   const totals = rows.length > 1 && changes && changes.added >= 0 && changes.added + changes.removed > 0 ? changes : null
+  const label = [text.title, lead, ...notes, totals && totals.added ? `+${totals.added}` : '', totals && totals.removed ? `\u2212${totals.removed}` : '', allIgnored ? text.ignoredAll : ''].filter(Boolean).join(', ')
+  const strip = rows.length + deliverables.length > CHANGE_ROWS_MAX
   const openFile = (file: ReplyFileLink): void => void previewFile(file.path, file.line, previewCwd, file.lineEnd)
   const openChange = (path: string): void => void previewFile(path, undefined, previewCwd || cwd)
+  const openTurn = (): void => {
+    const edits = turnFileEdits(turn, cwd)
+    showTurnChanges({
+      key: viewKey,
+      cwd: previewCwd || cwd,
+      files: rows.map((row) => ({ ...row, edits: edits.get(row.file.path) ?? [], ignored: ignored.has(row.file.path) })),
+      deliverables,
+      added: changes?.added ?? -1,
+      removed: changes?.removed ?? -1,
+      prompt: promptBefore(scope?.messages ?? useStore.getState().messages, turn.sourceIds)
+    })
+  }
+  const openAll = (): void => {
+    leaveTurnChanges()
+    openPanelTool('changes')
+  }
+
+  const facts = (
+    <>
+      <span className="v3-result-label" data-testid="v3-turn-changes-label">{text.title}</span>
+      <span className="v3-chg-summary" data-testid="v3-turn-changes-summary">{lead}</span>
+      <span className="v3-chg-notes">
+        {totals ? <DiffStat className="v3-chg-stats" hideZero added={totals.added} removed={totals.removed} /> : null}
+        {notes.map((note) => <span key={note}>{note}</span>)}
+        {allIgnored ? <span title={strip ? undefined : text.ignoredAllHint} data-testid="v3-turn-changes-ignored">{text.ignoredAll}</span> : null}
+      </span>
+    </>
+  )
+  const undo = checkpoint && prompt ? (
+    <Button size="sm" variant="ghost" className="v3-chg-undo" aria-label={text.undo} title={text.undo} icon={<Undo2 size={13} />} onPress={() => openRewind({ recordId: checkpoint.id, entryId: null, preview: prompt.text, composerText: '', files: [...changedPaths, ...deliverables.map((file) => file.path)] })} data-testid="v3-turn-changes-undo">
+      {text.undo}
+    </Button>
+  ) : null
+
+  if (strip) {
+    return (
+      <section className="v3-chg" data-strip="" data-testid="v3-turn-changes" aria-label={text.title}>
+        <header className="v3-chg-head">
+          <button type="button" className="v3-chg-open" title={text.openTurn} aria-label={`${label}, ${text.openTurn}`} aria-current={shown ? 'true' : undefined} onClick={openTurn} data-testid="v3-turn-changes-open">
+            {facts}
+          </button>
+          {undo ? <div className="v3-chg-actions">{undo}</div> : null}
+          <PanelRight size={14} className="v3-chg-go" aria-hidden="true" />
+        </header>
+      </section>
+    )
+  }
 
   return (
-    <section className="v3-chg" data-testid="v3-turn-changes" aria-label={`${text.title} \u00b7 ${summary}`}>
+    <section className="v3-chg" data-testid="v3-turn-changes" aria-label={label}>
       <header className="v3-chg-head">
-        <div className="v3-chg-title">
-          <span className="v3-result-label" data-testid="v3-turn-changes-label">{text.title}</span>
-          <span className="v3-chg-summary" data-testid="v3-turn-changes-summary">{summary}</span>
-          {totals ? <DiffStat className="v3-chg-stats" added={totals.added} removed={totals.removed} /> : null}
-        </div>
+        <div className="v3-chg-title">{facts}</div>
         <div className="v3-chg-actions">
-          {checkpoint && prompt ? (
-            <Button size="sm" variant="ghost" onPress={() => openRewind({ recordId: checkpoint.id, entryId: null, preview: prompt.text, composerText: '' })} data-testid="v3-turn-changes-undo">
-              {text.undo}
-              <Undo2 size={13} aria-hidden />
-            </Button>
-          ) : null}
-          {changes && allIgnored ? (
-            <span className="v3-chg-summary" title={text.ignoredAllHint} data-testid="v3-turn-changes-ignored">
-              {text.ignoredAll}
-            </span>
-          ) : changes ? (
-            <Button size="sm" variant="ghost" title={ignored > 0 ? text.ignoredSome(ignored) : undefined} onPress={() => openPanelTool('changes')} data-testid="v3-turn-changes-view">
+          {undo}
+          {changes && !allIgnored ? (
+            <Button size="sm" variant="ghost" title={ignored.size > 0 ? text.ignoredSome(ignored.size) : undefined} onPress={openAll} data-testid="v3-turn-changes-view">
               {text.view}
             </Button>
           ) : null}
         </div>
       </header>
       <ul className="v3-chg-list">
-        {shownRows.map((row) => (
+        {rows.map((row) => (
           <li key={row.file.path} className="v3-chg-row" data-testid="v3-turn-changes-row" title={row.file.path}>
             <ChangePath row={row} onOpen={openChange} />
             {row.file.added + row.file.removed > 0 ? <DiffStat className="v3-chg-stats" hideZero added={row.file.added} removed={row.file.removed} /> : null}
           </li>
         ))}
-        {more > 0 ? (
-          <li key="more" className="v3-chg-row" data-kind="more">
-            <Button size="sm" variant="ghost" className="v3-chg-more" aria-expanded={expanded} onPress={() => setExpanded(!expanded)} data-testid="v3-turn-changes-more">{expanded ? text.less : text.more(more)}</Button>
-          </li>
-        ) : null}
         {deliverables.map((file) => (
           <li key={file.path} className="v3-chg-row" data-kind="deliverable">
             <DeliverableButton file={file} onOpen={openFile} />

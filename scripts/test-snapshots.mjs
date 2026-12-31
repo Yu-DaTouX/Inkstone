@@ -5,7 +5,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
 })
 
 export async function runSnapshotTests(ok, { snapshotBefore, snapshotAfter, captureSide, clearSnapshots, isWriteTool, writePathOf }) {
-  const { mkdtemp, writeFile, rm, unlink } = await import('node:fs/promises')
+  const { mkdtemp, writeFile, rm, unlink, utimes } = await import('node:fs/promises')
   const { tmpdir } = await import('node:os')
   const { join } = await import('node:path')
 
@@ -28,6 +28,31 @@ export async function runSnapshotTests(ok, { snapshotBefore, snapshotAfter, capt
     ok(mod.patch.includes('- line2') && mod.patch.includes('+ line2 changed'), 'patch 里有对应的 -/+ 行')
     ok(mod.before.hash && mod.after.hash && mod.before.hash !== mod.after.hash, '前后哈希不同')
     ok(mod.before.content === undefined && mod.after.content === undefined, '内容全文不往外传')
+
+    ok(!('bytes' in JSON.parse(JSON.stringify(mod.before))) && !('bytes' in JSON.parse(JSON.stringify(mod.after))), '原始内容不往外传')
+    const sides = []
+    for (const id of ['p1', 'p2']) snapshotBefore(id, target)
+    await writeFile(target, 'both\n', 'utf8')
+    for (const id of ['p1', 'p2']) snapshotAfter(id, (written) => sides.push(written))
+    ok(sides.length === 2 && sides[0].group === sides[1].group && sides[0].before.bytes.toString() === 'line1\nline2 changed\nline3\nline4\n' && sides[1].after.bytes.toString() === 'both\n', '同一个文件同时开始的几次写归到一组')
+
+    const caught = []
+    const keep = (written) => caught.push(written.before.late === true)
+    const raced = join(dir, 'raced.txt')
+    await writeFile(raced, '写到一半', 'utf8')
+    snapshotBefore('late', raced)
+    await writeFile(raced, '写到一半，写完了', 'utf8')
+    snapshotAfter('late', keep)
+    snapshotBefore('next', raced)
+    await writeFile(raced, '紧接着又写', 'utf8')
+    snapshotAfter('next', keep)
+    await utimes(raced, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000))
+    snapshotBefore('calm', raced)
+    snapshotAfter('calm', keep)
+    await writeFile(raced, '用户刚存的', 'utf8')
+    snapshotBefore('mine', raced, raced, Date.now() + 50)
+    snapshotAfter('mine', keep)
+    ok(caught.join() === 'true,false,false,false', '文件刚被改过、又接不上一次写，说明读晚了；在这条回复之前改的不算', caught.join())
 
     const fresh = join(dir, 'new.txt')
     snapshotBefore('c2', fresh)
