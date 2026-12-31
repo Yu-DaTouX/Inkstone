@@ -55,7 +55,10 @@ try {
       builder.onResolve({ filter: /^\.\.\/protocol$/ }, args => args.importer.endsWith('agent-ipc.ts')
         ? { path: 'protocol', namespace: 'fixture-version' } : undefined)
       builder.onLoad({ filter: /.*/, namespace: 'fixture-version' }, () => ({ contents: `
-        export const piInfo = async () => ({ bin: 'fixture-bin', version: '1.2.3', source: 'bundled', bundled: true, bundledAvailable: true })
+        export const piInfo = async () => {
+          if (process.env.YAN_RESTORED_READONLY === '1') throw new Error('unexpected version probe')
+          return { bin: 'fixture-bin', version: '1.2.3', source: 'bundled', bundled: true, bundledAvailable: true }
+        }
         export function resetPiVersionCache() {}
       ` }))
       builder.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'restored-fixture' }))
@@ -107,9 +110,10 @@ try {
       ['yan:respondUi', [{ id: 'fixture-approval' }]],
       ['yan:setModel', ['fixture-provider', 'fixture-model']],
       ['yan:start', []],
-      ['yan:piInfo', []],
       ['yan:redetectPi', []]
     ]) assert.deepEqual(await handlers.get(channel)(...args), blocked, channel)
+    const readonlyInfo = await handlers.get('yan:piInfo')()
+    assert.deepEqual(readonlyInfo, { bin: '', error: restoredReadonlyMessage() })
     assert.deepEqual(await handlers.get('yan:agentStatus')(), { fixture: true })
     assert.deepEqual(await handlers.get('yan:listModels')(), [{ id: 'fixture-model' }])
     assert.deepEqual(calls, { admission: 0, rpc: 0, messages: 0, push: 0, target: 0, compaction: 0 })

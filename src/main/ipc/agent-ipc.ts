@@ -68,6 +68,7 @@ export function registerAgentIpc(ipc: IpcRegistrar, deps: AgentIpcDeps): IpcHand
     const guarded: IpcHandler<C> = (...args) => {
       if (isRestoredReadonly() && !readOnlyAllowed.has(channel)) {
         const error = restoredReadonlyMessage()
+        if (channel === 'yan:piInfo') return { bin: '', error }
         if (channel === 'yan:abort') return { ok: false, error, steering: [], followUp: [] }
         return { ok: false, error }
       }
