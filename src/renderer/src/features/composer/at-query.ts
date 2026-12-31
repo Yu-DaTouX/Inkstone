@@ -1,3 +1,5 @@
+import { leadsWithRemoteHost } from '../../../../shared/computer-mention'
+
 interface AtQueryRange {
   query: string
   start: number
@@ -60,7 +62,9 @@ export function findAtQuery(
     }
   }
 
-  return { query: value.slice(tokenStart, end), start: tokenStart, end, quoted: false }
+  const query = value.slice(tokenStart, end)
+  if (leadsWithRemoteHost(query)) return null
+  return { query, start: tokenStart, end, quoted: false }
 }
 
 export function replaceAtQuery(value: string, range: AtQueryRange, path: string): { value: string; cursor: number } {

@@ -50,14 +50,14 @@ export async function runRemoteCommand(host: RemoteCommandHost, command: string,
     if (project && (target.id !== project.id || projectForSession(session)?.revision !== project.revision)) throw new CapabilityCommandError('remote_changed', 'Remote project binding changed')
     if (session !== host.session().sessionId || now.instanceId !== owner.instanceId || now.generation !== owner.generation || cwd !== host.cwd() || current?.alias !== alias || (!current.online && !current.linuxHost)) throw new CapabilityCommandError('remote_changed', 'Session or remote computer changed')
   }
-  const approve = async (operation: object, foreground = false) => {
+  const approve = async (operation: Record<string, unknown>, foreground = false) => {
     const detail = JSON.stringify({ target: alias, name: target.nickname, computer: target.computer, ...operation }, null, 2)
     if (detail.length > APPROVAL_DETAIL_MAX) throw new CapabilityCommandError('remote_too_long', 'Remote operation too large for approval')
     await check()
     const answer = await host.confirmDanger({
       tool: command, owner, cwd, detail, signal, sessionGrant: false, ...(foreground ? { kind: 'foreground' as const } : {}),
       reasons: [project
-        ? pick(`在 @${alias} 的项目 ${project.root} 中执行 ${params.tool}，请核对远程操作。`, `Run ${params.tool} in @${alias}:${project.root}. Check the remote operation.`)
+        ? pick(`在 @${alias} 的项目 ${project.root} 中执行 ${operation.tool}，请核对远程操作。`, `Run ${operation.tool} in @${alias}:${project.root}. Check the remote operation.`)
         : command === 'remote.transfer'
         ? pick(`与 @${alias} 传输文件。请核对方向及两端路径。`, `Transfer a file with @${alias}. Check direction and both paths.`)
         : pick(`操作 @${alias} 的桌面，窗口内容可能包含隐私。`, `Use the desktop of @${alias}. Window contents may be private.`)]
@@ -76,7 +76,7 @@ export async function runRemoteCommand(host: RemoteCommandHost, command: string,
     const plan = planTransfer(cwd, params)
     const dir = remoteControlSshDir()
     if (!target.linuxHost && !dir) throw new Error('SSH configuration unavailable')
-    await approve(plan)
+    await approve({ ...plan })
     const batch = sftpBatch(target.linuxHost ?? alias, target.linuxHost ? undefined : join(dir!, REMOTE_SSH_CONFIG))
     const result = await transferFile(plan, async (stage, commands, activeSignal) => {
       await check(activeSignal)

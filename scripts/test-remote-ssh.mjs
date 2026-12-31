@@ -153,6 +153,10 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const macFile = join(dir, 'open-inkstone-work-pc.command')
     const macText = await readFile(macFile, 'utf8')
     ok(macRes.ok && launches.length === 3 && launches[2].file === '/usr/bin/open' && launches[2].args[0] === '-a' && launches[2].args[1] === 'Terminal' && launches[2].args[2] === macFile, 'macOS 交给「终端」打开一个 .command 文件')
+    const hostRes = await make('win32').openHost('devbox')
+    ok(hostRes.ok && hostRes.command === 'ssh devbox' && launches.at(-1).args[0] === '/d /c start "Inkstone SSH" cmd /d /c ""C:\\Windows\\System32\\OpenSSH\\ssh.exe" devbox || pause"', 'Linux 主机用本机自己的 SSH 配置打开终端', launches.at(-1))
+    const opened = launches.length
+    ok(!(await make('win32').openHost('-oProxyCommand=x')).ok && !(await make('win32').openHost('a b')).ok && launches.length === opened, '像选项或带空格的主机名不会启动终端')
     ok(macText === `#!/bin/sh\nexec ssh -F '${configFile}' inkstone-work-pc\n`, '.command 文件只跑这一条 ssh，路径用单引号')
     if (process.platform !== 'win32') ok(((await stat(macFile)).mode & 0o077) === 0, '.command 文件只有本人能读能跑')
 

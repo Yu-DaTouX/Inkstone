@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { create } from 'zustand'
+import { REMOTE_PROJECT_STATUS_KEY } from '../../../../shared/remote-control'
 import { panelKeyFor, toolSurface, useRightPanel } from '../../state/right-panel'
 import { useStore } from '../../state/store'
 import { useUiV3 } from '../../state/ui-v3'
@@ -93,6 +94,8 @@ export function useLiveHtmlFollow(): void {
         if (useLiveHtml.getState().target?.sessionId !== sessionId) useLiveHtml.setState({ target: null })
       }
       if (!sessionId || !cwd || state.switchLoading) return
+      // The files are on the remote host; opening the path here would show a missing or unrelated local file.
+      if (state.statuses[REMOTE_PROJECT_STATUS_KEY]) return
       const view = viewIdentityOf(state)
       if (view.sessionId !== sessionId) return
       const owner = workspaceKeyFor({ sessionId, path: view.sessionFile ?? undefined })

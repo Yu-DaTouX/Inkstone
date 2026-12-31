@@ -519,7 +519,7 @@ export function LocalLaunchSettings(): ReactElement | null {
                       <span key="pick">{pickButton(`${t('localLaunch.pick')} · ${t('localLaunch.addCommand')}`, `ms-local-add-pick-${item.provider}`, () => void pickForAdd(item))}</span>
                     )}
                     <div className="flex items-center justify-end gap-2">
-                      <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => setAddingFor(null)}>
+                      <Button variant="ghost" size="sm" disabled={!!busy} data-esc-cancel="" onClick={() => setAddingFor(null)}>
                         {t('ui.cancel')}
                       </Button>
                       <Button size="sm" disabled={!!busy || !addDraft.id.trim()} data-testid={`ms-local-add-submit-${item.provider}`} onClick={() => void submitAdd(item)}>

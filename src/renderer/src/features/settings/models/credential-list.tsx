@@ -101,7 +101,7 @@ export function CredentialRename({
       <Button type="submit" size="sm" disabled={disabled || !value.trim()}>
         {saveLabel}
       </Button>
-      <Button variant="ghost" size="sm" disabled={disabled} onClick={onCancel}>
+      <Button variant="ghost" size="sm" disabled={disabled} data-esc-cancel="" onClick={onCancel}>
         {cancelLabel}
       </Button>
     </form>

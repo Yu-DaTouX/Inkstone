@@ -56,6 +56,13 @@ export function runAtQueryTests(ok, atQuery) {
   ok(findAtQuery('`看 @src`', '`看 @src`'.length, { inCode: true }) === null, '行内码里的 @ 不触发文件引用')
   ok(findAtQuery('看 @src', '看 @src'.length, {})?.query === 'src', '默认参数下 @ 触发行为不变')
 
+  for (const text of ['@ssh:devbox ~/app/re', '看 @ssh:devbox /srv/app', '@ssh:devbox/srv/app', '@ssh:web-1.example.com "/srv/my app', '@SSH:DevBox，看看日志', '@inkstone-pc D:\\proj\\sr', '@inkstone-pc 看看磁盘']) {
+    ok(findAtQuery(text, text.length) === null, '远程主机后面写的是远端目录或正文，不去本机补全：' + text)
+  }
+  for (const [text, query] of [['@ssh:dev', 'ssh:dev'], ['@inkstone-p', 'inkstone-p'], ['@inkstone-web/src', 'inkstone-web/src'], ['@ssh:devbox ~/app 对照 @src/ma', 'src/ma']]) {
+    ok(findAtQuery(text, text.length)?.query === query, '主机名没写完、同名本机文件夹和后面另起的 @ 照常补全：' + text)
+  }
+
   const secondText = '@one.txt 和 @src/ma'
   const second = findAtQuery(secondText, secondText.length)
   ok(second?.query === 'src/ma', '多处引用时只补全光标所在的最后一处')

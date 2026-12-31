@@ -530,6 +530,8 @@ export async function renderTerminalText(raw: string, cols: number, context = ''
 export interface DangerRules {
   dangerReasons(toolName: string, input: { command: string }, cwd: string, prefs: unknown): { critical: string[]; reasons: string[]; outside: string[] }
   shellLocationAfter(command: string, base: string | null, toolName?: string): string | null
+  sshRemoteDanger?(toolName: string, input: { command: string }, allowed: string[], hosts?: string[] | null): { critical: string[]; reasons: string[] }
+  reasonLevel?(reason: string): string
   criticalBlockReason?(reasons: string[], why: string): string
 }
 
@@ -562,6 +564,7 @@ export interface TerminalGuardPrefs {
   mode: PermissionMode
   outsideWrites: boolean
   allowRoots: string[]
+  sshHosts?: string[] | null
 }
 
 export interface TerminalConfirmRequest {
@@ -989,8 +992,13 @@ export class TerminalAgentCommands {
       const base = tracked === undefined ? stream.info.cwd || root : tracked
       if (prefs.mode !== 'open') {
         if (!rules) throw new CapabilityCommandError('terminal_guard_unavailable', '危险命令检查不可用，暂不执行写入终端的命令')
-        const { critical, reasons: found, outside } = rules.dangerReasons(shellToolName(stream.info), { command }, root, { ...prefs, base })
-        const reasons = [...new Set([...critical, ...found])]
+        const tool = shellToolName(stream.info)
+        const local = rules.dangerReasons(tool, { command }, root, { ...prefs, base })
+        // 登录后敲的每一行还会再检查，这里只补 ssh 引号里确定危险的远端命令
+        const remote = rules.sshRemoteDanger?.(tool, { command }, [], prefs.sshHosts)
+        const critical = [...local.critical, ...(remote?.critical ?? [])]
+        const reasons = [...new Set([...critical, ...local.reasons, ...(remote?.reasons.filter((reason) => rules.reasonLevel?.(reason) === 'certain') ?? [])])]
+        const outside = local.outside
         if (reasons.length > 0) {
           const answer = await this.ctx.confirm({ detail: command, reasons, outsideDirs: outside, cwd: base, ...(critical.length ? { critical: true } : {}) })
           this.ensureOpen(stream.info.id)

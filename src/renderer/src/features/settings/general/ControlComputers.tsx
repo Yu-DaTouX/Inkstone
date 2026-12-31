@@ -9,7 +9,9 @@ import { LearnMore } from './LearnMore'
 
 export { openRemoteComputer }
 
-function stateLabel(t: ReturnType<typeof useT>, state: RemoteComputerView['state']): string {
+function stateLabel(t: ReturnType<typeof useT>, { state, linuxHost, checking }: RemoteComputerView): string {
+  if (checking) return t('devices.linuxChecking')
+  if (linuxHost) return state === 'online' ? t('devices.linuxReady') : state === 'offline' ? t('devices.linuxFailed') : 'Linux · SSH'
   if (state === 'online') return t('devices.controlOnline')
   if (state === 'offline') return t('devices.controlOffline')
   if (state === 'revoked') return t('devices.controlRevoked')
@@ -63,6 +65,11 @@ export function ControlComputers(): ReactElement {
     }
     setLink('')
     if (res.computer) setNotice(t('devices.controlPaired', { name: res.computer.computerName }))
+  })
+
+  const addLinux = (): Promise<void> => run('linux', async () => {
+    await window.yan.remote.saveComputer('', '', linuxHost.trim())
+    setLinuxHost('')
   })
 
   const openSsh = (computer: RemoteComputerView): Promise<void> => run(`ssh:${computer.id}`, async () => {
@@ -140,11 +147,11 @@ export function ControlComputers(): ReactElement {
         fill
         control={(
           <div className="flex w-full gap-2">
-            <Input size="sm" data-testid="v3-linux-host" className="min-w-0 flex-1" aria-label={t('devices.linux')} placeholder="devbox" value={linuxHost} onValueChange={setLinuxHost} />
-            <Button size="sm" data-testid="v3-linux-add" variant="outline" disabled={busy !== null || !linuxHost.trim()} onClick={() => void run('linux', async () => {
-              await window.yan.remote.saveComputer('', '', linuxHost.trim())
-              setLinuxHost('')
-            })}>{t('devices.linuxAdd')}</Button>
+            <Input size="sm" data-testid="v3-linux-host" className="min-w-0 flex-1" aria-label={t('devices.linux')} placeholder="devbox" value={linuxHost} onValueChange={setLinuxHost}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && linuxHost.trim() && !busy) void addLinux()
+              }} />
+            <Button size="sm" data-testid="v3-linux-add" variant="outline" disabled={busy !== null || !linuxHost.trim()} onClick={() => void addLinux()}>{t('devices.linuxAdd')}</Button>
           </div>
         )}
       />
@@ -163,11 +170,12 @@ export function ControlComputers(): ReactElement {
           label={(
             <span className="inline-flex max-w-full flex-wrap items-center gap-2">
               <span className="break-all">{computer.nickname || computer.computerName}</span>
-              <Badge variant={computer.state === 'online' ? 'success' : 'outline'}>{computer.linuxHost ? 'Linux · SSH' : stateLabel(t, computer.state)}</Badge>
+              <Badge variant={computer.state === 'online' ? 'success' : 'outline'}>{stateLabel(t, computer)}</Badge>
             </span>
           )}
           description={[
             computer.nickname ? computer.computerName : '',
+            computer.system ?? '',
             computer.desktop ? t('devices.desktopGranted') : '',
             computer.via === 'relay' ? t('devices.controlViaRelay') : computer.via === 'direct' ? t('devices.controlViaDirect') : '',
             computer.ssh ? `ssh ${computer.ssh.alias}` : '',
@@ -180,15 +188,14 @@ export function ControlComputers(): ReactElement {
                 onKeyDown={event => {
                   if (event.nativeEvent.isComposing || busy) return
                   if (event.key === 'Enter') void saveName(computer)
-                  if (event.key === 'Escape') setEditing(null)
                 }} />
               <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => void saveName(computer)}>{t('localLaunch.save')}</Button>
-              <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => setEditing(null)}>{t('ui.cancel')}</Button>
+              <Button size="sm" variant="ghost" disabled={busy !== null} data-esc-cancel="" onClick={() => setEditing(null)}>{t('ui.cancel')}</Button>
             </div>
           ) : (
             <div className="flex flex-wrap gap-2">
               <Button size="sm" data-testid="v3-computer-rename" variant="outline" disabled={busy !== null} onClick={() => setEditing({ id: computer.id, name: computer.nickname || '' })}>{t('devices.localName')}</Button>
-              {!computer.linuxHost && <>
+              {!computer.linuxHost && (
                 <Button
                   variant="outline"
                   size="sm"
@@ -198,27 +205,27 @@ export function ControlComputers(): ReactElement {
                 >
                   {t('devices.controlView')}
                 </Button>
-                {computer.ssh ? (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={busy !== null}
-                    data-testid="v3-devices-control-ssh"
-                    onClick={() => void openSsh(computer)}
-                  >
-                    {t('devices.controlSsh')}
-                  </Button>
-                ) : null}
+              )}
+              {computer.ssh || computer.linuxHost ? (
                 <Button
                   variant="outline"
                   size="sm"
                   disabled={busy !== null}
-                  data-testid="v3-devices-control-refresh"
-                  onClick={() => void run(`refresh:${computer.id}`, async () => { await window.yan.remote.refreshComputer(computer.id) })}
+                  data-testid="v3-devices-control-ssh"
+                  onClick={() => void openSsh(computer)}
                 >
-                  {t('devices.controlRefresh')}
+                  {t('devices.controlSsh')}
                 </Button>
-              </>}
+              ) : null}
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy !== null}
+                data-testid="v3-devices-control-refresh"
+                onClick={() => void run(`refresh:${computer.id}`, async () => { await window.yan.remote.refreshComputer(computer.id) })}
+              >
+                {t('devices.controlRefresh')}
+              </Button>
               <Button
                 variant="destructive-outline"
                 size="sm"

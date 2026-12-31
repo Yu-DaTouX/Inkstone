@@ -378,7 +378,7 @@ export function CustomEndpointSettings(): ReactElement {
             }
           />
           <div className="flex items-center justify-end gap-2 px-4 py-3">
-            <Button variant="ghost" size="sm" disabled={busy} onClick={cancelDraft}>
+            <Button variant="ghost" size="sm" disabled={busy} data-esc-cancel="" onClick={cancelDraft}>
               {t('customApi.cancel')}
             </Button>
             <Button size="sm" disabled={busy} data-testid="ms-custom-save" onClick={() => void save()}>

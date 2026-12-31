@@ -181,11 +181,14 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const access = new S.RemoteAccess(dataDir, handlers, () => undefined, { staticDir, ssh: { platform: 'linux' } })
     const sockets = S.createRemoteControlSockets()
     let changes = 0
+    const linuxChecks = []
+    let linuxAnswer
     const computers = S.createRemoteComputers({
       file: join(dataDir, 'control', 'computers.json'),
       sshDir: join(dataDir, 'control', 'ssh'),
       deviceName: () => '书房电脑',
       onChange: () => { changes++ },
+      inspectLinux: (host) => { linuxChecks.push(host); return new Promise((resolve, reject) => { linuxAnswer = { resolve, reject } }) },
       ssh: { platform: 'linux', launch: () => undefined, linuxTerminal: () => null, restrictFile: async () => undefined }
     })
     let activeId = null
@@ -235,6 +238,16 @@ await runSuite(import.meta.url, async (ok, compile) => {
       const renamed = await computers.refresh(id)
       ok(renamed.nickname === '设计电脑' && renamed.ssh.alias === refreshed.ssh.alias, '刷新后备注名保留，SSH 标识不变')
       await computers.saveComputer('', '云主机', 'my-devbox')
+      const linuxView = async () => (await computers.list()).find(t => t.linuxHost === 'my-devbox')
+      ok((await linuxView()).checking && linuxChecks.length === 1, '添加 Linux 主机后马上检查一次连接')
+      linuxAnswer.reject(new Error('本机还没确认过 my-devbox 的主机公钥'))
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      ok((await linuxView()).state === 'offline' && (await linuxView()).error.includes('主机公钥'), '连不上时列表里留着原因', await linuxView())
+      const checkingAgain = computers.refresh((await linuxView()).id)
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      linuxAnswer.resolve({ user: 'dev', system: 'Ubuntu 24.04 LTS', bash: true })
+      const checked = await checkingAgain
+      ok(checked.state === 'online' && checked.system === 'dev · Ubuntu 24.04 LTS' && !checked.error && !checked.checking, '刷新后变为可用，带上账号和系统', checked)
       await assert.rejects(computers.saveComputer('', '', '-oProxyCommand=bad'))
       await assert.rejects(computers.saveComputer('', '', 'MY-DEVBOX'))
       const targets = await S.remoteTargets(computers)

@@ -108,6 +108,8 @@ export interface RemoteControlSsh {
   prepare(target: RemoteSshTarget): Promise<RemoteSshPrepareResult>
   /** 打开 SSH 终端；不能自动打开时给出可复制的命令 */
   open(target: RemoteSshTarget): Promise<RemoteSshOpenResult>
+  /** 用本机自己的 SSH 配置打开 Linux 主机的终端：可以在里面核对指纹、输口令 */
+  openHost(host: string): Promise<RemoteSshOpenResult>
   /** Windows：经一次管理员确认装 OpenSSH 客户端 */
   installClient(onProgress?: (step: string) => void): Promise<RemoteSshClientInstallResult>
 }
@@ -237,43 +239,52 @@ export function createRemoteControlSsh(deps: RemoteControlSshDeps): RemoteContro
     return { ok: true, alias: record.alias }
   }
 
+  // 参数里只有别名、-F 和配置路径；别名不加引号，路径加
+  const openTerminal = async (args: string[], stem: string): Promise<RemoteSshOpenResult> => {
+    const quoted = (quote: (value: string) => string): string => args.map((arg) => (/^[A-Za-z0-9._-]+$/.test(arg) ? arg : quote(arg))).join(' ')
+    const command = `ssh ${quoted((arg) => `"${arg}"`)}`
+    const launch = deps.launch ?? ((file, launchArgs, verbatim) => {
+      const child = spawn(file, launchArgs, { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: verbatim })
+      child.on('error', () => undefined)
+      child.unref()
+    })
+    const manual = pick('请在终端里运行这条命令', 'Run this command in a terminal')
+    if (platform === 'darwin') {
+      // macOS：写一个只有本人能跑的 .command 文件，交给「终端」打开
+      await mkdir(deps.dir, { recursive: true })
+      const script = join(deps.dir, `open-${stem}.command`)
+      await writeFile(script, `#!/bin/sh\nexec ssh ${quoted(shq)}\n`, { encoding: 'utf8', mode: 0o700 })
+      await chmod(script, 0o700).catch(() => undefined)
+      launch('/usr/bin/open', ['-a', 'Terminal', script], false)
+      return { ok: true, command }
+    }
+    if (platform !== 'win32') {
+      const terminal = (deps.linuxTerminal ?? linuxTerminal)()
+      if (!terminal) return { ok: false, command, error: manual }
+      launch(terminal, ['-e', 'ssh', ...args], false)
+      return { ok: true, command }
+    }
+    const ssh = (deps.sshExecutable ?? (() => windowsSshExecutable()))()
+    if (!ssh) return { ok: false, code: 'no-client', command, error: pick('这台电脑没有 OpenSSH 客户端', 'OpenSSH Client is not installed on this computer') }
+    if (![ssh, ...args].every(cmdSafe)) return { ok: false, command, error: pick('路径里有特殊字符，请在终端里运行这条命令', 'The path has special characters. Run this command in a terminal') }
+    // 经 cmd 的 start 开一个新控制台窗口跑 ssh，窗口关掉连接就断；连不上时停在窗口里，让人看清出错原因
+    const line = `/d /c start "Inkstone SSH" cmd /d /c ""${ssh}" ${quoted((arg) => `"${arg}"`)} || pause"`
+    launch(process.env.ComSpec || 'cmd.exe', [line], true)
+    return { ok: true, command }
+  }
+
   return {
     publicKey: ensureKey,
     prepare,
     async open(target) {
       const prepared = await prepare(target)
       if (!prepared.ok || !prepared.alias) return { ok: false, error: prepared.error }
-      const alias = prepared.alias
-      const config = join(deps.dir, REMOTE_SSH_CONFIG)
-      const stem = alias
-      const command = `ssh -F "${config}" ${alias}`
-      const launch = deps.launch ?? ((file, args, verbatim) => {
-        const child = spawn(file, args, { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: verbatim })
-        child.on('error', () => undefined)
-        child.unref()
-      })
-      const manual = pick('请在终端里运行这条命令', 'Run this command in a terminal')
-      if (platform === 'darwin') {
-        // macOS：写一个只有本人能跑的 .command 文件，交给「终端」打开
-        const script = join(deps.dir, `open-${stem}.command`)
-        await writeFile(script, `#!/bin/sh\nexec ssh -F ${shq(config)} ${alias}\n`, { encoding: 'utf8', mode: 0o700 })
-        await chmod(script, 0o700).catch(() => undefined)
-        launch('/usr/bin/open', ['-a', 'Terminal', script], false)
-        return { ok: true, command }
-      }
-      if (platform !== 'win32') {
-        const terminal = (deps.linuxTerminal ?? linuxTerminal)()
-        if (!terminal) return { ok: false, command, error: manual }
-        launch(terminal, ['-e', 'ssh', '-F', config, alias], false)
-        return { ok: true, command }
-      }
-      const ssh = (deps.sshExecutable ?? (() => windowsSshExecutable()))()
-      if (!ssh) return { ok: false, code: 'no-client', command, error: pick('这台电脑没有 OpenSSH 客户端', 'OpenSSH Client is not installed on this computer') }
-      if (![ssh, config].every(cmdSafe)) return { ok: false, command, error: pick('路径里有特殊字符，请在终端里运行这条命令', 'The path has special characters. Run this command in a terminal') }
-      // 经 cmd 的 start 开一个新控制台窗口跑 ssh，窗口关掉连接就断；连不上时停在窗口里，让人看清出错原因
-      const line = `/d /c start "Inkstone SSH" cmd /d /c ""${ssh}" -F "${config}" ${alias} || pause"`
-      launch(process.env.ComSpec || 'cmd.exe', [line], true)
-      return { ok: true, command }
+      return openTerminal(['-F', join(deps.dir, REMOTE_SSH_CONFIG), prepared.alias], prepared.alias)
+    },
+    async openHost(host) {
+      // 别名不能以 - 开头，否则会被 ssh 当成选项
+      if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(host)) return { ok: false, error: pick('SSH 目标无效', 'Invalid SSH target') }
+      return openTerminal([host], host)
     },
     async installClient(onProgress) {
       if (platform !== 'win32') return { ok: false, reason: 'unsupported' }

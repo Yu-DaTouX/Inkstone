@@ -6,6 +6,7 @@ import { copyFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:net'
 import { hostname } from 'node:os'
 import { dirname } from 'node:path'
+import { inspectLinuxHost, type LinuxHostInfo } from './linux-host'
 import { nodeRelayPrimitives } from './relay-bridge/crypto'
 import { openNodeTunnelSocket } from './remote-control-socket'
 import { createRemoteControlSsh, type RemoteControlSsh, type RemoteControlSshDeps } from './remote-control-ssh'
@@ -126,6 +127,7 @@ export interface RemoteComputersDeps {
   /** 测试用 */
   env?: RelayTunnelEnv
   ssh?: Partial<RemoteControlSshDeps>
+  inspectLinux?(host: string): Promise<LinuxHostInfo>
   retryMs?: number
 }
 
@@ -157,6 +159,8 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
   let records: RemoteComputerConnection[] | null = null
   // The same OpenSSH alias can be registered again for a different machine.
   const linux = new Map<string, { id: string; nickname: string }>()
+  // Kept in memory only. Never probed on startup: that could raise passphrase or security key prompts.
+  const linuxChecks = new Map<string, Pick<RemoteComputerView, 'state' | 'system' | 'error' | 'checking' | 'checkedAt'>>()
   let loading: Promise<RemoteComputerConnection[]> | null = null
   let saving: Promise<void> = Promise.resolve()
   const runtimes = new Map<string, Runtime>()
@@ -240,6 +244,36 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
       ...(rt?.error ? { error: rt.error } : {}),
       ...(rt?.checkedAt ? { checkedAt: rt.checkedAt } : {})
     }
+  }
+
+  const linuxHostOf = (id: string): string | undefined => [...linux].find(([, record]) => record.id === id)?.[0]
+
+  const linuxView = (id: string, host: string, nickname: string): RemoteComputerView => ({
+    id, linuxHost: host, nickname, computerName: host, deviceName: '', pairedAt: 0, state: 'unknown', via: null, ssh: null, ...linuxChecks.get(id)
+  })
+
+  const checkLinux = async (id: string): Promise<RemoteComputerView | null> => {
+    const host = linuxHostOf(id)
+    if (!host) return null
+    if (!linuxChecks.get(id)?.checking) {
+      linuxChecks.set(id, { state: 'unknown', checking: true })
+      changed()
+      let result: Pick<RemoteComputerView, 'state' | 'system' | 'error'>
+      try {
+        const info = await (deps.inspectLinux ?? inspectLinuxHost)(host)
+        result = {
+          state: 'online',
+          system: `${cleanText(info.user, 40)} · ${cleanText(info.system, 60)}`,
+          ...(info.bash ? {} : { error: pick('没有装 Bash，暂时不能运行命令', 'Bash is not installed, so commands cannot run') })
+        }
+      } catch (error) {
+        result = { state: 'offline', error: error instanceof Error ? error.message : String(error) }
+      }
+      if (linuxHostOf(id) !== host) return null
+      linuxChecks.set(id, { ...result, checkedAt: Date.now() })
+      changed()
+    }
+    return linuxView(id, host, linux.get(host)?.nickname ?? '')
   }
 
   const call = async <T>(tunnel: RelayTunnel, path: string, body: unknown, token?: string, operationId?: string): Promise<T> => {
@@ -456,7 +490,7 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
     async list() {
       const paired = (await load()).map(view)
       for (const [host, { id, nickname }] of linux) {
-        paired.push({ id, linuxHost: host, nickname, computerName: host, deviceName: '', pairedAt: 0, state: 'unknown', via: null, ssh: null })
+        paired.push(linuxView(id, host, nickname))
       }
       return paired
     },
@@ -465,6 +499,7 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
       const list = await load()
       const name = localName(nickname)
       let rollback: (() => void) | null = null
+      let added = ''
       if (linuxHost !== undefined) {
         if (!validHost(linuxHost)) throw new Error(pick('OpenSSH Host 别名格式无效', 'Invalid OpenSSH Host alias'))
         const conflict = id
@@ -475,7 +510,8 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
         }
         const had = linux.has(linuxHost)
         const prev = linux.get(linuxHost)
-        linux.set(linuxHost, { id: id || `ssh:${randomUUID()}`, nickname: name })
+        added = id ? '' : `ssh:${randomUUID()}`
+        linux.set(linuxHost, { id: id || added, nickname: name })
         rollback = () => {
           if (had && prev) linux.set(linuxHost, prev)
           else linux.delete(linuxHost)
@@ -494,6 +530,7 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
         throw error
       }
       changed()
+      if (added) void checkLinux(added)
     },
 
     async desktop(id, alias, request) {
@@ -553,6 +590,10 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
     },
 
     async refresh(id) {
+      if (id.startsWith('ssh:')) {
+        await load()
+        return checkLinux(id)
+      }
       const record = await findRecord(id)
       if (!record) return null
       const rt = runtime(record)
@@ -566,6 +607,7 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
         await load()
         const found = [...linux].find(([, record]) => record.id === id)
         if (!found || !linux.delete(found[0])) return false
+        linuxChecks.delete(id)
         await save()
         changed()
         return true
@@ -587,6 +629,11 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
     },
 
     async openSsh(id) {
+      if (id.startsWith('ssh:')) {
+        await load()
+        const host = linuxHostOf(id)
+        return host ? sshOf().openHost(host) : { ok: false, error: pick('没有这台电脑', 'Unknown computer') }
+      }
       const record = await findRecord(id)
       if (!record) return { ok: false, error: pick('没有这台电脑', 'Unknown computer') }
       let rt = runtime(record)
