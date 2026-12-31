@@ -55,12 +55,19 @@ export async function deleteSessionChain(
     const onRestore = chain || forgetIds.length ? async (): Promise<void> => {
       if (!remaining) return
       if (--remaining === 0) {
-        if (chain) {
-          try { await host.sessionChains.restore(chain) }
-          catch (error) { remaining++; throw error }
-        }
-        if (archivedMemoryIds.length && host.restoreSoftForgottenMemories) {
-          await host.restoreSoftForgottenMemories(archivedMemoryIds).catch(() => undefined)
+        let restoredChain = false
+        try {
+          if (chain) {
+            await host.sessionChains.restore(chain)
+            restoredChain = true
+          }
+          if (archivedMemoryIds.length && host.restoreSoftForgottenMemories) {
+            await host.restoreSoftForgottenMemories(archivedMemoryIds)
+          }
+        } catch (error) {
+          if (restoredChain) await host.sessionChains.forget(path).catch(() => undefined)
+          remaining++
+          throw error
         }
       }
     } : undefined

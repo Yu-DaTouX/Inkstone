@@ -8,7 +8,8 @@ await runSuite(import.meta.url, async (ok, _compile, { tempDir, withEnv, compile
   const sessions = join(root, 'sessions')
   await mkdir(sessions)
   await withEnv({ YAN_DATA_DIR: root, YAN_SESSIONS_DIR: sessions }, async () => {
-    const { SessionChainStore, deleteSessionChain, restoreSession, bindQuotaResumes } = await compileInline(`
+    const { SessionChainStore, deleteSessionChain, restoreSession, bindQuotaResumes, registerSessionIpc } = await compileInline(`
+      export { registerSessionIpc } from './src/main/ipc/session-ipc'
       export { bindQuotaResumes } from './src/main/quota-resume-link'
       export { SessionChainStore } from './src/main/session-chain-service'
       export { deleteSessionChain } from './src/main/session-delete'
@@ -59,5 +60,53 @@ await runSuite(import.meta.url, async (ok, _compile, { tempDir, withEnv, compile
     ok(done.ok && forgotten.join() === 'm1', '会话删成后才忘掉勾选的习惯', done.error)
     await restoreSession(done.undoToken)
     ok(restored.join() === 'arch-m1', '撤销删除时习惯一起恢复')
+
+    const { rmdir, readFile } = await import('node:fs/promises')
+    const handlers = new Map()
+    registerSessionIpc({ handle: (key, fn) => handlers.set(key, fn), rawHandle() {} }, { ...host, push() {}, sessionChains: fresh })
+    const deletion = await handlers.get('yan:deleteSession')(files[1], { forgetMemoryIds: ['m2'] })
+    ok(deletion.ok && !!deletion.undoToken, '已删除两段会话并遗忘关联记忆')
+    const undo = () => handlers.get('yan:restoreSession')(deletion.undoToken)
+    await mkdir(files[1])
+    const interrupted = await undo()
+    ok(!interrupted.ok && !fresh.chainOf(files[0]) && !restored.includes('arch-m2'), '目标被占用时不提前恢复链和记忆', interrupted.error)
+    await rmdir(files[1])
+    const retry = await undo()
+    const ids = await Promise.all(files.map(async file => readFile(file, 'utf8').then(body => JSON.parse(body).id, () => null)))
+    assert.deepEqual({ ids, chain: fresh.chainOf(files[0]), restored, ok: retry.ok },
+      { ids: ['fixture-0', 'fixture-1'], chain, restored: ['arch-m1', 'arch-m2'], ok: true },
+      '解除占用后用原令牌重试，应恢复全部文件、链和记忆：' + JSON.stringify({ retry, ids, restored }))
+
+    // 记忆恢复单独失败时可重试，且并发恢复同一令牌不会执行两次
+    let failMemoryOnce = true
+    let releaseMemoryGate
+    const memoryGate = new Promise(resolve => { releaseMemoryGate = resolve })
+    let memoryCalls = 0
+    const memHost = {
+      sessionChains: fresh, ac: () => null, runners: () => null, pushRunners() {}, push() {},
+      softForgetMemories: async (ids) => ids.map(id => 'arch-' + id),
+      restoreSoftForgottenMemories: async (ids) => {
+        memoryCalls += 1
+        if (failMemoryOnce) {
+          failMemoryOnce = false
+          throw new Error('memory store busy')
+        }
+        await memoryGate
+        restored.push(...ids)
+      }
+    }
+    const memHandlers = new Map()
+    registerSessionIpc({ handle: (key, fn) => memHandlers.set(key, fn), rawHandle() {} }, memHost)
+    const memDel = await memHandlers.get('yan:deleteSession')(files[1], { forgetMemoryIds: ['m3'] })
+    ok(memDel.ok && !!memDel.undoToken, '记忆重试用例：删除两段会话成功')
+    const memFail = await memHandlers.get('yan:restoreSession')(memDel.undoToken)
+    ok(!memFail.ok && !fresh.chainOf(files[0]) && !restored.includes('arch-m3'), '记忆恢复单独失败时返回失败且不提前恢复链', memFail.error)
+    const firstConcurrent = memHandlers.get('yan:restoreSession')(memDel.undoToken)
+    const secondConcurrent = await memHandlers.get('yan:restoreSession')(memDel.undoToken)
+    ok(!secondConcurrent.ok, '同一令牌并发恢复第二次应被拒绝', JSON.stringify(secondConcurrent))
+    releaseMemoryGate()
+    const firstDone = await firstConcurrent
+    ok(firstDone.ok && !!fresh.chainOf(files[0]) && restored.includes('arch-m3') && memoryCalls === 2,
+      '记忆恢复重试成功且只并发执行一次', JSON.stringify({ firstDone, memoryCalls, restored }))
   })
 })

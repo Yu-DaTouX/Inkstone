@@ -21,7 +21,7 @@ import { getSettings } from '../settings'
 import { createRatesService } from '../exchange-rates'
 import { compactionInfo } from '../compaction'
 import { DEFAULT_AUTO_COMPACT_TOKENS } from '../../shared/context-limits'
-import { listSessionArchiveCandidates, listSessions, readTitleSamples, restoreSession, isSessionFileInSessionsDir, sessionsToDelete } from '../sessions'
+import { listSessionArchiveCandidates, listSessions, readTitleSamples, restoreSession, restoreSessionStatus, isSessionFileInSessionsDir, sessionsToDelete } from '../sessions'
 import { searchSessionText, yearIndexMaterial, yearRecap } from '../session-search'
 import { joinMaterial } from '../year-material'
 import { cancelYearLetter, writeYearLetter } from '../year-letter'
@@ -242,22 +242,35 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
     if (result.ok || result.undoToken) notifySessionsChanged(host)
     return result
   })
+  const restoringBatch = new Set<string>()
   handle('yan:restoreSession', async (undoToken: string) => {
-    try {
-      const tokens = String(undoToken ?? '')
+    const tokens = [...new Set(
+      String(undoToken ?? '')
         .split('|')
         .map((item) => item.trim())
         .filter(Boolean)
-      if (!tokens.length) return { ok: false, error: pick('没有可撤销的删除', 'Nothing to undo') }
-      try {
-        for (const token of tokens) await restoreSession(token)
-      } finally {
-        notifySessionsChanged(host)
-      }
-      return { ok: true }
-    } catch (e) {
-      return { ok: false, error: e instanceof Error ? e.message : String(e) }
+    )]
+    if (!tokens.length) return { ok: false, error: pick('没有可撤销的删除', 'Nothing to undo') }
+    if (tokens.some((token) => restoringBatch.has(token) || restoreSessionStatus(token) === 'restoring')) {
+      return { ok: false, error: pick('此删除已无法撤销', 'This deletion can no longer be undone') }
     }
+    const pending = tokens.filter((token) => restoreSessionStatus(token) !== 'restored')
+    if (!pending.length) return { ok: false, error: pick('此删除已无法撤销', 'This deletion can no longer be undone') }
+    for (const token of tokens) restoringBatch.add(token)
+    let firstError: string | null = null
+    try {
+      for (const token of pending) {
+        try {
+          await restoreSession(token)
+        } catch (error) {
+          firstError ??= error instanceof Error ? error.message : String(error)
+        }
+      }
+    } finally {
+      for (const token of tokens) restoringBatch.delete(token)
+      notifySessionsChanged(host)
+    }
+    return firstError ? { ok: false, error: firstError } : { ok: true }
   })
 
   handle('yan:moveSession', async (sessionId: string, projectId: string | null, cwd?: string) => {

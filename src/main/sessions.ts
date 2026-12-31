@@ -557,6 +557,8 @@ const TRASH_PRUNE_INTERVAL_MS = 60 * 60 * 1000
 const SKILLS_TRASH_NAME = /^(\d+)-[a-z0-9]+-\d+-skills-.+$/
 const DELETED_MAX_TOKENS = 50
 const deleted = new Map<string, { entries: Array<{ from: string; to: string }>; onRestore?: () => Promise<void> }>()
+const restoredTokens = new Set<string>()
+const restoringTokens = new Set<string>()
 let trashPrunedAt = 0
 let sessionPurged: ((sessionId: string, fileName?: string) => Promise<void>) | null = null
 let systemTrash: ((path: string) => Promise<void>) | null = null
@@ -792,9 +794,18 @@ export async function deleteSession(path: string, protectedPath?: string, onRest
   return token
 }
 
+export function restoreSessionStatus(token: string): 'pending' | 'restored' | 'restoring' | 'missing' {
+  if (restoringTokens.has(token)) return 'restoring'
+  if (deleted.has(token)) return 'pending'
+  if (restoredTokens.has(token)) return 'restored'
+  return 'missing'
+}
+
 export async function restoreSession(token: string): Promise<void> {
+  if (restoringTokens.has(token)) throw new Error(pick('此删除已无法撤销', 'This deletion can no longer be undone'))
   const entry = deleted.get(token)
   if (!entry) throw new Error(pick('此删除已无法撤销', 'This deletion can no longer be undone'))
+  restoringTokens.add(token)
   const restored: Array<{ from: string; to: string }> = []
   try {
     for (const item of entry.entries) {
@@ -804,6 +815,11 @@ export async function restoreSession(token: string): Promise<void> {
     }
     await entry.onRestore?.()
     deleted.delete(token)
+    restoredTokens.add(token)
+    if (restoredTokens.size > DELETED_MAX_TOKENS) {
+      const oldest = restoredTokens.values().next().value
+      if (oldest) restoredTokens.delete(oldest)
+    }
   } catch (error) {
     const stillDeleted = [...entry.entries]
     let rollbackFailures = 0
@@ -817,5 +833,7 @@ export async function restoreSession(token: string): Promise<void> {
     deleted.set(token, { ...entry, entries: stillDeleted })
     if (rollbackFailures) throw new Error(pick(`恢复失败且 ${rollbackFailures} 个已恢复条目未能回滚；这些条目保留在原处，其余条目仍可重试恢复。`, `Restore failed and ${rollbackFailures} restored item(s) could not be rolled back; they stay in place, and the rest can be retried.`), { cause: error })
     throw error
+  } finally {
+    restoringTokens.delete(token)
   }
 }
