@@ -638,11 +638,11 @@ function previewLosses(cwd: string, record: StoredRecord): Pick<CheckpointPrevie
   return { ...(gitDirLost ? { gitDirLost } : {}), ...(unsavedLost.length ? { unsavedLost } : {}) }
 }
 
-export function previewCheckpoint(cwd: string, recordId: string): Promise<CheckpointPreview> {
+export function previewCheckpoint(cwd: string, recordId: string, sessionKey?: string): Promise<CheckpointPreview> {
   return serialized(projectDir(cwd), async () => {
     const dir = projectDir(cwd)
     const index = await readIndex(dir, cwd)
-    const record = index.records.find((r) => r.id === recordId)
+    const record = index.records.find((r) => r.id === recordId && (sessionKey === undefined || r.sessionKey === sessionKey))
     const sha = shaOf(record)
     if (!record || !sha) return { ok: false, error: pick('找不到这个检查点（可能已过期被清理）', 'Checkpoint not found (it may have expired)'), changes: [], total: 0 }
     const losses = previewLosses(cwd, record)
@@ -676,7 +676,7 @@ export function restoreCheckpoint(cwd: string, recordId: string, sessionKey: str
   return serialized(projectDir(cwd), async () => {
     const dir = projectDir(cwd)
     const index = await readIndex(dir, cwd)
-    const target = index.records.find((r) => r.id === recordId)
+    const target = index.records.find((r) => r.id === recordId && r.sessionKey === sessionKey)
     const sha = shaOf(target)
     if (!target || !sha) return { ok: false, error: pick('找不到这个检查点（可能已过期被清理）', 'Checkpoint not found (it may have expired)'), restored: 0 }
     if (!existsSync(cwd)) {
@@ -687,7 +687,7 @@ export function restoreCheckpoint(cwd: string, recordId: string, sessionKey: str
         return { ok: false, error: pick(`没能重建项目文件夹：${error instanceof Error ? error.message : String(error)}`, `Could not recreate the project folder: ${error instanceof Error ? error.message : String(error)}`), restored: 0 }
       }
     }
-    const before = await takeSnapshot(cwd, sessionKey || target.sessionKey, `回退前：${target.preview}`, 'restore', undefined, true)
+    const before = await takeSnapshot(cwd, sessionKey, `回退前：${target.preview}`, 'restore', undefined, true)
     if (!before) return { ok: false, error: pick('回退前没能完整存下现在的状态（可能有文件被占用），已取消，文件没有改动', 'Could not save a complete snapshot before rollback (a file may be locked); canceled, files unchanged'), restored: 0 }
     const saved = await readIndex(dir, cwd, 'throw')
     const undo = saved.records.find((r) => r.id === before.id)

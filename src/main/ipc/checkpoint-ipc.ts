@@ -74,7 +74,7 @@ export function registerCheckpointIpc(
   handle('yan:checkpoints:preview', async (recordId: unknown): Promise<CheckpointPreview> => {
     const t = target()
     if (!t || typeof recordId !== 'string') return { ok: false, error: pick('没有活动会话', 'No active session'), changes: [], total: 0 }
-    return previewCheckpoint(t.cwd, recordId)
+    return previewCheckpoint(t.cwd, recordId, t.key)
   })
   handle('yan:checkpoints:restore', async (recordId: unknown): Promise<CheckpointRestoreResult> => {
     return restore(recordId)
