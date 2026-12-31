@@ -50,6 +50,21 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const second = await move.runPendingStorageMove()
     ok(second?.ok === true && move.storageInfo().realDir === target2, '二次迁移成功并更新 data-root.json')
 
+    const partial = join(root, 'Inkstone-restored-partial')
+    mkdirSync(join(partial, 'pi-agent', 'sessions'), { recursive: true })
+    const failed = join(partial, 'restore-incomplete.json')
+    writeFileSync(failed, JSON.stringify({ format: 'inkstone-restore-incomplete', version: 1, error: 'disk full' }))
+    const schedule = await move.scheduleStorageMove(partial)
+    if (schedule.ok) move.cancelStorageMove()
+    // 模拟预约后、下次启动前才出现失败标记，执行阶段也需独立复核。
+    rmSync(failed)
+    const queued = await move.scheduleStorageMove(partial, { mode: 'attach' })
+    writeFileSync(failed, JSON.stringify({ format: 'inkstone-restore-incomplete', version: 1, error: 'disk full' }))
+    const ran = await move.runPendingStorageMove()
+    const switched = move.storageInfo().realDir === partial
+    ok(!schedule.ok && queued.ok && !ran?.ok && !switched, '预约和执行附加都不得启用未完成的恢复目录',
+      JSON.stringify({ scheduled: schedule.ok, queued: queued.ok, applied: ran?.ok, switched }))
+
     // Attach existing directory (e.g. after OS reinstall)
     const preExisting = join(root, 'existing-drive-data')
     mkdirSync(join(preExisting, 'yan'), { recursive: true })
@@ -57,6 +72,14 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok((await move.scheduleStorageMove(preExisting)).ok, '选择已有 Inkstone 数据目录自动识别为 attach 模式')
     const attached = await move.runPendingStorageMove()
     ok(attached?.ok === true && attached.mode === 'attach' && move.storageInfo().realDir === preExisting, '关联已有数据目录成功生效')
+
+    const restoredOk = join(root, 'Inkstone-restored-complete')
+    mkdirSync(join(restoredOk, 'yan'), { recursive: true })
+    writeFileSync(join(restoredOk, 'yan', 'desktop.json'), JSON.stringify({ lang: 'zh-CN' }))
+    writeFileSync(join(restoredOk, 'restored.json'), JSON.stringify({ format: 'inkstone-restored', version: 1, mode: 'apply', restoredAt: new Date().toISOString() }))
+    ok((await move.scheduleStorageMove(restoredOk, { mode: 'attach' })).ok, '正式恢复成功的目录仍允许预约附加')
+    const restoredAttached = await move.runPendingStorageMove()
+    ok(restoredAttached?.ok === true && move.storageInfo().realDir === restoredOk, '正式恢复成功的目录可以正常附加生效')
   } finally {
     for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key]
     Object.assign(process.env, saved)

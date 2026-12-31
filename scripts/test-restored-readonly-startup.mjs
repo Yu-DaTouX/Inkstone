@@ -55,7 +55,10 @@ try {
       builder.onResolve({ filter: /^\.\.\/protocol$/ }, args => args.importer.endsWith('agent-ipc.ts')
         ? { path: 'protocol', namespace: 'fixture-version' } : undefined)
       builder.onLoad({ filter: /.*/, namespace: 'fixture-version' }, () => ({ contents: `
-        export const piInfo = async () => ({ bin: 'fixture-bin', version: '1.2.3', source: 'bundled', bundled: true, bundledAvailable: true })
+        export const piInfo = async () => {
+          if (process.env.YAN_RESTORED_READONLY === '1') throw new Error('unexpected version probe')
+          return { bin: 'fixture-bin', version: '1.2.3', source: 'bundled', bundled: true, bundledAvailable: true }
+        }
         export function resetPiVersionCache() {}
       ` }))
       builder.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'restored-fixture' }))
@@ -107,9 +110,10 @@ try {
       ['yan:respondUi', [{ id: 'fixture-approval' }]],
       ['yan:setModel', ['fixture-provider', 'fixture-model']],
       ['yan:start', []],
-      ['yan:piInfo', []],
       ['yan:redetectPi', []]
     ]) assert.deepEqual(await handlers.get(channel)(...args), blocked, channel)
+    const readonlyInfo = await handlers.get('yan:piInfo')()
+    assert.deepEqual(readonlyInfo, { bin: '', error: restoredReadonlyMessage() })
     assert.deepEqual(await handlers.get('yan:agentStatus')(), { fixture: true })
     assert.deepEqual(await handlers.get('yan:listModels')(), [{ id: 'fixture-model' }])
     assert.deepEqual(calls, { admission: 0, rpc: 0, messages: 0, push: 0, target: 0, compaction: 0 })
@@ -117,6 +121,27 @@ try {
     process.env[RESTORED_READONLY_ENV] = '0'
     assert.deepEqual(await handlers.get('yan:runBash')('fixture-command'), { ok: true })
     assert.equal(calls.admission, 1)
+    const owner = { runId: 'r1', sessionId: 'A', generation: 3 }
+    agent.getState = () => ({ sessionId: 'A' })
+    registry = { statuses: () => [owner], agentOf: id => id === 'r1' ? agent : null }
+    let running = true
+    const abort = async expected => {
+      try { return await handlers.get('yan:abortBash')(expected) }
+      catch (error) { return { ok: false, error: error.message } }
+    }
+    const missed = []
+    for (const fault of ['stale', 'refused', 'rejected', 'offline']) {
+      agent.rpc = fault === 'offline' ? null : { command: async () => {
+        if (fault === 'rejected') throw new Error('fixture disconnected')
+        if (fault === 'refused') return { success: false, error: 'fixture refused' }
+        running = false
+        return { success: true }
+      } }
+      const result = await abort(fault === 'stale' ? { ...owner, generation: 2 } : owner)
+      assert.ok(running, '过期目标不能中止当前命令')
+      if (result?.ok !== false || !result.error) missed.push({ fault, result: String(result) })
+    }
+    assert.deepEqual(missed, [], '未能中止的命令必须向调用者报告失败')
     // 只加载主进程的偏好分发逻辑，不运行 Electron 启动过程。
     const dispatch = tree.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'applyToAllAgents')
     const { outputText } = ts.transpileModule(dispatch.getText(tree), { compilerOptions: { target: ts.ScriptTarget.ES2022 } })
@@ -135,6 +160,17 @@ try {
     const healthy = { enabled: false, async setAutoRetry(on) { this.enabled = on; return { ok: true } } }
     const success = await setRetry(healthy)
     assert.ok(success.foreground && healthy.enabled && success.response.ok, '正常窗口的前后台会话都启用自动重试')
+    const unreported = []
+    for (const reject of [false, true]) {
+      const offline = { enabled: false, async setAutoRetry() {
+        if (reject) throw new Error('fixture offline')
+        return { ok: false, error: 'fixture offline' }
+      } }
+      const partial = await setRetry(offline)
+      assert.ok(partial.foreground && partial.response.ok, '保留前台成功状态')
+      if (partial.response.backgroundFailures !== 1 || offline.enabled) unreported.push({ reject, partial })
+    }
+    assert.deepEqual(unreported, [], '后台未应用时，调用结果或通知应能区别于全部成功')
     const info = await handlers.get('yan:piInfo')()
     assert.equal(info.version, '1.2.3')
     assert.equal(info.bin, 'fixture-bin')

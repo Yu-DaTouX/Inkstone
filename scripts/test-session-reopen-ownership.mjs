@@ -223,6 +223,15 @@ await check('yan:switchSession：运行实例 cwd 是 B，归属保持 project-b
   assert.equal(norm(entry.cwd), norm(dirB))
 })
 
+await check('外部会话文件不能改变当前会话或归属', async () => {
+  const external = join(root, 'outside.jsonl')
+  await writeFile(external, JSON.stringify({ type: 'session', version: 3, id: 'outside', cwd: dirB, timestamp: new Date().toISOString() }) + '\n')
+  const current = selections.at(-1)
+  const result = await switchSession(external)
+  assert.deepEqual({ selected: selections.at(-1), saved: await entryOf('outside'), ok: result.ok },
+    { selected: current, saved: undefined, ok: false })
+})
+
 await check('全局会话被打开时不会被当前目录强行归属到项目', async () => {
   const result = await switchSession(files.global)
   assert.equal(result.ok, true, result.error)
@@ -237,6 +246,15 @@ await check('全局会话被打开时不会被当前目录强行归属到项目'
 })
 
 process.stdout.write('\n▌只有显式移动才改变归属\n')
+
+await check('会话目录以外的同名副本不应取回独占记忆', async () => {
+  host.exclusiveMemoriesForSessions = async ids => ids.has('sess-global') ? [{ id: 'note-b', text: 'B only' }] : []
+  const outside = join(root, 'copy.jsonl')
+  await (await import('node:fs/promises')).copyFile(files.global, outside)
+  const lookup = handlers.get('yan:sessionExclusiveMemories')
+  assert.equal((await lookup(files.global))[0].id, 'note-b')
+  assert.deepEqual(await lookup(outside), [])
+})
 
 await check('显式移动（yan:moveSession/左栏移动）记录 moveHistory', async () => {
   const moved = await moveSessionLayout({ sessionId: 'sess-moved', sessionFile: files.moved, cwd: dirB }, 'project-a')

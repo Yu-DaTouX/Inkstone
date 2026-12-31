@@ -298,6 +298,9 @@ export function consumeSubagentPush(m: MainPush, s: Store, ctx: PushContext): bo
       })
       break
     }
+    case 'subagent-cleared-usage':
+      set({ clearedSubagentUsage: m.payload })
+      break
     case 'subagent-remove': {
       const removed = s.subagents.find((r) => r.id === m.payload)
       if (!removed) break

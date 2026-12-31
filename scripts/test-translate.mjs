@@ -95,6 +95,15 @@ try {
   const asst = (stopReason, errorMessage) => ({ type: 'message_end', message: { role: 'assistant', stopReason, errorMessage } })
   const delta = (text) => ({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: text } })
   const modelRun = (text, events) => { globalThis.__fakeModelEvents = events; return m.translateText(text, { service: 'model', target: 'zh-Hans' }, remotes) }
+  const sentinel = 'syntheticOnly0123456789abcdef'
+  const denied = await modelRun('Private model failure', [
+    { type: 'message_start', message: { role: 'assistant' } },
+    asst('error', 'HTTP 401: Bearer ' + sentinel + ', sk-' + sentinel),
+    { type: 'agent_settled' }
+  ])
+  ok(!denied.ok && !!denied.error, '模型鉴权失败产生明确错误')
+  ok(!denied.error.includes(sentinel), '模型翻译失败不能回显合成凭据片段')
+
   for (const reason of ['error', 'aborted', 'length']) {
     const failed = await modelRun('Model ' + reason + ' text', [{ type: 'message_start', message: { role: 'assistant' } }, delta('半截'), asst(reason, reason === 'error' ? 'upstream 500' : undefined), { type: 'agent_settled' }])
     ok(!failed.ok, 'model ' + reason + ' does not return a partial translation')

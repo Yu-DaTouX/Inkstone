@@ -1149,6 +1149,7 @@ import type { SubagentPatch, SubagentRunPush } from './subagent-push'
 export type { SubagentPatch, SubagentRunPush } from './subagent-push'
 
 export interface SubagentBridge {
+  snapshot(): Promise<{ runs: SubagentRun[]; cleared: ClearedSubagentUsage[] }>
   list(): Promise<SubagentRun[]>
   get(id: string): Promise<SubagentRun | null>
   start(
@@ -1199,6 +1200,7 @@ export type MainPushBody =
   | { ch: 'subagent'; payload: SubagentRunPush }
   | { ch: 'subagent-patch'; payload: SubagentPatch }
   | { ch: 'subagent-remove'; payload: string }
+  | { ch: 'subagent-cleared-usage'; payload: ClearedSubagentUsage[] }
   | { ch: 'workflow'; payload: import('./workflows').WorkflowRunView }
   | { ch: 'state'; payload: SessionState }
   | { ch: 'stats'; payload: SessionStats }
@@ -1438,7 +1440,7 @@ export interface PromptTemplateDirectories {
 }
 
 export interface CapabilitiesBridge {
-  snapshot(): Promise<CapabilitySettingsSnapshot>
+  snapshot(expectedSessionId?: string | null): Promise<CapabilitySettingsSnapshot>
   readGlobalInstructions(): Promise<string | null>
   saveGlobalInstructions(content: string, original: string | null): Promise<void>
   promptDirectories(): Promise<PromptTemplateDirectories>

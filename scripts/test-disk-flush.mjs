@@ -24,7 +24,7 @@ const wait = (ms) => new Promise((done) => setTimeout(done, ms))
 
 const outfile = join(process.cwd(), 'out', 'test', 'disk-flush.mjs')
 await mkdir(dirname(outfile), { recursive: true })
-const { DiskFlusher, diskFlush, syncFile, writesSession, AgentController, SubagentController, SubagentHistory, shutdown, prepareUpdateAfterWriters, patchSettings, updateSettings, ProjectMemory, CandidateStore, rememberSession, saveQueue, loadQueue, QUEUE_RECOVERY_DIR } = await importTestOutput({
+const { DiskFlusher, diskFlush, syncFile, writesSession, AgentController, SubagentController, SubagentHistory, pruneSubagentArchive, shutdown, prepareUpdateAfterWriters, patchSettings, updateSettings, ProjectMemory, CandidateStore, rememberSession, saveQueue, loadQueue, QUEUE_RECOVERY_DIR } = await importTestOutput({
   stdin: {
     contents: `
       export { DiskFlusher, diskFlush, syncFile, writesSession } from './src/main/disk-flush'
@@ -38,6 +38,7 @@ const { DiskFlusher, diskFlush, syncFile, writesSession, AgentController, Subage
       export { AgentController } from './src/main/agent'
       export { SubagentController } from './src/main/subagents'
       export { SubagentHistory } from './src/main/subagent-history'
+      export { pruneSubagentArchive } from './src/main/subagent-prune'
     `,
     resolveDir: process.cwd(),
     loader: 'ts'
@@ -235,13 +236,16 @@ console.log('\n--- 退出前刷盘 ---')
     try {
       ledgerOutcomes = await shutdown.runShutdownSteps([{
         name: 'ledger-fail',
-        run: async () => { await hist.forget(['sub-ledger-1']).catch(() => undefined) }
+        run: async () => {
+          await pruneSubagentArchive(histDir, { keepCount: 0, keepDays: 1, now: Date.now() + 2 * 86400000 }).catch(() => undefined)
+        }
       }])
     } finally {
       fsPromises.open = origOpen
       syncBuiltinESMExports()
     }
     check(ledgerOutcomes.some(step => step.name === 'pending-writes' && !step.ok), 'subagent 清理账本写盘失败在退出时被 pending-writes 记录')
+    check(!!(await readFile(join(histDir, 'sub-ledger-1.json'), 'utf8')), '预写账本失败时保留原始记录')
     const ledgerPre = await prepareUpdateAfterWriters(ledgerOutcomes, { prepare: async () => ({ install: true, reason: 'backed-up' }), cancel: () => undefined }, { warn: () => undefined })
     check(!ledgerPre.install && ledgerPre.skipped === 'writers-unconfirmed', 'subagent 清理账本写盘失败会阻断退出更新安装')
 

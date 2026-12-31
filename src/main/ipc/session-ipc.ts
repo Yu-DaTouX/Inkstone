@@ -1,4 +1,7 @@
 import type { IpcRegistrar } from './registrar'
+import { withRestoredReadonlyGuard } from './restored-guard'
+import type { IpcChannel } from '../../shared/ipc-channels'
+import { isRestoredReadonly, restoredReadonlyMessage } from '../restored-readonly'
 import type { SessionHost } from '../session-host'
 import type { ExpectedRuntimeOwner, PeekOptions } from '../../shared/ipc'
 import { requiredSessionActionAgent, sessionActionChanged } from './session-action-target'
@@ -18,7 +21,7 @@ import { getSettings } from '../settings'
 import { createRatesService } from '../exchange-rates'
 import { compactionInfo } from '../compaction'
 import { DEFAULT_AUTO_COMPACT_TOKENS } from '../../shared/context-limits'
-import { listSessionArchiveCandidates, listSessions, readTitleSamples, restoreSession, isSessionFileInSessionsDir, sessionsToDelete } from '../sessions'
+import { listSessionArchiveCandidates, listSessions, readTitleSamples, restoreSession, restoreSessionStatus, isSessionFileInSessionsDir, sessionsToDelete } from '../sessions'
 import { searchSessionText, yearIndexMaterial, yearRecap } from '../session-search'
 import { joinMaterial } from '../year-material'
 import { cancelYearLetter, writeYearLetter } from '../year-letter'
@@ -53,6 +56,12 @@ function moveStageError(stage: string, error: unknown): string {
 }
 
 export async function selectSessionWithHost(host: SessionHost, target: SelectedSessionTarget) {
+  if (isRestoredReadonly() && target?.preview !== true) {
+    return { ok: false, error: restoredReadonlyMessage() }
+  }
+  if (target.sessionFile !== undefined && !(await isSessionFileInSessionsDir(target.sessionFile))) {
+    return { ok: false, error: pick('不是会话文件', 'Not a session file') }
+  }
   if (target.sessionFile && sessionMoveInProgress(target.sessionFile)) {
     return { ok: false, error: pick('这条会话正在移动工作目录，稍后再打开', 'This session is moving folders; open it again shortly') }
   }
@@ -63,6 +72,9 @@ export async function selectSessionWithHost(host: SessionHost, target: SelectedS
     cwdResult = await host.validateCwd(picked)
   }
   if (!cwdResult.ok) return cwdResult
+  if (isRestoredReadonly()) {
+    return { ok: true, deferred: true, deferredReason: 'preview' as const, sessionId: target.sessionId, selection: await readSessionSelection(target, cwdResult.cwd) }
+  }
   if (!host.runners()) {
     const r = await host.startAgent()
     if (!r.ok) return r
@@ -116,8 +128,40 @@ export async function selectSessionWithHost(host: SessionHost, target: SelectedS
   return res
 }
 
+const READ_ONLY_SESSION_CHANNELS = new Set<IpcChannel>([
+  'yan:usageStats',
+  'yan:yearRecap',
+  'yan:yearMaterial',
+  'yan:listArtifactLibrary',
+  'yan:sessionExclusiveMemories',
+  'yan:runnerStatuses',
+  'yan:compactionInfo',
+  'yan:cachedTitles',
+  'yan:manualTitles',
+  'yan:refreshTodos',
+  'yan:searchSessions',
+  'yan:resolveSessionLink',
+  'yan:listAllSessionRefs',
+  'yan:listSessions',
+  'yan:peekSession'
+])
+
 export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
-  const { handle } = ipc
+  const { handle, rawHandle } = withRestoredReadonlyGuard(ipc, {
+    readOnly: READ_ONLY_SESSION_CHANNELS,
+    allow(channel, args) {
+      if (channel === 'yan:archivedCompression') return args[0] !== true
+      if (channel === 'yan:selectSession') return (args[0] as SelectedSessionTarget | undefined)?.preview === true
+      return false
+    },
+    onBlocked(channel, error) {
+      if (channel === 'yan:archivedCompression') return archivedCompressionStatus()
+      if (channel === 'yan:setMagpieSync') return 'failed'
+      if (channel === 'yan:cancelYearLetter') return undefined
+      if (channel === 'yan:usageRates') return null
+      return { ok: false, error }
+    }
+  })
   handle('yan:usageStats', async (range: 'all' | '30d' | '7d') => readUsageStatsOffThread(range))
   handle('yan:setMagpieSync', (on: boolean) => setMagpieSync(on === true))
   handle('yan:yearRecap', async (year) => yearRecap(Number(year)))
@@ -180,12 +224,13 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
   })
   handle('yan:sessionExclusiveMemories', async (path: unknown) => {
     const targetPath = typeof path === 'string' ? path.trim() : ''
-    if (!targetPath || !host.exclusiveMemoriesForSessions) return []
+    if (!host.exclusiveMemoriesForSessions || !(await isSessionFileInSessionsDir(targetPath))) return []
     await host.sessionChains.load()
     const chain = host.sessionChains.chainOf(targetPath)
     const targets = chain && chain.segments.length > 1 ? chain.segments.map((seg) => seg.sessionFile) : [targetPath]
     const sessionIds = new Set<string>()
     for (const seg of targets) {
+      if (seg !== targetPath && !(await isSessionFileInSessionsDir(seg))) continue
       for (const item of await sessionsToDelete(seg).catch(() => [])) {
         if (item.sessionId) sessionIds.add(item.sessionId)
       }
@@ -201,22 +246,35 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
     if (result.ok || result.undoToken) notifySessionsChanged(host)
     return result
   })
+  const restoringBatch = new Set<string>()
   handle('yan:restoreSession', async (undoToken: string) => {
-    try {
-      const tokens = String(undoToken ?? '')
+    const tokens = [...new Set(
+      String(undoToken ?? '')
         .split('|')
         .map((item) => item.trim())
         .filter(Boolean)
-      if (!tokens.length) return { ok: false, error: pick('没有可撤销的删除', 'Nothing to undo') }
-      try {
-        for (const token of tokens) await restoreSession(token)
-      } finally {
-        notifySessionsChanged(host)
-      }
-      return { ok: true }
-    } catch (e) {
-      return { ok: false, error: e instanceof Error ? e.message : String(e) }
+    )]
+    if (!tokens.length) return { ok: false, error: pick('没有可撤销的删除', 'Nothing to undo') }
+    if (tokens.some((token) => restoringBatch.has(token) || restoreSessionStatus(token) === 'restoring')) {
+      return { ok: false, error: pick('此删除已无法撤销', 'This deletion can no longer be undone') }
     }
+    const pending = tokens.filter((token) => restoreSessionStatus(token) !== 'restored')
+    if (!pending.length) return { ok: false, error: pick('此删除已无法撤销', 'This deletion can no longer be undone') }
+    for (const token of tokens) restoringBatch.add(token)
+    let firstError: string | null = null
+    try {
+      for (const token of pending) {
+        try {
+          await restoreSession(token)
+        } catch (error) {
+          firstError ??= error instanceof Error ? error.message : String(error)
+        }
+      }
+    } finally {
+      for (const token of tokens) restoringBatch.delete(token)
+      notifySessionsChanged(host)
+    }
+    return firstError ? { ok: false, error: firstError } : { ok: true }
   })
 
   handle('yan:moveSession', async (sessionId: string, projectId: string | null, cwd?: string) => {
@@ -379,7 +437,7 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
     return { ok: true, title: result.title }
   })
   handle('yan:refreshTodos', async () => host.ac()?.refreshTodos() ?? [])
-  ipc.rawHandle('yan:searchSessions', async (event, query: unknown, limit?: unknown) =>
+  rawHandle('yan:searchSessions', async (event, query: unknown, limit?: unknown) =>
     searchSessionText(typeof query === 'string' ? query.slice(0, 200) : '', typeof limit === 'number' ? limit : 30, `sender:${event.sender.id}`))
   handle('yan:resolveSessionLink', async (sessionId: unknown) => {
     const sid = typeof sessionId === 'string' ? sessionId.trim() : ''
@@ -470,8 +528,6 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
     const timer = setInterval(() => void sweep(), AUTO_ARCHIVE_SWEEP_INTERVAL_MS)
     timer.unref?.()
   }
-  scheduleAutoArchiveSweep()
-
   const busySessionFiles = (): (string | undefined)[] => (host.runners()?.statuses() ?? []).map((runner) => runner.sessionFile)
   const compressNow = () => compressArchivedSessions({ busyFiles: busySessionFiles, ...(host.busySubagents ? { busySubagents: host.busySubagents } : {}) })
   function scheduleCompressionSweep(): void {
@@ -488,8 +544,11 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
     const timer = setInterval(() => void sweep(), COMPRESS_SWEEP_INTERVAL_MS)
     timer.unref?.()
   }
-  scheduleCompressionSweep()
-  void resumeMagpieSync().catch(() => console.warn('Magpie session sync failed'))
+  if (!isRestoredReadonly()) {
+    scheduleAutoArchiveSweep()
+    scheduleCompressionSweep()
+    void resumeMagpieSync().catch(() => console.warn('Magpie session sync failed'))
+  }
   handle('yan:archivedCompression', async (run: boolean) => (run === true ? compressNow() : archivedCompressionStatus()))
 
   async function setFlags(sessionId: string, flags: { archived?: boolean; pinned?: boolean; snoozedUntil?: number | null; markedUnread?: boolean }): Promise<{ ok: boolean; error?: string }> {

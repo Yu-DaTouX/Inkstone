@@ -323,8 +323,11 @@ export function registerAuthIpc(ipc: IpcRegistrar, deps: AuthIpcDeps): void {
     const sessions = deps.codexSessions?.() ?? []
     if (!sessions.length && !report.cards.some(card => card.provider === 'openai-codex')) return report
     const slots = await codexInstances().catch(() => new Map<string, string>())
+    const owners = sessions.some(s => !slots.has(s.provider))
+      ? await codexInstances(undefined, { includeAliases: true }).catch(() => slots)
+      : slots
     return { ...report, cards: report.cards.map(card => {
-      const sessionIds = sessions.filter(s => slots.get(s.provider) === card.key).map(s => s.id)
+      const sessionIds = sessions.filter(s => owners.get(s.provider) === card.key).map(s => s.id)
       const instance = slots.size > 1 ? [...slots].find(([, key]) => key === card.key)?.[0] : undefined
       return { ...card, ...(instance && { instance }), ...(sessionIds.length && { sessionIds }) }
     }) }

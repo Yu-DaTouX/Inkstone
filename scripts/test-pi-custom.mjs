@@ -443,6 +443,52 @@ await runSuite(import.meta.url, async (ok) => {
     assertEqual(ok, await readSettings(), settingsBefore, '取消后设置恢复')
     ok(!(await active()).project && !(await profiles.cancelPiProfile('project', projectDir, dirs)).ok, '取消后不再标为使用中，重复取消给出错误')
 
+    const { spawnSync } = await import('node:child_process')
+    const switchChild = async () => {
+      const [moduleUrl, folder, dataDir, agentDir, mode] = process.argv.slice(1)
+      const { join } = await import('node:path')
+      const fs = (await import('node:fs/promises')).default
+      const { writeFileSync } = await import('node:fs')
+      const rename = fs.rename
+      fs.rename = async (from, to) => {
+        if (to === join(folder, '.pi', 'settings.json')) {
+          writeFileSync(join(folder, 'interrupted'), mode)
+          if (mode === 'exit') process.kill(process.pid, 'SIGKILL')
+          throw Object.assign(new Error('fixture: cannot replace settings'), { code: 'EACCES' })
+        }
+        return rename(from, to)
+      }
+      ;(await import('node:module')).syncBuiltinESMExports()
+      const api = await import(moduleUrl)
+      const result = await api.applyPiProfile('user:sec-audit', 'project', folder, { dataDir, agentDir })
+      if (result.ok) throw new Error('Unexpected switch success')
+    }
+    const custom = { id: 'user:append', name: '原预设', description: '', appendSystem: '保留我的原预设' }
+    ok((await profiles.savePiProfile(custom, dataDir)).ok, '准备纯追加预设')
+    const moduleUrl = pathToFileURL('out/test/pi-custom-profiles.mjs').href
+    const differences = []
+    for (const mode of ['error', 'exit']) {
+      const folder = join(dir, 'switch-' + mode)
+      const target = join(folder, '.pi')
+      await mkdir(target, { recursive: true })
+      await writeFile(join(target, 'APPEND_SYSTEM.md'), own)
+      await writeFile(join(target, 'settings.json'), JSON.stringify(settingsBefore))
+      ok((await profiles.applyPiProfile(custom.id, 'project', folder, dirs)).ok, 'A 已生效')
+      const snapshot = async api => ({
+        active: (await api.listPiProfiles(folder, dirs)).active.project?.id ?? null,
+        append: await readFile(join(target, 'APPEND_SYSTEM.md'), 'utf8').catch(() => null),
+        settings: JSON.parse(await readFile(join(target, 'settings.json'), 'utf8').catch(() => 'null'))
+      })
+      const before = await snapshot(profiles)
+      const child = spawnSync(process.execPath, ['--input-type=module', '-e', '(' + switchChild + ')()', moduleUrl, folder, dataDir, agentDir, mode],
+        { windowsHide: true, timeout: 15000, encoding: 'utf8' })
+      ok(!child.error && existsSync(join(folder, 'interrupted')) && (mode === 'exit' ? child.status !== 0 : child.status === 0),
+        '切换 B 到达设置替换点：' + mode, String(child.error ?? child.stderr))
+      const after = await snapshot(await import(moduleUrl + '?reopen=' + mode))
+      if (JSON.stringify(before) !== JSON.stringify(after)) differences.push({ mode, before, after })
+    }
+    ok(!differences.length, '预设替换被打断后应恢复原预设、指令和设置', JSON.stringify(differences))
+
     await profiles.applyPiProfile('user:sec-audit', 'project', projectDir, dirs)
     await writeFile(appendFile, `${await readFile(appendFile, 'utf8')}\n- 套用后新加的\n`)
     await writeFile(settingsFile, JSON.stringify({ ...await readSettings(), defaultThinkingLevel: 'max' }))
@@ -450,12 +496,63 @@ await runSuite(import.meta.url, async (ok) => {
     const kept = await readFile(appendFile, 'utf8')
     ok(kept.includes('- 保留') && kept.includes('套用后新加的') && !kept.includes('安全审计') && (await readSettings()).defaultThinkingLevel === 'max', '套用后用户自己改的内容与设置在取消时保留')
 
+    const brief = { id: 'user:brief', name: '简洁', description: '', appendSystem: '简洁' }
+    ok((await profiles.savePiProfile(brief, dataDir)).ok, '已保存简短预设')
+    const originalSentence = '要求：简洁\r\n'
+    await writeFile(appendFile, originalSentence)
+    ok((await profiles.applyPiProfile(brief.id, 'project', projectDir, dirs)).ok, '已追加同文预设')
+    await writeFile(appendFile, originalSentence)
+    await profiles.cancelPiProfile('project', projectDir, dirs)
+    const remaining = await readFile(appendFile, 'utf8').catch(() => null)
+    ok(remaining === originalSentence, '手动删掉追加段后再取消不应截掉原句', JSON.stringify({ originalSentence, remaining }))
+
     const fresh = join(dir, 'fresh')
     await mkdir(fresh)
     await profiles.applyPiProfile('builtin:deep-dev', 'project', fresh, dirs)
     ok(existsSync(join(fresh, '.pi', 'APPEND_SYSTEM.md')) && existsSync(join(fresh, '.pi', 'settings.json')), '空项目套用后写出两个文件')
     await profiles.cancelPiProfile('project', fresh, dirs)
     ok((await readdir(fresh)).length === 0, '取消后不留下空文件或空目录')
+
+    const lockfile = (await import('proper-lockfile')).default
+    const lock = lockfile.lock
+    const rival = async (file, value) => {
+      const release = await lock(file, { realpath: false })
+      try { await writeFile(file, JSON.stringify(value)) } finally { await release() }
+    }
+    await reset()
+    const emptyProject = join(dir, 'competing')
+    const emptySettings = join(emptyProject, '.pi', 'settings.json')
+    await mkdir(emptyProject)
+    let entered = false, exited = false
+    try {
+      // 竞争写者先拿到文件锁、提交并释放，预设随后获得锁。
+      lockfile.lock = async (file, options) => {
+        if (file === settingsFile && !entered) {
+          entered = true
+          await rival(file, { ...settingsBefore, defaultThinkingLevel: 'medium' })
+        }
+        return lock(file, options)
+      }
+      ok((await profiles.applyPiProfile('user:sec-audit', 'project', projectDir, dirs)).ok && entered &&
+        (await readSettings()).defaultThinkingLevel === 'high', '竞争写者完成后成功套用预设')
+      ok((await profiles.cancelPiProfile('project', projectDir, dirs)).ok, '取消有原始设置的预设')
+      ok((await profiles.applyPiProfile('user:sec-audit', 'project', emptyProject, dirs)).ok, '空项目已套用预设')
+      // 第二名写者在取消操作交还锁之后合法写入。
+      lockfile.lock = async (file, options) => {
+        const release = await lock(file, options)
+        return async () => {
+          await release()
+          if (file === emptySettings && !exited) {
+            exited = true
+            await rival(file, { defaultModel: 'new-model' })
+          }
+        }
+      }
+      ok((await profiles.cancelPiProfile('project', emptyProject, dirs)).ok && exited, '取消释放文件锁后提交新设置')
+    } finally { lockfile.lock = lock }
+    const level = (await readSettings()).defaultThinkingLevel
+    const saved = JSON.parse(await readFile(emptySettings, 'utf8').catch(() => 'null'))
+    ok(level === 'medium' && saved?.defaultModel === 'new-model', '取消要恢复最后一次合法基线，并保留解锁后的新设置', JSON.stringify({ level, saved }))
 
     await writeFile(join(agentDir, 'settings.json'), '{ broken')
     const globalAppend = await readFile(join(agentDir, 'APPEND_SYSTEM.md'), 'utf8')

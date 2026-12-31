@@ -46,7 +46,7 @@ export function ComputerUseSection(): ReactElement | null {
     try {
       const r = await window.yan.computerUse.set(next)
       if (!alive.current) return
-      setResult(r.ok ? (next ? { ok: true, text: t('cu.enabled') } : null) : { ok: false, text: [r.error, r.log].filter(Boolean).join('\n') })
+      if (!r.cancelled) setResult(r.ok ? (next ? { ok: true, text: t('cu.enabled') } : null) : { ok: false, text: [r.error, r.log].filter(Boolean).join('\n') })
     } catch (cause) {
       if (alive.current) setResult({ ok: false, text: cause instanceof Error ? cause.message : String(cause) })
     } finally {

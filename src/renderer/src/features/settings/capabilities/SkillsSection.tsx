@@ -30,7 +30,7 @@ export function SkillsSection({ cwd, sessionId, run }: { cwd: string; sessionId:
     const request = ++generation.current
     setLoading(true)
     try {
-      const next = await window.yan.capabilities.snapshot()
+      const next = await window.yan.capabilities.snapshot(sessionId)
       if (!mounted.current || request !== generation.current) return
       setSnapshot(next)
       setError(null)
@@ -39,7 +39,7 @@ export function SkillsSection({ cwd, sessionId, run }: { cwd: string; sessionId:
     } finally {
       if (mounted.current && request === generation.current) setLoading(false)
     }
-  }, [])
+  }, [sessionId])
 
   useEffect(() => {
     mounted.current = true
@@ -50,10 +50,11 @@ export function SkillsSection({ cwd, sessionId, run }: { cwd: string; sessionId:
   }, [refresh, cwd, sessionId])
 
   const act = async (action: 'promote' | 'remove', skill: CapabilitySkillSettingView): Promise<void> => {
+    const expectedSessionId = sessionId?.trim()
+    if (!expectedSessionId) return
     setBusySkill(skill.id)
     setNotice(null)
     setProblem(null)
-    const expectedSessionId = sessionId?.trim() || useStore.getState().session?.sessionId?.trim() || ''
     try {
       if (action === 'promote') {
         const result = await window.yan.capabilities.sessionSkill('promote', skill.title, expectedSessionId)
@@ -66,7 +67,7 @@ export function SkillsSection({ cwd, sessionId, run }: { cwd: string; sessionId:
         return
       }
       const outcome = await runConfirmedOperation({
-        captureScope: () => sessionId?.trim() || useStore.getState().session?.sessionId?.trim() || '',
+        captureScope: () => useStore.getState().session?.sessionId?.trim() || '',
         isMounted: () => mounted.current,
         confirm: () =>
           confirm({
@@ -128,7 +129,7 @@ export function SkillsSection({ cwd, sessionId, run }: { cwd: string; sessionId:
     }
   }
 
-  const groups = groupSkills(snapshot?.skills ?? [])
+  const groups = groupSkills(snapshot?.skills ?? []).filter(group => sessionId || group.origin !== 'session')
 
   return (
     <Panel label={t('cap.skillsTitle')}>

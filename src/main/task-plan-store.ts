@@ -60,7 +60,21 @@ export async function readTaskPlanLog(
   const out: TaskPlanLogRecord[] = []
   for (const line of text.split('\n')) {
     const record = parseTaskPlanLogLine(line)
-    if (record) out.push(record)
+    if (!record) continue
+    const prev = out.at(-1)?.data
+    // 旧版没有范围字段。只接续相邻修订中同序同文、仅一项勾选变化的快照。
+    if (prev?.scope && record.data.scope === undefined && record.data.revision === prev.revision + 1) {
+      const before = readTaskPlanEntry(prev)!
+      const after = readTaskPlanEntry(record.data)!
+      const changed = after.todos.filter((item, i) => item.done !== before.todos[i]?.done)
+      if (before.todos.length === after.todos.length && changed.length === 1 &&
+          changed[0].status === (changed[0].done ? 'done' : 'pending') &&
+          after.todos.every((item, i) => item.text === before.todos[i].text &&
+            (item.done !== before.todos[i].done || item.status === before.todos[i].status))) {
+        record.data.scope = before.scope
+      }
+    }
+    out.push(record)
   }
   return out
 }
@@ -135,6 +149,7 @@ async function applyUnlocked(args: ApplyTaskPlanArgs): Promise<ApplyTaskPlanOutc
     at: new Date().toISOString(),
     data: toTaskPlanEntryData(result.state)
   }
+  if (!result.state.scope) record.data.scope = ''
   await appendRecord(taskPlanLogPath(args.sessionId, args.opts?.dir), record)
   return { ok: true, state: result.state, changed: result.changed, replayed: false, record }
 }

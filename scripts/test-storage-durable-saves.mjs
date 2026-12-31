@@ -18,6 +18,7 @@ await withTestDir('inkstone-sync-', async root => {
         export { createMailboxStore } from './src/main/session-mailbox-store'
         export { createSubagentNoticeStore } from './src/main/subagent-notice-store'
         export { SubagentHistory } from './src/main/subagent-history'
+        export { pruneSubagentArchive } from './src/main/subagent-prune'
         export { RemoteDeviceStore } from './src/main/remote-devices'
         export { ArtifactStore } from './src/main/artifacts'
         export { saveQueue } from './src/main/queue-persistence'
@@ -44,7 +45,7 @@ await withTestDir('inkstone-sync-', async root => {
     })
   }
   const { open, writeFile } = fs
-  async function assertSingleFlush(save) {
+  async function assertFlushes(save, expected) {
     let writes = 0
     let flushes = 0
     fs.open = async (...args) => {
@@ -69,7 +70,7 @@ await withTestDir('inkstone-sync-', async root => {
     syncBuiltinESMExports()
     try {
       await save()
-      assert.deepEqual({ writes, flushes }, { writes: 1, flushes: 1 })
+      assert.deepEqual({ writes, flushes }, { writes: expected, flushes: expected })
     } finally {
       Object.assign(fs, { open, writeFile })
       syncBuiltinESMExports()
@@ -77,11 +78,11 @@ await withTestDir('inkstone-sync-', async root => {
   }
   await check('同轮排队 20 次只写入并刷盘一次，保留末版', async () => {
     const save = (_, i) => stores.saveQueue({ sessionId: 'burst', followUp: [String(i)] })
-    await assertSingleFlush(() => Promise.all(Array.from({ length: 20 }, save)))
+    await assertFlushes(() => Promise.all(Array.from({ length: 20 }, save)), 1)
     const saved = JSON.parse(await fs.readFile(join(root, 'queue-recovery', 'burst.json'), 'utf8'))
     assert.deepEqual(saved.followUp, ['19'])
   })
-  await check('批量清理多会话的子代理只刷一次账目，重复清理不再写入', async () => {
+  await check('批量清理多会话的子代理整批预写和合账各刷一次，重复清理不再写入', async () => {
     const dir = join(root, 'batch')
     const history = new stores.SubagentHistory(dir)
     const ids = ['sub-a', 'sub-b', 'sub-c']
@@ -91,10 +92,13 @@ await withTestDir('inkstone-sync-', async root => {
         status: 'done', task: id, startedAt: 1, transcript: []
       }, root)
     }
-    await assertSingleFlush(async () => {
-      await history.forget(ids)
-      await history.forget(ids)
-    })
+    const prune = async () => {
+      const removed = await stores.pruneSubagentArchive(dir, { keepCount: 0, keepDays: 1, now: Date.now() + 2 * 86400000 })
+      await history.forget(removed)
+      return removed.sort()
+    }
+    await assertFlushes(async () => assert.deepEqual(await prune(), ids), 2)
+    await assertFlushes(async () => assert.deepEqual(await prune(), []), 0)
     const ledger = JSON.parse(await fs.readFile(join(dir, 'cleared-usage.json'), 'utf8'))
     assert.deepEqual(Object.fromEntries(ledger.usage.map(item => [item.parentSessionId, item.tokens])), { a: 20, b: 10 })
   })

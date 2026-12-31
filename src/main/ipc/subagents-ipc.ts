@@ -1,4 +1,6 @@
 import type { IpcRegistrar } from './registrar'
+import { withRestoredReadonlyGuard } from './restored-guard'
+import type { IpcChannel } from '../../shared/ipc-channels'
 import type { ExpectedRuntimeOwner } from '../../shared/ipc'
 import type { SubagentService } from '../subagent-service'
 import { normalizeSubagentId } from '../../shared/subagent-id'
@@ -8,6 +10,15 @@ import { YAN_DIR } from '../paths'
 import { cachedSubagentStorageUsage } from '../subagent-prune'
 
 const invalidId = () => ({ ok: false, error: pick('子 Agent id 不合法', 'Invalid subagent id') })
+
+const READ_ONLY_SUBAGENT_CHANNELS = new Set<IpcChannel>([
+  'yan:subagents:snapshot',
+  'yan:subagents:list',
+  'yan:subagents:get',
+  'yan:subagents:watch',
+  'yan:subagents:storage',
+  'yan:subagents:clearedUsage'
+])
 
 export interface SubagentParentContext {
   cwd: string
@@ -25,8 +36,18 @@ export interface SubagentsIpcDeps {
 }
 
 export function registerSubagentsIpc(ipc: IpcRegistrar, deps: SubagentsIpcDeps): void {
-  const { handle } = ipc
+  const { handle } = withRestoredReadonlyGuard(ipc, {
+    readOnly: READ_ONLY_SUBAGENT_CHANNELS,
+    onBlocked(channel, error) {
+      if (channel === 'yan:subagents:clear') return undefined
+      return { ok: false, error }
+    }
+  })
   const { service, parentContext } = deps
+  handle('yan:subagents:snapshot', async () => {
+    const ctrl = await service.get()
+    return { runs: ctrl.list(), cleared: ctrl.clearedUsage() }
+  })
   handle('yan:subagents:list', async () => (await service.get()).list())
   handle('yan:subagents:get', async (id: unknown) => (typeof id === 'string' ? (await (await service.get()).getFull(id)) ?? null : null))
   handle('yan:subagents:start', async (task: string, model?: string, isolation?: string, expectedRuntime?: unknown) => {
@@ -81,6 +102,7 @@ export function registerSubagentsIpc(ipc: IpcRegistrar, deps: SubagentsIpcDeps):
   })
   handle('yan:subagents:storage', () => cachedSubagentStorageUsage(join(YAN_DIR, 'subagents')))
   handle('yan:subagents:clear', async (ids: unknown) => {
+    if (ids !== undefined && !Array.isArray(ids)) return
     const runIds = Array.isArray(ids) ? ids.map(normalizeSubagentId).filter((id): id is string => !!id) : undefined
     await (await service.get()).clearFinished(runIds)
   })

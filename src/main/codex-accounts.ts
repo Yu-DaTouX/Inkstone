@@ -178,8 +178,8 @@ export function listCodexAccounts(labels: Record<string, string> = {}): Promise<
   })))
 }
 
-export function codexInstances(selection?: CodexSelection): Promise<Map<string, string>> {
-  return withPool(async (store) => codexSlots(store.accounts.map((a) => a.key), selection))
+export function codexInstances(selection?: CodexSelection, options?: { includeAliases?: boolean }): Promise<Map<string, string>> {
+  return withPool(async (store) => codexSlots(store.accounts.map((a) => a.key), selection, options))
 }
 
 export async function installCodexLogin(credential: CodexOAuthCredential, signal: AbortSignal): Promise<void> {

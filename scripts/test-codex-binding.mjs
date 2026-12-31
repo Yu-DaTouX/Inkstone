@@ -272,11 +272,32 @@ try {
     await writeFile(auth, JSON.stringify({ [base]: targetFresh }))
     const tgtSlotsAfter = await m.codexInstances()
     assert.ok(tgtSlotsAfter.has(tgtCanonicalSlot), 'target-exists：模型列表仍保留规范槽位且不重复列出')
+    assert.equal([...tgtSlotsAfter.values()].filter((k) => k === tgtKey).length, 1, 'target-exists：同一账号在 codexInstances 中只出现一次')
     const tgtReloaded = rpc('tgt-session')
     assert.equal((await tgtReloaded.command('get_state')).data.model.provider, tgtOldSlot, 'target-exists：旧会话仍绑定旧槽位')
+    const tgtModels = (await tgtReloaded.command('get_available_models')).data.models.map((x) => x.provider)
+    assert.equal(tgtModels.filter((p) => p === tgtCanonicalSlot || p === tgtOldSlot).length, 1, 'target-exists：模型列表里同一账号只出现一次')
+    assert.equal((await tgtReloaded.command('set_model', { provider: tgtOldSlot })).success, true, 'target-exists：旧槽位会话继续选择原模型成功')
     assert.equal((await tgtReloaded.command('prompt')).success, true, 'target-exists：旧槽位会话发送消息不报账号不可用')
     assert.equal(await tgtReloaded.grant(), targetFresh.access, 'target-exists：旧槽位会话仍能取到同一账号的新令牌')
     assert.equal((await m.codexAccess(tgtOldSlot))?.access, targetFresh.access, 'target-exists：codexAccess(旧槽位) 正常返回新令牌')
+
+    // 别名槽位参与账号路由与故障转移：旧槽位用尽时能切到其他有额度的账号，不返回 undefined
+    const spareSlot = [...tgtSlotsAfter.entries()].find(([, key]) => key !== tgtKey)?.[0]
+    assert.ok(spareSlot, 'target-exists：存在另一备用账号槽位')
+    const routeOwners = await m.codexInstances(undefined, { includeAliases: true })
+    assert.equal(routeOwners.get(tgtOldSlot), tgtKey, 'target-exists：别名表能把旧槽位解析到同一账号 key')
+    const routingCards = [
+      { key: tgtKey, source: 'yan', provider: base, status: 'ok', switchable: true, windows: [{ used: 100, total: 100 }] },
+      { key: tgtSlotsAfter.get(spareSlot), source: 'yan', provider: base, status: 'ok', switchable: true, windows: [{ used: 20, total: 100 }] }
+    ]
+    assert.equal(m.chooseCodexSlot(tgtSlotsAfter, routingCards, tgtOldSlot, true, routeOwners.get(tgtOldSlot)), spareSlot, 'target-exists：旧槽位耗尽时 chooseCodexSlot 能切到备用账号')
+    const selfStillPositiveCards = [
+      { key: tgtKey, source: 'yan', provider: base, status: 'ok', switchable: true, windows: [{ used: 10, total: 100 }] },
+      { key: tgtSlotsAfter.get(spareSlot), source: 'yan', provider: base, status: 'ok', switchable: true, windows: [{ used: 100, total: 100 }] }
+    ]
+    assert.equal(m.chooseCodexSlot(tgtSlotsAfter, selfStillPositiveCards, tgtOldSlot, true, routeOwners.get(tgtOldSlot)), undefined, 'target-exists：旧槽位耗尽时绝不把同一账号的规范槽位当成别的账号')
+
     await m.removeCodexAccount(tgtKey)
     assert.equal(await m.codexAccess(tgtOldSlot), undefined, 'target-exists：移除账号后旧槽位不再误指向任何其他账号')
   }

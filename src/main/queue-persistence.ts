@@ -148,16 +148,21 @@ export function loadQueue(sessionId: string, reclaim?: { onArchiveFailure(): voi
     }
     const source = parsed as (Omit<Partial<PersistedQueue>, 'version'> & { version?: number; images?: unknown }) | null
     const items = source?.version === 2 ? source.items : source
-    if (!source || (source.version !== 1 && source.version !== 2) || source.sessionId !== sessionId ||
-      !Array.isArray(items?.steering) || !Array.isArray(items?.followUp)) {
+    if (!source || (source.version !== 1 && source.version !== 2) || source.sessionId !== sessionId || !items) {
       await preserveUnreadable(sessionId)
       return null
+    }
+    const partial = (items.steering === undefined && Array.isArray(items.followUp)) ||
+      (items.followUp === undefined && Array.isArray(items.steering))
+    if (!Array.isArray(items.steering) || !Array.isArray(items.followUp)) {
+      await preserveUnreadable(sessionId)
+      if (!partial) return null
     }
     const steering = cleanItems(source.version === 2 ? source.items?.steering : source.steering)
     const followUp = cleanItems(source.version === 2 ? source.items?.followUp : source.followUp)
     const lostImages = source.version === 1 && typeof source.images === 'number' && Number.isSafeInteger(source.images) && source.images > 0 ? source.images : 0
     if (!hasContent(steering) && !hasContent(followUp) && !lostImages) return null
-    if (reclaim) await trackPendingWrite(archiveReclaimed(sessionId)).catch(() => reclaim.onArchiveFailure())
+    if (reclaim && !partial) await trackPendingWrite(archiveReclaimed(sessionId)).catch(() => reclaim.onArchiveFailure())
     return {
       version: 2,
       sessionId,

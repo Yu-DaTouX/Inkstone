@@ -14,6 +14,7 @@ import {
   writeDataRootPointer
 } from './paths'
 import { rebaseDataRoot } from './data-rebase'
+import { RESTORE_INCOMPLETE_MARKER } from './restore-incomplete'
 import { appLog, errorDetail } from './app-log'
 
 const {
@@ -284,6 +285,39 @@ function isDriveRoot(path: string): boolean {
   return dirname(resolved) === resolved
 }
 
+function incompleteRestoreReason(dir: string): string | undefined {
+  const incompleteFile = join(dir, RESTORE_INCOMPLETE_MARKER)
+  const deny = (): string => pick(
+    '所选目录是未完成或状态不明的恢复副本，不能作为数据目录使用',
+    'The selected folder is an incomplete or unverified restore copy and cannot be used as the data folder'
+  )
+  let markerStat
+  try {
+    markerStat = lstatSync(incompleteFile)
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException)?.code
+    if (code === 'ENOENT' || code === 'ENOTDIR') return undefined
+    return deny()
+  }
+  if (!markerStat.isFile()) return deny()
+  let marker: { format?: unknown; error?: unknown }
+  try {
+    marker = JSON.parse(readFileSync(incompleteFile, 'utf8')) as { format?: unknown; error?: unknown }
+  } catch {
+    return deny()
+  }
+  if (marker?.format !== 'inkstone-restore-incomplete') return deny()
+  if (typeof marker.error === 'string' && marker.error.length > 0) return deny()
+  // 只有开始标记而无明确 error 时，仅当 restored.json 可读且格式完整才视为已完成恢复
+  try {
+    const completed = JSON.parse(readFileSync(join(dir, 'restored.json'), 'utf8')) as { format?: unknown }
+    if (completed?.format === 'inkstone-restored') return undefined
+  } catch {
+    // 缺失、残缺或读取失败一律拒绝启用
+  }
+  return deny()
+}
+
 export function looksLikeInkstoneDataRoot(dir: string): boolean {
   if (!existsSync(dir)) return false
   try {
@@ -307,7 +341,7 @@ export function checkTarget(from: string, to: string, options: { allowExistingIn
   if (!back || (back !== '..' && !back.startsWith(`..${sep}`) && !isAbsolute(back))) return pick('不能迁移到包含原数据目录的文件夹', 'Cannot move into a folder that contains the original data folder')
   try {
     if (existsSync(to) && readdirSync(to).length > 0) {
-      if (options.allowExistingInkstone && looksLikeInkstoneDataRoot(to)) return undefined
+      if (options.allowExistingInkstone && looksLikeInkstoneDataRoot(to)) return incompleteRestoreReason(to)
       return targetNotEmpty(to)
     }
   } catch {
@@ -535,6 +569,10 @@ export async function runPendingStorageMove(onProgress?: (progress: StorageMoveP
 }
 
 async function attachExistingRoot(from: string, to: string): Promise<StorageMoveResult> {
+  const incomplete = incompleteRestoreReason(to)
+  if (incomplete) {
+    return saveMoveResult(from, to, { ok: false, mode: 'attach', error: incomplete })
+  }
   if (!looksLikeInkstoneDataRoot(to)) {
     return saveMoveResult(from, to, {
       ok: false,
@@ -734,8 +772,12 @@ export async function scheduleStorageMove(
   const mode = options.mode ?? (existsSync(to) && readdirSync(to).length > 0 && looksLikeInkstoneDataRoot(to) ? 'attach' : 'move')
   const bad = checkTarget(from, to, { allowExistingInkstone: mode === 'attach' })
   if (bad) return { ok: false, error: bad }
-  if (mode === 'attach' && !looksLikeInkstoneDataRoot(to)) {
-    return { ok: false, error: pick('所选目录不是有效的砚数据目录', 'The selected folder is not a valid Inkstone data folder') }
+  if (mode === 'attach') {
+    const incomplete = incompleteRestoreReason(to)
+    if (incomplete) return { ok: false, error: incomplete }
+    if (!looksLikeInkstoneDataRoot(to)) {
+      return { ok: false, error: pick('所选目录不是有效的砚数据目录', 'The selected folder is not a valid Inkstone data folder') }
+    }
   }
   if (mode === 'move') {
     const noSpace = await checkDiskSpace(from, to)

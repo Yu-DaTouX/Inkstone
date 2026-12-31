@@ -1,5 +1,6 @@
 import { pick } from '../shared/ui-lang'
 import { readFile, readdir, stat } from 'node:fs/promises'
+import { readUsageLedger } from './subagent-ledger'
 import { atomicWriteFile } from './atomic-write'
 import { trackPendingWrite } from './shutdown'
 import { join } from 'node:path'
@@ -75,7 +76,6 @@ function withoutTranscript(run: SubagentRun): SubagentRun {
 const MAX_HISTORY_BYTES = 64 * 1024 * 1024
 const MAX_TRANSCRIPT = 200
 // 记录被自动清理后只剩这里还记着花费
-const LEDGER_FILE = 'cleared-usage.json'
 
 export class SubagentHistory {
   private records = new Map<string, SubagentHistoryRecord>()
@@ -101,11 +101,12 @@ export class SubagentHistory {
     }
     if (!mergeClearedUsage(gone).length) return
     this.ledger = mergeClearedUsage([...this.ledger, ...gone])
-    await trackPendingWrite(atomicWriteFile(join(this.dir, LEDGER_FILE), JSON.stringify({ version: 1, usage: this.ledger }), { durable: true, strictReplace: true }))
   }
 
-  clearedUsage(): ClearedSubagentUsage[] {
-    return mergeClearedUsage([...this.ledger, ...this.hidden.values()])
+  clearedUsage(live?: ReadonlyMap<string, unknown>): ClearedSubagentUsage[] {
+    const items = [...this.ledger]
+    for (const [id, usage] of this.hidden) if (!live?.has(id)) items.push(usage)
+    return mergeClearedUsage(items)
   }
 
   list(): SubagentHistoryRecord[] {
@@ -124,17 +125,8 @@ export class SubagentHistory {
     return parsed && !('cleared' in parsed) ? parsed : lite
   }
 
-  private async readLedger(): Promise<ClearedSubagentUsage[]> {
-    try {
-      const data = JSON.parse(await readFile(join(this.dir, LEDGER_FILE), 'utf8')) as { usage?: unknown }
-      return Array.isArray(data.usage) ? mergeClearedUsage(data.usage.filter((item): item is ClearedSubagentUsage => !!item && typeof item === 'object')) : []
-    } catch {
-      return []
-    }
-  }
-
   private async readHistory(): Promise<void> {
-    this.ledger = await this.readLedger()
+    this.ledger = await readUsageLedger(this.dir).catch(() => [])
     const files = await readdir(this.dir, { withFileTypes: true }).catch(() => [])
     for (const file of files) {
       if (!file.isFile() || !file.name.endsWith('.json') || !validId(file.name.slice(0, -5))) continue
@@ -198,7 +190,7 @@ export class SubagentHistory {
     return record && !('cleared' in record) ? record.run.transcript : []
   }
 
-  async save(run: SubagentRun, rootCwd: string, extra: Record<string, unknown> = {}): Promise<void> {
+  async save(run: SubagentRun, rootCwd: string, extra: Record<string, unknown> = {}, hide = false): Promise<void> {
     if (!validId(run.id)) throw new Error('无效的子代理运行身份')
     const snapshot = JSON.parse(JSON.stringify(run)) as SubagentRun
     const previous = this.writes.get(run.id) ?? Promise.resolve()
@@ -212,7 +204,7 @@ export class SubagentHistory {
         ? { ...snapshot, dismissedAt }
         : snapshot
       const resume = (extra.resume as ResumeMeta | undefined) ?? this.records.get(run.id)?.resume
-      const record = { ...extra, ...(resume ? { resume } : {}), ...saved, rootCwd, schemaVersion: 1, hidden: this.hidden.has(run.id) }
+      const record = { ...extra, ...(resume ? { resume } : {}), ...saved, rootCwd, schemaVersion: 1, hidden: hide || this.hidden.has(run.id) }
       await atomicWriteFile(join(this.dir, `${run.id}.json`), JSON.stringify(record, null, 2), { durable: true, strictReplace: true })
       this.records.set(run.id, { run: withoutTranscript(saved), rootCwd, resume })
     })
@@ -221,9 +213,25 @@ export class SubagentHistory {
   }
 
   async hide(run: SubagentRun, rootCwd: string): Promise<void> {
+    await this.save(run, rootCwd, {}, true)
     this.hidden.set(run.id, clearedUsageOf(run))
-    try { await this.save(run, rootCwd) } catch (error) { this.hidden.delete(run.id); throw error }
     this.records.delete(run.id)
+  }
+
+  adoptHidden(id: string, from: string, to: string): Promise<void> {
+    const usage = this.hidden.get(id)
+    if (usage?.parentSessionId !== from) return Promise.resolve()
+    this.hidden.set(id, { ...usage, parentSessionId: to })
+    const path = join(this.dir, id + '.json')
+    const previous = this.writes.get(id) ?? Promise.resolve()
+    const next = previous.catch(() => {}).then(async () => {
+      const record = JSON.parse(await readFile(path, 'utf8'))
+      if (record.id !== id || !record.hidden || record.parentSessionId !== from) return
+      record.parentSessionId = to
+      await atomicWriteFile(path, JSON.stringify(record, null, 2), { durable: true, strictReplace: true })
+    })
+    this.writes.set(id, trackPendingWrite(next))
+    return next.finally(() => { if (this.writes.get(id) === next) this.writes.delete(id) })
   }
 
   async unhide(run: SubagentRun, rootCwd: string): Promise<void> {

@@ -1,6 +1,9 @@
 import { pick } from '../../shared/ui-lang'
 import { verificationErrorText } from '../mcp/verification-error'
 import type { IpcRegistrar } from './registrar'
+import { withRestoredReadonlyGuard } from './restored-guard'
+import type { IpcChannel } from '../../shared/ipc-channels'
+import { isRestoredReadonly } from '../restored-readonly'
 import { clearSearchKey, searchApiConfig, setSearchHintDismissed, setSearchKey } from '../search/config'
 import { isSearchProviderId } from '../../shared/search'
 import { IMAGE_KEY_SERVICES, IMAGE_MODEL_SERVICES, type ImageConfigPatch, type ImageKeyService, type ImageModelService } from '../../shared/image-config'
@@ -56,8 +59,29 @@ export interface CapabilitiesIpcDeps {
   isProjectTrusted(cwd: string): Promise<boolean>
 }
 
+const READ_ONLY_CAPABILITIES_CHANNELS = new Set<IpcChannel>([
+  'yan:search:apiConfig',
+  'yan:image:config',
+  'yan:computerUse:status',
+  'yan:capabilities:mcpServices',
+  'yan:capabilities:settings',
+  'yan:capabilities:readGlobalInstructions',
+  'yan:capabilities:promptDirectories',
+  'yan:capabilities:revealSkill',
+  'yan:capabilities:discover',
+  'yan:capabilities:verification'
+])
+
 export function registerCapabilitiesIpc(ipc: IpcRegistrar, deps: CapabilitiesIpcDeps): void {
-  const { handle } = ipc
+  const { handle } = withRestoredReadonlyGuard(ipc, {
+    readOnly: READ_ONLY_CAPABILITIES_CHANNELS,
+    onBlocked(channel, error) {
+      if (channel === 'yan:search:setApiHintDismissed') return undefined
+      if (channel === 'yan:computerUse:resolveInteraction') return computerUseStatus()
+      if (channel === 'yan:capabilities:saveGlobalInstructions') throw new Error(error)
+      return { ok: false, error }
+    }
+  })
   const { currentAgent, registry, settings, isProjectTrusted } = deps
 
   handle('yan:search:apiConfig', async () => searchApiConfig())
@@ -86,10 +110,12 @@ export function registerCapabilitiesIpc(ipc: IpcRegistrar, deps: CapabilitiesIpc
   )
   handle('yan:search:setApiHintDismissed', async (dismissed: unknown) => setSearchHintDismissed(dismissed === true))
 
-  void getSettings()
-    .then((settings) => refreshComputerUseEntry(settings.permissionMode))
-    .then((changed) => (changed ? registry()?.reloadMcpServers() : undefined))
-    .catch(() => undefined)
+  if (!isRestoredReadonly()) {
+    void getSettings()
+      .then((settings) => refreshComputerUseEntry(settings.permissionMode))
+      .then((changed) => (changed ? registry()?.reloadMcpServers() : undefined))
+      .catch(() => undefined)
+  }
   handle('yan:computerUse:status', async () => computerUseStatus())
   handle('yan:computerUse:resolveInteraction', async () => {
     resolveComputerUseInteraction()
@@ -155,11 +181,14 @@ export function registerCapabilitiesIpc(ipc: IpcRegistrar, deps: CapabilitiesIpc
     projectId,
     fingerprint: mcpConfigFingerprint(loadMcpServers().servers.find((server) => server.id === serverId))
   })
-  handle('yan:capabilities:settings', async () => {
+  handle('yan:capabilities:settings', async (expectedSessionId?: string | null) => {
     const agent = currentAgent()
     if (!agent) return { skills: [], servers: [], configWarning: false }
+    const matches = () => !!expectedSessionId && currentAgent() === agent && agent.getState()?.sessionId === expectedSessionId
+    const live = matches()
     const snapshot = await agent.capabilitySettingsSnapshot()
-    return { ...snapshot, servers: withConnectionFacts(snapshot.servers, registry()?.mcpHolderSnapshots() ?? [], mcpChecks, checkScopeOf) }
+    const skills = live && matches() ? snapshot.skills : snapshot.skills.filter(skill => skill.origin !== 'session')
+    return { ...snapshot, skills, servers: withConnectionFacts(snapshot.servers, registry()?.mcpHolderSnapshots() ?? [], mcpChecks, checkScopeOf) }
   })
   const promptDirectories = (): PromptTemplateDirectories => {
     const cwd = registry()?.activeRunner()?.cwd
