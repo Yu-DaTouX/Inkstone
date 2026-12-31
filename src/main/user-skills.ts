@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { YAN_DIR } from './paths'
+import { readStrictJson } from './persisted-document'
 import { atomicWriteFile } from './atomic-write'
 import { reviewSkillFiles, formatSkillSecurityReview, skillSecurityWarnings, type SkillSecurityFinding } from '../shared/skill-security'
 import { legacyPlaybookToSkill, userSkillMarkdown, validateUserSkill, type UserSkillInput } from '../shared/user-skill'
@@ -41,12 +42,11 @@ export async function userSkillPaths(root: string = YAN_DIR): Promise<string[]> 
 const disabledUserSkillsFile = (root: string): string => join(userSkillsDir(root), DISABLED_SKILLS_FILE)
 
 export async function disabledUserSkillNames(root: string = YAN_DIR): Promise<Set<string>> {
-  try {
-    const raw = JSON.parse(await readFile(disabledUserSkillsFile(root), 'utf8')) as unknown
-    return new Set(Array.isArray(raw) ? raw.filter((name): name is string => typeof name === 'string') : [])
-  } catch {
-    return new Set()
-  }
+  const file = disabledUserSkillsFile(root)
+  return readStrictJson(file, (raw) => {
+    if (!Array.isArray(raw) || !raw.every((name) => typeof name === 'string')) throw new TypeError(file)
+    return new Set<string>(raw)
+  }, () => new Set<string>())
 }
 
 export async function setUserSkillDisabled(name: string, disabled: boolean, root: string = YAN_DIR): Promise<void> {

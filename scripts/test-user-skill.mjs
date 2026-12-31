@@ -110,6 +110,17 @@ export async function runUserSkillTests(ok, shared, main, fs) {
     const invalid = await main.saveUserSkill({ name: 'Bad Name', description: 'x', body: 'x' }, { root, confirm: async () => { invalidAsked = true; return { ok: true } } })
     ok(!invalid.ok && !invalidAsked, '不合法的技能不会打扰用户确认')
 
+    await main.setUserSkillDisabled('my-flow', true, root)
+    const disabledFile = join(root, 'skills', '.disabled.json')
+    const savedDisabled = readFileSync(disabledFile, 'utf8')
+    writeFileSync(disabledFile, savedDisabled.slice(0, -2))
+    const paths = await main.userSkillPaths(root).catch(() => [])
+    const loaded = paths.includes(join(root, 'skills', 'my-flow', 'SKILL.md'))
+    await main.setUserSkillDisabled('playbook-pb-a', true, root).catch(() => undefined)
+    const overwritten = readFileSync(disabledFile, 'utf8') !== savedDisabled.slice(0, -2)
+    ok(!loaded && !overwritten, '禁用表截断时不能加载已停用技能或覆盖原件', JSON.stringify({ loaded, overwritten }))
+
+    writeFileSync(disabledFile, savedDisabled)
     mkdirSync(join(root, 'skills', '.hidden'), { recursive: true })
     writeFileSync(join(root, 'skills', '.hidden', 'SKILL.md'), 'x')
     ok(!(await main.userSkillPaths(root)).some((p) => p.includes('.hidden')), '点开头的目录不当作技能')
