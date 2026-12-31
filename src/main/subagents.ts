@@ -6,6 +6,7 @@ import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { readFile, readdir, rm, stat } from 'node:fs/promises'
 import { SubagentHistory, type SubagentHistoryRecord } from './subagent-history'
 import { launchDigest, persistableForkLaunch, readSessionHeader, resolveResumeLaunch, restoreForkSource, sessionNeedsRelocation, subagentResumability, type ResumeLaunch, type ResumeMeta } from './subagent-resume'
+import { isRestoredReadonly } from './restored-readonly'
 import { pruneSubagentArchive, pruneSubagentOutputs } from './subagent-prune'
 import { delimiter, join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -489,6 +490,7 @@ export class SubagentController {
   async loadHistory(): Promise<void> {
     await this.history.load()
     for (const { run } of this.history.list()) if (run.parentSessionId?.startsWith('pending:')) this.staleOwners.add(run.id)
+    if (isRestoredReadonly()) return
     await this.recoverInterruptedWorktrees()
     void this.pruneIdleWorktrees().then(() => this.pruneArchive())
   }

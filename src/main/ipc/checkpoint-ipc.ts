@@ -3,9 +3,19 @@ import { busyWorkspaceOverlap, reserveWorkspaceMutation, workspacePathsOverlap }
 import { isAbsolute } from 'node:path'
 import { executionBusy } from '../../core/run-state'
 import type { IpcRegistrar } from './registrar'
+import { withRestoredReadonlyGuard } from './restored-guard'
+import type { IpcChannel } from '../../shared/ipc-channels'
 import type { SessionHost } from '../session-host'
 import { assessCheckpointFit, listCheckpoints, listSessionChanges, previewCheckpoint, restoreCheckpoint, revertSessionFile, sessionFileDiff } from '../checkpoints'
 import type { CheckpointPreview, CheckpointRecord, CheckpointRestoreResult, SessionChanges, SessionFileDiff, SessionFileRevert, WorkspaceFit } from '../../shared/checkpoints'
+
+const READ_ONLY_CHECKPOINT_CHANNELS = new Set<IpcChannel>([
+  'yan:checkpoints:list',
+  'yan:checkpoints:preview',
+  'yan:checkpoints:sessionChanges',
+  'yan:checkpoints:fileDiff',
+  'yan:checkpoints:assess'
+])
 
 export interface CheckpointIpcOptions {
   activeWriterRoots?: () => readonly string[]
@@ -18,7 +28,15 @@ export function registerCheckpointIpc(
   hasSubagentWriter: (cwd: string) => boolean = () => false,
   options: CheckpointIpcOptions = {}
 ): void {
-  const { handle } = ipc
+  const { handle } = withRestoredReadonlyGuard(ipc, {
+    readOnly: READ_ONLY_CHECKPOINT_CHANNELS,
+    onBlocked(channel, error) {
+      if (channel === 'yan:checkpoints:restore' || channel === 'yan:checkpoints:undo') {
+        return { ok: false, error, restored: 0 }
+      }
+      return { ok: false, error }
+    }
+  })
   const target = (): { cwd: string; key: string } | null => {
     const agent = host.ac()
     const state = agent?.getState()
