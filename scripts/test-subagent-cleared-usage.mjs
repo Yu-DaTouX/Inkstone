@@ -184,6 +184,33 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(history.clearedUsage().length === 0, '账目文件损坏时按空处理')
   })
 
+  await withTestDir('inkstone-adopt-cost-', async dir => {
+    const ctrl = new SubagentController({ cwd: dir, archiveDir: dir, onChange() {}, pruneHistory: () => false })
+    await ctrl.loadHistory()
+    const run = record('sub-finished', 'pending:r1', 2, {
+      parentRunId: 'r1', parentGeneration: 4, workspace: { rootCwd: dir },
+      reviewDecided: true, worktreeDone: true, userMessages: [], pendingMessages: []
+    })
+    ctrl.runs.set(run.id, run)
+    const view = (id = 'pending:r1') => total(ctrl.list(), ctrl.clearedUsage(), id)
+    ok(view().total === 1 && view().cost === 2, '已结束的任务仍在父会话的列表中')
+    await ctrl.clearFinished([run.id])
+    ok(view().total === 0 && view().cost === 2, '转正前可看到已清花费')
+    ctrl.adoptParentSession({ parentRunId: 'r1', parentGeneration: 5, fromSessionId: 'pending:r1', toSessionId: 'wrong' })
+    ok(!view('wrong').cost && view().cost === 2, '已清账目拒绝错误代次')
+    let pushed
+    ctrl.adoptParentSession({ parentRunId: 'r1', parentGeneration: 4, fromSessionId: 'pending:r1', toSessionId: 'official',
+      onClearedAdopted: () => { pushed = ctrl.clearedUsage() } })
+    await ctrl.history.writes.get(run.id)
+    const reopened = new SubagentHistory(dir)
+    await reopened.load()
+    ok(pushed[0].parentSessionId === 'official' && reopened.clearedUsage()[0].parentSessionId === 'official', '转正同步推送并保存，重新打开仍归正式会话')
+    const official = view('official')
+    const pending = view()
+    ok(official.cost === 2 && official.tokens === 1120 && !official.total && !pending.cost,
+      '父会话转正不应丢失已清任务的花费', JSON.stringify({ official, pending }))
+  })
+
   const { consumeSubagentPush } = await compile('src/renderer/src/state/push-consumers.ts')
   const view = { subagents: [record('sub-1', 'a', 1), record('sub-2', 'a', 2)], clearedSubagentUsage: [] }
   const push = (id) => consumeSubagentPush({ ch: 'subagent-remove', payload: id }, view, { set: (patch) => Object.assign(view, patch) })

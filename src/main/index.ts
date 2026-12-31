@@ -1162,7 +1162,8 @@ function adoptSubagentParentSessions(statuses: RunnerStatus[]): void {
       parentRunId: status.runId,
       parentGeneration: status.generation,
       fromSessionId: `pending:${status.runId}`,
-      toSessionId: sessionId
+      toSessionId: sessionId,
+      onClearedAdopted: () => push({ ch: 'subagent-cleared-usage', payload: ctrl.clearedUsage() })
     })
   }
 }

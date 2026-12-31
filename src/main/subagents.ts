@@ -477,6 +477,8 @@ export class SubagentController {
   private reviewing = new Set<string>()
   private retiring = new Set<string>()
   private staleOwners = new Set<string>()
+  // 仅本次进程亲历的清理可以转正，不能用重启后复用的运行标识认领旧账。
+  private pendingCleared = new Map<string, { runId: string; generation: number }>()
   private activationSeq = 0
   private stoppingAll?: Promise<void>
   private opts: SubagentOptions
@@ -652,7 +654,7 @@ export class SubagentController {
     try {
       if (this.opts.pruneHistory && !(await this.opts.pruneHistory())) return
       const dir = this.opts.archiveDir ?? join(YAN_DIR, 'subagents')
-      const removed = await pruneSubagentArchive(dir, { liveIds: new Set(this.runs.keys()), protect: (id) => this.outputsInUse(id) })
+      const removed = await pruneSubagentArchive(dir, { liveIds: new Set(this.runs.keys()), protect: (id) => this.pendingCleared.has(id) || this.outputsInUse(id) })
       if (removed.length) await this.history.forget(removed)
       await this.pruneOutputs({ gated: true })
     } catch (error) {
@@ -693,6 +695,7 @@ export class SubagentController {
     parentGeneration?: number
     fromSessionId: string
     toSessionId: string
+    onClearedAdopted?: () => void
   }): SubagentRun[] {
     const { parentRunId, parentGeneration, fromSessionId, toSessionId } = input
     if (!parentRunId || !fromSessionId || !toSessionId) return []
@@ -709,6 +712,14 @@ export class SubagentController {
       void this.writeMetadata(run)
       changed.push(this.snapshot(run))
     }
+    let adopted = false
+    for (const [id, owner] of this.pendingCleared) {
+      if (owner.runId !== parentRunId || owner.generation !== parentGeneration) continue
+      this.pendingCleared.delete(id)
+      void this.history.adoptHidden(id, fromSessionId, toSessionId).catch(error => console.warn('[subagent] adopt hidden', error))
+      adopted = true
+    }
+    if (adopted) input.onClearedAdopted?.()
     return changed
   }
 
@@ -1042,6 +1053,13 @@ export class SubagentController {
       if (current !== live || this.resuming.has(run.id) || (live && (live.status === 'running' || live.status === 'starting' || live.activation !== activation))) {
         await this.history.unhide(current ? this.snapshot(current) : run, rootCwd).catch((error: unknown) => console.warn('[subagent] 恢复子代理记录失败', error))
         continue
+      }
+      if (live?.parentRunId && live.parentGeneration !== undefined && run.parentSessionId === 'pending:' + live.parentRunId) {
+        if (live.parentSessionId && live.parentSessionId !== run.parentSessionId) {
+          void this.history.adoptHidden(run.id, run.parentSessionId, live.parentSessionId).catch(error => console.warn('[subagent] adopt hidden', error))
+        } else {
+          this.pendingCleared.set(run.id, { runId: live.parentRunId, generation: live.parentGeneration })
+        }
       }
       clearTimeout(live?.pushTimer)
       this.runs.delete(run.id)

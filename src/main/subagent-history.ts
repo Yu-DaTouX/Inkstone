@@ -218,6 +218,22 @@ export class SubagentHistory {
     this.records.delete(run.id)
   }
 
+  adoptHidden(id: string, from: string, to: string): Promise<void> {
+    const usage = this.hidden.get(id)
+    if (usage?.parentSessionId !== from) return Promise.resolve()
+    this.hidden.set(id, { ...usage, parentSessionId: to })
+    const path = join(this.dir, id + '.json')
+    const previous = this.writes.get(id) ?? Promise.resolve()
+    const next = previous.catch(() => {}).then(async () => {
+      const record = JSON.parse(await readFile(path, 'utf8'))
+      if (record.id !== id || !record.hidden || record.parentSessionId !== from) return
+      record.parentSessionId = to
+      await atomicWriteFile(path, JSON.stringify(record, null, 2), { durable: true, strictReplace: true })
+    })
+    this.writes.set(id, trackPendingWrite(next))
+    return next.finally(() => { if (this.writes.get(id) === next) this.writes.delete(id) })
+  }
+
   async unhide(run: SubagentRun, rootCwd: string): Promise<void> {
     this.hidden.delete(run.id)
     await this.save(run, rootCwd)

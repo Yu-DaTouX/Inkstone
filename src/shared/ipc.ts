@@ -1200,6 +1200,7 @@ export type MainPushBody =
   | { ch: 'subagent'; payload: SubagentRunPush }
   | { ch: 'subagent-patch'; payload: SubagentPatch }
   | { ch: 'subagent-remove'; payload: string }
+  | { ch: 'subagent-cleared-usage'; payload: ClearedSubagentUsage[] }
   | { ch: 'workflow'; payload: import('./workflows').WorkflowRunView }
   | { ch: 'state'; payload: SessionState }
   | { ch: 'stats'; payload: SessionStats }
