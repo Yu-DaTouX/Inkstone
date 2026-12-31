@@ -2,7 +2,7 @@ import './lib/test-isolate.mjs'
 import { execFileSync } from 'node:child_process'
 import { generateKeyPairSync } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { readFile, stat, writeFile } from 'node:fs/promises'
+import { readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { withTestDir } from './lib/test-env.mjs'
 import { runSuite, electronStub } from './lib/test-suite.mjs'
@@ -137,6 +137,19 @@ await runSuite(import.meta.url, async (ok, compile) => {
         syncBuiltinESMExports()
       }
       ok(injected && await reopen().publicKey() === before, '公钥临时不可读不能静默更换已经登记的 SSH 身份')
+
+      const privateFile = join(dir, 'id_ed25519')
+      await rm(publicFile)
+      ok(await reopen().publicKey() === before && (await readFile(publicFile, 'utf8')).startsWith(before), '公钥缺失时从原私钥恢复同一身份')
+      await writeFile(publicFile, 'broken')
+      ok(await reopen().publicKey() === before && (await readFile(publicFile, 'utf8')).startsWith(before), '公钥损坏时从原私钥恢复同一身份')
+      await rm(privateFile)
+      const next = await reopen().publicKey()
+      const saved = (await readdir(dir)).filter(name => name.startsWith('id_ed25519.pub.'))
+      ok(next !== before && (await Promise.all(saved.map(name => readFile(join(dir, name), 'utf8')))).some(line => line.startsWith(before)), '仅剩公钥时先旁置孤件再创建新身份')
+      await writeFile(privateFile, 'broken')
+      const failure = await reopen().publicKey().then(() => null, error => error)
+      ok(failure?.message.includes('SSH') && await readFile(privateFile, 'utf8') === 'broken', '私钥损坏时保留原件并报告 SSH 错误')
 
       const failing = S.createRemoteControlSsh({ dir: join(dir, 'fresh'), platform: 'linux', allowedHost: () => true, restrictFile: async () => { throw new Error('acl') } })
       ok(await failing.publicKey().then(() => false, () => true) && !existsSync(join(dir, 'fresh', 'id_ed25519')), '收紧失败时不留下权限过宽的私钥')

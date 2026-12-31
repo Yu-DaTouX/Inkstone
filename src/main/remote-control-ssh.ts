@@ -3,9 +3,9 @@
 // 砚不内置 SSH 客户端，也不改用户的 ~/.ssh：钥匙、known_hosts、ssh 配置都是砚自己目录里的专用文件。
 
 import { execFile, spawn } from 'node:child_process'
-import { generateKeyPairSync, randomBytes } from 'node:crypto'
+import { createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { chmod, link, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, link, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { delimiter, isAbsolute, join } from 'node:path'
 import { parseSshEd25519PublicKey } from '../shared/remote-ssh'
 import type { RemoteSshClientInstallResult, RemoteSshOpenResult, RemoteSshPrepareResult, RemoteSshTarget } from '../shared/remote-control'
@@ -57,6 +57,40 @@ export function encodeOpenSshPrivateKey(seed: Buffer, publicKey: Buffer, comment
   ]).toString('base64')
   const lines = body.match(/.{1,70}/g) ?? []
   return `-----BEGIN OPENSSH PRIVATE KEY-----\n${lines.join('\n')}\n-----END OPENSSH PRIVATE KEY-----\n`
+}
+
+const keyError = () => new Error(pick('生成 SSH 密钥失败', 'Failed to generate an SSH key'))
+
+// 只接收本模块写出的单把、未加密 OpenSSH Ed25519 私钥；核对内外公钥和完整封装。
+function storedPublicKey(text: string): string {
+  const pem = text.trim().replaceAll('\r', '')
+  const body = Buffer.from(pem.split('\n').slice(1, -1).join(''), 'base64')
+  const prefix = Buffer.concat([Buffer.from('openssh-key-v1\0'), sshString('none'), sshString('none'), sshString(''), uint32(1)])
+  let offset = prefix.length
+  const field = (): Buffer => {
+    if (offset + 4 > body.length) throw keyError()
+    const length = body.readUInt32BE(offset)
+    offset += 4
+    if (length > body.length - offset) throw keyError()
+    const value = body.subarray(offset, offset + length)
+    offset += length
+    return value
+  }
+  if (!body.subarray(0, offset).equals(prefix)) throw keyError()
+  const blob = field()
+  const secret = field()
+  if (secret.length < 8) throw keyError()
+  offset = body.length - secret.length + 8
+  if (field().toString() !== 'ssh-ed25519') throw keyError()
+  const pub = field()
+  const pair = field()
+  const comment = field().toString()
+  if (pub.length !== 32 || pair.length !== 64 || !blob.equals(ed25519PublicBlob(pub))) throw keyError()
+  const seed = pair.subarray(0, 32)
+  const key = createPrivateKey({ format: 'jwk', key: { kty: 'OKP', crv: 'Ed25519', x: pub.toString('base64url'), d: seed.toString('base64url') } })
+  if (createPublicKey(key).export({ format: 'jwk' }).x !== pub.toString('base64url') ||
+      encodeOpenSshPrivateKey(seed, pub, comment, secret.readUInt32BE()).trim() !== pem) throw keyError()
+  return `ssh-ed25519 ${blob.toString('base64')}`
 }
 
 function generateEd25519(): { seed: Buffer; publicKey: Buffer } {
@@ -190,17 +224,23 @@ export function createRemoteControlSsh(deps: RemoteControlSshDeps): RemoteContro
         throw error
       })
       const secret = await inspect(keyFile)
-      const pub = await inspect(`${keyFile}.pub`)
-      if (secret || pub) {
-        if (!secret?.isFile() || !secret.size || !pub?.isFile()) throw new Error(KEY_FILE)
-        const parsed = parseSshEd25519PublicKey(await readFile(`${keyFile}.pub`, 'utf8'))
-        if (!parsed) throw new Error(KEY_FILE)
-        // 旧版只 chmod 过，Windows 上权限仍是继承来的，每次启动补收紧一次
+      const publicFile = `${keyFile}.pub`
+      const pub = await inspect(publicFile)
+      if ((secret && !secret.isFile()) || (pub && !pub.isFile())) throw keyError()
+      const existing = pub ? parseSshEd25519PublicKey(await readFile(publicFile, 'utf8')) : null
+      const aside = () => rename(publicFile, `${publicFile}.${randomBytes(8).toString('hex')}.bak`)
+      if (secret) {
         await restrict(keyFile)
-        return parsed
+        const line = storedPublicKey(await readFile(keyFile, 'utf8'))
+        if (existing !== line) {
+          if (pub) await aside()
+          await writeFile(publicFile, `${line} ${KEY_COMMENT}\n`, { encoding: 'utf8', flag: 'wx' })
+        }
+        return line
       }
+      if (pub) await aside()
       const { seed, publicKey } = generateEd25519()
-      if (seed.length !== 32 || publicKey.length !== 32) throw new Error(pick('生成 SSH 密钥失败', 'Failed to generate an SSH key'))
+      if (seed.length !== 32 || publicKey.length !== 32) throw keyError()
       await writePrivate(keyFile, encodeOpenSshPrivateKey(seed, publicKey), restrict)
       const line = `ssh-ed25519 ${ed25519PublicBlob(publicKey).toString('base64')}`
       await writeFile(`${keyFile}.pub`, `${line} ${KEY_COMMENT}\n`, { encoding: 'utf8', flag: 'wx' })
