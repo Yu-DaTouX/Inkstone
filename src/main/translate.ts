@@ -1,3 +1,4 @@
+import { modelErrorText } from '../shared/model-errors'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFile, rename, rm, writeFile, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -349,7 +350,7 @@ export async function translateText(
       remember(map, key, translated)
       return { ok: true, text: translated, service: options.service, cached: false }
     } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : pick('翻译失败', 'Translation failed') }
+      return { ok: false, error: modelErrorText(error instanceof Error ? error.message : error) || pick('翻译失败', 'Translation failed') }
     } finally {
       inFlight.delete(key)
     }
