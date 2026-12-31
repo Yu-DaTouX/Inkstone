@@ -473,11 +473,12 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
   scheduleAutoArchiveSweep()
 
   const busySessionFiles = (): (string | undefined)[] => (host.runners()?.statuses() ?? []).map((runner) => runner.sessionFile)
+  const compressNow = () => compressArchivedSessions({ busyFiles: busySessionFiles, ...(host.busySubagents ? { busySubagents: host.busySubagents } : {}) })
   function scheduleCompressionSweep(): void {
     const sweep = async (): Promise<void> => {
       try {
         if ((await getSettings()).compressArchivedSessions === false) return
-        await compressArchivedSessions({ busyFiles: busySessionFiles() })
+        await compressNow()
       } catch {
         return
       }
@@ -489,7 +490,7 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
   }
   scheduleCompressionSweep()
   void resumeMagpieSync().catch(() => console.warn('Magpie session sync failed'))
-  handle('yan:archivedCompression', async (run: boolean) => (run === true ? compressArchivedSessions({ busyFiles: busySessionFiles() }) : archivedCompressionStatus()))
+  handle('yan:archivedCompression', async (run: boolean) => (run === true ? compressNow() : archivedCompressionStatus()))
 
   async function setFlags(sessionId: string, flags: { archived?: boolean; pinned?: boolean; snoozedUntil?: number | null; markedUnread?: boolean }): Promise<{ ok: boolean; error?: string }> {
     const target = await locateSession(sessionId)

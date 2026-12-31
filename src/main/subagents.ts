@@ -670,6 +670,10 @@ export class SubagentController {
     }
   }
 
+  busyIds(): ReadonlySet<string> {
+    return new Set([...this.runs.keys(), ...this.resuming.keys(), ...this.reviewing, ...this.retiring])
+  }
+
   private outputsInUse(id: string): boolean {
     if (this.runs.has(id) || this.resuming.has(id) || this.reviewing.has(id) || this.retiring.has(id)) return true
     const record = this.history.get(id)

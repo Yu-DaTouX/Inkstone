@@ -6,7 +6,8 @@ const DAY = 86_400_000
 
 export interface CompressCandidate {
   path: string
-  archived: boolean
+  // 主会话要先归档；子代理记录没有归档这一步，一律可以压
+  eligible: boolean
   size: number
   mtimeMs: number
   lastOpenedAt?: number
@@ -25,7 +26,7 @@ export function selectCompressible(
   const busy = new Set(options.busyFiles.filter((file): file is string => !!file).map(normalizeLayoutPath))
   return items
     .filter((item) => {
-      if (!item.archived || item.size < COMPRESS_MIN_BYTES) return false
+      if (!item.eligible || item.size < COMPRESS_MIN_BYTES) return false
       if (Math.max(item.mtimeMs, item.lastOpenedAt ?? 0) >= cutoff) return false
       const key = normalizeLayoutPath(item.path)
       if (busy.has(key)) return false

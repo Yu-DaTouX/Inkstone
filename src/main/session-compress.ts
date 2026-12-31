@@ -1,9 +1,12 @@
 import { execFile } from 'node:child_process'
-import { readFile, stat } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { readFile, readdir, stat } from 'node:fs/promises'
+import { constants, setPriority } from 'node:os'
+import { basename, dirname, join } from 'node:path'
 import { YAN_DIR } from './paths'
 import { atomicWriteFile } from './atomic-write'
 import { getSessionLayout } from './session-layout'
+import { listRawSessionFiles, subagentArchiveDir, subagentSessionsRoot } from './usage-sources'
+import { normalizeSubagentId } from '../shared/subagent-id'
 import { normalizeLayoutPath } from '../shared/session-path'
 import { selectCompressible, type CompressCandidate } from '../shared/session-compress'
 
@@ -14,6 +17,13 @@ export interface ArchiveCompressionStatus {
   supported: boolean
   files: number
   savedBytes: number
+}
+
+export interface CompressSweepInput {
+  busyFiles: () => readonly (string | undefined)[]
+  busySubagents?: () => ReadonlySet<string>
+  now?: number
+  compressor?: FileCompressor | null
 }
 
 export interface FileCompressor {
@@ -43,7 +53,11 @@ const SIZE_PAIR = /(\d+)\s*:\s*(\d+)\s*=/
 
 function run(file: string, args: readonly string[]): Promise<string> {
   return new Promise((resolve) => {
-    execFile(file, [...args], { windowsHide: true, encoding: 'latin1', maxBuffer: 16 * 1024 * 1024, timeout: 10 * 60 * 1000 }, (_error, stdout) => resolve(String(stdout ?? '')))
+    const child = execFile(file, [...args], { windowsHide: true, encoding: 'latin1', maxBuffer: 16 * 1024 * 1024, timeout: 10 * 60 * 1000 }, (_error, stdout) => resolve(String(stdout ?? '')))
+    try {
+      if (child.pid) setPriority(child.pid, constants.priority.PRIORITY_BELOW_NORMAL)
+    } catch {
+    }
   })
 }
 
@@ -76,14 +90,34 @@ async function readState(): Promise<State> {
   }
 }
 
-async function candidates(): Promise<CompressCandidate[]> {
+// <subagents>/<id>.json 或 <subagents>/sessions/<id>/*.jsonl
+export function subagentIdOfFile(path: string): string | null {
+  return normalizeSubagentId(path.endsWith('.json') ? basename(path, '.json') : basename(dirname(path)))
+}
+
+async function subagentCandidates(): Promise<CompressCandidate[]> {
+  const dir = subagentArchiveDir()
+  const out: CompressCandidate[] = (await listRawSessionFiles(subagentSessionsRoot(dir)))
+    .filter((file) => file.mtimeMs !== undefined && subagentIdOfFile(file.path) !== null)
+    .map((file) => ({ path: file.path, eligible: true, size: file.size, mtimeMs: file.mtimeMs! }))
+  for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+    if (!entry.isFile() || !entry.name.endsWith('.json')) continue
+    const path = join(dir, entry.name)
+    if (subagentIdOfFile(path) === null) continue
+    const info = await stat(path).catch(() => undefined)
+    if (info) out.push({ path, eligible: true, size: info.size, mtimeMs: info.mtimeMs })
+  }
+  return out
+}
+
+async function mainCandidates(): Promise<CompressCandidate[]> {
   const layout = await getSessionLayout()
   const out: CompressCandidate[] = []
   for (const entry of layout.entries) {
     if (!entry.sessionFile) continue
     try {
       const info = await stat(entry.sessionFile)
-      if (info.isFile()) out.push({ path: entry.sessionFile, archived: !!entry.archivedAt, size: info.size, mtimeMs: info.mtimeMs, lastOpenedAt: entry.lastOpenedAt })
+      if (info.isFile()) out.push({ path: entry.sessionFile, eligible: !!entry.archivedAt, size: info.size, mtimeMs: info.mtimeMs, lastOpenedAt: entry.lastOpenedAt })
     } catch {
       continue
     }
@@ -114,22 +148,41 @@ export async function archivedCompressionStatus(compressor: FileCompressor | nul
 
 let inflight: Promise<ArchiveCompressionStatus> | null = null
 
-export function compressArchivedSessions(input: { busyFiles: readonly (string | undefined)[]; now?: number; compressor?: FileCompressor | null }): Promise<ArchiveCompressionStatus> {
+export function compressArchivedSessions(input: CompressSweepInput): Promise<ArchiveCompressionStatus> {
   inflight ??= sweep(input).finally(() => { inflight = null })
   return inflight
 }
 
-async function sweep(input: { busyFiles: readonly (string | undefined)[]; now?: number; compressor?: FileCompressor | null }): Promise<ArchiveCompressionStatus> {
+async function dropMissing(state: State): Promise<void> {
+  for (const [key, record] of Object.entries(state)) {
+    try {
+      await stat(record.path)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') delete state[key]
+    }
+  }
+}
+
+async function sweep(input: CompressSweepInput): Promise<ArchiveCompressionStatus> {
   const compressor = input.compressor === undefined ? compressorFor() : input.compressor
   const state = await readState()
   if (!compressor) return summarize(state, false)
-  const all = await candidates()
+  await dropMissing(state)
+  const subagents = await subagentCandidates()
+  const subagentPaths = new Set(subagents.map((item) => item.path))
+  const all = [...await mainCandidates(), ...subagents]
   const done = new Map(Object.entries(state).map(([key, record]) => [key, { size: record.size, mtimeMs: record.mtimeMs }]))
   const testIdle = Number(process.env.YAN_TEST_COMPRESS_IDLE_DAYS)
-  const picked = selectCompressible(all, { now: input.now ?? Date.now(), busyFiles: input.busyFiles, done, ...(Number.isFinite(testIdle) && testIdle >= 0 && process.env.YAN_TEST_COMPRESS_IDLE_DAYS ? { idleDays: testIdle } : {}) })
+  const picked = selectCompressible(all, { now: input.now ?? Date.now(), busyFiles: input.busyFiles(), done, ...(Number.isFinite(testIdle) && testIdle >= 0 && process.env.YAN_TEST_COMPRESS_IDLE_DAYS ? { idleDays: testIdle } : {}) })
   const byPath = new Map(all.map((item) => [item.path, item]))
   for (let i = 0; i < picked.length; i += CHUNK_FILES) {
-    const result = await compressor.compress(picked.slice(i, i + CHUNK_FILES))
+    // 首轮可能跑一两分钟，占用情况每批重新问，避免压到刚被打开或续跑的文件
+    const busyFiles = new Set(input.busyFiles().filter((file): file is string => !!file).map(normalizeLayoutPath))
+    const busySubagents = input.busySubagents?.()
+    const chunk = picked.slice(i, i + CHUNK_FILES).filter((path) =>
+      !busyFiles.has(normalizeLayoutPath(path)) && !(subagentPaths.has(path) && busySubagents?.has(subagentIdOfFile(path) ?? '')))
+    if (!chunk.length) continue
+    const result = await compressor.compress(chunk)
     for (const [path, disk] of result) {
       const item = byPath.get(path)
       if (!item) continue

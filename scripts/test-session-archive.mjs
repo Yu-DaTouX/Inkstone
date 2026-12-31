@@ -1,7 +1,8 @@
 import './lib/test-isolate.mjs'
 import { withTestDir } from './lib/test-env.mjs'
 import { build } from 'esbuild'
-import { join } from 'node:path'
+import { mkdir, readFile, utimes, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 export async function runSessionArchiveTests(ok) {
@@ -42,21 +43,76 @@ export async function runSessionArchiveTests(ok) {
     archived.length = 0
     ok((await run({ archive: async () => { throw new Error('disk full') } })).length === 0, '归档失败只放弃，不把错误抛给调用方')
   })
-}
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  let failed = 0
-  await runSessionArchiveTests((cond, msg) => { if (!cond) { failed++; console.error('FAIL', msg) } else console.log('ok  ', msg) })
-  process.exit(failed ? 1 : 0)
   await build({ entryPoints: ['src/shared/session-compress.ts'], outfile: 'out/test/session-compress.mjs', bundle: true, format: 'esm', platform: 'neutral', logLevel: 'silent' })
   const { selectCompressible, COMPRESS_MIN_BYTES } = await import(pathToFileURL('out/test/session-compress.mjs').href)
   const big = COMPRESS_MIN_BYTES * 4
-  const cand = (name, ageDays, extra = {}) => ({ path: `C:/s/${name}.jsonl`, archived: true, size: big, mtimeMs: now - ageDays * DAY, ...extra })
-  const pool = [cand('idle', 10), cand('fresh', 2), cand('edge', 7), cand('live', 10, { archived: false }), cand('tiny', 30, { size: 1000 }), cand('busy', 30), cand('opened', 30, { lastOpenedAt: now - DAY }), cand('same', 30), cand('grown', 30)]
+  const cand = (name, ageDays, extra = {}) => ({ path: `C:/s/${name}.jsonl`, eligible: true, size: big, mtimeMs: now - ageDays * DAY, ...extra })
+  const pool = [cand('idle', 10), cand('fresh', 2), cand('edge', 7), cand('live', 10, { eligible: false }), cand('tiny', 30, { size: 1000 }), cand('busy', 30), cand('opened', 30, { lastOpenedAt: now - DAY }), cand('same', 30), cand('grown', 30)]
   const done = new Map([['c:/s/same.jsonl', { size: big, mtimeMs: now - 30 * DAY }], ['c:/s/grown.jsonl', { size: big - 5, mtimeMs: now - 30 * DAY }]])
   const chosen = (busy = [], d = new Map()) => selectCompressible(pool, { now, busyFiles: busy, done: d }).map((p) => p.slice(5, -6)).sort().join()
   ok(chosen() === 'busy,grown,idle,same', '压缩：只选已归档、闲置满 7 天、够大的会话；正好 7 天、最近打开过、未归档、过小的不选')
   ok(chosen(['c:\\s\\BUSY.jsonl']) === 'grown,idle,same', '压缩：运行中的实例占用的文件不选（路径归一化比较）')
   ok(chosen([], done) === 'busy,grown,idle', '压缩：已压缩且大小与修改时间没变的跳过，之后被写过的重新进入候选')
 
+  await withTestDir('yan-compress-sweep-', async (root) => {
+    const yan = join(root, 'yan')
+    const subs = join(yan, 'subagents')
+    const old = new Date(Date.now() - 10 * DAY)
+    const write = async (path, bytes, when = old) => {
+      await mkdir(dirname(path), { recursive: true })
+      await writeFile(path, 'x'.repeat(bytes))
+      await utimes(path, when, when)
+      return path
+    }
+    const session = (id) => join(subs, 'sessions', id, 'run_1.jsonl')
+    const idle = await write(session('sub-idle'), big)
+    const record = await write(join(subs, 'sub-idle.json'), big)
+    await write(session('sub-fresh'), big, new Date())
+    await write(session('sub-tiny'), 1000)
+    await write(session('sub-busy'), big)
+    await write(join(subs, 'sub-busy.json'), big)
+    await write(join(subs, 'sub-idle.patch'), big)
+    await write(join(subs, 'notes.json'), big)
+    await write(join(subs, 'sub-idle-outputs', 'big.json'), big)
+    const stateFile = join(yan, 'session-compress.json')
+    await writeFile(stateFile, JSON.stringify({ gone: { path: join(root, 'gone.jsonl'), size: 10, mtimeMs: 1, disk: 5 } }))
+
+    const outfile = join(root, 'compress.mjs')
+    await build({ entryPoints: ['src/main/session-compress.ts'], outfile, bundle: true, format: 'esm', platform: 'node', external: ['electron'], logLevel: 'silent', banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" } })
+    const saved = { data: process.env.YAN_DATA_DIR, sessions: process.env.YAN_SESSIONS_DIR }
+    process.env.YAN_DATA_DIR = yan
+    process.env.YAN_SESSIONS_DIR = join(root, 'sessions')
+    try {
+      const { compressArchivedSessions } = await import(pathToFileURL(outfile).href)
+      const calls = []
+      const compressor = { compress: async (paths) => { calls.push(...paths); return new Map(paths.map((path) => [path, 100])) } }
+      const sweep = (busy = []) => compressArchivedSessions({ busyFiles: () => [], busySubagents: () => new Set(busy), compressor })
+      const first = await sweep(['sub-busy'])
+      ok(calls.sort().join() === [idle, record].sort().join(), '子代理：只压闲置够久、够大、没在运行的会话与记录；补丁、产物和无关 json 不碰')
+      ok(first.files === 2 && first.savedBytes === 2 * (big - 100), '子代理：节省量计入同一份统计')
+      ok(!('gone' in JSON.parse(await readFile(stateFile, 'utf8'))), '文件已删除的压缩记录会清掉')
+      calls.length = 0
+      await sweep()
+      ok(calls.length === 2 && calls.every((path) => path.includes('sub-busy')), '子代理：结束占用后补压，压过的不重复压')
+      const same = [...calls]
+      calls.length = 0
+      await writeFile(idle, 'y'.repeat(big + 1))
+      await utimes(idle, old, old)
+      await sweep()
+      ok(same.length === 2 && calls.join() === idle, '子代理：续跑写入后重新进入候选')
+    } finally {
+      for (const [key, value] of [['YAN_DATA_DIR', saved.data], ['YAN_SESSIONS_DIR', saved.sessions]]) {
+        if (value === undefined) delete process.env[key]
+        else process.env[key] = value
+      }
+    }
+  })
+
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  let failed = 0
+  await runSessionArchiveTests((cond, msg) => { if (!cond) { failed++; console.error('FAIL', msg) } else console.log('ok  ', msg) })
+  process.exit(failed ? 1 : 0)
 }

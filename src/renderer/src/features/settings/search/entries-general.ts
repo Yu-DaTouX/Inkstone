@@ -49,7 +49,7 @@ export const GENERAL_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   { id: 'session-auto-archive', section: 'session', zh: '自动归档闲置会话', en: 'Auto-archive idle sessions', keywords: ['归档', '闲置', 'archive'] },
   { id: 'session-translate', section: 'session', zh: '思考翻译服务', en: 'Reasoning translation service', keywords: ['翻译', '思考', '译', 'translate', 'translation', 'bing', 'google', '模型', 'reasoning'] },
   { id: 'session-thinking-display', section: 'session', zh: 'Claude 模型思考展示', en: 'Claude model thinking display', keywords: ['思考', '摘要', '进度', 'thinking', 'updates', 'summarized'] },
-  { id: 'session-compress-archived', section: 'data', zh: '压缩已归档会话文件', en: 'Compress archived session files', keywords: ['压缩', '归档', '磁盘', '空间', 'compress', 'disk'], more: true },
+  { id: 'session-compress-archived', section: 'data', zh: '压缩闲置会话文件', en: 'Compress idle session files', keywords: ['压缩', '归档', '子代理', 'subagent', '磁盘', '空间', 'compress', 'disk'], more: true },
   { id: 'session-auto-retry', section: 'session', zh: '自动重试', en: 'Auto-retry', keywords: ['重试', '限流', '过载', '5xx', 'retry', 'rate limit'], more: true },
   { id: 'session-retry-count', section: 'session', zh: '最多重试', en: 'Max retries', keywords: ['重试次数', 'retry count'], more: true },
   { id: 'session-retry-delay', section: 'session', zh: '首次重试等待', en: 'First retry delay', keywords: ['重试等待', '退避', 'backoff', 'delay'], more: true },

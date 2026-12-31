@@ -3213,6 +3213,7 @@ const sessionHost: SessionHost = {
   startAgent,
   rememberRunnerSession,
   openSessionWorktree: (cwd, onCheckout) => isolation.openWorktree(cwd, onCheckout),
+  busySubagents: () => subagentService.current()?.busyIds() ?? new Set(),
   sessionWorktrees: () => isolation.worktrees(),
   readHistoryWithArtifacts,
   readHistoryTail: async (file) => {
