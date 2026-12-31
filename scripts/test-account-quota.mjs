@@ -53,7 +53,7 @@ async function runCodexAuthIpcTests(ok, build) {
   const reset = (results = {}) => { state.calls = []; state.results = { getSettings: {}, resolvePi: { args: ['fixture.js'] }, ...results } }
   const called = (name) => state.calls.filter((entry) => entry[0] === name)
   registerAuthIpc({ handle: (name, fn) => handlers.set(name, fn) }, {
-    codexSessions: () => [{ provider: 'slot-a', id: 'one' }, { provider: 'slot-b', id: 'two' }],
+    codexSessions: () => state.sessions ?? [{ provider: 'slot-a', id: 'one' }, { provider: 'slot-b', id: 'two' }],
     restartAgent: async (reason, provider) => { state.calls.push(['restartAgent', reason, provider]) }, sendOAuthEvent: () => {}
   })
   try {
@@ -84,6 +84,21 @@ async function runCodexAuthIpcTests(ok, build) {
     const accounts = await handlers.get('yan:codexAccounts')()
     const report = await handlers.get('yan:accountQuota')()
     ok(accounts[0].instance === 'slot-a' && report.cards[0].instance === 'slot-b' && report.cards[0].sessionIds.join() === 'two' && report.cards[1].sessionIds.join() === 'one', 'IPC：额度卡按绑定列出会话而非按顺序匹配')
+
+    // 别名槽位：会话绑定在旧别名槽位时，额度卡 sessionIds 仍能对上该账号，且账号列表不重复
+    state.sessions = [{ provider: 'slot-a-alias', id: 'legacy-one' }, { provider: 'slot-b', id: 'two' }]
+    reset({
+      listCodexAccounts: [...views, { key: 'b', active: false }],
+      codexInstances: async (_sel, opts) => opts?.includeAliases
+        ? new Map([['slot-a', views[0].key], ['slot-a-alias', views[0].key], ['slot-b', 'b']])
+        : new Map([['slot-a', views[0].key], ['slot-b', 'b']]),
+      accountQuotaReport: { cards: [{ key: 'b', provider: 'openai-codex' }, { key: views[0].key, provider: 'openai-codex' }] }
+    })
+    const aliasAccounts = await handlers.get('yan:codexAccounts')()
+    const aliasReport = await handlers.get('yan:accountQuota')()
+    state.sessions = undefined
+    ok(aliasAccounts.length === 2 && aliasAccounts[0].instance === 'slot-a', 'IPC：别名槽位不会让账号列表重复列出同一账号', JSON.stringify(aliasAccounts))
+    ok(aliasReport.cards[1].instance === 'slot-a' && aliasReport.cards[1].sessionIds?.join() === 'legacy-one', 'IPC：绑定在别名槽位的会话能在对应账号额度卡的 sessionIds 中显示', JSON.stringify(aliasReport.cards))
     reset()
     let r = await handlers.get('yan:clearAuth')('openai-codex')
     ok(r.ok && called('clearCodexAccounts').length === 1 && called('clearAuth').length === 0, 'IPC：移除 ChatGPT 服务走账号池清理，不只删除当前登录')

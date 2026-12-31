@@ -90,12 +90,14 @@ export async function copyCodexBinding(source: string, destination: string): Pro
 
 export interface CodexSelection { sessionId: string; provider?: string; onlyIfUnbound?: boolean }
 
-export async function codexSlots(keys: readonly string[], selection?: CodexSelection): Promise<Map<string, string>> {
+export async function codexSlots(keys: readonly string[], selection?: CodexSelection, options?: { includeAliases?: boolean }): Promise<Map<string, string>> {
   const data = await readIndex()
   let dirty = false
   const providers = new Map<string, string>()
+  const hashToKey = new Map<string, string>()
   for (const key of keys) {
     const hash = digest(key)
+    hashToKey.set(hash, key)
     let slot = data.slots.find((entry) => entry.digest === hash)
     if (!slot) {
       slot = { digest: hash, id: `${CODEX}-${data.slots.length + 1}-${randomBytes(12).toString('hex')}` }
@@ -103,6 +105,12 @@ export async function codexSlots(keys: readonly string[], selection?: CodexSelec
       dirty = true
     }
     providers.set(slot.id, key)
+  }
+  if (options?.includeAliases) {
+    for (const entry of data.slots) {
+      const key = hashToKey.get(entry.digest)
+      if (key && !providers.has(entry.id)) providers.set(entry.id, key)
+    }
   }
   if (selection) {
     const { sessionId, provider } = selection
