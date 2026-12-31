@@ -1,4 +1,4 @@
-import { createContext, Fragment, useContext, memo, startTransition, useEffect, useMemo, useRef, useState, useSyncExternalStore, type AnchorHTMLAttributes, type ClassAttributes, type JSX, type ReactNode } from 'react'
+import { createContext, Fragment, useContext, memo, startTransition, useEffect, useMemo, useRef, useState, useSyncExternalStore, type AnchorHTMLAttributes, type ClassAttributes, type CSSProperties, type JSX, type ReactNode } from 'react'
 import ReactMarkdown, { type ExtraProps, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkCjkFriendly from 'remark-cjk-friendly'
@@ -29,6 +29,7 @@ import { createMarkdownPathCache } from './markdown-path-cache'
 import { MarkdownTable } from './MarkdownTable'
 import { throttleTail, type TailHold } from './markdown-tail-throttle'
 import { rehypeKbd } from './markdown-kbd'
+import { rehypeImageRows } from './markdown-image-rows'
 import { rehypeListMarkers } from '../../../../shared/markdown-list-markers'
 import { FRESH_ARRIVAL_MS, useSmoothReveal } from './smooth-reveal'
 import { mathLoadState, mathPlugins, needsMath, requestMath, subscribeMath, type MathPlugins } from './markdown-math'
@@ -48,7 +49,7 @@ import '../../patterns/highlighted-code.css'
 type PluginList = NonNullable<Options['rehypePlugins']>
 
 const MD_REMARK: NonNullable<Options['remarkPlugins']> = [remarkGfm, remarkCjkAutolinkBoundary, remarkCjkFriendly]
-const MD_REHYPE_PLAIN: PluginList = [rehypeKbd, rehypeListMarkers]
+const MD_REHYPE_PLAIN: PluginList = [rehypeKbd, rehypeListMarkers, rehypeImageRows]
 const MD_REHYPE: PluginList = [...MD_REHYPE_PLAIN, rehypeMarkOversizedCode, rehypeMessageHighlight]
 
 const pluginCache = new Map<string, { remark: NonNullable<Options['remarkPlugins']>; rehype: PluginList }>()
@@ -409,7 +410,7 @@ function MarkdownImage(props: { src?: string; alt?: string; width?: unknown }): 
   const sized = suffix !== undefined && parseFloat(suffix) > 0
   const width = html ? sizeAttr(props.width) : sized ? suffix : undefined
   const image = <MarkdownImageBody src={props.src} alt={sized ? alt.slice(0, separator).trimEnd() : alt} />
-  return width ? <span className="v3-md-sized" style={{ width }}>{image}</span> : image
+  return width ? <span className="v3-md-sized" style={{ '--md-w': width } as CSSProperties}>{image}</span> : image
 }
 
 function MarkdownImageBody({ src, alt }: { src?: string; alt?: string }): JSX.Element | null {

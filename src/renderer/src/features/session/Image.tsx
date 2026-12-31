@@ -138,6 +138,9 @@ function rememberImageSize(src: string, width: number, height: number): void {
   if (imageSizes.size > IMAGE_SIZE_LIMIT) imageSizes.delete(imageSizes.keys().next().value as string)
 }
 
+// 只写了 viewBox 的 SVG，浏览器报的原始尺寸是缺省值，刚加载时不能当宽度用
+const SVG_IMAGE = /^data:image\/svg\+xml|\.svg(?:[?#]|$)/i
+
 const failedImages = createFailedImageCache()
 
 export function MessageImage({
@@ -157,10 +160,10 @@ export function MessageImage({
   const notify = useStore((s) => s.notify)
   const imageRef = useRef<HTMLImageElement | null>(null)
   const [viewerOpen, setViewerOpen] = useState(false)
-  const [loaded, setLoaded] = useState(false)
+  const [loaded, setLoaded] = useState<{ src: string; size?: { width: number; height: number } } | null>(null)
   const [failed, setFailed] = useState(() => failedImages.has(src))
   const open = (): void => setViewerOpen(true)
-  const knownSize = imageSizes.get(imageSizeKey(src))
+  const knownSize = loaded?.src === src ? loaded.size : imageSizes.get(imageSizeKey(src))
 
   const transfer = async (kind: 'copy' | 'save'): Promise<void> => {
     const dataUrl = await imageTransferDataUrl(
@@ -232,10 +235,11 @@ export function MessageImage({
         data-pending={!knownSize && !loaded && !failed ? '' : undefined}
         style={knownSize ? ({ '--img-ratio': `${knownSize.width} / ${knownSize.height}`, '--img-w': `${knownSize.width}px` } as CSSProperties) : undefined}
         onLoad={(event) => {
-          rememberImageSize(src, event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)
+          const { naturalWidth: width, naturalHeight: height } = event.currentTarget
+          rememberImageSize(src, width, height)
           failedImages.delete(src)
           setFailed(false)
-          setLoaded(true)
+          setLoaded({ src, size: width > 0 && height > 0 && !SVG_IMAGE.test(src) ? { width, height } : undefined })
         }}
         onError={() => { failedImages.add(src); setFailed(true) }}
         title={t('chat.imageOpen')}

@@ -65,6 +65,19 @@ check('嵌套序号保持字母和罗马数字，任务项不额外显示编号'
   assert.match(tasks, />2\. <\/span>正文/)
 })
 
+const { rehypeImageRows } = await importTestBundle({ entryPoints: ['src/renderer/src/features/session/markdown-image-rows.ts'] })
+const rowHtml = text => renderToStaticMarkup(createElement(ReactMarkdown, { remarkPlugins: [remarkGfm], rehypePlugins: [rehypeImageRows] }, text)).replace(/<link [^>]*>|\n/g, '').replace(/<img [^>]*alt="([^"]*)"[^>]*>/g, '[$1]')
+check('写了宽度、加起来占满一行的图单独成行，前后文字换行', () => {
+  assert.equal(rowHtml('如图：![左|48%](a.png) ![右|48%](b.png)\n左：改前，右：改后'), '<p>如图：<br/>[左|48%] [右|48%]<br/>左：改前，右：改后</p>')
+  assert.equal(rowHtml('- ![图|100%](a.png)\n  说明\n  - 子项').replace(/<\/?ul>/g, ''), '<li>[图|100%]<br/>说明<li>子项</li></li>')
+  assert.equal(rowHtml('![甲|48%](a.png) ![乙|48%](b.png) ![丙|48%](c.png) ![丁|48%](d.png)'), '<p>[甲|48%] [乙|48%] <br/>[丙|48%] [丁|48%]</p>')
+  assert.equal(rowHtml('[![图|700](a.png)](https://example.com) 说明'), '<p><a href="https://example.com">[图|700]</a><br/> 说明</p>')
+})
+check('没占满一行、没写宽度或前后没有文字的图不加换行', () => {
+  for (const text of ['图标 ![甲|20](a.png) ![乙|20](b.png) 后面', '![左|48%](a.png) 旁边的说明', '![左|48%](a.png) ![右|48%](b.png)', '![一|33.3%](a.png) ![二|33.3%](b.png) ![三|33.3%](c.png)', '![甲](a.png) ![乙](b.png) 说明', '![甲|100%](a.png)  \n说明'])
+    assert.equal(rowHtml(text).split('<br/>').length - 1, text.includes('  \n') ? 1 : 0, text)
+})
+
 const answer = [
   '## 结论', '', '可以，按下面三步走：', '', '1. 先确认输入格式', '2. 写分帧函数', '3. 补边界测试', '',
   '```ts', 'export function frame(input: string): string[] {', '', '  return input.split(/\\r?\\n/).filter(Boolean)', '}', '```', '',
