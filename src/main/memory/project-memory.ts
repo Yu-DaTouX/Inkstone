@@ -18,6 +18,7 @@ import {
   type ProjectMemoryAction,
   type ProjectMemoryView
 } from '../../shared/project-memory'
+import { readOptionalText } from '../persisted-document'
 import { atomicWriteFile } from '../atomic-write'
 import { trackPendingTransaction, trackPendingWrite } from '../shutdown'
 import { CandidateStore, type CandidateProposal } from './memory-candidates'
@@ -216,10 +217,10 @@ export class ProjectMemory {
     return join(this.options.root, `${createHash('sha256').update(project).digest('hex')}.json`)
   }
 
-  private async load(legacy?: Map<string, string>): Promise<Book> {
-    const file = this.path(GLOBAL_KEY)
-    if (existsSync(file)) {
-      const book: Book = JSON.parse(await readFile(file, 'utf8'))
+  private async load(legacy?: Map<string, string>, snapshot?: string | null): Promise<Book> {
+    const text = snapshot === undefined ? await readOptionalText(this.path(GLOBAL_KEY)) : snapshot
+    if (text !== null) {
+      const book: Book = JSON.parse(text)
       if (book.scope !== 'global' || !Array.isArray(book.items) || !Array.isArray(book.jobs)) throw new Error('Invalid memory file')
       const snapshots = book.snapshots && typeof book.snapshots === 'object' ? book.snapshots : {}
       const now = this.now()
@@ -227,8 +228,11 @@ export class ProjectMemory {
       return { scope: 'global', enabled: book.enabled === true, epoch: book.epoch, items: book.items, jobs: book.jobs, archived, snapshots }
     }
     const book: Book = { scope: 'global', enabled: false, items: [], jobs: [], archived: [], epoch: randomUUID(), snapshots: {} }
-    if (!existsSync(this.options.root)) return book
-    for (const name of await readdir(this.options.root)) {
+    const names = await readdir(this.options.root).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return []
+      throw error
+    })
+    for (const name of names) {
       if (!/^[a-f0-9]{64}\.json$/.test(name)) continue
       const path = join(this.options.root, name)
       const raw = await readFile(path, 'utf8')
@@ -248,10 +252,13 @@ export class ProjectMemory {
     const result = this.chain.then(async () => {
       if (this.options.readonly) throw new Error('Read-only profile')
       const legacy = new Map<string, string>()
-      const book = await trackPendingWrite(this.load(legacy))
+      const file = this.path(GLOBAL_KEY)
+      const snapshot = await trackPendingWrite(readOptionalText(file))
+      const book = await trackPendingWrite(this.load(legacy, snapshot))
       const value = await update(book)
       await trackPendingWrite((async () => {
-        await atomicWriteFile(this.path(GLOBAL_KEY), JSON.stringify(book), { strictReplace: true, durable: true })
+        if (await readOptionalText(file) !== snapshot) throw new Error('Invalid memory file')
+        await atomicWriteFile(file, JSON.stringify(book), { createOnly: snapshot === null, strictReplace: true, durable: true })
         for (const [path, raw] of legacy) {
           if (await readFile(path, 'utf8') === raw) {
             await atomicWriteFile(path, JSON.stringify({ migrated: true, project: JSON.parse(raw).project, enabled: false, items: [], jobs: [] }), { strictReplace: true, durable: true })

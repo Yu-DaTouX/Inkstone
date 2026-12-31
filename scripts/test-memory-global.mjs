@@ -60,6 +60,32 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const reopened = new ProjectMemory(opts)
     const left = (await reopened.manage()).items
     ok(left.length === 5 && !left.some(i => i.id === 'Bnote') && !(await readFile(path('B'), 'utf8')).includes('Bnote'), '重启不重复导入已遗忘条目，遗忘只删除这一条')
+    {
+      const book = path('inkstone:global-memory:v1')
+      const before = JSON.parse(await readFile(book, 'utf8')).items.map(item => item.id)
+      assert.ok(before.length)
+      const { default: io } = await import('node:fs')
+      const { syncBuiltinESMExports } = await import('node:module')
+      const original = io.existsSync
+      let injected = false
+      io.existsSync = (file, ...args) => {
+        if (!injected && file === book) {
+          injected = true
+          return false
+        }
+        return original(file, ...args)
+      }
+      syncBuiltinESMExports()
+      try {
+        await reopened.manage({ action: 'configure', enabled: false }).catch(() => undefined)
+      } finally {
+        io.existsSync = original
+        syncBuiltinESMExports()
+      }
+      const after = JSON.parse(await readFile(book, 'utf8')).items.map(item => item.id)
+      assert.deepEqual(after, before, '全局记忆文件探测假阴性时，改开关不能清空已有习惯')
+    }
+
     await reopened.manage({ action: 'configure', enabled: false })
     await assert.rejects(memory.use(ctx, { action: 'search' }, null), /scope/)
     ok(!(await reopened.begin('A', 'session-A', join(sessions, 'session-A.jsonl'), null, () => true)), '关闭开关后，任意来源会话和存量授权均不能调用')
