@@ -1148,7 +1148,7 @@ function pushFrom(runnerId: string, msg: MainPush, expectedRuntime?: RuntimeEnve
   if (msg.ch === 'state' || msg.ch === 'proc') piPackageActivation.request()
   if (msg.ch === 'state' && (msg.payload as SessionState)?.isAgentRunning === false) isolation.scheduleRefresh()
   if (msg.ch === 'state') pushRunners()
-  if (msg.ch === 'proc' && (msg.payload.state === 'starting' || msg.payload.state === 'ready')) pushRunners()
+  if (msg.ch === 'proc' && (msg.payload.state === 'starting' || msg.payload.state === 'ready' || msg.payload.state === 'exited')) pushRunners()
   if (msg.ch === 'ui-request' || msg.ch === 'ui-resolved') pushRunners()
 }
 

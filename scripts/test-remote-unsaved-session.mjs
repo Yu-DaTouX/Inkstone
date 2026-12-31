@@ -145,6 +145,21 @@ try {
       assert.equal((await host.executeRemoteCommand({ action: 'send', sessionId: 'pending-2', text: '再发' })).ok, true)
     }
     assert.equal(stops, 4)
+
+    active = { isCompacting: true }
+    const compact = host.remoteRunnerStatus({ runId: 'r1', running: false, sessionId: 'pending-2', cwd: 'work' })
+    assert.ok(compact.compacting && !compact.taskId)
+    const delayed = { action: 'abort', runId: compact.runId, ...(compact.taskId ? { taskId: compact.taskId } : {}) }
+    active = { isAgentRunning: true, taskId: 'B' }
+    const result = await host.executeRemoteCommand(delayed)
+    assert.deepEqual([result.status, stops], [409, 4], '独立压缩的旧停止请求不能中断同一实例的新任务 B')
+
+    for (const phase of [{ isCompacting: true }, { retry: { attempt: 1 } }]) {
+      active = phase
+      assert.equal((await stop('previous')).status, 409)
+      assert.equal((await stop()).ok, true, '旧手机可停止无任务号的压缩或重试')
+    }
+    assert.equal(stops, 6)
     assert.deepEqual(sent.slice(-4), Array(4).fill('再发'))
     agent.getState = state
     assert.equal((await host.executeRemoteCommand({ action: 'thinking', sessionId: 'pending-2', level: 'high' })).status, 400, '不支持的思考档位不写入')

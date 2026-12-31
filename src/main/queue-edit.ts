@@ -146,7 +146,10 @@ export async function applyQueueRewrite(
 }
 
 export function planQueueEditOp(state: QueueState, op: QueueEditOp): { next: QueueState } | { error: string } {
-  if (op.op === 'clear') return { next: { steering: [], followUp: [] } }
+  if (op.op === 'clear') {
+    if (op.expected && !sameQueue(state, op.expected.queue)) return { error: pick('会话已切换，操作已取消', 'Session changed; action canceled') }
+    return { next: { steering: [], followUp: [] } }
+  }
   const steering = state.steering.findIndex((item) => item.id === op.id)
   const kind = steering >= 0 ? 'steering' : state.followUp.some((item) => item.id === op.id) ? 'followUp' : undefined
   if (!kind) return { error: pick('这条排队消息已被接收或撤回', 'This queued message was already accepted or withdrawn') }

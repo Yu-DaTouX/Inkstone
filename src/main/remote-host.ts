@@ -1108,7 +1108,7 @@ export async function executeRemoteCommand(command: RemoteCommand): Promise<Remo
     if (!state?.isAgentRunning && !state?.isStreaming && !state?.isCompacting && !state?.retry && !agent.hasRunningBash() && !agent.getPendingUiCount()) {
       return { ok: false, status: 409, error: pick('目标 runId 当前没有正在运行的任务', 'The target runId has no running task') }
     }
-    if (command.taskId && state?.taskId !== command.taskId) return { ok: false, status: 409, error: pick('目标任务已变化', 'Target task changed') }
+    if (state?.taskId !== command.taskId) return { ok: false, status: 409, error: pick('目标任务已变化', 'Target task changed') }
     host.noteUserStop?.(agent)
     const result = await agent.abort(undefined, command.taskId)
     if (result.error) return { ok: false, status: 409, error: result.error }

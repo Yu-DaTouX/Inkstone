@@ -11,7 +11,12 @@ export function sessionActionAgent(host: Pick<SessionHost, 'ac' | 'runners'>, ex
   const status = registry?.statuses().find(item => (item.runId ?? item.id) === expected.runId)
   if (!status || status.generation !== expected.generation || (expected.sessionId && status.sessionId !== expected.sessionId) || (expected.projectId && status.projectId !== expected.projectId)) return null
   const agent = registry?.agentOf(expected.runId)
-  if (!agent || (expected.sessionId && agent.getState()?.sessionId !== expected.sessionId)) return null
+  const state = agent?.getState()
+  if (!agent || (expected.sessionId && state?.sessionId !== expected.sessionId) ||
+    (expected.taskId && state?.taskId !== expected.taskId)) return null
+  const retry = expected.retryOwner
+  if (retry && (state?.model?.provider !== retry.provider || state.taskId !== expected.taskId ||
+    state.retry?.at !== retry.at || state.retry?.attempt !== retry.attempt)) return null
   return agent
 }
 

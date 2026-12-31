@@ -182,6 +182,7 @@ export interface RuntimeEnvelope {
 }
 
 export type ExpectedRuntimeOwner = {
+  retryOwner?: { provider: string; at?: number; attempt?: number }
   taskId?: string
   sessionId?: string
   runId: string
@@ -438,7 +439,7 @@ export type QueueEditOp =
   | { op: 'move'; id: string; direction: 'up' | 'down' }
   | { op: 'edit'; id: string; text: string; images?: QueueItem['images'] }
   | { op: 'remove'; id: string }
-  | { op: 'clear' }
+  | { op: 'clear'; expected?: { queue: QueueState; taskId?: string } }
 
 export interface QueueSnapshot {
   steering: string[]

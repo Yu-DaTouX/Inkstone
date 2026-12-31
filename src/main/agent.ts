@@ -81,7 +81,7 @@ import {
 import { serverSearchCalls } from './server-search-calls'
 import { SESSIONS_DIR, SESSIONS_DIR_IS_OVERRIDE } from './sessions'
 import { snapshotQueue } from './queue-items'
-import type { QueueRewriteResult } from './queue-edit'
+import { planQueueEditOp, type QueueRewriteResult } from './queue-edit'
 import { contextWindowAssumed } from './custom-providers'
 import { attributeCompaction, clearStaleRunning, contextFromEntry, contextFromRun, EMPTY_COMPACTION_ORIGIN, EMPTY_COMPACTION_STATE, compactedContextEstimate, measuredAfterCompaction, needsCompactedEstimate, reduceCompaction, type CompactionOrigin, type CompactionState } from './compaction'
 import { AUTO_COMPACT_WINDOW_RATIO, DEFAULT_AUTO_COMPACT_TOKENS } from '../shared/context-limits'
@@ -1289,10 +1289,14 @@ export class AgentController extends EventEmitter {
 
     let exited = false
     rpc.on('exit', (code) => {
+      if (exited) return
       exited = true
       handshakeTiming?.stop()
       if (this.rpc !== rpc) return
       logMainEvent('pi', `exit code=${code ?? 'null'} stopping=${this.stopping} ready=${this.startupReady} session=${this.state?.sessionId ?? '-'}`, code === 0 || this.stopping ? 'info' : 'error')
+      const runCtx = this.runObserverContext()
+      const taskId = this.state?.taskId
+      const sessionId = this.state?.sessionId
       this.operations.reset()
       this.stream.flushNow()
       const interrupted = this.streaming
@@ -1306,6 +1310,7 @@ export class AgentController extends EventEmitter {
       this.settleCancelledBash()
       this.backgroundBash.dispose()
       this.agentRunning = false
+      this.retryRun = null
       this.releaseExecutionAdmission()
       this.compactionState = EMPTY_COMPACTION_STATE
       this.contextFrom = undefined
@@ -1317,14 +1322,18 @@ export class AgentController extends EventEmitter {
       this.retireApprovals?.(this.approvalOwner())
       this.releaseComputerControl()
       if (this.state) {
-        this.state = { ...this.state, isAgentRunning: false, taskId: undefined, isStreaming: false, isCompacting: false, pendingMessageCount: 0 }
+        const { retry: _retry, compaction: _compaction, ...state } = this.state
+        this.state = { ...state, isAgentRunning: false, taskId: undefined, isStreaming: false, isCompacting: false, pendingMessageCount: 0 }
         this.push({ ch: 'state', payload: this.state })
       }
       if (this.startupReady) this.setConn('exited', pick(`pi 已退出（code=${code ?? 'null'}）`, `pi exited (code=${code ?? 'null'})`))
       this.nativeWitness = null
       this.nativeWitnessPending = null
+      if (!this.stopping && taskId && taskId === this.turn.taskId && taskId !== this.settledTaskId && this.turn.terminal !== 'stopped') {
+        this.settledTaskId = taskId
+        this.push({ ch: 'turn-settled', payload: { sessionId, taskId, outcome: 'failed' } })
+      }
       const runSink = this.runObserver
-      const runCtx = this.runObserverContext()
       if (runSink && runCtx) {
         runSink(runCtx, this.stopping ? { type: 'stopped', by: 'host' } : { type: 'pi-exit', code: code ?? null, signal: null })
       }
@@ -2652,7 +2661,6 @@ export class AgentController extends EventEmitter {
           void this.abortRetry()
           break
         }
-        if (isRateLimitError(retryError)) this.push({ ch: 'quota-wait', payload: { ifWindowFull: true } })
         this.retrySeenThisRun = true
         if (this.pendingModelError) this.pendingModelError.retried = true
         this.setRetryRun({
@@ -2662,6 +2670,7 @@ export class AgentController extends EventEmitter {
           at: Date.now(),
           ...(retryError ? { error: retryError } : {})
         })
+        if (isRateLimitError(retryError)) this.push({ ch: 'quota-wait', payload: { ifWindowFull: true } })
         break
       }
 
@@ -3516,6 +3525,12 @@ export class AgentController extends EventEmitter {
 
   async editQueue(op: QueueEditOp): Promise<QueueRewriteResult> {
     if (isRestoredReadonly()) return { ok: false, error: restoredReadonlyMessage() }
+    if (op.op === 'clear' && op.expected) {
+      const { taskId } = op.expected
+      return this.planQueue(state => this.state?.taskId === taskId
+        ? planQueueEditOp(state, op)
+        : { error: GENERATION_MISMATCH_ERROR })
+    }
     if (this.acp.connection) return this.acp.editQueue(op)
     return this.queue.edit(op)
   }
