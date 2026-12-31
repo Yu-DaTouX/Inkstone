@@ -25,6 +25,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     stdin: {
       contents: `
         export * from './src/shared/remote-ssh'
+        export { atomicWriteFile } from './src/main/atomic-write'
         export { createRemoteControlSsh, encodeOpenSshPrivateKey, windowsSshCandidates, windowsSshExecutable } from './src/main/remote-control-ssh'
         export { directTunnelHost } from './src/main/remote-computers'
         export { remoteSshAgentSummary, removeRemoteSshTarget, setRemoteSshTunnelPort, writeRemoteSshConfig } from './src/main/remote-control-ssh-targets'
@@ -155,6 +156,31 @@ await runSuite(import.meta.url, async (ok, compile) => {
       ok(await failing.publicKey().then(() => false, () => true) && !existsSync(join(dir, 'fresh', 'id_ed25519')), '收紧失败时不留下权限过宽的私钥')
     })
   }
+
+  await withTestDir('inkstone-ssh-no-links-', async (dir) => {
+    const { default: io } = await import('node:fs/promises')
+    const { syncBuiltinESMExports } = await import('node:module')
+    const original = io.link
+    const sizes = []
+    const restrictFile = async (file) => { sizes.push((await stat(file)).size) }
+    io.link = async () => { throw Object.assign(new Error('no links'), { code: 'ENOTSUP' }) }
+    syncBuiltinESMExports()
+    try {
+      const make = (folder, restrict) => S.createRemoteControlSsh({ dir: folder, platform: 'linux', allowedHost: () => true, restrictFile: restrict })
+      await make(dir, restrictFile).publicKey()
+      ok(sizes.length === 2 && sizes.every(size => size === 0), '无硬链接时私钥临时文件和目标都先收紧再写')
+      const target = join(dir, 'new.json')
+      await S.atomicWriteFile(target, 'first', { createOnly: true })
+      const code = await S.atomicWriteFile(target, 'second', { createOnly: true }).then(() => '', error => error.code)
+      ok(code === 'EEXIST' && await readFile(target, 'utf8') === 'first', '不支持硬链接的目录也不能覆盖已有文件')
+      const failed = join(dir, 'failed')
+      await make(failed, async file => { if (!file.endsWith('.tmp')) throw new Error('fixture') }).publicKey().catch(() => undefined)
+      ok((await readdir(failed)).length === 0, '独占创建后权限收紧失败不留半件')
+    } finally {
+      io.link = original
+      syncBuiltinESMExports()
+    }
+  })
 
   // 4. 控制端打开 SSH：每台电脑一个固定别名，写进同一份配置；直连只连直连过的主机，经中继走本机隧道入口
   await withTestDir('inkstone-ssh-open-', async (dir) => {

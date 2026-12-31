@@ -5,7 +5,8 @@
 import { execFile, spawn } from 'node:child_process'
 import { createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { chmod, link, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { atomicWriteFile } from './atomic-write'
+import { chmod, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { delimiter, isAbsolute, join } from 'node:path'
 import { parseSshEd25519PublicKey } from '../shared/remote-ssh'
 import type { RemoteSshClientInstallResult, RemoteSshOpenResult, RemoteSshPrepareResult, RemoteSshTarget } from '../shared/remote-control'
@@ -124,15 +125,7 @@ async function restrictPrivateFile(file: string): Promise<void> {
 }
 
 async function writePrivate(file: string, text: string, restrict: (file: string) => Promise<void>): Promise<void> {
-  const temporary = `${file}.${randomBytes(8).toString('hex')}.tmp`
-  await writeFile(temporary, text, { encoding: 'utf8', mode: 0o600, flag: 'wx' })
-  try {
-    await restrict(temporary)
-    // 硬链接保留已收紧的 ACL，且不会覆盖同时发布的身份。
-    await link(temporary, file)
-  } finally {
-    await rm(temporary, { force: true }).catch(() => undefined)
-  }
+  await atomicWriteFile(file, text, { createOnly: true, mode: 0o600, restrict, durable: true })
 }
 
 export interface RemoteControlSsh {
