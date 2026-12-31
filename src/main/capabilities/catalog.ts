@@ -25,7 +25,7 @@ export const BUILTIN_CAPABILITIES: readonly Capability[] = [
   builtin(
     'tasks.apply',
     '任务计划',
-    '登记 / 更新本会话的待办清单，把多步工作变成用户可见的进度（六种操作：set/add/complete/uncomplete/remove/clear）；会话提供 todos 工具时直接用工具，命令仅作兼容入口。',
+    '登记 / 更新本会话的待办清单，把多步工作变成用户可见的进度（items 写一次，advance 进下一步，done / start 处理乱序）；会话提供 todos 工具时直接用工具，命令仅作兼容入口。',
     'write',
     'yan tasks apply --request-file <file>'
   ),

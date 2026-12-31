@@ -113,7 +113,7 @@ export function applyTaskPlanOperation(args: ApplyTaskPlanArgs): Promise<ApplyTa
 async function applyUnlocked(args: ApplyTaskPlanArgs): Promise<ApplyTaskPlanOutcome> {
   const { state: prev, record: prevRecord } = await currentTaskPlan(args.sessionId, args.opts ?? {})
 
-  const result = applyTaskRequest(prev, args.request)
+  const result = applyTaskRequest(prev, args.request, !!prevRecord && prevRecord.round === args.round)
   if (!result.ok) return result
 
   if (result.replayed) {
@@ -129,9 +129,10 @@ async function applyUnlocked(args: ApplyTaskPlanArgs): Promise<ApplyTaskPlanOutc
     }
   }
 
+  const round = args.request.action === 'finish' && prevRecord ? prevRecord.round : args.round
   const record: TaskPlanLogRecord = {
     id: result.state.operationId ?? args.request.operationId,
-    round: Number.isInteger(args.round) && args.round >= 1 ? args.round : 1,
+    round: Number.isInteger(round) && round >= 1 ? round : 1,
     at: new Date().toISOString(),
     data: toTaskPlanEntryData(result.state)
   }

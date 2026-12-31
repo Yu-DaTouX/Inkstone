@@ -3,7 +3,7 @@ import { useShallow } from 'zustand/react/shallow'
 import type { SessionTodo, SessionTodoSnapshot } from '../../../../shared/ipc'
 import { useI18n } from '../../i18n'
 import { useStore, type Store } from '../../state/store'
-import { buildTodoTileModel, hasTodoTileContent } from '../todos/todo-tile-model'
+import { buildTodoTileModel, hasLiveHelpers, hasTodoTileContent } from '../todos/todo-tile-model'
 import { TodoTileRows, todoTileText } from '../todos/TodoTileView'
 import { planCardVisible } from '../composer/plan-card-state'
 import './stream-plan-card.css'
@@ -16,6 +16,7 @@ interface PlanSource {
   latestRound: number | null
   userMessages: number
   running: boolean
+  helped: boolean
 }
 
 function planSource(s: Store, sessionId: string | null): PlanSource {
@@ -30,15 +31,16 @@ function planSource(s: Store, sessionId: string | null): PlanSource {
     todos,
     latestRound,
     userMessages: latestRound === null ? 0 : messages.reduce((n, m) => n + (m.role === 'user' ? 1 : 0), 0),
-    running: session?.isAgentRunning === true || session?.isStreaming === true
+    running: session?.isAgentRunning === true || session?.isStreaming === true,
+    helped: hasLiveHelpers(s.subagents, session?.sessionId)
   }
 }
 
 export function StreamPlanCard({ sessionId }: { sessionId: string | null }): JSX.Element | null {
   const { lang } = useI18n()
   const enabled = useStore((s) => s.settings?.streamPlanCard !== false)
-  const { todos, latestRound, userMessages, running } = useStore(useShallow((s) => planSource(s, sessionId)))
-  const model = useMemo(() => buildTodoTileModel(todos, running), [todos, running])
+  const { todos, latestRound, userMessages, running, helped } = useStore(useShallow((s) => planSource(s, sessionId)))
+  const model = useMemo(() => buildTodoTileModel(todos, running, helped), [todos, running, helped])
   const rowText = useMemo(() => todoTileText(lang), [lang])
   if (!enabled || !planCardVisible(hasTodoTileContent(todos), latestRound, userMessages)) return null
   return (

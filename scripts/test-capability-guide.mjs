@@ -82,18 +82,28 @@ await runSuite(import.meta.url, async (ok, compile) => {
       return { ok: true }
     })
     const run = (params) => tool.execute('todo-test', params)
-    const example = '{"items":[{"text":"A"}]}'
+    const example = '{"items":["Read the code","Fix it","Run tests"]}'
     for (const input of [{}, { items: [] }]) {
       const missing = await run(input)
-      ok(missing.isError && tool.parameters.properties.action.enum.every((action) => missing.content[0].text.includes(action)) && missing.content[0].text.includes(example), 'todos：无操作与待办时给出合法操作和可调用示例')
+      ok(missing.isError && Object.keys(tool.parameters.properties).every((name) => missing.content[0].text.includes(`\`${name}\``)) && missing.content[0].text.includes(example), 'todos：什么都没给时说清可以给什么，并带一条可调用示例')
     }
-    ok(tool.parameters.properties.items.items.properties.text.maxLength === undefined, 'todos：schema 不抢先拦截超长标题')
+    ok(tool.parameters.properties.items.items.maxLength === undefined, 'todos：schema 不抢先拦截超长标题')
     const long = await run({ action: 'add', items: [{ text: 'A' }, { text: '中'.repeat(81) }] })
     ok(!long.isError && requests.length === 1 && requests[0].items[1].text.length === 81, 'todos：超长标题直接交给宿主截断，不再报错打回')
     await run(JSON.parse(example))
     const title = '😀'.repeat(80)
     await run({ action: 'add', items: [{ text: title }] })
-    ok(requests[1]?.action === 'set' && requests[1]?.items[0].text === 'A' && requests[2]?.action === 'add' && requests[2]?.items[0].text === title, 'todos：示例可直接执行，80 个 Unicode 字符按原文发送')
+    ok(requests[1]?.action === 'update' && requests[1]?.items[0] === 'Read the code' && requests[2]?.action === 'add' && requests[2]?.items[0].text === title, 'todos：示例可直接执行，80 个 Unicode 字符按原文发送')
+  }
+  {
+    const result = (id, todos) => ({ id, type: 'message', message: { role: 'toolResult', toolName: 'todos', details: { todos } } })
+    const wrote = (id, args) => ({ id, type: 'message', message: { role: 'assistant', content: [{ type: 'toolCall', name: 'todos', arguments: args }] } })
+    const plan = [{ text: 'a', done: true, status: 'done' }, { text: 'b', done: false, status: 'running' }, { text: 'c', done: false, status: 'pending' }]
+    const branch = [wrote('1', { items: ['a', 'b', 'c'] }), result('2', plan), wrote('3', { advance: true }), result('4', plan), { id: '5', type: 'compaction' }]
+    ok(mod.todosAfterCompaction(branch, '4') === 'Your `todos` list so far:\n[x] 1. a\n[>] 2. b (in progress)\n[ ] 3. c', 'todos：写清单那次被压掉了，压缩后补一份现状')
+    ok(mod.todosAfterCompaction(branch, '1') === null, 'todos：写清单那次还留着就不重复')
+    ok(mod.todosAfterCompaction([wrote('1', { items: ['a', 'b'] }), result('2', plan.slice(0, 2))], 'x') === null, 'todos：只剩最后一步时不用补，收尾会自己勾')
+    ok(mod.todosAfterCompaction([], undefined) === null && mod.todosAfterCompaction(undefined) === null, 'todos：没有清单就什么都不加')
   }
   ok(mod.CAPABILITY_GUIDE.includes('![description](path-or-url)') && mod.CAPABILITY_GUIDE.includes('local paths or HTTP(S) URLs'), '能力说明：告知模型可在回复正文中嵌入本地和网络图片')
   ok(mod.CAPABILITY_GUIDE.includes('![icon|80](path)') && mod.CAPABILITY_GUIDE.includes('![preview|48%](path)'), '能力说明：正文图片可指定像素或百分比宽度')

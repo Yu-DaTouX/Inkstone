@@ -1,4 +1,5 @@
-import type { SessionTodo } from '../../../../shared/ipc'
+import type { SessionTodo, SubagentRun } from '../../../../shared/ipc'
+import { taskNotes, type TaskNote } from '../../../../shared/task-plan'
 
 export type TodoRowKind = 'done' | 'running' | 'blocked' | 'pending'
 
@@ -6,6 +7,7 @@ export interface TodoTileRow {
   index: number
   text: string
   kind: TodoRowKind
+  note: TaskNote | null
 }
 
 export interface TodoTileModel {
@@ -17,6 +19,10 @@ export interface TodoTileModel {
 
 export function hasTodoTileContent(todos: readonly SessionTodo[]): boolean {
   return todos.length > 0
+}
+
+export function hasLiveHelpers(runs: readonly Pick<SubagentRun, 'parentSessionId' | 'status'>[], sessionId: string | undefined): boolean {
+  return !!sessionId && runs.some((run) => run.parentSessionId === sessionId && (run.status === 'running' || run.status === 'starting'))
 }
 
 function isDone(todo: SessionTodo): boolean {
@@ -31,8 +37,10 @@ function resolveActiveIndex(todos: readonly SessionTodo[], agentRunning: boolean
   return todos.findIndex((todo) => !isDone(todo))
 }
 
-export function buildTodoTileModel(todos: readonly SessionTodo[], agentRunning: boolean): TodoTileModel {
+/** waitingOn：回合停了，但还有子代理在替它干活，不算停在这步 */
+export function buildTodoTileModel(todos: readonly SessionTodo[], agentRunning: boolean, waitingOn = false): TodoTileModel {
   const activeIndex = resolveActiveIndex(todos, agentRunning)
+  const notes = taskNotes(todos, agentRunning || waitingOn)
   const rows: TodoTileRow[] = todos.map((todo, index) => ({
     index,
     text: todo.text,
@@ -42,7 +50,8 @@ export function buildTodoTileModel(todos: readonly SessionTodo[], agentRunning: 
         ? 'blocked'
         : todo.status === 'running' || index === activeIndex
           ? 'running'
-          : 'pending'
+          : 'pending',
+    note: notes[index]
   }))
   return { total: todos.length, done: todos.filter(isDone).length, rows, activeIndex }
 }

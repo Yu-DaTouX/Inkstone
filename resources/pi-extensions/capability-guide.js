@@ -161,33 +161,37 @@ export function environmentGuide(now = new Date(), platform = process.platform, 
 }
 const ENVIRONMENT_SECTION = 'inkstone_environment'
 
-const TODO_ACTIONS = ['set', 'add', 'complete', 'uncomplete', 'remove', 'clear']
-const TODO_EXAMPLE = 'Example (replaces the list): {"items":[{"text":"A"}]}'
+const TODO_LEGACY_ACTIONS = ['set', 'add', 'complete', 'uncomplete', 'remove', 'clear']
+const TODO_EXAMPLE = 'Example: {"items":["Read the code","Fix it","Run tests"]}'
 
 const TODOS_TOOL = {
   name: 'todos',
   label: 'To-dos',
-  description: 'Update to-do panel. action: "set" (default with items) replaces, "add" appends, "complete"/"uncomplete"/"remove" take 1-based index, "clear" empties. status: pending/running/done/blocked.',
+  description: 'Step list the user watches. `items`: write it once, short steps, the first starts. `advance`: ticks the current step and starts the next; send it in the same message as the next step\'s calls. Your final reply ticks the last step. Out of order: `done` ticks steps, `start` picks the current one (1-based). Resend `items` only if the plan changes.',
   parameters: {
     type: 'object',
     properties: {
-      action: { type: 'string', enum: TODO_ACTIONS },
-      items: {
-        type: 'array',
-        maxItems: 20,
-        items: {
-          type: 'object',
-          properties: {
-            text: { type: 'string' },
-            done: { type: 'boolean' },
-            status: { type: 'string', enum: ['pending', 'running', 'done', 'blocked'] }
-          },
-          required: ['text']
-        }
-      },
-      index: { type: 'integer', minimum: 1 }
-    },
+      items: { type: 'array', maxItems: 20, items: { type: 'string' } },
+      advance: { type: 'boolean' },
+      done: { type: 'array', items: { type: 'integer', minimum: 1 } },
+      start: { type: 'integer', minimum: 1 }
+    }
   }
+}
+
+const todoItem = (item) => (typeof item === 'string' ? { text: item } : item)
+
+/** 旧会话的历史里还是 action / 对象写法，模型会照着抄，换成宿主认得的旧请求 */
+export function prepareTodosArguments(args) {
+  if (!args || typeof args !== 'object' || Array.isArray(args) || args.legacy) return args
+  const { action, index, ...given } = args
+  // 有的模型会把没用到的参数也填上空值；空的 items 不能当成清空清单
+  const rest = Object.fromEntries(Object.entries(given).filter(([, value]) => value !== null && value !== false && value !== 0 && !(Array.isArray(value) && !value.length)))
+  if (action === 'advance') return { ...rest, advance: true }
+  const objects = Array.isArray(rest.items) && rest.items.some((item) => item && typeof item === 'object')
+  if (!TODO_LEGACY_ACTIONS.includes(action) && !objects) return rest
+  if (action === 'set' && !objects) return rest
+  return { legacy: { action: action ?? 'set', ...(rest.items ? { items: rest.items.map(todoItem) } : {}), ...(index !== undefined ? { index } : {}) } }
 }
 
 function todoDone(todo) {
@@ -201,6 +205,16 @@ function todoLine(todo, index) {
   return `${mark} ${index + 1}. ${todo?.text ?? ''}${status}`
 }
 
+function todoReceipt(todos, skipped) {
+  if (!todos.length) return 'To-do list cleared.'
+  const current = todos.findIndex((todo) => todo?.status === 'running' && !todoDone(todo))
+  const done = todos.filter(todoDone).length
+  const head = current >= 0
+    ? `Step ${current + 1} of ${todos.length} in progress: ${todos[current].text}`
+    : done === todos.length ? `All ${done} steps done.` : `${done} of ${todos.length} steps done, none in progress.`
+  return skipped.length ? `${head}${/[.!?。！？]$/.test(head) ? '' : '.'} Not marked done: ${skipped.join(', ')}.` : head
+}
+
 export function todosResult(outcome) {
   if (!outcome.ok) {
     const current = Array.isArray(outcome.data?.todos) ? outcome.data.todos : null
@@ -210,22 +224,38 @@ export function todosResult(outcome) {
   }
   const data = outcome.data ?? {}
   const todos = Array.isArray(data.todos) ? data.todos : []
-  const done = todos.filter(todoDone).length
-  const lines = [`To-dos (${done}/${todos.length} done):`, ...todos.map(todoLine)]
-  return toolText(lines.join('\n'), { action: data.action, revision: data.revision, replayed: data.replayed === true, todos })
+  const skipped = Array.isArray(data.skipped) ? data.skipped : []
+  return toolText(todoReceipt(todos, skipped), { action: data.action, revision: data.revision, replayed: data.replayed === true, todos })
 }
 
 export function createTodosTool(call = callHostTool) {
   return {
     ...TODOS_TOOL,
+    prepareArguments: prepareTodosArguments,
     async execute(toolCallId, params, signal, _onUpdate, ctx) {
-      const input = params ?? {}
-      const action = input.action ?? (input.items?.length ? 'set' : undefined)
-      if (action === undefined) return toolText(`Provide an action (${TODO_ACTIONS.join(', ')}) or a nonempty items array. ${TODO_EXAMPLE}`, {}, true)
-      const request = { action, ...(input.items !== undefined ? { items: input.items } : {}), ...(input.index !== undefined ? { index: input.index } : {}), operationId: toolCallId }
-      return todosResult(await call({ command: 'tasks.apply', params: request, toolCallId, cwd: ctx?.cwd, signal }))
+      const { legacy, items, advance, done, start } = prepareTodosArguments(params) ?? {}
+      if (!legacy && !items && !advance && !done && start === undefined) return toolText(`Provide \`items\`, \`advance\`, \`done\` or \`start\`. ${TODO_EXAMPLE}`, {}, true)
+      const request = legacy ?? { action: 'update', ...(items ? { items } : {}), ...(advance ? { advance } : {}), ...(done ? { done } : {}), ...(start !== undefined ? { start } : {}) }
+      return todosResult(await call({ command: 'tasks.apply', params: { ...request, operationId: toolCallId }, toolCallId, cwd: ctx?.cwd, signal }))
     }
   }
+}
+
+const TODO_REMINDER_TYPE = 'inkstone-todos'
+
+/** 压缩把清单那次调用压掉了、后面又还有没做的，才要重新告诉模型；只剩最后一步时收尾自己会勾 */
+export function todosAfterCompaction(branch, keptId) {
+  const entries = Array.isArray(branch) ? branch : []
+  const last = entries.findLastIndex((entry) => entry?.type === 'message' && entry.message?.role === 'toolResult' && entry.message.toolName === 'todos' && Array.isArray(entry.message.details?.todos))
+  if (last < 0) return null
+  const todos = entries[last].message.details.todos
+  const current = todos.findIndex((todo) => todo?.status === 'running' && !todoDone(todo))
+  if (!todos.some((todo, i) => !todoDone(todo) && i !== current)) return null
+  const kept = entries.findIndex((entry) => entry?.id === keptId)
+  const written = entries.findLastIndex((entry) => entry?.type === 'message' && entry.message?.role === 'assistant' && Array.isArray(entry.message.content) &&
+    entry.message.content.some((block) => block?.type === 'toolCall' && block.name === 'todos' && Array.isArray(block.arguments?.items)))
+  if (kept >= 0 && written >= kept) return null
+  return ['Your `todos` list so far:', ...todos.map(todoLine)].join('\n')
 }
 
 const toolNames = (pi, key) => (pi[key]?.() ?? []).map((tool) => (typeof tool === 'string' ? tool : tool?.name))
@@ -239,6 +269,17 @@ export default function capabilityGuideExtension(pi) {
   if (tools) {
     pi.registerTool(createTodosTool())
     for (const tool of createWebTools()) if (!CLI_ONLY_WEB_TOOLS.includes(tool.name)) pi.registerTool(tool)
+  }
+  if (tools) {
+    pi.on('session_compact', (event, ctx) => {
+      let branch
+      try {
+        branch = ctx?.sessionManager?.getBranch?.()
+      } catch {
+      }
+      const content = todosAfterCompaction(branch, event?.compactionEntry?.firstKeptEntryId)
+      if (content) pi.sendMessage({ customType: TODO_REMINDER_TYPE, content, display: false }, { triggerTurn: false })
+    })
   }
   pi.on('before_agent_start', (event, ctx) => {
     const guideText = capabilityGuide(tools, { codemode: codemodeWanted(ctx?.model), phoneTools: tools && deferredToolSearchable(pi, 'phone_ui'), model: ctx?.model })

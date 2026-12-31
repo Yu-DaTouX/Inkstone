@@ -2,6 +2,7 @@ import type { ReactElement } from 'react'
 import { CircleAlert, CircleCheck, CircleDashed, CircleEllipsis } from '../../ui/icons'
 import { Spinner } from '../../ui'
 import type { Lang } from '../../i18n'
+import type { TaskNote } from '../../../../shared/task-plan'
 import type { TodoRowKind, TodoTileModel } from './todo-tile-model'
 import './todo-tile.css'
 
@@ -10,10 +11,11 @@ export interface TodoTileText {
   running: string
   blocked: string
   pending: string
+  notes: Record<TaskNote, string>
 }
 
-const ZH: TodoTileText = { done: '已完成', running: '进行中', blocked: '受阻', pending: '待做' }
-const EN: TodoTileText = { done: 'Done', running: 'In progress', blocked: 'Blocked', pending: 'Pending' }
+const ZH: TodoTileText = { done: '已完成', running: '进行中', blocked: '受阻', pending: '待做', notes: { missed: '未标完成', stopped: '停在这步' } }
+const EN: TodoTileText = { done: 'Done', running: 'In progress', blocked: 'Blocked', pending: 'Pending', notes: { missed: 'Not marked done', stopped: 'Stopped here' } }
 
 export function todoTileText(lang: Lang): TodoTileText {
   return lang === 'en-US' ? EN : ZH
@@ -57,6 +59,7 @@ export function TodoTileRows({
         >
           <TodoMark kind={row.kind} live={live} label={text[row.kind]} />
           <span className="v3-todo-text">{row.text}</span>
+          {row.note ? <span className="v3-todo-note">{text.notes[row.note]}</span> : null}
         </li>
       ))}
     </ul>

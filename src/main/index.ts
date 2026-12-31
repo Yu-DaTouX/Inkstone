@@ -2025,6 +2025,10 @@ async function doStartAgent(restore?: { sessionFile?: string }): Promise<{ ok: b
               }
             : {}),
           onBashSettled: () => piPackageActivation.request(),
+          hasRunningSubagents: () => {
+            const parentSessionId = agent.getState()?.sessionId
+            return !!parentSessionId && (subagentService.current()?.runningSiblings({ parentSessionId }) ?? 0) > 0
+          },
           trashItem: (path: string) => shell.trashItem(path),
           previewHtml: async (htmlPath: string, root: string, options?: { at?: number[] }) => {
             const { captureHtmlPreviewShots } = await import('./artifact-preview-shots')

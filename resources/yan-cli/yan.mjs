@@ -261,14 +261,14 @@ pi 插件（pi-package：扩展、技能、提示词模板的合集）。
 维护会话栏里的待办清单（用户靠它看进度）。任务有至少 5 步、需要委派或用户要求计划时先建清单，其他情况直接做。
 会话提供 todos 工具时直接用工具，命令仅作兼容入口。
 不想写文件时：yan tasks apply --request-file - <<'EOF' ... EOF
-一次列全计划，之后只在清单项完成或计划变化时更新。
+开工时一次写全，之后只说进下一步，和下一步的命令写在同一次；正常收尾时最后一步自动打勾。
 
 task-update.json：
-  {"action":"set","items":[{"text":"读现有实现","status":"running"},{"text":"改写","status":"pending"}]}
-  {"action":"add","items":[{"text":"补测试","done":false}]}
-  {"action":"complete","index":1}        index 从 1 开始；uncomplete / remove 同样写法
-  {"action":"clear"}
-  items.status 可选 pending / running / done / blocked；兼容旧的 done 布尔值。
+  {"items":["读现有实现","改写","补测试"]}   每步几个字，第一步自动开始；计划变了再整份重写
+  {"advance":true}                        正在做的打勾，开始下一步
+  {"done":[2,3],"start":5}                乱序时直接打勾、指定正在做哪步，从 1 数
+  {"items":[]}                            清空
+  旧写法 {"action":"set|add|complete|uncomplete|remove|clear",…} 仍然认。
 回执里有 operationId：重试同一次提交时把它一起传回来，同一个 operationId 只生效一次。
 `,
   operations: `yan operations status [--id <操作ID>] [--limit <条数>]
