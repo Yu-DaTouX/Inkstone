@@ -1,3 +1,4 @@
+import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { deferred, runSuite } from './lib/test-suite.mjs'

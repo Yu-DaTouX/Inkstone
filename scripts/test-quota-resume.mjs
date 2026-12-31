@@ -1,3 +1,4 @@
+import './lib/test-isolate.mjs'
 import { mock } from 'node:test'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'

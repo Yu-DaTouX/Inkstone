@@ -1,3 +1,4 @@
+import './lib/test-isolate.mjs'
 import { mock } from 'node:test'
 import { runSuite, sleep } from './lib/test-suite.mjs'
 import { loadRendererStore } from './lib/store-test-fixture.mjs'
