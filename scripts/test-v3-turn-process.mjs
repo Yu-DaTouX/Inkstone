@@ -19,7 +19,6 @@ async function loadModule() {
     const session = posix(abs('src/renderer/src/features/session'))
     await writeFile(entry, [
       `export * from '${session}/turn-process.ts'`,
-      `export { buildProcessFindableText } from '${session}/process-findable.ts'`,
       `export { settleHeldActivity } from '${session}/live-activity.ts'`
     ].join('\n'))
     const outfile = join(outdir, 'turn-process.mjs')
@@ -53,7 +52,7 @@ function seg(id, { commentary = [], tools = [], artifacts, response = null, thin
 }
 
 const mod = await loadModule()
-const { splitTurnProcess, spreadProcess, spreadEndsInGroup, processGroupArtifacts, inlineProcessArtifactIds, mergeQuietSegments, pickLiveSegments, segmentSteps, processSummary, liveProcessCaption, processFailuresAlert, lineDelta, estimateCallLines, buildProcessFindableText, settleHeldActivity } = mod
+const { splitTurnProcess, spreadProcess, spreadEndsInGroup, processGroupArtifacts, inlineProcessArtifactIds, mergeQuietSegments, pickLiveSegments, segmentSteps, processSummary, liveProcessCaption, processFailuresAlert, lineDelta, estimateCallLines, settleHeldActivity } = mod
 
 group('只有回复：没有过程行，行为与原来一致')
 {
@@ -361,26 +360,13 @@ group('过程摘要：按工具类型归类并带改动行数')
   ok(JSON.stringify(fetched.mcpServers) === JSON.stringify(['codegraph', 'github']), 'MCP 按服务名去重保序提取，不再混入通用工具计数', fetched.mcpServers)
 }
 
-group('运行中阶段短句、折叠可查找文本与落稳缓冲')
+group('运行中阶段短句与落稳缓冲')
 {
   const liveThought = [seg('lt', { thinking: '**分析旧架构**\n细看细节\n\n**梳理消息流差异**\n对比项', thinkingLive: true })]
   ok(liveProcessCaption(liveThought, '检查现有组件') === '梳理消息流差异', '实时思考含加粗标题时优先取最新标题', liveProcessCaption(liveThought, '检查现有组件'))
   const plainSeg = [seg('ps', { tools: [tool('t1', 'bash', 'running')] })]
   ok(liveProcessCaption(plainSeg, '查看参考软件的界面结构') === '查看参考软件的界面结构', '无实时思考标题时采用当前进行中的任务条', liveProcessCaption(plainSeg, '查看参考软件的界面结构'))
   ok(liveProcessCaption(plainSeg, null) === null, '既无实时思考标题也无进行中任务时回退状态文案')
-
-  const findable = buildProcessFindableText([
-    seg('f1', {
-      commentary: [text('n1', '先核对折叠屏截图警告')],
-      thinking: 'The prompt says biometric auth is needed',
-      tools: [
-        tool('t1', 'bash', 'ok', { args: { command: 'adb shell screencap -p' } }),
-        tool('t2', 'read', 'error', { args: { path: 'src/TurnProcess.tsx' }, output: 'ENOENT: missing file' })
-      ]
-    })
-  ])
-  ok(findable.includes('先核对折叠屏截图警告') && findable.includes('biometric auth') && findable.includes('adb shell screencap -p') && findable.includes('src/TurnProcess.tsx') && findable.includes('ENOENT'), '折叠可查找文本汇总旁白、思考、工具命令/路径与错误输出', findable)
-  ok(buildProcessFindableText([seg('cap', { thinking: 'A'.repeat(200) })], 40).length <= 40, '可查找文本遵循字符上限')
 
   const actRead = { kind: 'tool', group: 'read', vars: { file: 'a.ts' } }
   const actBash = { kind: 'tool', group: 'command', vars: { command: 'ls' } }

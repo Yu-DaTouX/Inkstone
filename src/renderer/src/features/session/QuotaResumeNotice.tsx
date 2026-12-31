@@ -2,6 +2,9 @@ import { hourCycleOption } from '../../lib/time-format'
 import { useEffect, useState, type JSX } from 'react'
 import { QUOTA_RESUME_PROMPT } from '../../../../shared/quota-resume'
 import { currentLang, useT } from '../../i18n'
+import { uiText } from '../../i18n/ui-text'
+import { composerSubmitIdentity } from '../../state/composer-recovery'
+import { viewingSessionId } from '../../state/push-routing'
 import { useStore } from '../../state/store'
 import { Button } from '../../ui'
 import { Card, CardActions, CardHead, CardStatus, CardTitle } from '../../ui/Card'
@@ -25,11 +28,55 @@ function useMinuteClock(active: boolean): number {
   return now
 }
 
+export async function resumeQuotaNow(sessionId: string, expectedArmedAt?: number): Promise<boolean> {
+  const initial = useStore.getState()
+  if (viewingSessionId(initial) !== sessionId || initial.peekNote?.damaged === 'header') return false
+  const armedAt = initial.quotaResume?.[sessionId]?.armedAt
+  if (armedAt === undefined || (expectedArmedAt !== undefined && expectedArmedAt !== armedAt)) return false
+
+  // 先激活预览会话再取消等待，避免激活失败把等待清掉却没发出去
+  const noticesBeforeActivate = initial.notices
+  if (!(await initial.ensureActivated(composerSubmitIdentity(initial)))) {
+    const afterFail = useStore.getState()
+    if (
+      viewingSessionId(afterFail) === sessionId && afterFail.quotaResume?.[sessionId]?.armedAt === armedAt &&
+      afterFail.peekNote?.damaged !== 'header' &&
+      afterFail.notices === noticesBeforeActivate
+    ) {
+      afterFail.notify('error', uiText('state.error.switchFailedMessageNotSent'))
+    }
+    return false
+  }
+
+  const afterActivate = useStore.getState()
+  if (viewingSessionId(afterActivate) !== sessionId || afterActivate.peekNote?.damaged === 'header') return false
+
+  if (afterActivate.quotaResume?.[sessionId]?.armedAt !== armedAt) return false
+  if (!(await afterActivate.cancelQuotaResume(sessionId, armedAt))) return false
+
+  const afterCancel = useStore.getState()
+  if (viewingSessionId(afterCancel) !== sessionId || afterCancel.peekNote?.damaged === 'header') return false
+
+  const waiting = afterCancel.quotaResume?.[sessionId]
+  if (waiting && waiting.armedAt !== armedAt) return false
+  const noticesBeforeSend = afterCancel.notices
+  const sent = await afterCancel.send(QUOTA_RESUME_PROMPT, undefined, undefined, undefined, [])
+  if (!sent) {
+    const afterSend = useStore.getState()
+    if (viewingSessionId(afterSend) === sessionId && afterSend.notices === noticesBeforeSend) {
+      afterSend.notify('error', uiText('state.error.sendFailed'))
+    }
+    return false
+  }
+  return true
+}
+
 export function QuotaResumeNotice({ sessionId }: { sessionId: string | null | undefined }): JSX.Element | null {
   'use no memo' // 时间文案读当前语言
   const t = useT()
   const wait = useStore((s) => sessionId ? s.quotaResume?.[sessionId] : undefined)
   const cancel = useStore((s) => s.cancelQuotaResume)
+  const [resuming, setResuming] = useState(false)
   const visible = !!wait && !!sessionId && wait.sessionId === sessionId
   const now = useMinuteClock(visible)
   if (!visible || !wait) return null
@@ -44,8 +91,13 @@ export function QuotaResumeNotice({ sessionId }: { sessionId: string | null | un
   const title = known ? t('quota.resume.title', { time: clockTime(wait.resetAt!) }) : t('quota.resume.titleUnknown')
   const tip = known ? t('quota.resume.eta', { left }) : t('quota.resume.etaUnknown')
   const resumeNow = async (): Promise<void> => {
-    if (!await cancel(sessionId) || useStore.getState().session?.sessionId !== sessionId) return
-    void useStore.getState().send(QUOTA_RESUME_PROMPT, undefined, undefined, undefined, [])
+    if (resuming) return
+    setResuming(true)
+    try {
+      await resumeQuotaNow(sessionId, wait.armedAt)
+    } finally {
+      setResuming(false)
+    }
   }
 
   return (
@@ -57,12 +109,12 @@ export function QuotaResumeNotice({ sessionId }: { sessionId: string | null | un
       <CardActions
         className="v3-wrapup-actions"
         lead={
-          <Button variant="secondary" onPress={() => void cancel(sessionId)} data-testid="quota-resume-cancel">
+          <Button variant="secondary" onPress={() => void cancel(sessionId, wait.armedAt)} data-testid="quota-resume-cancel">
             {t('quota.resume.cancelAuto')}
           </Button>
         }
       >
-        <Button variant="primary" onPress={resumeNow} data-testid="quota-resume-now">
+        <Button variant="primary" isDisabled={resuming} onPress={resumeNow} data-testid="quota-resume-now">
           {t('quota.resume.now')}
         </Button>
       </CardActions>

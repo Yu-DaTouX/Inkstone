@@ -1,9 +1,11 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
-import { resolveLegacyChoice } from '../../../../shared/codex-provider'
+import { expandProviderOrder, resolveLegacyChoice } from '../../../../shared/codex-provider'
 import { ANTIGRAVITY_PROVIDER } from '../../../../shared/antigravity'
 import type { AuthProviderInfo, ModelInfo } from '../../../../shared/ipc'
 import { modelKey, type ModelChoice } from '../../../../shared/model-selection'
 import {
+  resolveLegacyChoices,
+  withHidden,
   sortByProviderThenNewest,
   toggleFavorite as toggleFavoriteChoice
 } from '../../features/settings/models/models-model'
@@ -27,7 +29,7 @@ export function modelOptionsForProvider(
   order: ReadonlyArray<string> = [],
   hidden: ReadonlyArray<ModelChoice> = [],
 ): ModelEsque[] {
-  const hiddenKeys = new Set(hidden.map(modelKey))
+  const hiddenKeys = new Set(resolveLegacyChoices(hidden, models).map(modelKey))
   return sortByProviderThenNewest(
     models.filter((model) => model.provider === provider && !hiddenKeys.has(modelKey(model))),
     order,
@@ -37,6 +39,23 @@ export function modelOptionsForProvider(
     ...(model.reasoning ? { reasoning: true } : {}),
     ...(model.contextWindow > 0 && model.contextWindowAssumed !== true ? { contextWindow: model.contextWindow } : {}),
   }))
+}
+
+export function nextProviderOrder(input: {
+  savedOrder: ReadonlyArray<string>
+  instanceIds: ReadonlyArray<string>
+  visibleNext: ReadonlyArray<string>
+  models: ReadonlyArray<Pick<ModelInfo, 'provider'>>
+}): string[] {
+  const expanded = expandProviderOrder(input.savedOrder, input.models)
+  const seen = new Set(expanded)
+  const base = [...expanded]
+  for (const id of input.instanceIds) {
+    if (seen.has(id)) continue
+    seen.add(id)
+    base.push(id)
+  }
+  return mergeVisibleProviderOrder(base, input.visibleNext)
 }
 
 export function instanceEntriesFromModels(
@@ -102,12 +121,14 @@ export function useComposerModelAdapter(): ComposerModelAdapter {
   const id = useStore((s) => s.session?.model?.id ?? '') || (split > 0 ? remembered.slice(split + 1) : '')
   const activeModelName = useStore((s) => s.session?.model?.provider === ANTIGRAVITY_PROVIDER ? s.session.model.name : undefined)
   const storedFavorites = useStore((s) => s.settings?.modelFavorites) ?? EMPTY_CHOICES
-  const favorites = useMemo(() => storedFavorites.map(c => resolveLegacyChoice(c, models)), [storedFavorites, models])
-  const hidden = useStore((s) => s.settings?.modelHidden) ?? EMPTY_CHOICES
+  const favorites = useMemo(() => resolveLegacyChoices(storedFavorites, models), [storedFavorites, models])
+  const storedHidden = useStore((s) => s.settings?.modelHidden) ?? EMPTY_CHOICES
+  const hidden = useMemo(() => withHidden(resolveLegacyChoices(storedHidden, models), favorites, false), [storedHidden, models, favorites])
   const savedOrder = useStore((s) => s.settings?.modelProviderOrder) ?? EMPTY_ORDER
   // 设置写回要走一趟主进程；松手后先按新顺序显示，免得图标先跳回原位再跳过去。
   const [pendingOrder, setPendingOrder] = useState<ReadonlyArray<string> | null>(null)
   const order = pendingOrder ?? savedOrder
+  const expandedOrder = useMemo(() => expandProviderOrder(order, models), [order, models])
 
   // 同一家几项各自显示品牌名加区域，不再带「订阅」「API key」这类括号
   const namedProviders = useMemo(
@@ -121,7 +142,7 @@ export function useComposerModelAdapter(): ComposerModelAdapter {
     () => {
       const ready = !!external?.models?.length
       return sortByProviderOrder([
-        ...instanceEntriesFromModels(models, order, namedProviders, (kind) =>
+        ...instanceEntriesFromModels(models, expandedOrder, namedProviders, (kind) =>
           t(kind === 'signIn' ? 'composer.t3.picker.needsSignIn' : 'composer.t3.picker.needsApiKey'),
         ).filter((entry) => entry.instanceId !== ANTIGRAVITY_PROVIDER),
         {
@@ -133,9 +154,9 @@ export function useComposerModelAdapter(): ComposerModelAdapter {
             ? lang === 'en-US' ? 'No models returned by the CLI.' : 'CLI 没有返回可用模型。'
             : lang === 'en-US' ? 'Checking Antigravity CLI…' : '正在查找 Antigravity CLI 模型…') },
         },
-      ], order)
+      ], expandedOrder)
     },
-    [models, order, namedProviders, external, lang, t, provider],
+    [models, expandedOrder, namedProviders, external, lang, t, provider],
   )
   const modelOptionsByInstance = useMemo(() => {
     const hiddenKeys = new Set(hidden.map(modelKey))
@@ -145,10 +166,10 @@ export function useComposerModelAdapter(): ComposerModelAdapter {
         ? (external?.models ?? [])
             .filter(({ id }) => !hiddenKeys.has(providerModelKey(ANTIGRAVITY_PROVIDER, id)))
             .map(({ id, name }) => ({ slug: id, name }))
-        : modelOptionsForProvider(models, entry.instanceId, order, hidden))
+        : modelOptionsForProvider(models, entry.instanceId, expandedOrder, hidden))
     }
     return map
-  }, [models, external, hidden, instanceEntries, order])
+  }, [models, external, hidden, instanceEntries, expandedOrder])
   const favoriteKeys = useMemo(
     () => new Set(favorites.map((choice) => providerModelKey(choice.provider, choice.id))),
     [favorites],
@@ -168,24 +189,32 @@ export function useComposerModelAdapter(): ComposerModelAdapter {
   }, [])
 
   const toggleFavorite = useCallback((nextProvider: ProviderInstanceId, nextModel: string) => {
-    const stored = useStore.getState().settings?.modelFavorites ?? []
-    const current = stored.map(c => resolveLegacyChoice(c, useStore.getState().models))
+    const state = useStore.getState()
+    const current = resolveLegacyChoices(state.settings?.modelFavorites ?? [], state.models)
     const name = optionsRef.current.get(nextProvider)?.find((option) => option.slug === nextModel)?.name
-      ?? useStore.getState().models.find((model) => model.provider === nextProvider && model.id === nextModel)?.name
+      ?? state.models.find((model) => model.provider === nextProvider && model.id === nextModel)?.name
     const next = toggleFavoriteChoice(current, {
       provider: nextProvider,
       id: nextModel,
       ...(name ? { name } : {}),
     })
-    void useStore.getState().patchSettings({ modelFavorites: next })
+    void state.patchSettings({ modelFavorites: next })
   }, [])
 
   const instanceIdsRef = useRef<ReadonlyArray<string>>([])
   instanceIdsRef.current = instanceEntries.map((entry) => entry.instanceId)
+  const orderRef = useRef<ReadonlyArray<string>>(EMPTY_ORDER)
+  orderRef.current = order
   const reorderInstances = useCallback((visibleNext: ProviderInstanceId[]) => {
-    const next = mergeVisibleProviderOrder(instanceIdsRef.current, visibleNext)
+    const state = useStore.getState()
+    const next = nextProviderOrder({
+      savedOrder: orderRef.current,
+      instanceIds: instanceIdsRef.current,
+      visibleNext,
+      models: state.models,
+    })
     setPendingOrder(next)
-    void useStore.getState().patchSettings({ modelProviderOrder: next }).catch(() => undefined).finally(() => {
+    void state.patchSettings({ modelProviderOrder: next }).catch(() => undefined).finally(() => {
       setPendingOrder((current) => (current === next ? null : current))
     })
   }, [])

@@ -1,4 +1,4 @@
-import { CODEX, codexNumber, nativeProvider } from "../../../../shared/codex-provider";
+import { CODEX, codexNumber, expandProviderOrder, nativeProvider } from "../../../../shared/codex-provider";
 import type { AuthProviderInfo, ModelInfo } from "../../../../shared/ipc";
 import type { ProviderInstanceEntry } from "./contracts";
 
@@ -53,7 +53,7 @@ export function providerInstanceEntries(input: {
   if (slots.length) byId.delete(CODEX);
   const seen = new Set<string>();
   const ids: string[] = [];
-  for (const provider of input.order.flatMap(id => id === CODEX && slots.length ? slots : [id])) {
+  for (const provider of expandProviderOrder(input.order, input.models)) {
     if (byId.has(provider) || input.models.some((m) => m.provider === provider)) {
       if (!seen.has(provider)) {
         seen.add(provider);

@@ -277,6 +277,26 @@ await runSuite(import.meta.url, async (ok) => {
     viewCmd('B', [runner('r1', 'A', 5)], 'r1')
     await get().abortRetry()
     ok(retries.length === 0, '无运行实例不停止活动实例重试')
+
+    for (const next of ['t1', 't2']) {
+      const quota = deferred(), queried = []
+      const retrying = (taskId, provider) => {
+        viewCmd('A', [{ ...runner('r1', 'A', 5), taskId, running: true }], 'r1')
+        useStore.setState({ session: { ...get().session, taskId, model: { provider, id: 'fixture' },
+          retry: { attempt: 1, maxAttempts: 3, delayMs: 5000, at: Date.now() } } })
+      }
+      retries.length = 0
+      window.yan.providerQuota = provider => { queried.push(provider); return quota.promise }
+      retrying('t1', 'p1')
+      get().applyPush({ ch: 'quota-wait', runtime: { runId: 'r1', sessionId: 'A', generation: 5, taskId: 't1' }, payload: { ifWindowFull: true } })
+      assert.deepEqual(queried, ['p1'])
+      if (next === 't2') retrying('t2', 'p2')
+      quota.resolve({ supported: true, windows: [{ used: 100, total: 100 }] })
+      await new Promise(resolve => setImmediate(resolve))
+      if (next === 't1') assert.equal(retries[0]?.taskId, 't1')
+      ok(retries.length === (next === 't1' ? 1 : 0), next === 't1' ? '原轮额度满可停止重试' :
+        '旧账号额度读完时同会话已经换轮，不能停止新任务重试', JSON.stringify(retries))
+    }
   } finally {
     restore()
     if (prevNav) Object.defineProperty(globalThis, 'navigator', prevNav)

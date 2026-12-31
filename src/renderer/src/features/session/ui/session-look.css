@@ -271,7 +271,6 @@
     color: var(--fg3);
     text-align: left;
   }
-  .v3-process-findable { height: 0; overflow: hidden; user-select: none; white-space: pre-line; }
   .v3-think-body {
     max-height: 25vh;
     overflow: hidden auto;

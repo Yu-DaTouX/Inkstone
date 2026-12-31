@@ -3,11 +3,11 @@ import { ChevronRight, Eye, Search, Star } from '../../../ui/icons'
 import { useT } from '../../../i18n'
 import { useStore } from '../../../state/store'
 import { AccountBadge, useMultipleCodexAccounts } from '../../../patterns/AccountBadge'
-import { codexNumber, nativeProvider } from '../../../../../shared/codex-provider'
+import { codexNumber, expandProviderOrder, nativeProvider } from '../../../../../shared/codex-provider'
 import { modelKey } from '../../../../../shared/model-selection'
 import type { ModelInfo } from '../../../../../shared/ipc'
 import { Button, Input, SettingsCard, SettingsEmpty, SettingsLine, SettingsSwitch } from '../coss/kit'
-import { isFavorite, isHidden, sortByProviderThenNewest, toggleFavorite, withHidden } from './models-model'
+import { isFavorite, isHidden, resolveLegacyChoices, sortByProviderThenNewest, toggleFavorite, withHidden } from './models-model'
 import { useModelsText } from './models-text'
 
 const FILTER_AT = 8
@@ -18,8 +18,10 @@ export function ModelVisibilityGroup(): ReactElement {
   const text = useModelsText()
   const multi = useMultipleCodexAccounts()
   const models = useStore((s) => s.models)
-  const favorites = useStore((s) => s.settings?.modelFavorites ?? EMPTY)
-  const hidden = useStore((s) => s.settings?.modelHidden ?? EMPTY)
+  const storedFavorites = useStore((s) => s.settings?.modelFavorites ?? EMPTY)
+  const storedHidden = useStore((s) => s.settings?.modelHidden ?? EMPTY)
+  const favorites = useMemo(() => resolveLegacyChoices(storedFavorites, models), [storedFavorites, models])
+  const hidden = useMemo(() => withHidden(resolveLegacyChoices(storedHidden, models), favorites, false), [storedHidden, models, favorites])
   const providerOrder = useStore((s) => s.settings?.modelProviderOrder ?? EMPTY)
   const patchSettings = useStore((s) => s.patchSettings)
   const notify = useStore((s) => s.notify)
@@ -33,7 +35,8 @@ export function ModelVisibilityGroup(): ReactElement {
       return next
     })
 
-  const sorted = useMemo(() => sortByProviderThenNewest(models, providerOrder), [models, providerOrder])
+  const expandedOrder = useMemo(() => expandProviderOrder(providerOrder, models), [providerOrder, models])
+  const sorted = useMemo(() => sortByProviderThenNewest(models, expandedOrder), [models, expandedOrder])
   const q = query.trim().toLowerCase()
   const shown = q ? sorted.filter((m) => `${m.name} ${m.id} ${m.provider}`.toLowerCase().includes(q)) : sorted
   const groups = useMemo(() => {
@@ -50,17 +53,21 @@ export function ModelVisibilityGroup(): ReactElement {
   }
 
   const setHidden = (list: readonly ModelInfo[], hide: boolean): void => {
-    const state = useStore.getState().settings
-    const targets = hide ? list.filter((m) => !isFavorite(state?.modelFavorites ?? [], m)) : list
-    save({ modelHidden: withHidden(state?.modelHidden ?? [], targets, hide) })
+    const state = useStore.getState()
+    const currentFavorites = resolveLegacyChoices(state.settings?.modelFavorites ?? [], state.models)
+    const currentHidden = resolveLegacyChoices(state.settings?.modelHidden ?? [], state.models)
+    const targets = hide ? list.filter((m) => !isFavorite(currentFavorites, m)) : list
+    save({ modelHidden: withHidden(currentHidden, targets, hide) })
   }
 
   const toggleStar = (m: ModelInfo): void => {
-    const state = useStore.getState().settings
-    const adding = !isFavorite(state?.modelFavorites ?? [], m)
+    const state = useStore.getState()
+    const currentFavorites = resolveLegacyChoices(state.settings?.modelFavorites ?? [], state.models)
+    const currentHidden = resolveLegacyChoices(state.settings?.modelHidden ?? [], state.models)
+    const adding = !isFavorite(currentFavorites, m)
     save({
-      modelFavorites: toggleFavorite(state?.modelFavorites ?? [], m),
-      ...(adding && isHidden(state?.modelHidden ?? [], m) ? { modelHidden: withHidden(state?.modelHidden ?? [], [m], false) } : {})
+      modelFavorites: toggleFavorite(currentFavorites, m),
+      ...(adding && isHidden(currentHidden, m) ? { modelHidden: withHidden(currentHidden, [m], false) } : {})
     })
   }
 

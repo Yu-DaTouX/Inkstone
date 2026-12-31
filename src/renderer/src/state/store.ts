@@ -268,7 +268,7 @@ export interface Store {
   applyQueueOrder: (next: QueueState) => Promise<void>
   applyQueueOp: (op: QueueOp) => Promise<boolean>
   armQuotaResume: () => Promise<boolean>
-  cancelQuotaResume: (sessionId?: string) => Promise<boolean>
+  cancelQuotaResume: (sessionId?: string, expectedArmedAt?: number) => Promise<boolean>
   abort: (peerSessionId?: string) => Promise<void>
   abortTurn: (identity?: ComposerSubmitIdentity) => Promise<void>
   runBash: (command: string, options?: { excludeFromContext?: boolean }) => Promise<{ ok: boolean; error?: string }>
@@ -618,15 +618,17 @@ export const useStore = withSessionScope(create<Store>((rawSet, get) => {
   openSessionInfo: () => set({ nativeSessionPanel: { mode: 'info', sessionId: viewIdentityOf(get()).sessionId ?? '' } }),
   closeNativeSessionPanel: () => set({ nativeSessionPanel: null }),
   nativeSession: async (action, args) => {
-    if (!(await get().ensureActivated())) return { ok: false, error: uiText('state.error.sessionNotActivated') }
+    const gate = nav.gate
+    const source = composerSubmitIdentity(get())
+    if (!(await get().ensureActivated(source)) || gate !== nav.gate || !sameComposerView(get(), source)) {
+      return { ok: false, error: uiText('state.error.sessionNotActivated') }
+    }
     const sessionId = get().session?.sessionId
     if (!sessionId) return { ok: false, error: uiText('state.error.noActiveSession') }
     if (action === 'tree' || action === 'scoped-models' || action === 'trust') {
       set({ nativeSessionPanel: { mode: action, sessionId } })
       return { ok: true }
     }
-    const gate = nav.gate
-    const source = composerSubmitIdentity(get())
     const result = await piCall(() => window.yan.nativeSession({ action, args, expectedSessionId: sessionId }))
     if (result.ok) {
       await get().refreshSessions()
@@ -933,7 +935,7 @@ export const useStore = withSessionScope(create<Store>((rawSet, get) => {
     }
     if (m.ch === 'quota-wait') {
       flushRoutePatch()
-      if (route.project && m.payload?.ifWindowFull === true) void stopRetryWhenQuotaWindowFull()
+      if (route.project && m.payload?.ifWindowFull === true) void stopRetryWhenQuotaWindowFull(m.runtime)
       return
     }
     if (!route.project) {

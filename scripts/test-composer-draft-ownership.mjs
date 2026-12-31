@@ -1,6 +1,7 @@
 import './lib/test-isolate.mjs'
 import { installStoreGlobals, rendererStoreBundle, sessionSnapshot, storeWindow, sessionImage as img } from './lib/session-test-fixtures.mjs'
-import { mkdtemp } from 'node:fs/promises'
+import { mkdtemp, readFile } from 'node:fs/promises'
+import { build } from 'esbuild'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -9,7 +10,7 @@ export async function runComposerDraftOwnershipTests(ok) {
   const section = (name) => console.log(`\n## ${name}`)
 
   const restoreGlobals = installStoreGlobals()
-  globalThis.window = storeWindow()
+  globalThis.window = storeWindow({ describeFiles: async (paths) => paths.map((path) => ({ ok: true, name: path.split('/').pop(), path, mimeType: '', size: 1 })) })
 
   const temp = await mkdtemp(join(tmpdir(), 'yan-composer-ownership-'))
   const bundle = rendererStoreBundle(temp)
@@ -243,6 +244,23 @@ export async function runComposerDraftOwnershipTests(ok) {
       useStore.getState().hydrateComposerDraft('A')
       const cached = useStore.getState().attachments
       ok(cached.length === 1 && cached[0].id === 'a2', '再次 hydrate 只取回未发送的 a2，不复活 a1', JSON.stringify(cached.map((a) => a.id)))
+    }
+
+    section('发送中拖入附件后切到别的会话：发送结束仍归拖入时的会话')
+    {
+      const { createAttachmentHoldStash } = await bundle('src/renderer/src/features/composer/attachment-hold-stash.ts', 'hold-stash.mjs')
+      viewA()
+      const stash = createAttachmentHoldStash()
+      stash.hold(['C:/p/late.md'], composerSubmitIdentity(useStore.getState()))
+      useStore.setState({
+        session: { sessionId: 'B', sessionFile: 'B', cwd: 'C:/p' }, peekedSessionId: 'B', peekedPath: 'B', attachments: [],
+        sessionRuntimes: { ...useStore.getState().sessionRuntimes, B: runtimeSnapshot('B', 'rB', 1, 'B-old', 'B') }
+      })
+      for (const held of stash.flush()) await useStore.getState().addFileRefPaths(held.item, held.owner)
+      const state = useStore.getState()
+      ok(state.attachments.length === 0 && !state.sessionRuntimes.B?.draftAttachments?.length, '正在看的 B 没有收到附件')
+      state.hydrateComposerDraft('A')
+      ok(useStore.getState().attachments.map((item) => item.name).join() === 'late.md', '切回 A 时附件在 A 的输入框里')
     }
 
     section('附件移除：写入草稿缓存，hydrate 不复活已移除附件')
@@ -491,6 +509,43 @@ export async function runComposerDraftOwnershipTests(ok) {
       await submitComposerInput(port)
       const after = useStore.getState()
       ok(after.queueRestore === '!boom', '抛异常时文字回到输入框', JSON.stringify(after.queueRestore))
+    }
+    section('首页选项目后，创建完成前又切到别的会话')
+    {
+      const path = 'src/renderer/src/features/session/V3EmptyState.tsx'
+      const outfile = join(temp, 'home-project.mjs')
+      await build({
+        stdin: { contents: `${await readFile(path, 'utf8')}\nexport { ProjectRow }`, loader: 'tsx', resolveDir: join(process.cwd(), path, '..') },
+        outfile, bundle: true, format: 'esm', jsx: 'automatic', platform: 'node', logLevel: 'silent',
+        plugins: [{ name: 'home-ports', setup(b) {
+          b.onResolve({ filter: /.*/ }, a => {
+            if (a.importer !== '<stdin>' || /composer-recovery|draft-store|^react\/jsx-runtime$/.test(a.path)) return
+            return { path: a.path, namespace: 'home' }
+          })
+          b.onLoad({ filter: /.*/, namespace: 'home' }, ({ path }) => ({ contents:
+            path === 'react' ? 'export const useState=v=>[v,()=>{}], useRef=()=>({}), useEffect=()=>{}, useCallback=f=>f, useMemo=f=>f(), useLayoutEffect=()=>{}' :
+            path.endsWith('/store') ? 'export { useStore } from "./store.mjs"' :
+            'module.exports = { useT: () => k => k, useI18n: () => ({ lang: "zh" }), watchText: () => ({}), NewSessionPicker: () => null, Button: () => null, WorktreeToggle: () => null, Folder: () => null, ChevronDown: () => null, Eye: () => null }'
+          }))
+        }}], external: ['./store.mjs']
+      })
+      const { ProjectRow } = await import(pathToFileURL(outfile).href)
+      const created = Promise.withResolvers()
+      const target = { id: 'C', cwd: 'C:/C' }
+      let requested
+      setView({ session: { sessionId: 'A' }, newSession: arg => { requested = arg; return created.promise },
+        refreshSessions: async () => {}, editorInject: null })
+      useStore.getState().setSessionDraft('A 的草稿', 'A')
+      const row = ProjectRow({ text: {}, home: { cwd: '', current: null, name: '' }, pickerOpen: true })
+      row.props.children.find(child => child?.props?.onProject).props.onProject(target)
+      ok(requested?.projectId === 'C', '确实已请求新项目 C')
+      useStore.setState({ session: { sessionId: 'B' } })
+      useStore.getState().setSessionDraft('B 的原文', 'B')
+      created.resolve({ ok: true, sessionId: 'C', runId: 'run-C' })
+      await new Promise(resolve => setImmediate(resolve))
+      const { sessionRuntimes: views, editorInject } = useStore.getState()
+      ok(views.B.draft === 'B 的原文' && !editorInject && views.A.draft === 'A 的草稿',
+        '不得把 A 的草稿搬到 B 再清空 A', JSON.stringify([views.A.draft, views.B.draft, editorInject]))
     }
   } finally {
     restoreGlobals()

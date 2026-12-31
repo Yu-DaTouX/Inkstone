@@ -1,11 +1,23 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { dirname, join, resolve } from 'node:path'
 import { build } from 'esbuild'
 import { fileURLToPath } from 'node:url'
+import { importTestOutput } from './lib/test-bundle.mjs'
+
+const reactCjs = createRequire(import.meta.url)('react')
+const syncStore = reactCjs.useSyncExternalStore
+reactCjs.useSyncExternalStore = (subscribe, get) => syncStore(subscribe, get, get)
+const { createElement } = await import('react')
+const { renderToStaticMarkup } = await import('react-dom/server')
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const posix = (p) => p.replace(/\\/g, '/')
 
 const source = fileURLToPath(new URL('../src/renderer/src/features/composer/composer-keys.ts', import.meta.url))
 const result = await build({ entryPoints: [source], bundle: true, write: false, platform: 'node', format: 'esm' })
-const { planComposerKey, isComposingKey, swallowStrayEnter, swallowsPendingCompletionKey, roundRunningOf, viewRunnerRunning } = await import(
+const { planComposerKey, isComposingKey, createCompositionGuard, POST_COMPOSITION_GUARD_MS, swallowStrayEnter, swallowsPendingCompletionKey, roundRunningOf, viewRunnerRunning } = await import(
   `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`
 )
 
@@ -134,5 +146,165 @@ assert.equal(viewRunnerRunning({ runners, activeRunnerId: 'r1', peekedSessionId:
 assert.equal(viewRunnerRunning({ runners, activeRunnerId: 'r1', peekedSessionId: 'new' }), false, '切到别的会话、新会话还没激活时不沿用旧会话的运行态')
 assert.equal(viewRunnerRunning({ runners, activeRunnerId: 'r1', peekedSessionId: null }), true, '没有在看的会话 id 时按活动实例判断')
 assert.equal(viewRunnerRunning({ runners: [{ id: 'r2', running: true }], activeRunnerId: 'r2', peekedSessionId: 'x' }), true, '新会话实例还没有 id 时按活动实例判断')
+
+// B2 #6: 输入法守卫（300ms 窗口、普通按键复位、ctrlEnter 不拦普通 Enter 换行）
+assert.equal(POST_COMPOSITION_GUARD_MS, 300, '输入法守卫拦截时长保持 300 毫秒')
+
+{
+  const guard = createCompositionGuard()
+  guard.markCompositionEnd(1000)
+  assert.equal(guard.shouldBlockEnter(event('Enter'), 1299), true, '300ms 窗口内紧跟 compositionend 的普通 Enter 被拦截')
+  assert.equal(guard.shouldBlockEnter(event('Enter'), 1300), false, '拦截一次后不再重复拦截')
+
+  guard.markCompositionEnd(2000)
+  assert.equal(guard.shouldBlockEnter(event('Enter'), 2300), false, '满 300ms 后不再拦截')
+
+  // 收到其他普通按键后守卫复位，随后的真实 Enter 放行
+  for (const [key, mods] of [['?', { shiftKey: true }], ['.', {}], ['a', {}], ['Backspace', {}], ['ArrowLeft', {}]]) {
+    guard.markCompositionEnd(3000)
+    assert.equal(guard.shouldBlockEnter(event(key, mods), 3050), false, `普通按键 ${key} 本身不拦`)
+    assert.equal(guard.shouldBlockEnter(event('Enter'), 3100), false, `收到普通按键 ${key} 后守卫复位，窗口内后续 Enter 不被吞`)
+  }
+
+  // 仅修饰键本身或输入法组合键不复位守卫
+  for (const key of ['Shift', 'Control', 'Alt', 'Meta']) {
+    guard.markCompositionEnd(4000)
+    assert.equal(guard.shouldBlockEnter(event(key), 4050), false, `修饰键 ${key} 本身不拦`)
+    assert.equal(guard.shouldBlockEnter(event('Enter'), 4100), true, `纯修饰键 ${key} 不复位守卫，紧随的虚假 Enter 仍被拦`)
+  }
+
+  // plainEnterSends=false（ctrlEnter 模式）时不拦普通 Enter 换行
+  guard.markCompositionEnd(5000)
+  assert.equal(guard.shouldBlockEnter(event('Enter'), 5050, false), false, 'ctrlEnter 模式下不拦普通 Enter 换行')
+}
+
+// 集成验证 ComposerV3.onKeyDown 在 sendKey=ctrlEnter 时不拦 compositionend 后的普通 Enter，在 sendKey=auto 时仍拦截并在普通按键后复位
+{
+  const prevGlobals = {
+    window: globalThis.window,
+    localStorage: globalThis.localStorage,
+    document: globalThis.document,
+    HTMLElement: globalThis.HTMLElement,
+    screen: globalThis.screen,
+    getComputedStyle: globalThis.getComputedStyle,
+    requestAnimationFrame: globalThis.requestAnimationFrame,
+    cancelAnimationFrame: globalThis.cancelAnimationFrame
+  }
+  const storage = new Map()
+  globalThis.localStorage = {
+    getItem: (k) => (storage.has(String(k)) ? storage.get(String(k)) : null),
+    setItem: (k, v) => { storage.set(String(k), String(v)) },
+    removeItem: (k) => { storage.delete(String(k)) },
+    clear: () => storage.clear(),
+    key: () => null,
+    length: 0
+  }
+  globalThis.window = globalThis
+  globalThis.HTMLElement = class { focus() {} }
+  globalThis.screen = { width: 1440, height: 900, angle: 0, orientation: { angle: 0, addEventListener() {}, removeEventListener() {} } }
+  globalThis.getComputedStyle = () => ({ getPropertyValue: () => '' })
+  globalThis.window.addEventListener = () => undefined
+  globalThis.window.removeEventListener = () => undefined
+  globalThis.document = { readyState: 'complete', addEventListener() {}, removeEventListener() {}, querySelectorAll: () => [], activeElement: null }
+  globalThis.requestAnimationFrame = (fn) => setTimeout(fn, 0)
+  globalThis.cancelAnimationFrame = (id) => clearTimeout(id)
+
+  let editorProps = null
+  globalThis.__composerTestEditorProps = (props) => { editorProps = props }
+  await mkdir(join(ROOT, '.tmp'), { recursive: true })
+  const dir = await mkdtemp(join(ROOT, '.tmp', 'composer-keys-ui-'))
+  try {
+    const entry = join(dir, 'entry.ts')
+    await writeFile(
+      entry,
+      `export { ComposerV3 } from ${JSON.stringify(posix(resolve(ROOT, 'src/renderer/src/features/composer/ComposerV3.tsx')))}\n` +
+        `export { useStore } from ${JSON.stringify(posix(resolve(ROOT, 'src/renderer/src/state/store.ts')))}\n` +
+        `export { I18nProvider } from ${JSON.stringify(posix(resolve(ROOT, 'src/renderer/src/i18n/index.tsx')))}\n`
+    )
+    const editorCapturePlugin = {
+      name: 'editor-capture',
+      setup(b) {
+        b.onResolve({ filter: /\?url/ }, (args) => ({ path: args.path, namespace: 'url-stub' }))
+        b.onLoad({ filter: /.*/, namespace: 'url-stub' }, () => ({ loader: 'js', contents: 'export default ""' }))
+        b.onResolve({ filter: /^\.\/ComposerEditor$/ }, (args) =>
+          /[\\/]ComposerV3\.tsx$/.test(args.importer) ? { path: 'editor-stub', namespace: 'editor-stub' } : undefined
+        )
+        b.onLoad({ filter: /.*/, namespace: 'editor-stub' }, () => ({
+          loader: 'js',
+          contents: `
+            import { forwardRef, createElement } from 'react'
+            export const ComposerEditor = forwardRef((props, _ref) => {
+              globalThis.__composerTestEditorProps(props)
+              return createElement('div', { 'data-testid': 'composer-editor-stub' })
+            })
+          `
+        }))
+      }
+    }
+    const mod = await importTestOutput({
+      entryPoints: [entry],
+      outfile: join(dir, 'bundle.mjs'),
+      tsconfig: resolve(ROOT, 'tsconfig.web.json'),
+      logLevel: 'silent',
+      jsx: 'automatic',
+      loader: { '.json': 'json', '.css': 'empty' },
+      plugins: [editorCapturePlugin],
+      external: ['react', 'react-dom', 'react-dom/server', 'react-aria-components', 'react-aria', 'react-stately', '@react-aria/*', '@react-stately/*', '@react-types/*', '@phosphor-icons/react', '@base-ui/react', '@base-ui/react/*']
+    })
+    globalThis.window.yan = {
+      antigravity: { discover: async () => null },
+      listRunners: async () => [],
+      listModels: async () => [],
+      listCommands: async () => []
+    }
+    const mount = (sendKey) => {
+      editorProps = null
+      mod.useStore.setState({
+        ...mod.useStore.getInitialState(),
+        session: { sessionId: 's1', cwd: 'C:/work', model: { provider: 'anthropic', id: 'claude-sonnet-4' } },
+        settings: { cwd: 'C:/work', projects: [], sendKey }
+      })
+      renderToStaticMarkup(createElement(mod.I18nProvider, { lang: 'zh-CN' }, createElement(mod.ComposerV3)))
+      assert.ok(editorProps && typeof editorProps.onKeyDown === 'function' && typeof editorProps.onCompositionChange === 'function', '捕获到 ComposerEditor 回调')
+      return editorProps
+    }
+
+    // ctrlEnter 模式：compositionend 后紧跟普通 Enter 不应被 preventDefault 吞掉
+    const ctrlEditor = mount('ctrlEnter')
+    ctrlEditor.onCompositionChange(true)
+    ctrlEditor.onCompositionChange(false)
+    let prevented = false
+    ctrlEditor.onKeyDown(event('Enter', { preventDefault() { prevented = true } }))
+    assert.equal(prevented, false, 'ComposerV3 在 sendKey=ctrlEnter 时不吞掉 compositionend 后的普通 Enter 换行')
+
+    // auto 模式：compositionend 后紧跟虚假 Enter 被拦，收到普通按键后再按 Enter 不被守卫拦截
+    const autoEditor = mount('auto')
+    autoEditor.onCompositionChange(true)
+    autoEditor.onCompositionChange(false)
+    let blocked = false
+    autoEditor.onKeyDown(event('Enter', { preventDefault() { blocked = true } }))
+    assert.equal(blocked, true, 'ComposerV3 在 sendKey=auto 时拦截 compositionend 后紧跟的虚假 Enter')
+
+    // Ctrl+Enter 配置只在空闲时让普通回车换行。运行中普通回车仍可能发送插话。
+    const sent = []
+    mod.useStore.setState({
+      session: { sessionId: 's1', isStreaming: true, model: { provider: 'anthropic', id: 'claude-sonnet-4' } },
+      settings: { cwd: 'C:/work', projects: [], sendKey: 'ctrlEnter' },
+      attachments: [{ id: 'f', kind: 'file', path: 'C:/work/f.txt', name: 'f.txt', size: 1 }],
+      send: async (text, images, mode) => { sent.push(mode); return true }
+    })
+    renderToStaticMarkup(createElement(mod.I18nProvider, { lang: 'zh-CN' }, createElement(mod.ComposerV3)))
+    editorProps.onCompositionChange(true)
+    editorProps.onKeyDown(event('Enter', { nativeEvent: { isComposing: true } }))
+    assert.deepEqual(sent, [])
+    editorProps.onCompositionChange(false)
+    editorProps.onKeyDown(event('Enter'))
+    assert.deepEqual(sent, [], '运行中即便设置 Ctrl+Enter，选字紧随的普通回车也不能把附件作为插话发出')
+  } finally {
+    delete globalThis.__composerTestEditorProps
+    Object.assign(globalThis, prevGlobals)
+    await rm(dir, { recursive: true, force: true })
+  }
+}
 
 console.log('输入框键位策略：发送/换行/排队/双击中止/IME 与补全消费检查通过')

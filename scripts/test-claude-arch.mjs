@@ -51,28 +51,34 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const { createAttachmentHoldStash } = await compile('src/renderer/src/features/composer/attachment-hold-stash.ts', { platform: 'neutral' })
     const stash = createAttachmentHoldStash()
     ok(stash.count() === 0, '初始暂存为空')
-    stash.hold({ paths: ['a.png'], images: [], others: [] })
-    stash.hold({ paths: ['b.md'], images: [], others: [] })
+    const [a, b, tree] = ['A', 'B', 'T'].map((draftKey) => ({ draftKey }))
+    stash.hold({ paths: ['a.png'], images: [], others: [] }, a)
+    stash.hold({ paths: ['b.md'], images: [], others: [] }, b)
     ok(stash.count() === 2, '发送中连续拖入按顺序进入暂存')
     const released = stash.flush()
-    ok(released.length === 2 && released[0].paths[0] === 'a.png' && released[1].paths[0] === 'b.md', '发送落定后按原顺序释放全部暂存附件')
+    ok(released.length === 2 && released[0].item.paths[0] === 'a.png' && released[1].item.paths[0] === 'b.md', '发送落定后按原顺序释放全部暂存附件')
+    ok(released[0].owner === a && released[1].owner === b, '释放时带着拖入那一刻的会话归属')
     ok(stash.count() === 0 && stash.flush().length === 0, '释放后清空暂存，不重复投递')
+    stash.hold({ paths: ['c.md'] }, a)
+    stash.hold({ paths: ['d.md'] }, b)
+    stash.move(a, tree)
+    ok(stash.flush().map((held) => held.owner.draftKey).join() === 'T,B', '会话搬进新工作树时，只有原会话名下的附件跟过去')
   }
 
-  // 3. IME 合成后 500ms 赛跑防误发守卫
+  // 3. IME 合成后 300ms 赛跑防误发守卫
   {
     const { createCompositionGuard, POST_COMPOSITION_GUARD_MS } = await compile('src/renderer/src/features/composer/composer-keys.ts', { platform: 'neutral' })
-    ok(POST_COMPOSITION_GUARD_MS === 500, '合成后防误发窗口为 500ms')
-    const guard = createCompositionGuard(500)
+    ok(POST_COMPOSITION_GUARD_MS === 300, '合成后防误发窗口为 300ms')
+    const guard = createCompositionGuard()
     const enter = (mods = {}) => ({ key: 'Enter', shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, defaultPrevented: false, nativeEvent: {}, preventDefault() {}, ...mods })
     ok(!guard.shouldBlockEnter(enter(), 1000), '未经历输入法合成时正常放行 Enter')
     guard.markCompositionStart()
     guard.markCompositionEnd(2000)
-    ok(guard.shouldBlockEnter(enter(), 2120), 'compositionend 后 500ms 内的普通 Enter 被拦截')
+    ok(guard.shouldBlockEnter(enter(), 2120), 'compositionend 后 300ms 内的普通 Enter 被拦截')
     ok(!guard.shouldBlockEnter(enter(), 2200), '窗口消费后第二次主动回车正常放行')
     guard.markCompositionEnd(3000)
     ok(!guard.shouldBlockEnter(enter({ shiftKey: true }), 3100), 'Shift+Enter 换行不被拦截')
-    ok(!guard.shouldBlockEnter(enter(), 3500), '超过 500ms 后正常放行')
+    ok(!guard.shouldBlockEnter(enter(), 3300), '超过 300ms 后正常放行')
   }
 
   // 4. 增量任务计划（scope 引言 + advance 推进）与快照透传

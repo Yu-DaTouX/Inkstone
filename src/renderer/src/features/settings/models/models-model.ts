@@ -1,4 +1,5 @@
 import type { AuthProviderInfo, ModelInfo } from '../../../../../shared/ipc'
+import { resolveLegacyChoice } from '../../../../../shared/codex-provider'
 import { cleanModelCost, type ModelCost } from '../../../../../shared/custom-provider'
 import { modelKey, type ModelChoice } from '../../../../../shared/model-selection'
 
@@ -16,6 +17,27 @@ export function canRemoveCredential(info: AuthProviderInfo | undefined): boolean
 
 export function credentialFromEnv(info: AuthProviderInfo | undefined): boolean {
   return !!info && info.status === 'ready' && info.source === 'env'
+}
+
+// 将旧 openai-codex 记录按当前默认账号展开并去重，避免新旧键并存。
+export function resolveLegacyChoices(
+  choices: readonly ModelChoice[],
+  models: readonly Pick<ModelInfo, 'provider' | 'accountDefault'>[]
+): ModelChoice[] {
+  const indexByKey = new Map<string, number>()
+  const out: ModelChoice[] = []
+  for (const choice of choices) {
+    const resolved = resolveLegacyChoice(choice, models)
+    const key = modelKey(resolved)
+    const existing = indexByKey.get(key)
+    if (existing !== undefined) {
+      if (!out[existing].name && resolved.name) out[existing] = { ...out[existing], name: resolved.name }
+      continue
+    }
+    indexByKey.set(key, out.length)
+    out.push(resolved)
+  }
+  return out
 }
 
 export function isFavorite(favorites: readonly ModelChoice[], model: Pick<ModelChoice, 'provider' | 'id'>): boolean {

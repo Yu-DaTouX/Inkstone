@@ -3,7 +3,7 @@ import type { Attachment } from '../../../../shared/ipc'
 import { useI18n, useT } from '../../i18n'
 import { useStore } from '../../state/store'
 import { currentThinkingLevels } from '../../state/store'
-import { composerSubmitIdentity, sameComposerView } from '../../state/composer-recovery'
+import { composerSubmitIdentity, sameComposerView, type ComposerSubmitIdentity } from '../../state/composer-recovery'
 import { endsInterrupted } from '../../../../shared/interrupted-turn'
 import { INTERRUPTED_RESUME_PROMPT } from '../../../../shared/host-notice-text'
 import { composerStoreActions } from '../../lib/composer-store-send'
@@ -37,6 +37,8 @@ export interface ComposerSubmitPorts {
   readonly clearText: () => void
   readonly restoreText: (text: string) => void
   readonly focusComposer: () => void
+  /** 发送途中草稿的归属换了会话（搬进新工作树，或失败退回） */
+  readonly onMoved: (from: ComposerSubmitIdentity, to: ComposerSubmitIdentity) => void
 }
 
 export interface ComposerSubmitAdapter {
@@ -101,13 +103,15 @@ export function useComposerSubmitAdapter(ports: ComposerSubmitPorts): ComposerSu
     }))
   }, [])
 
-  const runCommandPath = useCallback(async (text: string): Promise<void> => {
+  const runCommandPath = useCallback(async (text: string, identity: ComposerSubmitIdentity): Promise<void> => {
     const state = useStore.getState()
     // 激活会话期间用户可能已修改草稿，不能把新内容当成刚提交的命令执行或发送。
-    if (portsRef.current.value !== text) {
+    if (portsRef.current.value !== text || !sameComposerView(state, identity)) {
       state.notify('info', t('composer.localCommandBlocked'))
       return
     }
+    const current = () => sameComposerView(useStore.getState(), identity)
+    let displaced: Attachment[] = []
     await submitComposerInput({
       text,
       attachments: state.attachments,
@@ -124,12 +128,18 @@ export function useComposerSubmitAdapter(ports: ComposerSubmitPorts): ComposerSu
         portsRef.current.clearText()
         useStore.getState().clearAttachments()
       },
-      restoreText: (raw) => portsRef.current.restoreText(raw),
-      restoreAttachments,
+      restoreText: raw => {
+        if (current()) portsRef.current.restoreText(raw)
+        else useStore.getState().recoverComposerInput({ identity, text: raw, attachments: displaced })
+      },
+      restoreAttachments: saved => {
+        if (current()) restoreAttachments(saved)
+        else displaced = saved
+      },
       readAttachments: () => useStore.getState().attachments,
       send,
       holdSend: (outgoing, images) => useStore.getState().holdSend(outgoing, images),
-      focusComposer: () => portsRef.current.focusComposer()
+      focusComposer: () => { if (current()) portsRef.current.focusComposer() }
     })
   }, [t, roundRunning, compacting, restoreAttachments, send])
 
@@ -154,8 +164,8 @@ export function useComposerSubmitAdapter(ports: ComposerSubmitPorts): ComposerSu
         if (composerLocalCommand(value, useStore.getState().commands)) {
           await runLocalCommandGuarded({
             raw: value,
-            ensureActivated: () => useStore.getState().ensureActivated(),
-            run: () => runCommandPath(value),
+            ensureActivated: () => useStore.getState().ensureActivated(identity),
+            run: () => runCommandPath(value, identity),
             notifyBlocked: () => useStore.getState().notify('error', t('composer.localCommandBlocked'))
           })
           return
@@ -185,6 +195,7 @@ export function useComposerSubmitAdapter(ports: ComposerSubmitPorts): ComposerSu
         if (worktree) {
           identity = worktree.identity
           useGoalBanner.getState().movePending(worktree.origin, worktree.identity)
+          portsRef.current.onMoved(worktree.origin, worktree.identity)
         }
         const detached = !!worktree && !worktree.shown()
         const sentFrom = worktree ? worktree.identity.draftKey : runtimeKeyOf(useStore.getState())
@@ -199,6 +210,7 @@ export function useComposerSubmitAdapter(ports: ComposerSubmitPorts): ComposerSu
             if (worktree.shown()) useStore.getState().recoverComposerInput({ identity: worktree.identity, text: value, attachments })
             else {
               useStore.getState().recoverComposerInput({ identity: worktree.origin, text: value, attachments })
+              portsRef.current.onMoved(worktree.identity, worktree.origin)
               if (worktree.originRunId) setWorktreeIntent(worktree.originRunId)
             }
           }
@@ -217,9 +229,29 @@ export function useComposerSubmitAdapter(ports: ComposerSubmitPorts): ComposerSu
           if (question.form?.length) {
             if (!answerComposerForm(question.id, answer)) return
           } else if (!(await useStore.getState().answerUi({ id: question.id, value: answer }))) return
-          portsRef.current.clearText()
-          useStore.getState().dropSentAttachments(sentIds, sentFrom ? [sentFrom] : [])
-          cleared = true
+          // 应答异步返回后可能已切走或改稿，只清仍属于本次回答的输入与缓存
+          const after = useStore.getState()
+          const hasId = Boolean(identity.sessionId || identity.path || identity.runId)
+          const sameView = hasId
+            ? sameComposerView(after, identity)
+            : !composerSubmitIdentity(after).draftKey
+          if (sameView) {
+            if (portsRef.current.value === value) {
+              portsRef.current.clearText()
+              cleared = true
+            }
+          } else if (sentFrom && after.sessionRuntimes?.[sentFrom]?.draft === value) {
+            after.setSessionDraft?.('', sentFrom)
+          }
+          after.dropSentAttachments(sentIds, sentFrom ? [sentFrom] : [])
+          const saved = sentFrom ? loadDraft(sentFrom) : undefined
+          if (saved) {
+            const nextText = saved.text === value ? '' : saved.text
+            const nextAttachments = attachmentsAfterSubmit(saved.attachments, sentIds)
+            if (nextText !== saved.text || nextAttachments.length !== saved.attachments.length) {
+              saveDraft(sentFrom, { text: nextText, attachments: nextAttachments })
+            }
+          }
           return
         }
         const held = holdsSendDuringCompaction(useStore.getState().session)

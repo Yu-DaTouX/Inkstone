@@ -65,12 +65,26 @@ export function isComposingKey(event: ComposerKeyEvent): boolean {
   return !!event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229
 }
 
-export const POST_COMPOSITION_GUARD_MS = 500
+export const POST_COMPOSITION_GUARD_MS = 300
+
+const COMPOSITION_MODIFIER_KEYS: ReadonlySet<string> = new Set([
+  'Shift',
+  'Control',
+  'Alt',
+  'Meta',
+  'AltGraph',
+  'CapsLock',
+  'NumLock',
+  'ScrollLock',
+  'Process',
+  'Dead',
+  'Unidentified'
+])
 
 export interface CompositionGuard {
   markCompositionStart(): void
   markCompositionEnd(now: number): void
-  shouldBlockEnter(event: ComposerKeyEvent, now: number): boolean
+  shouldBlockEnter(event: ComposerKeyEvent, now: number, plainEnterSends?: boolean): boolean
 }
 
 /** 输入法确认候选词后，部分引擎会先派发 compositionend 再紧跟着派发普通 Enter keydown；在窗口期内拦截该虚假回车。 */
@@ -83,9 +97,18 @@ export function createCompositionGuard(windowMs = POST_COMPOSITION_GUARD_MS): Co
     markCompositionEnd(now: number): void {
       endedAt = now
     },
-    shouldBlockEnter(event: ComposerKeyEvent, now: number): boolean {
-      if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return false
-      if (isComposingKey(event)) return true
+    shouldBlockEnter(event: ComposerKeyEvent, now: number, plainEnterSends = true): boolean {
+      const plainEnter = event.key === 'Enter' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey
+      if (isComposingKey(event)) return plainEnter
+      if (!plainEnter) {
+        // 组合结束后若已收到其他普通按键，说明用户开始继续输入，守卫立即复位
+        if (!COMPOSITION_MODIFIER_KEYS.has(event.key)) endedAt = -Infinity
+        return false
+      }
+      if (!plainEnterSends) {
+        endedAt = -Infinity
+        return false
+      }
       if (Number.isFinite(endedAt) && now >= endedAt && now - endedAt < windowMs) {
         endedAt = -Infinity
         return true
@@ -115,6 +138,10 @@ export function swallowStrayEnter({ event, until, now, plainEnterSends }: StrayE
   return event.metaKey || event.ctrlKey || plainEnterSends
 }
 
+export function plainEnterSends(running: boolean, sendKey: string): boolean {
+  return running || sendKey !== 'ctrlEnter'
+}
+
 export function planComposerKey(input: ComposerKeyInput): ComposerKeyPlan {
   const { event, lastEsc } = input
   const idle: ComposerKeyPlan = { action: 'none', preventDefault: false, lastEsc }
@@ -133,14 +160,11 @@ export function planComposerKey(input: ComposerKeyInput): ComposerKeyPlan {
 
   if (event.key === 'Enter') {
     if (event.shiftKey) return { action: 'newline', preventDefault: false, lastEsc }
-    if (input.running) {
-      const queued = input.compacting || event.altKey
-      return { action: queued ? 'followUp' : 'steer', preventDefault: true, lastEsc }
+    if (!event.ctrlKey && !event.metaKey && !plainEnterSends(input.running, input.sendKey)) {
+      return { action: 'newline', preventDefault: false, lastEsc }
     }
-    const wantsSend = event.ctrlKey || event.metaKey ? true : input.sendKey !== 'ctrlEnter'
-    return wantsSend
-      ? { action: 'steer', preventDefault: true, lastEsc }
-      : { action: 'newline', preventDefault: false, lastEsc }
+    const queued = input.running && (input.compacting || event.altKey)
+    return { action: queued ? 'followUp' : 'steer', preventDefault: true, lastEsc }
   }
 
   if (event.key === 'Escape' && input.running) {

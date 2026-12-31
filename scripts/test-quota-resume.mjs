@@ -1,5 +1,18 @@
 import { mock } from 'node:test'
+import { createRequire } from 'node:module'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { importTestOutput } from './lib/test-bundle.mjs'
 import { runSuite, deferred } from './lib/test-suite.mjs'
+
+const reactCjs = createRequire(import.meta.url)('react')
+const syncStore = reactCjs.useSyncExternalStore
+reactCjs.useSyncExternalStore = (subscribe, get) => syncStore(subscribe, get, get)
+const { createElement } = await import('react')
+const { renderToStaticMarkup } = await import('react-dom/server')
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const posix = (p) => p.replace(/\\/g, '/')
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const { QuotaResumes } = await compile('src/main/quota-resume.ts')
@@ -265,5 +278,258 @@ await runSuite(import.meta.url, async (ok, compile) => {
     }
   } finally {
     service?.stop(); mock.timers.reset(); mock.restoreAll()
+  }
+
+  // 渲染层：预览态等额度等待卡、取消、立即继续、切走守卫、失败提示、损坏/只读与并排窗口
+  const prevGlobals = {
+    window: globalThis.window,
+    localStorage: globalThis.localStorage,
+    document: globalThis.document,
+    HTMLElement: globalThis.HTMLElement,
+    screen: globalThis.screen,
+    getComputedStyle: globalThis.getComputedStyle,
+    requestAnimationFrame: globalThis.requestAnimationFrame,
+    cancelAnimationFrame: globalThis.cancelAnimationFrame
+  }
+  const storage = new Map()
+  globalThis.localStorage = {
+    getItem: (k) => (storage.has(String(k)) ? storage.get(String(k)) : null),
+    setItem: (k, v) => { storage.set(String(k), String(v)) },
+    removeItem: (k) => { storage.delete(String(k)) },
+    clear: () => storage.clear(),
+    key: () => null,
+    length: 0
+  }
+  globalThis.window = globalThis
+  globalThis.HTMLElement = class { focus() {} }
+  globalThis.screen = { width: 1440, height: 900, angle: 0, orientation: { angle: 0, addEventListener() {}, removeEventListener() {} } }
+  globalThis.getComputedStyle = () => ({ getPropertyValue: () => '' })
+  globalThis.window.addEventListener = () => undefined
+  globalThis.window.removeEventListener = () => undefined
+  globalThis.document = { readyState: 'complete', addEventListener() {}, removeEventListener() {}, querySelectorAll: () => [], activeElement: null }
+  globalThis.requestAnimationFrame = (fn) => setTimeout(fn, 0)
+  globalThis.cancelAnimationFrame = (id) => clearTimeout(id)
+  if (!globalThis.navigator) Object.defineProperty(globalThis, 'navigator', { value: { language: 'zh-CN', userAgent: 'Node.js', clipboard: {} }, configurable: true })
+
+  const presses = new Map()
+  globalThis.__quotaTestPresses = presses
+  await mkdir(join(ROOT, '.tmp'), { recursive: true })
+  const dir = await mkdtemp(join(ROOT, '.tmp', 'quota-resume-ui-'))
+  try {
+    const entry = join(dir, 'entry.ts')
+    await writeFile(
+      entry,
+      `export { ErrorCard } from ${JSON.stringify(posix(resolve(ROOT, 'src/renderer/src/features/session/ErrorCard.tsx')))}\n` +
+        `export { QuotaResumeNotice } from ${JSON.stringify(posix(resolve(ROOT, 'src/renderer/src/features/session/QuotaResumeNotice.tsx')))}\n` +
+        `export { TurnScopeContext } from ${JSON.stringify(posix(resolve(ROOT, 'src/renderer/src/features/session/turn-scope.ts')))}\n` +
+        `export { useStore } from ${JSON.stringify(posix(resolve(ROOT, 'src/renderer/src/state/store.ts')))}\n` +
+        `export { I18nProvider } from ${JSON.stringify(posix(resolve(ROOT, 'src/renderer/src/i18n/index.tsx')))}\n`
+    )
+    const racPlugin = {
+      name: 'rac-press-capture',
+      setup(build) {
+        build.onResolve({ filter: /^react-aria-components$/ }, (args) =>
+          /[\\/]ui[\\/]Button\.tsx$/.test(args.importer) ? { path: 'rac-stub', namespace: 'rac-stub' } : undefined
+        )
+        build.onLoad({ filter: /.*/, namespace: 'rac-stub' }, () => ({
+          loader: 'js',
+          contents: `
+            import { createElement } from 'react'
+            export const composeRenderProps = (v, fn) => (typeof v === 'function' ? fn(v({})) : fn(v))
+            export const Button = ({ onPress, isDisabled, children, ...rest }) => {
+              if (rest['data-testid'] && typeof onPress === 'function') globalThis.__quotaTestPresses.set(rest['data-testid'], onPress)
+              return createElement('button', { ...rest, disabled: isDisabled }, typeof children === 'function' ? children({}) : children)
+            }
+          `
+        }))
+      }
+    }
+    const ui = await importTestOutput({
+      entryPoints: [entry],
+      outfile: join(dir, 'bundle.mjs'),
+      logLevel: 'silent',
+      jsx: 'automatic',
+      loader: { '.json': 'json', '.css': 'empty' },
+      plugins: [racPlugin],
+      external: ['react', 'react-dom', 'react-dom/server', 'react-aria-components', 'react-aria', 'react-stately', '@react-aria/*', '@react-stately/*', '@react-types/*', '@phosphor-icons/react', '@base-ui/react', '@base-ui/react/*']
+    })
+
+    const calls = { select: [], cancel: [], send: [] }
+    let selectReply = async () => ({ ok: true, sessionId: 's1', runId: 'r1' })
+    let cancelReply = async (id) => {
+      const next = { ...(ui.useStore.getState().quotaResume ?? {}) }
+      delete next[id]
+      ui.useStore.setState({ quotaResume: Object.keys(next).length ? next : null })
+      return true
+    }
+    let sendReply = async () => ({ ok: true })
+    let runnerList = []
+    globalThis.window.yan = {
+      selectSession: async (arg) => { calls.select.push(arg); return selectReply(arg) },
+      quotaResume: async (action, id, armedAt) => {
+        if (action === 'cancel') { calls.cancel.push({ id, armedAt }); return cancelReply(id, armedAt) }
+        return false
+      },
+      send: async (text, images, mode, expected) => { calls.send.push({ text, expected }); return sendReply(text, expected) },
+      listRunners: async () => runnerList,
+      listModels: async () => [],
+      listCommands: async () => [],
+      getState: async () => null,
+      getMessages: async () => [],
+      providerQuota: async () => ({ supported: true, windows: [] }),
+      sources: { verifyFiles: async () => [] }
+    }
+
+    const waitForS1 = { sessionId: 's1', provider: 'openai-codex', errorAt: 1, armedAt: 100, resetAt: Date.now() + 600_000, manual: true, attempts: 0 }
+    const quotaMessages = [
+      { id: 'u1', role: 'user', text: '继续' },
+      { id: 'a1', role: 'assistant', text: '', error: '额度已用完 原因：429 usage limit exceeded' }
+    ]
+    const setPreviewState = (over = {}) => {
+      calls.select.length = 0; calls.cancel.length = 0; calls.send.length = 0
+      runnerList = [{ id: 'r1', runId: 'r1', sessionId: 's1', sessionFile: 'C:/s/s1.jsonl', generation: 1, running: false }]
+      ui.useStore.setState({
+        ...ui.useStore.getInitialState(),
+        session: null,
+        peekedSessionId: 's1',
+        peekedPath: 'C:/s/s1.jsonl',
+        peekNote: null,
+        pendingActivation: { sessionId: 's1', sessionFile: 'C:/s/s1.jsonl', cwd: 'C:/p', scope: 'global' },
+        activeRunnerId: null,
+        runners: [],
+        messages: quotaMessages,
+        quotaResume: { s1: waitForS1 },
+        notices: [],
+        ...over
+      })
+    }
+    const renderCard = (props = {}, scope = null) => {
+      presses.clear()
+      const card = createElement(ui.ErrorCard, { sourceIds: ['a1'], error: quotaMessages[1].error, ...props })
+      const body = scope ? createElement(ui.TurnScopeContext.Provider, { value: scope }, card) : card
+      return renderToStaticMarkup(createElement(ui.I18nProvider, { lang: 'zh-CN' }, body))
+    }
+
+    // 1. 预览态显示等待卡片并可取消
+    setPreviewState()
+    const previewHtml = renderCard()
+    ok(previewHtml.includes('data-testid="quota-resume-bar"') && presses.has('quota-resume-cancel') && presses.has('quota-resume-now'), '预览态切回正在等额度的会话应展示等待卡片与操作按钮')
+    await presses.get('quota-resume-cancel')?.()
+    ok(calls.cancel.length === 1 && calls.cancel[0].id === 's1' && !ui.useStore.getState().quotaResume, '预览态点击取消自动继续能取消主进程等待')
+
+    // 2. 预览态点击「立即继续」能激活并发送
+    setPreviewState()
+    renderCard()
+    await presses.get('quota-resume-now')?.()
+    ok(calls.select.length === 1 && calls.cancel.length === 1 && calls.send.length === 1, '预览态点击「立即继续」应激活会话、取消等待并真正发送')
+
+    // 激活预览期间旧等待已结束，同一会话的新等待不属于刚点击的卡片。
+    setPreviewState()
+    const entering = deferred()
+    const activation = deferred()
+    const previousSelect = selectReply
+    selectReply = async () => { entering.release(); await activation.promise; return previousSelect() }
+    renderCard()
+    const oldPress = presses.get('quota-resume-now')()
+    await entering.promise
+    const newer = { ...waitForS1, armedAt: waitForS1.armedAt + 1 }
+    ui.useStore.setState({ quotaResume: { s1: newer } })
+    activation.release()
+    await oldPress
+    selectReply = previousSelect
+    ok(!calls.cancel.some(c => c.armedAt === newer.armedAt) && !calls.send.length &&
+      ui.useStore.getState().quotaResume?.s1?.armedAt === newer.armedAt,
+      '旧卡片的立即继续不能取消同会话新一轮等待或发出续跑', JSON.stringify(calls))
+
+    // 3. 取消等待成功后若会话已切走，绝不发送
+    setPreviewState()
+    const cancelGate = deferred()
+    cancelReply = async (id) => {
+      await cancelGate.promise
+      const next = { ...(ui.useStore.getState().quotaResume ?? {}) }
+      delete next[id]
+      ui.useStore.setState({ quotaResume: Object.keys(next).length ? next : null })
+      return true
+    }
+    renderCard()
+    const switchedRun = presses.get('quota-resume-now')?.()
+    await new Promise((r) => setTimeout(r, 10))
+    ui.useStore.setState({ peekedSessionId: 's2', peekedPath: 'C:/s/s2.jsonl', session: { sessionId: 's2', sessionFile: 'C:/s/s2.jsonl' } })
+    cancelGate.release()
+    await switchedRun
+    ok(calls.cancel.length === 1 && calls.send.length === 0, '取消等待成功后若会话已切走，不能把续跑消息发到新会话')
+
+    // 4. 激活失败时不取消等待，且用户会看到错误提示
+    cancelReply = async (id) => {
+      const next = { ...(ui.useStore.getState().quotaResume ?? {}) }
+      delete next[id]
+      ui.useStore.setState({ quotaResume: Object.keys(next).length ? next : null })
+      return true
+    }
+    selectReply = async () => ({ ok: false, error: '激活失败' })
+    setPreviewState()
+    renderCard()
+    await presses.get('quota-resume-now')?.()
+    ok(calls.cancel.length === 0 && calls.send.length === 0 && !!ui.useStore.getState().quotaResume?.s1 && ui.useStore.getState().notices.some((n) => n.type === 'error'), '激活失败时保留等待卡片并给出错误提示')
+
+    // 5. 发送失败时用户有明确错误提示
+    selectReply = async () => ({ ok: true, sessionId: 's1', runId: 'r1' })
+    sendReply = async () => ({ ok: false, error: '发送被拒绝' })
+    setPreviewState()
+    renderCard()
+    await presses.get('quota-resume-now')?.()
+    ok(calls.send.length === 1 && ui.useStore.getState().notices.some((n) => n.type === 'error' && n.text.includes('发送被拒绝')), '发送失败时推送明确错误提示，不让用户毫不知情')
+
+    // 6. 损坏头与只读会话不会变成可发送
+    sendReply = async () => ({ ok: true })
+    setPreviewState({ peekNote: { damaged: 'header', truncated: 0, total: 2 }, pendingActivation: null })
+    const damagedHtml = renderCard({ readOnly: false })
+    ok(!damagedHtml.includes('data-testid="quota-resume-bar"') && !damagedHtml.includes('data-testid="v3-error-retry"'), '损坏头会话不展示可发送的等待卡或重试按钮')
+
+    const original = deferred()
+    let reads = 0
+    window.yan.attachments = { read: () => { reads++; return original.promise } }
+    const active = id => ({
+      session: { sessionId: id, sessionFile: 'C:/s/' + id + '.jsonl' },
+      activeRunnerId: 'r-' + id, peekedSessionId: null, peekedPath: null, pendingActivation: null,
+      runners: [{ id: 'r-' + id, runId: 'r-' + id, sessionId: id, generation: 1 }]
+    })
+    setPreviewState({
+      ...active('s1'), quotaResume: null,
+      messages: [
+        { id: 'u1', role: 'user', text: '仅限会话一', images: [{ url: 'fixture:original', mimeType: 'image/png' }] },
+        { id: 'a1', role: 'assistant', text: '', error: '503 Service Unavailable' }
+      ]
+    })
+    renderCard({ error: '503 Service Unavailable' })
+    presses.get('v3-error-retry')()
+    ok(reads === 1, '点击重试开始读取会话一的历史图片')
+    const other = active('s2')
+    runnerList = other.runners
+    ui.useStore.setState({ ...other, messages: [] })
+    original.release({ ok: true, data: 'eA==', mimeType: 'image/png' })
+    await new Promise(resolve => setImmediate(resolve))
+    ok(!calls.send.some(c => c.expected?.sessionId === 's2'), '读图期间切会话不能把旧错误卡的重试发给新会话', JSON.stringify(calls.send))
+
+    // 7. 桌面并排窗口：非焦点侧（readOnly + TurnScope）不串读焦点侧状态、不可发送；切到焦点侧预览态正常展示
+    setPreviewState({
+      session: { sessionId: 's-live', sessionFile: 'C:/s/live.jsonl', isAgentRunning: true },
+      peekedSessionId: null,
+      peekedPath: null,
+      pendingActivation: null,
+      messages: [{ id: 'u-live', role: 'user', text: 'live' }, { id: 'a-live', role: 'assistant', text: '' }],
+      quotaResume: { s1: waitForS1, 's-live': { ...waitForS1, sessionId: 's-live' } }
+    })
+    const peerScope = {
+      messages: quotaMessages,
+      session: null,
+      view: { sessionId: 's1', sessionFile: 'C:/s/s1.jsonl', key: 'C:/s/s1.jsonl' }
+    }
+    const peerHtml = renderCard({ readOnly: true }, peerScope)
+    ok(peerHtml.includes('data-testid="v3-error-card"') && !peerHtml.includes('data-testid="quota-resume-bar"') && !peerHtml.includes('data-testid="v3-error-retry"'), '并排非焦点只读窗格按自身作用域展示错误卡且保持只读不可发送')
+  } finally {
+    delete globalThis.__quotaTestPresses
+    Object.assign(globalThis, prevGlobals)
+    await rm(dir, { recursive: true, force: true })
   }
 })

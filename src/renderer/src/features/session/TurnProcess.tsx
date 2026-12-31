@@ -12,7 +12,6 @@ import { CirclePause } from '../../ui/icons'
 import { formatDuration } from '../../../../shared/duration'
 import { useSessionText } from './text'
 import { conciseSegment, hasSegmentContent, liveProcessCaption, mergeQuietSegments, processGroupArtifacts, splitAtCompaction, type CompactionCut, pickLiveSegments, processSummary, segmentSteps, spreadProcess, stageSegmentCount, withoutThinking, type ProcessFileChange, type ProcessSummary } from './turn-process'
-import { buildProcessFindableText } from './process-findable'
 import { useStore } from '../../state/store'
 import { activeTodoRow, buildTodoTileModel } from '../todos/todo-tile-model'
 import { ToolExpansionScope, ToolLocateScope, useToolExpansion } from './use-tool-run'
@@ -295,7 +294,6 @@ function ProcessGroup({ segments, groupKey, live, openByDefault, alertFailures, 
   const open = headless || (manual ?? (view === 'thinking' || (openByDefault && !live)))
   const stage = !open && live && manual !== false
   const visible = open || stage
-  const findableText = useMemo(() => (visible || headless ? '' : buildProcessFindableText(segments)), [visible, headless, segments])
   const steady = useSteadyHeight(live)
   const source = stage ? segments.map(view === 'side' ? withoutThinking : conciseSegment).filter(hasSegmentContent) : segments
   const halves = compactionAfter ? splitAtCompaction(source, compactionAfter) : null
@@ -355,7 +353,6 @@ function ProcessGroup({ segments, groupKey, live, openByDefault, alertFailures, 
           </span>
         </CollapsibleHeader>
       )}
-      <FindableSlice text={findableText} onReveal={() => setManual(true)} />
       <Expand id={panelId} className="v3-step-panel" open={visible} glide={manual === undefined} role="group" aria-label={t('proc.title')} aria-hidden={!visible || undefined}>
         {visible ? <div className="ui-flow-root">{body}</div> : null}
       </Expand>
@@ -391,7 +388,6 @@ export function TurnFold({ turnId, segments, elapsedMs, children }: {
   const [manual, setManual] = useToolExpansion(`fold:${turnId}`, reveal)
   const open = manual === true
   const summary = useMemo(() => processSummary(segments as TurnSegment[]), [segments])
-  const findableText = useMemo(() => (open ? '' : buildProcessFindableText(segments)), [open, segments])
   const lines = totalLines([...summary.edits, ...summary.creates])
   const worked = elapsedMs && elapsedMs >= 1000 ? tt('turnWorked', { time: formatDuration(elapsedMs) }) : tt('turnWorkedPlain')
   const foldedQuestions = open ? [] : segments.flatMap((segment) => segment.tools).filter((call) => !call.parentToolCallId && isHistoryQuestionCall(call) && call.status !== 'running' && call.status !== 'pending')
@@ -407,7 +403,6 @@ export function TurnFold({ turnId, segments, elapsedMs, children }: {
             {summary.failed ? <span className="v3-steps-stats" data-kind="failed">{t('tool.wsFailed', { n: summary.failed })}</span> : null}
           </span>
         </CollapsibleHeader>
-        <FindableSlice text={findableText} onReveal={() => setManual(true)} />
         <Expand id={panelId} className="v3-step-panel" open={open} role="group" aria-label={t('proc.title')} aria-hidden={!open || undefined}>
           {open ? <div className="ui-flow-root"><div className="v3-fold-body" data-testid="v3-turn-fold-body">{children}</div></div> : null}
         </Expand>
@@ -471,25 +466,6 @@ function activityCounts(summary: ProcessSummary): [number, TextKey, TextKey][] {
     [summary.questions, 'processQuestion1', 'processQuestion'],
     [summary.other, 'processOther1', 'processOther']
   ]
-}
-
-function FindableSlice({ text, onReveal }: { text: string; onReveal: () => void }): JSX.Element | null {
-  const ref = useRef<HTMLDivElement>(null)
-  const revealRef = useRef(onReveal)
-  revealRef.current = onReveal
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el || !text) return undefined
-    el.setAttribute('hidden', 'until-found')
-    const onMatch = (): void => revealRef.current()
-    el.addEventListener('beforematch', onMatch)
-    return () => {
-      el.removeEventListener('beforematch', onMatch)
-      el.removeAttribute('hidden')
-    }
-  }, [text])
-  if (!text) return null
-  return <div ref={ref} aria-hidden="true" className="v3-process-findable" data-testid="v3-process-findable">{text}</div>
 }
 
 function groupLabel(summary: ProcessSummary, tt: SessionText): string {

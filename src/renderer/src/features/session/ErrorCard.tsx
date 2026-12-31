@@ -1,12 +1,14 @@
 import { createContext, useContext, useEffect, useState, type JSX } from 'react'
 import { useI18n } from '../../i18n'
 import { pushNotice, useStore } from '../../state/store'
+import { composerSubmitIdentity, sameComposerView } from '../../state/composer-recovery'
 import { loadMessageImages } from '../../state/message-images'
 import { refreshLiveQuota, useLiveQuota } from '../../state/live-quota'
 import { QuotaResumeNotice } from './QuotaResumeNotice'
 import { blockedQuotaWindows, isQuotaWaitError } from '../../../../shared/quota-resume'
 import { CONNECT_TIMEOUT_RE, EMPTY_MODEL_ERROR_NOTICE, modelErrorCause, modelErrorResetTime, TRUNCATED_OUTPUT_NOTICE, type ModelErrorCause } from '../../../../shared/model-errors'
 import { viewMatchesProjectedSession, sessionViewIdentity } from './view-state'
+import { useTurnScope } from './turn-scope'
 import { Button } from '../../ui'
 import { Card, CardActions, CardBody, CardCode, CardHead, CardStatus, CardSummary, CardTitle } from '../../ui/Card'
 import { Icon } from './Icon'
@@ -97,14 +99,18 @@ export function ErrorCard({ sourceIds, error, readOnly = false, recovered = fals
   const cycleModel = useStore((s) => s.cycleModel)
   const openSettings = useStore((s) => s.openSettings)
   const compact = useStore((s) => s.compact)
-  const hasPrompt = useStore((s) => promptForTurn(sourceIds, s.messages) !== null)
-  const latest = useStore((s) => isLatestTurn(sourceIds, s.messages))
-  const running = useStore((s) => !!(s.session?.isAgentRunning || s.session?.isStreaming || s.session?.retry))
-  const session = useStore((s) => s.session)
+  const scope = useTurnScope()
+  const hasPrompt = useStore((s) => promptForTurn(sourceIds, scope ? scope.messages : s.messages) !== null)
+  const latest = useStore((s) => isLatestTurn(sourceIds, scope ? scope.messages : s.messages))
+  const storeSession = useStore((s) => s.session)
+  const session = scope ? scope.session : storeSession
+  const running = !!(session?.isAgentRunning || session?.isStreaming || session?.retry)
   const peekedSessionId = useStore((s) => s.peekedSessionId)
   const peekedPath = useStore((s) => s.peekedPath)
+  const damagedHeader = useStore((s) => !scope && s.peekNote?.damaged === 'header')
   const armQuotaResume = useStore((s) => s.armQuotaResume)
-  const quotaResume = useStore((s) => session?.sessionId && s.quotaResume?.[session.sessionId])
+  const view = scope?.view ?? sessionViewIdentity({ peekedSessionId, peekedPath, session })
+  const quotaResume = useStore((s) => (view.sessionId ? s.quotaResume?.[view.sessionId] : undefined))
   const provider = session?.model?.provider
   const liveQuota = useLiveQuota((s) => (provider ? s.entries[provider]?.snapshot : undefined))
   const canRetry = useContext(ErrorCardRetryContext)
@@ -115,7 +121,8 @@ export function ErrorCard({ sourceIds, error, readOnly = false, recovered = fals
   const [arming, setArming] = useState(false)
 
   const parsed = errorCardModel(error)
-  const rateLimited = parsed?.kind === 'quota' && parsed.quotaScope === 'rate' && !readOnly && !recovered
+  const locked = readOnly || damagedHeader
+  const rateLimited = parsed?.kind === 'quota' && parsed.quotaScope === 'rate' && !locked && !recovered
   useEffect(() => {
     if (rateLimited && provider) void refreshLiveQuota(provider, { force: true })
   }, [rateLimited, provider])
@@ -124,27 +131,55 @@ export function ErrorCard({ sourceIds, error, readOnly = false, recovered = fals
   const windowFull = parsed.kind === 'quota' && parsed.quotaScope === 'rate' && !!liveQuota?.windows?.length && !liveQuota.staleError && blockedQuotaWindows(liveQuota.windows).length > 0
   const model = windowFull ? { ...parsed, quotaScope: 'usage' as const, actions: ['wait', 'model'] as ErrorCardAction[] } : parsed
 
-  const view = sessionViewIdentity({ peekedSessionId, peekedPath, session })
-  const active = viewMatchesProjectedSession(view, session)
-  const waitable = parsed.kind === 'quota' && isQuotaWaitError(model.body) && active && latest && !readOnly && !recovered
-  if (active && latest && !readOnly && !recovered && quotaResume) return <QuotaResumeNotice sessionId={session?.sessionId} />
+  const active = !scope && viewMatchesProjectedSession(view, session)
+  const waitable = parsed.kind === 'quota' && isQuotaWaitError(model.body) && active && latest && !locked && !recovered
+  // 预览态尚未激活 runner 时 session 为空，但当前视图已有 view.sessionId，仍需展示并允许操作等待卡片
+  if (!scope && latest && !locked && !recovered && quotaResume) return <QuotaResumeNotice sessionId={view.sessionId} />
   const withWait: ErrorCardAction[] = waitable && model.quotaScope === 'usage' && !model.actions.includes('wait') ? [...model.actions, 'wait'] : model.actions
-  const actions = active && latest && !readOnly && !recovered
+  const actions = active && latest && !locked && !recovered
     ? withWait.filter((action) => action !== 'retry' || hasPrompt)
     : []
 
 
   const run = (action: ErrorCardAction): void => {
     if (action === 'retry') {
-      const prompt = promptForTurn(sourceIds, useStore.getState().messages)
+      const before = useStore.getState()
+      const prompt = promptForTurn(sourceIds, before.messages)
       if (!prompt) return
-      forgetToolExpansion(toolExpansionScopeOf(view.sessionId, view.sessionFile))
+      const target = composerSubmitIdentity(before)
+      const beforeView = sessionViewIdentity({
+        peekedSessionId: before.peekedSessionId,
+        peekedPath: before.peekedPath,
+        session: before.session
+      })
       void loadMessageImages(prompt.images).then((loaded) => {
+        const after = useStore.getState()
+        const afterView = sessionViewIdentity({
+          peekedSessionId: after.peekedSessionId,
+          peekedPath: after.peekedPath,
+          session: after.session
+        })
+        const afterTarget = composerSubmitIdentity(after)
+        const afterRunning = !!(after.session?.isAgentRunning || after.session?.isStreaming || after.session?.retry)
+        // 读图期间会话、运行代次或最新轮次任一变化时中止，避免旧内容误发到新目标
+        const stillSameTarget =
+          sameComposerView(after, target) &&
+          afterView.key === beforeView.key &&
+          afterView.sessionId === beforeView.sessionId &&
+          viewMatchesProjectedSession(afterView, after.session) &&
+          afterTarget.runId === target.runId &&
+          afterTarget.generation === target.generation &&
+          afterTarget.taskId === target.taskId &&
+          !afterRunning &&
+          isLatestTurn(sourceIds, after.messages) &&
+          promptForTurn(sourceIds, after.messages) !== null
+        if (!stillSameTarget) return
         const images = loaded.every((image) => image !== null) ? loaded : null
         if (!images) {
           useStore.setState((s) => ({ notices: pushNotice(s.notices, 'error', zh ? '原图读取失败，已取消重试' : 'Could not read the original images; retry cancelled') }))
           return
         }
+        forgetToolExpansion(toolExpansionScopeOf(beforeView.sessionId, beforeView.sessionFile))
         return send(prompt.text, images.length ? images : undefined, undefined, undefined, [])
       })
       return

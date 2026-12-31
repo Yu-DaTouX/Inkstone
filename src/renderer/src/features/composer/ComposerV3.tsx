@@ -35,7 +35,7 @@ import { attachMessageImages, parseMessageClipboard } from '../../state/message-
 import { FileDropOverlay, useFileDropZone } from './FileDropZone'
 import { attachDroppedFiles, captureDroppedFiles, type DroppedFiles } from './drop-attach'
 import { createAttachmentHoldStash } from './attachment-hold-stash'
-import { composerSubmitIdentity } from '../../state/composer-recovery'
+import { composerSubmitIdentity, type ComposerSubmitIdentity } from '../../state/composer-recovery'
 import { useComposerSubmitAdapter } from '../../t3/adapters/composer-submit'
 import { useContextCompactAdapter, useContextWindowSnapshot } from '../../t3/adapters/context'
 import { useComposerModelAdapter } from '../../t3/adapters/composer-model'
@@ -58,6 +58,7 @@ import {
   planComposerKey,
   roundRunningOf,
   viewRunnerRunning,
+  plainEnterSends,
   swallowStrayEnter,
   type ComposerKeyEvent,
   type ComposerPasteEvent
@@ -184,21 +185,19 @@ export function ComposerV3(): JSX.Element {
   const notice = useComposerNotice(value)
   const rootRef = useRef<HTMLDivElement>(null)
   const compositionGuard = useRef(createCompositionGuard())
-  const dropStash = useRef(createAttachmentHoldStash<DroppedFiles>())
+  const dropStash = useRef(createAttachmentHoldStash<DroppedFiles, ComposerSubmitIdentity>())
   const sendBusyRef = useRef(false)
-  const deliverDropped = useCallback((dropped: DroppedFiles): void => {
-    attachDroppedFiles(dropped, composerSubmitIdentity(useStore.getState()), (names) =>
+  const deliverDropped = useCallback((dropped: DroppedFiles, owner: ComposerSubmitIdentity): void => {
+    attachDroppedFiles(dropped, owner, (names) =>
       useStore.getState().notify('error', t('attachment.skipped', { names: names.join(', ') }))
     )
   }, [t])
   const dropZone = useFileDropZone(rootRef, (data) => {
     const dropped = captureDroppedFiles(data)
     if (!dropped) return
-    if (sendBusyRef.current) {
-      dropStash.current.hold(dropped)
-      return
-    }
-    deliverDropped(dropped)
+    const owner = composerSubmitIdentity(useStore.getState())
+    if (sendBusyRef.current) dropStash.current.hold(dropped, owner)
+    else deliverDropped(dropped, owner)
   })
   useSessionQuoteDrop(rootRef)
   const attachPastedText = usePastedTextAttach(rootRef)
@@ -215,14 +214,23 @@ export function ComposerV3(): JSX.Element {
     value,
     clearText: () => setValue(''),
     restoreText: (text) => setValue(text),
-    focusComposer: () => editorRef.current?.focus({ preventScroll: true })
+    focusComposer: () => editorRef.current?.focus({ preventScroll: true }),
+    onMoved: (from, to) => dropStash.current.move(from, to)
   })
   sendBusyRef.current = submitAdapter.isSendBusy
   useEffect(() => {
     if (submitAdapter.isSendBusy) return
-    const pending = dropStash.current.flush()
-    for (const item of pending) deliverDropped(item)
+    for (const held of dropStash.current.flush()) deliverDropped(held.item, held.owner)
   }, [submitAdapter.isSendBusy, deliverDropped])
+  const deliverRef = useRef(deliverDropped)
+  deliverRef.current = deliverDropped
+  // 并排窗口切到另一侧会卸载输入条，还没释放的先写回各自会话的草稿
+  useEffect(() => {
+    const stash = dropStash.current
+    return () => {
+      for (const held of stash.flush()) deliverRef.current(held.item, held.owner)
+    }
+  }, [])
   const { lang } = useI18n()
   const sessionId = useStore((s) => s.session?.sessionId)
 
@@ -644,7 +652,8 @@ export function ComposerV3(): JSX.Element {
 
   const onKeyDown = (event: ComposerKeyEvent): void => {
     if (event.defaultPrevented || isComposingKey(event)) return
-    if (compositionGuard.current.shouldBlockEnter(event, Date.now())) {
+    const sends = plainEnterSends(roundRunning, sendKey)
+    if (compositionGuard.current.shouldBlockEnter(event, Date.now(), sends)) {
       event.preventDefault()
       return
     }
@@ -653,7 +662,7 @@ export function ComposerV3(): JSX.Element {
         event,
         until: strayEnterUntil.current,
         now: Date.now(),
-        plainEnterSends: sendKey !== 'ctrlEnter'
+        plainEnterSends: sends
       })
     ) {
       event.preventDefault()
