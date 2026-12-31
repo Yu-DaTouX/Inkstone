@@ -121,11 +121,19 @@ export function hasExplicitDataDirOverride(env: NodeJS.ProcessEnv = process.env,
 export const DEFAULT_INKSTONE_ROOT = defaultInkstoneRoot()
 export const LEGACY_PI_AGENT_DIR = legacyPiAgentDir()
 
+export let dataRootPointerInvalid = false
+
 function resolveInkstoneRoot(): string {
   if (PORTABLE_DATA_DIR) return PORTABLE_DATA_DIR
   if (PI_AGENT_OVERRIDE || YAN_DATA_OVERRIDE || SESSIONS_OVERRIDE) return DEFAULT_INKSTONE_ROOT
-  const pointed = readDataRootPointer()
-  if (pointed) return pointed
+  try {
+    const pointed = readDataRootPointer()
+    if (pointed) return pointed
+  } catch {
+    // 启动对话框决定退出或重启前，不能把模块级路径绑定到默认目录。
+    dataRootPointerInvalid = true
+    return dataRootPointerFile()
+  }
   // Only the migration marker counts: desktop.json can come from a start that opened an empty folder after a failed move.
   if (!existsSync(join(DEFAULT_INKSTONE_ROOT, LEGACY_MIGRATION_MARKER))) {
     const legacyPlan = resolveLegacyMigrationTarget(LEGACY_PI_AGENT_DIR, DEFAULT_INKSTONE_ROOT)
