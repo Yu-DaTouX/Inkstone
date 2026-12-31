@@ -532,8 +532,23 @@ export function assertStorageStartupSafe(): void {
   }
 }
 
+function readPendingMove(): { target: string; mode?: 'attach' | 'move'; text: string } | undefined {
+  const file = PENDING_FILE()
+  let text: string
+  try {
+    text = readFileSync(file, 'utf8')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    throw error
+  }
+  const pending = JSON.parse(text) as { target?: unknown; mode?: unknown }
+  if (typeof pending?.target !== 'string' || !isAbsolute(pending.target) || pending.target.includes('\0') ||
+      (pending.mode !== undefined && pending.mode !== 'move' && pending.mode !== 'attach')) throw new TypeError(file)
+  return { target: pending.target, mode: pending.mode, text }
+}
+
 export function hasPendingStorageMove(): boolean {
-  return storageMovable() && (!!entry(SWITCH_FILE()) || !!readJson<{ target?: unknown }>(PENDING_FILE())?.target)
+  return storageMovable() && (!!entry(SWITCH_FILE()) || !!readPendingMove())
 }
 
 function saveMoveResult(from: string, to: string, result: Omit<StorageMoveResult, 'at' | 'from' | 'to'>): StorageMoveResult {
@@ -555,14 +570,14 @@ export async function runPendingStorageMove(onProgress?: (progress: StorageMoveP
   try {
     if (entry(SWITCH_FILE())) return await recoverLegacySwitch()
     assertStorageStartupSafe()
-    const pending = readJson<{ target?: unknown; mode?: unknown }>(PENDING_FILE())
-    rmSync(PENDING_FILE(), { force: true })
-    if (typeof pending?.target !== 'string' || !isAbsolute(pending.target)) return undefined
+    const pending = readPendingMove()
+    if (!pending) return undefined
     const from = activeDataRoot()
     const to = resolve(pending.target)
     appLog('info', 'storage-move', `start mode=${pending.mode === 'attach' ? 'attach' : 'move'} from=${from} to=${to}`)
-    if (pending.mode === 'attach') return await attachExistingRoot(from, to)
-    return await copyAndSwitch(from, to, onProgress)
+    const result = pending.mode === 'attach' ? await attachExistingRoot(from, to) : await copyAndSwitch(from, to, onProgress)
+    if (result.ok && readPendingMove()?.text === pending.text) rmSync(PENDING_FILE(), { force: true })
+    return result
   } finally {
     rmSync(LOCK_FILE(), { force: true })
   }
@@ -721,7 +736,7 @@ export function storageInfo(): StorageInfo {
     ...(existsSync(agentDir) ? {} : { strandedBackup: findBackup(defaultRoot) }),
     ...(oldCopy ? { oldCopy } : {}),
     movable: storageMovable(),
-    pendingTarget: readJson<{ target?: string }>(PENDING_FILE())?.target,
+    pendingTarget: readPendingMove()?.target,
     lastResult
   }
 }

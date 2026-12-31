@@ -56,6 +56,30 @@ await runSuite(import.meta.url, async (ok, compile) => {
     writeFileSync(failed, JSON.stringify({ format: 'inkstone-restore-incomplete', version: 1, error: 'disk full' }))
     const schedule = await move.scheduleStorageMove(partial)
     if (schedule.ok) move.cancelStorageMove()
+
+    {
+      const pending = join(appdata, 'yan-desktop', 'storage-move.json')
+      const { default: fs } = await import('node:fs')
+      const { syncBuiltinESMExports } = await import('node:module')
+      const original = fs.readFileSync
+      let reads = 0
+      fs.readFileSync = (file, ...args) => {
+        if (file === pending && ++reads === 2) throw Object.assign(new Error('synthetic EIO'), { code: 'EIO' })
+        return original(file, ...args)
+      }
+      syncBuiltinESMExports()
+      try {
+        const retry = await compile('src/main/storage-move.ts', { logLevel: 'silent' })
+        ok((await retry.scheduleStorageMove(join(root, 'retry-target'))).ok, '准备读取故障时的迁移预约')
+        reads = 0
+        const result = await retry.runPendingStorageMove().catch(() => undefined)
+        ok(result?.ok || existsSync(pending), '预检成功后重读出错不能直接删除未执行的迁移预约')
+        if (!result?.ok) retry.cancelStorageMove()
+      } finally {
+        fs.readFileSync = original
+        syncBuiltinESMExports()
+      }
+    }
     // 模拟预约后、下次启动前才出现失败标记，执行阶段也需独立复核。
     rmSync(failed)
     const queued = await move.scheduleStorageMove(partial, { mode: 'attach' })
