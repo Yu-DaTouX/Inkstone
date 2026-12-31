@@ -24,9 +24,11 @@ function serial<T>(fn: () => Promise<T>): Promise<T> {
   return next
 }
 
-function isStoredKey(v: unknown): v is StoredApiKey {
-  const k = v as Partial<StoredApiKey> | null
-  return !!k && typeof k.id === 'string' && typeof k.key === 'string' && !!k.key && typeof k.label === 'string'
+function normalizeKey(value: unknown): value is StoredApiKey {
+  const k = value as Partial<StoredApiKey> | null
+  if (!k || typeof k.id !== 'string' || !k.id || typeof k.key !== 'string' || !k.key) return false
+  if (typeof k.label !== 'string') k.label = ''
+  return true
 }
 
 async function readStore(): Promise<Store> {
@@ -38,15 +40,12 @@ async function readStore(): Promise<Store> {
   } catch {
     raw = null
   }
-  if (!raw || typeof raw !== 'object' || !raw.providers || typeof raw.providers !== 'object' || Array.isArray(raw.providers)) {
+  if (!raw || raw.version !== 1 || !raw.providers || typeof raw.providers !== 'object' || Array.isArray(raw.providers) ||
+      !Object.entries(raw.providers).every(([id, list]) => validProviderId(id) && Array.isArray(list) && list.every(normalizeKey))) {
     await copyFile(STORE_FILE, `${STORE_FILE}.corrupt-${Date.now()}.bak`).catch(() => undefined)
     throw new Error(pick(`API key 列表文件格式无效；为保护已保存的 key，已拒绝写入：${STORE_FILE}`, `The API key list file is invalid; write refused to protect saved keys: ${STORE_FILE}`))
   }
-  const providers: Record<string, StoredApiKey[]> = {}
-  for (const [id, list] of Object.entries(raw.providers)) {
-    if (validProviderId(id) && Array.isArray(list)) providers[id] = list.filter(isStoredKey)
-  }
-  return { version: 1, providers }
+  return { version: 1, providers: raw.providers }
 }
 
 async function writeStore(store: Store): Promise<void> {
