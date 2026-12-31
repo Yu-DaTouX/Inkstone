@@ -46,6 +46,27 @@ await runSuite(import.meta.url, async (ok, compile) => {
 
     // 1. v3 backup with passphrase-encrypted credentials
     const readVault = async (file) => readFile(file, 'utf8').catch(() => null)
+    let faulted = false
+    const incomplete = await backup.createDataBackup(backupParent, sessions, yan, {
+      piAgent,
+      credentialPassphrase: 'backup-test-only',
+      readVault: async file => {
+        if (file === join(yan, 'api-keys.json') && !faulted) {
+          faulted = true
+          throw Object.assign(new Error('synthetic EIO'), { code: 'EIO' })
+        }
+        return readVault(file)
+      }
+    }).catch(() => null)
+    let included = false
+    if (incomplete?.hasCredentials) {
+      const encrypted = await readFile(join(incomplete.path, 'credentials.enc.json'), 'utf8')
+      const payload = await creds.decryptCredentialBundle(encrypted, 'backup-test-only')
+      included = Object.hasOwn(payload.vaultFiles, 'api-keys.json')
+    }
+    ok(faulted && (!incomplete || included), '指定导出凭据时不可静默漏掉已有项',
+      JSON.stringify({ faulted, marked: incomplete?.hasCredentials, included }))
+
     const created = await backup.createDataBackup(backupParent, sessions, yan, {
       piAgent,
       credentialPassphrase: 'my-strong-passphrase',
