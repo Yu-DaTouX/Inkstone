@@ -64,9 +64,14 @@ export async function runSessionConcurrencyFrontendTests(ok) {
         if (prop === 'newSession') {
           return async (target) => {
             calls.push(`new:${target?.scope ?? ''}`)
-            await sleep(host.newSessionDelay)
+            if (host.creating) await host.creating.promise
+            else await sleep(host.newSessionDelay)
             return { ...host.newSessionResult }
           }
+        }
+        if (prop === 'queueEdit') return async (op, owner) => {
+          calls.push(`${op.op}:${owner.sessionId}`)
+          return { ok: true }
         }
         if (prop === 'listSessions') return async () => host.sessions
         if (prop === 'runnerStatuses') return async () => host.runnerStatuses
@@ -261,6 +266,39 @@ export async function runSessionConcurrencyFrontendTests(ok) {
         (late.sessionRuntimes['sess-a']?.messages ?? []).some((m) => m.id === 'a-late'),
         '旧会话迟到帧继续进各自缓存'
       )
+    }
+
+    section('原生命令不能在等待激活后重新认领前台会话')
+    {
+      resetView({ sessionRuntimes: {
+        'sess-a': snapshot('sess-a', { session: statePayload('sess-a', false, 'A') }),
+        'sess-b': snapshot('sess-b', { session: statePayload('sess-b', false, 'B') })
+      } })
+      const selected = Promise.withResolvers(), release = Promise.withResolvers()
+      const requests = []
+      const previous = window.yan
+      window.yan = {
+        peekSession: async path => defaultPeek(path),
+        selectSession: async ({ sessionId }) => {
+          if (sessionId === 'sess-a') { selected.resolve(); await release.promise }
+          return { ok: true, sessionId, runId: `run-${sessionId}` }
+        },
+        nativeSession: async request => { requests.push([request.action, request.expectedSessionId]); return { ok: true } },
+        runnerStatuses: async () => [], listSessions: async () => host.sessions,
+        listCommands: async () => [], listThinkingLevels: async () => [], listModels: async () => []
+      }
+      try {
+        const state = useStore.getState()
+        const opening = state.switchSession('A')
+        await Promise.race([selected.promise, opening])
+        ok(useStore.getState().session?.sessionId === 'sess-a', '已投影 A，激活尚未返回')
+        const pending = state.nativeSession('reload')
+        await state.switchSession('B')
+        release.resolve()
+        await Promise.all([opening, pending])
+        ok(useStore.getState().session?.sessionId === 'sess-b', '用户已切到 B')
+        ok(requests.length === 0, 'A 的 /reload 不能重载 B 的运行环境', JSON.stringify(requests))
+      } finally { window.yan = previous }
     }
 
     section('新建响应前已收到新会话 state/sync：响应不能清掉')
@@ -738,6 +776,26 @@ export async function runSessionConcurrencyFrontendTests(ok) {
         '过期的点击不再向主进程请求激活',
         calls.join(',')
       )
+    }
+
+    section('清队列的目标应在等待新建会话之前固定')
+    {
+      resetView({ session: statePayload('sess-a', true, 'A'), activeRunnerId: 'run-sess-a',
+        queue: { steering: [], followUp: [{ id: 'a1', text: '只清 A' }] } })
+      host.runnerStatuses = [sessionA, sessionB].map(s => ({
+        id: `run-${s.id}`, runId: `run-${s.id}`, sessionId: s.id, sessionFile: s.path, generation: 1, running: true
+      }))
+      host.selectDeferred = false
+      host.creating = Promise.withResolvers()
+      const created = useStore.getState().newSession({ scope: 'global' })
+      const clear = useStore.getState().applyQueueOp({ op: 'clear' })
+      await useStore.getState().switchSession('B')
+      useStore.setState({ queue: { steering: [], followUp: [{ id: 'b1', text: '保留 B' }] } })
+      host.creating.resolve()
+      await Promise.all([created, clear])
+      delete host.creating
+      ok(useStore.getState().peekedSessionId === 'sess-b', '真实切换已进入 B')
+      ok(!calls.includes('clear:sess-b'), 'A 的清空请求不得以 B 的有效身份送入 IPC', calls.join(','))
     }
 
     section('迟到的新建响应不覆盖较新选择')

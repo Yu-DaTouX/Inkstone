@@ -320,12 +320,17 @@ export function createSendSlice({ set, get }: SliceContext): SendSlice {
     }
   },
   applyQueueOp: async (op) => {
-    const sessionId = get().session?.sessionId
+    const { session, queue: previous } = get()
+    const sessionId = session?.sessionId
+    const identity = composerSubmitIdentity(get())
     const target = await sessionActionTarget(get)
-    if (!target) return settleQueueEdit(sessionId, { ok: false, error: uiText('state.error.sessionNotActivated') })
-    const previous = get().queue
+    if (!target || (identity.runId && (identity.runId !== target.expected.runId || identity.generation !== target.expected.generation))) {
+      return settleQueueEdit(sessionId, { ok: false, error: uiText('state.error.sessionNotActivated') })
+    }
+    const taskId = identity.taskId ?? session?.taskId
+    if (op.op === 'clear') op = { ...op, expected: { queue: previous, taskId } }
     const sid = target.expected.sessionId ?? sessionId
-    const ok = await settleQueueEdit(sid, await piCall(() => queueEditRequest(op, target.expected)))
+    const ok = await settleQueueEdit(sid, await piCall(() => queueEditRequest(op, { ...target.expected, taskId })))
     if (ok && op.op !== 'move') {
       const removed = [...previous.steering, ...previous.followUp].filter(item => op.op === 'clear' ||
         (item.id === op.id && (op.op === 'remove' || item.text !== op.text)))

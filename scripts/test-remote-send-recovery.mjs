@@ -6,6 +6,99 @@ import { withTestDir } from './lib/test-env.mjs'
 import { importTestBundle } from './lib/test-bundle.mjs'
 import { runSuite } from './lib/test-suite.mjs'
 
+// 显式运行 --android-share-jvm；在 JVM 中保留分享入口与接收函数，替换 Android 框架、压图和本地存储。
+if (process.argv.includes('--android-share-jvm')) {
+  const { execFileSync } = await import('node:child_process')
+  const { mkdir, mkdtemp, rm } = await import('node:fs/promises')
+  const mobile = 'android/app/src/main/java/com/yudatoux/yan/mobile'
+  const shortcuts = await readFile(join(mobile, 'Shortcuts.kt'), 'utf8')
+  const model = await readFile(join(mobile, 'AppModel.kt'), 'utf8')
+  const activity = shortcuts.match(/class ShareActivity : Activity\(\) \{[\s\S]*?^\}/m)?.[0]
+  const receive = model.match(/^    fun receiveShared\([\s\S]*?^    \}/m)?.[0]
+  assert.ok(activity && receive)
+  await mkdir('out', { recursive: true })
+  const dir = await mkdtemp('out/share-owner-')
+  try {
+    await writeFile(join(dir, 'ShareTest.kt'), `package fixture.share
+import com.yudatoux.yan.mobile.Draft
+import com.yudatoux.yan.mobile.core.ImageInput
+import com.yudatoux.yan.mobile.core.sharedText
+import com.yudatoux.yan.mobile.ui.MAX_IMAGES
+import kotlinx.coroutines.*
+
+class Bundle
+class MainActivity
+class Uri(val scheme: String = "content")
+class Intent(context: Activity? = null, target: Class<*>? = null) {
+    companion object {
+        const val ACTION_SEND_MULTIPLE = 1; const val ACTION_PROCESS_TEXT = 2; const val EXTRA_STREAM = 3
+        const val EXTRA_PROCESS_TEXT = 4; const val EXTRA_SUBJECT = 5; const val EXTRA_TEXT = 6; const val FLAG_ACTIVITY_NEW_TASK = 7
+    }
+    val action = 0
+    fun addFlags(value: Int) = this
+    fun getCharSequenceExtra(key: Int): String? = null
+    fun getStringExtra(key: Int) = if (key == EXTRA_TEXT) "only-A" else null
+}
+object IntentCompat {
+    fun getParcelableArrayListExtra(intent: Intent, key: Int, type: Class<Uri>) = listOf(Uri())
+    fun getParcelableExtra(intent: Intent, key: Int, type: Class<Uri>) = Uri()
+}
+open class Activity {
+    lateinit var application: InkstoneApp
+    val intent = Intent()
+    val reading = CompletableDeferred<Unit>(); val resume = CompletableDeferred<Unit>()
+    val done = CompletableDeferred<Unit>()
+    open fun onCreate(savedInstanceState: Bundle?) {}
+    fun startActivity(intent: Intent) {}
+    fun finish() { done.complete(Unit) }
+}
+suspend fun shrink(page: Activity, uri: Uri): ImageInput? {
+    page.reading.complete(Unit); page.resume.await()
+    return ImageInput("image/png", "AA==")
+}
+${activity}
+class Client(val id: String) { val connection get() = this }
+class InkstoneApp(val model: Model)
+class Model(val scope: CoroutineScope) {
+    var client: Client? = Client("A")
+    val connection get() = client?.connection
+    val drafts = mutableMapOf<String, Draft>()
+    val booting = false; var wanted: (() -> Unit)? = null; var error = ""
+    fun openNew(owner: String) {}
+    fun restoreDraft(c: Client, sid: String?): Job? = null
+${receive}
+}
+class ShareTest {
+    @org.junit.Test fun switchDuringDecode() = runBlocking {
+        withTimeout(5000) {
+            val model = Model(this)
+            val page = ShareActivity().apply { application = InkstoneApp(model) }
+            val original = Draft("B original")
+            model.drafts["B|null|"] = original
+            page.onCreate(null)
+            page.reading.await()
+            model.client = Client("B")
+            page.resume.complete(Unit)
+            page.done.await()
+            yield()
+            org.junit.Assert.assertEquals("A share cannot enter B", original, model.drafts["B|null|"])
+        }
+    }
+}
+`)
+    await writeFile(join(dir, 'test.gradle'), `gradle.beforeProject { p ->
+  if (p.path == ':app') p.pluginManager.withPlugin('com.android.application') {
+    p.android.sourceSets.test.kotlin.srcDir(new File(p.rootDir, '../${dir}'))
+  }
+}`)
+    const args = ['-I', `../${dir}/test.gradle`, ':app:testDebugUnitTest', '--tests', 'fixture.share.ShareTest',
+      '-Pkotlin.incremental=false', '--offline', '--max-workers=2', '--no-daemon']
+    const win = process.platform === 'win32'
+    execFileSync(win ? 'cmd.exe' : './gradlew', win ? ['/d', '/c', '.\\gradlew.bat', ...args] : args,
+      { cwd: 'android', windowsHide: true, stdio: 'inherit' })
+  } finally { await rm(dir, { recursive: true, force: true }) }
+}
+
 await runSuite(import.meta.url, async ok => {
   const { RemoteSendReceipts, RemoteClient, RemoteHttpError, RemoteEventStream, RemoteRefresh, mergeHistoryTail } = await importTestBundle({
     stdin: {

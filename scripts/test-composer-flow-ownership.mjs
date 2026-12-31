@@ -12,6 +12,7 @@ const outfile = join(await mkdtemp(join(tmpdir(), 'yan-flow-')), 'fixture.mjs')
 await build({ stdin: { resolveDir: process.cwd(), contents: `
   export { useStore, pendingSendsForView } from './src/renderer/src/state/store'
   export { useTerminalJobs } from './src/renderer/src/state/terminal-jobs'
+  export { reopenDraftInNewSession } from './src/renderer/src/t3/adapters/sidebar/draft'
   export { answerStopConfirm, stopConfirmSummary } from './src/renderer/src/features/session/stop-with-background'
   export { isWorktreeStarting, materializeWorktreeIntent, setWorktreeIntent } from './src/renderer/src/features/composer/worktree-intent'
   export { useWorktreeLaunches } from './src/renderer/src/state/worktree-setups'
@@ -203,6 +204,26 @@ window.yan = initialYan
 }
 
 {
+  const { reopenDraftInNewSession } = await import(pathToFileURL(outfile).href)
+  const created = Promise.withResolvers()
+  reset({ sessions: [{ id: 'B', path: 'B.jsonl', cwd: 'C:/fixture' }] })
+  get().setSessionDraft('只属于旧草稿', 'source')
+  window.yan = {
+    newSession: () => created.promise,
+    peekSession: async () => ({ sessionId: 'B', messages: [{ id: 'b', role: 'user', text: 'B' }], total: 1, truncated: 0 }),
+    selectSession: async () => ({ ok: true, deferred: true, sessionId: 'B' })
+  }
+  const opening = reopenDraftInNewSession('source', 'C:/fixture')
+  await get().switchSession('B.jsonl')
+  assert.equal(get().peekedSessionId, 'B')
+  assert.equal(get().session, null)
+  created.resolve({ ok: true, sessionId: 'C', runId: 'run-C' })
+  await opening
+  assert.deepEqual([get().editorInject, get().sessionRuntimes.source?.draft], [null, '只属于旧草稿'],
+    '预览 B 时，迟到的新建 C 不得替换 B 输入框或删除来源草稿')
+}
+
+{
   let releaseB
   reset({ messages: [{ id: 'stable-A', role: 'user', text: 'stable' }], sessions: ['A', 'B', 'C'].map(id => ({ id, path: `${id}.jsonl`, cwd: 'C:/fixture' })) })
   window.yan = {
@@ -268,6 +289,24 @@ window.yan = initialYan
   assert.deepEqual(sent, ['fixture-held'])
   assert.equal(pendingSendsForView(get()).length, 0)
   record('BACKGROUND_COMPACTION', { autoReleased: sent.length, pendingAfterReturn: pendingSendsForView(get()).length })
+}
+
+{
+  const row = { id: 'old', text: '只插给第一轮', images: [] }
+  const sent = []
+  const turn = taskId => ({ runners: [{ ...runner('A'), taskId }], session: session('A', { taskId }) })
+  reset({ ...turn('t1'), queue: { steering: [row], followUp: [] },
+    applyQueueOp: async () => { useStore.setState({ queue: { steering: [], followUp: [] } }); return true } })
+  window.yan = { send: async (text, images, mode, owner) => {
+    sent.push([text, mode, owner.taskId])
+    return { ok: true }
+  } }
+  await useQueueAdapter().clearAll()
+  useStore.setState(turn('t2'))
+  globalThis.undoClear()
+  await tick()
+  assert.deepEqual(sent, [], '撤销旧队列的清空不能向同一实例的新任务插话')
+  assert.ok([get().queueRestore, get().sessionRuntimes.A?.draft].includes(row.text), '换轮后应恢复到草稿而非丢弃')
 }
 
 {

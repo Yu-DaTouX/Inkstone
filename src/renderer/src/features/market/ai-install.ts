@@ -2,6 +2,7 @@ import type { MarketItem } from '../../../../shared/market'
 import { buildAiInstallPrompt } from '../../../../shared/market-ai-install'
 import { currentProjectOf } from '../../lib/new-session-here'
 import { useStore } from '../../state/store'
+import { createdSessionVisible } from '../../state/composer-recovery'
 import { useUiV3 } from '../../state/ui-v3'
 
 export async function launchAiInstall(input: {
@@ -31,6 +32,7 @@ export async function launchAiInstall(input: {
 
   if (created.ok) {
     if (useProject) await useStore.getState().refreshSessions()
+    if (!createdSessionVisible(useStore.getState(), created)) return
     useStore.getState().injectComposerText(prompt)
     useStore.getState().requestComposerFocus({})
   }

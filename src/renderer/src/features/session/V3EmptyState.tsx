@@ -7,7 +7,7 @@ import { useUiV3 } from '../../state/ui-v3'
 import type { RunSnapshot } from '../../../../shared/runs'
 import type { Attachment, ProjectRecord } from '../../../../shared/ipc'
 import type { GitRepoState } from '../../../../shared/git'
-import { composerDraftForView, composerDraftKey } from '../../state/composer-recovery'
+import { composerDraftForView, composerDraftKey, createdSessionVisible } from '../../state/composer-recovery'
 import { loadDraft, restoreDraft, saveDraft } from '../composer/draft-store'
 import { BareButton, Button, ListRow, MiniBars } from '../../ui'
 import { ProjectFavicon } from '../../t3/components/ProjectFavicon'
@@ -175,7 +175,7 @@ function ProjectRow({ text, fresh, home, pickerOpen, setPickerOpen }: ProjectRow
       const fromKey = composerDraftKey(before)
       const carried = { text: composerDraftForView(before, fromKey).text, attachments: before.attachments }
       const created = await useStore.getState().newSession({ cwd: project.cwd, projectId: project.id, scope: 'project' })
-      if (created.ok) {
+      if (createdSessionVisible(useStore.getState(), created)) {
         carryDraft(fromKey, carried)
         await useStore.getState().refreshSessions()
       }

@@ -1,6 +1,6 @@
 import type { PeekResult, SessionState, UIMessage } from '../../../../shared/ipc'
 import { uiText } from '../../i18n/ui-text'
-import { composerDraftKey, sameComposerView, type ComposerSubmitIdentity } from '../composer-recovery'
+import { composerDraftKey, composerSubmitIdentity, sameComposerView, type ComposerSubmitIdentity } from '../composer-recovery'
 import { beginSessionSwitch as markSessionSwitch, endSessionSwitch as unmarkSessionSwitch } from '../session-activation'
 import { mergePeekedHistory, restorePreviewText } from '../session-message-merge'
 import { migratePathDraft } from '../session-runtime'
@@ -306,19 +306,19 @@ export function createSessionNavSlice({ set, get }: SliceContext): SessionNavSli
       finishSwitch()
     }
   },
-  ensureActivated: async (expected?: ComposerSubmitIdentity): Promise<boolean> => {
+  ensureActivated: async (expected: ComposerSubmitIdentity = composerSubmitIdentity(get())): Promise<boolean> => {
+    const gate = nav.gate
     for (let i = 0; i < 8 && nav.switchInFlight; i += 1) {
       await nav.switchInFlight.done
     }
     if (nav.switchInFlight || get().peekNote?.damaged === 'header') return false
+    if (gate !== nav.gate || (hasComposerIdentity(expected) && !sameComposerView(get(), expected))) return false
     const pending = get().pendingActivation
     if (!pending) return true
-    if (expected && hasComposerIdentity(expected) && !sameComposerView(get(), expected)) return false
-    const gate = nav.gate
     const { selection: _, ...activation } = pending
     const res = await piCall(() => window.yan.selectSession(activation))
     if (gate !== nav.gate || get().pendingActivation !== pending) return false
-    if (expected && hasComposerIdentity(expected) && !sameComposerView(get(), expected)) return false
+    if (hasComposerIdentity(expected) && !sameComposerView(get(), expected)) return false
     if (!res.ok || res.deferred) {
       set({
         notices: pushNotice(get().notices, 'error', res.error ?? uiText('state.error.switchFailedMessageNotSent'))

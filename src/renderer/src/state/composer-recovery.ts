@@ -68,6 +68,17 @@ export function composerSubmitIdentity(view: ComposerRecoveryView): ComposerSubm
   }
 }
 
+export function createdSessionVisible(
+  view: ComposerRecoveryView & { switchLoading?: boolean },
+  created: { ok: boolean; sessionId?: string; runId?: string }
+): boolean {
+  if (!created.ok || view.switchLoading || view.peekedPath || view.peekedSessionId) return false
+  if (created.runId && view.activeRunnerId !== created.runId) return false
+  const visible = view.session?.sessionId
+  if (visible && created.sessionId) return visible === created.sessionId
+  return !!created.runId
+}
+
 export function composerDraftKey(view: ComposerRecoveryView): string {
   return composerSubmitIdentity(view).draftKey
 }

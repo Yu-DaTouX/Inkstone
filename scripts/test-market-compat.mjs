@@ -6,7 +6,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { runSuite } from './lib/test-suite.mjs'
 
-await runSuite(import.meta.url, async (ok) => {
+await runSuite(import.meta.url, async (ok, compile, { compileInline }) => {
   await build({
     entryPoints: ['src/shared/pi-package-compat.ts'],
     outfile: 'out/test/pi-package-compat.mjs',
@@ -184,6 +184,32 @@ await runSuite(import.meta.url, async (ok) => {
     ]
   }, { id: 'team', label: 'Team', url: 'https://catalog.example.com/index.json', enabled: true })
   ok(customItems.length === 2 && customItems[0].kind === 'mcp' && customItems[1].kind === 'pi-package' && customItems[1].compat?.level === 'unknown', '自定义目录正确解析安全条目并拒绝非 HTTPS 远程 MCP')
+
+  const { installStoreDom } = await import('./lib/store-test-fixture.mjs')
+  installStoreDom({}, { docOverrides: { documentElement: { lang: 'zh-CN' } } })
+  const { useStore, launchAiInstall } = await compileInline(`
+    export { useStore } from './src/renderer/src/state/store'
+    export { launchAiInstall } from './src/renderer/src/features/market/ai-install'
+  `, { define: { 'import.meta.env.DEV': 'false', 'import.meta.env.PROD': 'true' } })
+  const started = Promise.withResolvers(), refresh = Promise.withResolvers()
+  useStore.setState({
+    activeRunnerId: 'run-A', runners: [{ id: 'run-A', projectId: 'P' }],
+    settings: { projects: [{ id: 'P', cwd: 'C:/project' }] },
+    newSession: async () => {
+      useStore.setState({ session: { sessionId: 'C' }, activeRunnerId: 'run-C' })
+      return { ok: true, sessionId: 'C', runId: 'run-C' }
+    },
+    refreshSessions: () => { started.resolve(); return refresh.promise }
+  })
+  const installing = launchAiInstall({ item: customItems[1], lang: 'zh-CN', scope: 'project' })
+  await Promise.race([started.promise, installing])
+  ok(useStore.getState().session?.sessionId === 'C', '安装会话已创建')
+  useStore.setState({ session: { sessionId: 'B' }, activeRunnerId: 'run-B' })
+  refresh.resolve()
+  await installing
+  const { editorInject, composerFocus } = useStore.getState()
+  ok(!editorInject && !composerFocus.tick, '安装会话刷新期间切到 B，不得向 B 注入安装提示或抢焦点',
+    JSON.stringify([editorInject?.mode, editorInject?.text.includes('team-pi-tools'), composerFocus.tick]))
 
   const normalizedConfig = market.normalizeMarketSourcesConfig({
     enableOfficial: true,

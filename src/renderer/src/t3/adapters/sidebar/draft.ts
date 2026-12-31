@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useStore } from '../../../state/store'
-import { composerDraftKey } from '../../../state/composer-recovery'
+import { composerDraftKey, createdSessionVisible } from '../../../state/composer-recovery'
 import { hasDraftContent } from '../../../state/session-runtime'
 import { writeDraftAttachments } from '../../../state/slices/queue-recovery'
 import { loadDraft, restoreDraft, saveDraft } from '../../../features/composer/draft-store'
@@ -47,7 +47,7 @@ export async function reopenDraftInNewSession(draftId: string, cwd: string | und
   const draft = restoreDraft(state.sessionRuntimes[draftId], loadDraft(draftId))
   const created = await state.newSession(cwd ? { cwd } : undefined)
   // 建会话期间又切走了：别把草稿塞进当前正在看的会话，原草稿留在左栏。
-  if (!created.ok || (created.sessionId && useStore.getState().session?.sessionId && useStore.getState().session?.sessionId !== created.sessionId)) return
+  if (!createdSessionVisible(useStore.getState(), created)) return
   if (draft.text) useStore.setState({ editorInject: { text: draft.text, mode: 'replace' } })
   useStore.getState().addAttachments(draft.attachments)
   if (composerDraftKey(useStore.getState()) !== draftId) discardSidebarDraft(draftId)

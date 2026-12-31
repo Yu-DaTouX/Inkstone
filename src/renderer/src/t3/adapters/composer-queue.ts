@@ -3,6 +3,7 @@ import { shallow } from 'zustand/shallow'
 import type { QueueState } from '../../../../shared/ipc'
 import { pendingSendsForView, useStore, type PendingSend } from '@/state/store'
 import { composerSubmitIdentity, sameComposerView, type ComposerSubmitIdentity } from '../../state/composer-recovery'
+import { expectedRuntimeFor } from '../../state/slices/runtime'
 import { queueImagesToAttachments } from '../../state/queue-images'
 import { viewIdentityOf } from '../../state/view-identity'
 import { MAX_ATTACHMENTS, MAX_IMAGE_BYTES } from '../../state/slices/queue-recovery'
@@ -90,13 +91,15 @@ async function requeueRows(rows: readonly QueueRow[], identity: ComposerSubmitId
     const store = useStore.getState()
     const images = row.images.map((image) => ({ ...image }))
     const runner = store.runners.find((r) => (r.runId ?? r.id) === identity.runId)
-    if (sameComposerView(store, identity) && runner?.generation === identity.generation) {
+    if (sameComposerView(store, identity) && runner?.generation === identity.generation && runner?.taskId === identity.taskId) {
       if (row.kind === 'pending' && store.session?.compaction) {
         store.holdSend(row.text, images)
         continue
       }
-      if (row.kind !== 'pending' && runner?.running &&
-          await store.send(row.text, images, row.kind === 'steering' ? 'steer' : 'followUp').catch(() => false)) continue
+      const expected = expectedRuntimeFor(store, identity)
+      if (row.kind !== 'pending' && runner?.running && expected &&
+          await store.send(row.text, images, row.kind === 'steering' ? 'steer' : 'followUp',
+            { identity, expected, attachments: [] }).catch(() => false)) continue
     }
     back.push(row)
   }

@@ -2,6 +2,7 @@
 import './lib/test-isolate.mjs'
 import { installStoreGlobals, rendererStoreBundle, sessionSnapshot, storeWindow, sessionImage as image } from './lib/session-test-fixtures.mjs'
 import { mkdtemp } from 'node:fs/promises'
+import { importTestBundle } from './lib/test-bundle.mjs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -151,6 +152,45 @@ console.log('\n## 空回填不打扰：没有排队内容不提示也不写状�
   ok(after.queueRestore === null, '没有内容时不写 queueRestore')
   view('S6')
   ok(useStore.getState().queueRestore === null, '切到该会话也没有假回填')
+}
+
+{
+  const { requiredSessionActionAgent, planQueueEditOp } = await importTestBundle({
+    stdin: { resolveDir: process.cwd(), contents: `
+      export { requiredSessionActionAgent } from './src/main/ipc/session-action-target'
+      export { planQueueEditOp } from './src/main/queue-edit'
+    ` }
+  })
+  for (const next of ['t1', 't2', 'edited']) {
+    coldStart()
+    const turn = taskId => ({ id: 'r', runId: 'r', sessionId: 'S', generation: 1, taskId, running: true })
+    const queue = taskId => ({ steering: [], followUp: [{ id: taskId, text: taskId }] })
+    const refresh = Promise.withResolvers(), started = Promise.withResolvers()
+    let current = turn('t1'), live = queue('t1')
+    const agent = { getState: () => current }
+    const host = { runners: () => ({ statuses: () => [current], agentOf: () => agent }) }
+    window.yan = {
+      runnerStatuses: () => { started.resolve(); return refresh.promise },
+      queueEdit: async (op, owner) => {
+        if (!requiredSessionActionAgent(host, owner)) return { ok: false }
+        if (next === 'edited') live.followUp[0].text = '改后'
+        const plan = planQueueEditOp(live, op)
+        if ('error' in plan) return { ok: false }
+        live = plan.next
+        return { ok: true }
+      }
+    }
+    useStore.setState({ activeRunnerId: 'r', runners: [current], session: current, queue: live })
+    const clearing = useStore.getState().applyQueueOp({ op: 'clear' })
+    await Promise.race([started.promise, clearing])
+    current = turn(next === 'edited' ? 't1' : next)
+    live = queue(current.taskId)
+    useStore.setState({ session: current, queue: live })
+    refresh.resolve([current])
+    await clearing
+    ok(live.followUp.length === (next === 't1' ? 0 : 1),
+      next === 't1' ? '原任务的队列可以清空' : next === 'edited' ? '宿主排队期间已编辑，不能清掉新内容' : '等待运行状态期间已换轮，不能清掉新任务的队列', JSON.stringify(live))
+  }
 }
 
 {

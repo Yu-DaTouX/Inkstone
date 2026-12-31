@@ -86,15 +86,15 @@ export async function submitRuntimeFor(get: () => Store, id: ComposerSubmitIdent
 }
 
 export async function sessionActionTarget(get: () => Store) {
+  const identity = composerSubmitIdentity(get())
+  const gate = nav.gate
+  const current = () => gate === nav.gate && sameComposerView(get(), identity)
   for (let i = 0; i < 8 && nav.newInFlight; i += 1) {
     await nav.newInFlight
   }
-  if (nav.newInFlight) return null
-  const identity = composerSubmitIdentity(get())
-  const gate = nav.gate
+  if (nav.newInFlight || !current()) return null
   if (!(await get().ensureActivated(identity))) return null
   await get().syncRunners()
-  const current = () => gate === nav.gate && sameComposerView(get(), identity)
   if (!current()) return null
   const expected = expectedRuntimeFor(get(), composerSubmitIdentity(get()))
   if (!expected || expected.generation === undefined) return null
