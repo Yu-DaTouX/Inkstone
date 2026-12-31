@@ -186,6 +186,8 @@ export function ControlComputers(): ReactElement {
               <Input size="sm" className="min-w-0 flex-1" autoFocus maxLength={60} aria-label={t('devices.localName')} placeholder={t('devices.localNameHint')} value={editing.name}
                 onValueChange={name => setEditing({ id: computer.id, name })}
                 onKeyDown={event => {
+                  // Esc 只退出改备注；继续冒泡会连设置窗口一起关掉
+                  if (event.key === 'Escape') event.stopPropagation()
                   if (event.nativeEvent.isComposing || busy) return
                   if (event.key === 'Enter') void saveName(computer)
                   if (event.key === 'Escape') setEditing(null)
