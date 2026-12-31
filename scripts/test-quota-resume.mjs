@@ -124,6 +124,55 @@ await runSuite(import.meta.url, async (ok, compile) => {
     read = () => fresh()
     await tick(305000)
     ok(!sent.length && service.view('a').resetAt === confirmed, '重启后一次偏低读数不能抹掉已确认用尽的周窗口')
+    {
+      const minute = 60000
+      const full = until => () => ({ ...fresh(), windows: pair(0, 100, until - 96 * hour) })
+      const low = (used = 1) => () => ({ ...fresh(), windows: pair(0, used, Date.now() + 72 * hour) })
+      const confirm = async () => {
+        boot(); service.arm(target())
+        const until = Date.now() + 96 * hour
+        read = full(until)
+        await tick(0)
+        return until
+      }
+      let until = await confirm()
+      read = low()
+      for (let i = 0; i < 9; i++) await tick(minute)
+      ok(!sent.length && service.view('a').resetAt === until, '偏低读数不足十分钟不算提前重置')
+      for (let i = 0; i < 3; i++) await tick(minute)
+      ok(sent.join() === 'a', '连续十分钟低用量即认定提前重置，不等原定时间', JSON.stringify({ sent, wait: service.view('a') }))
+
+      until = await confirm()
+      read = low()
+      for (let i = 0; i < 8; i++) await tick(minute)
+      read = full(until); await tick(minute)
+      read = low()
+      for (let i = 0; i < 9; i++) await tick(minute)
+      ok(!sent.length && service.view('a').resetAt === until, '中间再次满额就重新计时')
+
+      until = await confirm()
+      read = low(95)
+      for (let i = 0; i < 20; i++) await tick(minute)
+      ok(!sent.length && service.view('a').resetAt === until, '仍接近用满不算提前重置')
+
+      until = await confirm()
+      read = low()
+      for (let i = 0; i < 8; i++) await tick(minute)
+      service.suspend(); await tick(hour); service.wake(); await tick(0)
+      ok(!sent.length && service.view('a').resetAt === until, '睡眠时间不计入连续低用量')
+
+      until = await confirm()
+      read = low()
+      for (let i = 0; i < 12; i++) await tick(minute)
+      ok(sent.length === 1, '提前尝试一次')
+      service.exhausted('a', provider, Date.now())
+      read = full(until); await tick(0)
+      read = low()
+      for (let i = 0; i < 30; i++) await tick(minute)
+      ok(sent.length === 1 && service.view('a').resetAt === until, '提前尝试仍被拒后按原定时间等，不反复试')
+      read = () => fresh(); await tick(until - Date.now()); await tick(minute)
+      ok(sent.length === 2, '到原定时间照常续跑')
+    }
     boot(false)
     ok(!service.arm(target()) && service.arm(target(), true), '开关关闭仅允许手动登记')
     boot(false, disk); await tick(305000)

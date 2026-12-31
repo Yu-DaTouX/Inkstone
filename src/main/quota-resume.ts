@@ -1,5 +1,5 @@
 import type { ProviderQuota } from '../shared/ipc'
-import { blockedQuotaWindows, QUOTA_RESUME_MAX_ATTEMPTS, QUOTA_RESUME_POLL_MS, quotaHoldUntil, quotaWindowReset, RESET_GRACE_MS, type QuotaResumeWait } from '../shared/quota-resume'
+import { blockedQuotaWindows, QUOTA_EARLY_RESET_MS, QUOTA_RESUME_MAX_ATTEMPTS, QUOTA_RESUME_POLL_MS, quotaClearlyFree, quotaHoldUntil, quotaWindowReset, RESET_GRACE_MS, type QuotaResumeWait } from '../shared/quota-resume'
 import { isSafeSessionId } from './session-id'
 
 export interface QuotaTarget {
@@ -16,6 +16,7 @@ interface Wait extends QuotaTarget {
   confirmed?: boolean
   next: number
   generation: number
+  freeSince?: number
 }
 
 interface Ports {
@@ -136,7 +137,10 @@ export class QuotaResumes {
   wake(): void {
     this.suspended = false
     this.epoch++
-    for (const wait of this.waits.values()) wait.next = 0
+    for (const wait of this.waits.values()) {
+      wait.next = 0
+      wait.freeSince = undefined
+    }
     this.schedule()
   }
 
@@ -148,6 +152,7 @@ export class QuotaResumes {
       if (w.provider !== provider) continue
       w.confirmed = false
       w.resetAt = undefined
+      w.freeSince = undefined
       w.next = 0
       w.generation++
       matched = true
@@ -156,7 +161,7 @@ export class QuotaResumes {
   }
 
   private persist(): void {
-    const waits = Array.from(this.waits.values(), ({ next: _, generation: __, ...w }) => w)
+    const waits = Array.from(this.waits.values(), ({ next: _, generation: __, freeSince: ___, ...w }) => w)
     this.ports.save(JSON.stringify({ version: 1, waits }))
   }
 
@@ -219,7 +224,12 @@ export class QuotaResumes {
     const previous = w.resetAt ?? backoff
     const reported = quotaWindowReset(windows, now, suspectLag)
     const confirmed = !!w.confirmed || (blocked && reported !== undefined)
-    const resetAt = reported ?? (confirmed || suspectLag ? previous : Math.min(previous, backoff))
+    if (!quotaClearlyFree(windows)) w.freeSince = undefined
+    else w.freeSince ??= now
+    // 提前重置只试一次：若仍被拒，attempts 已大于 0，回到按原定时间等，避免把重试次数耗光。
+    const early = confirmed && w.attempts === 0 && w.freeSince !== undefined && now - w.freeSince >= QUOTA_EARLY_RESET_MS
+    const resetAt = reported ?? (early ? Math.min(previous, snapshot.checkedAt - RESET_GRACE_MS)
+      : confirmed || suspectLag ? previous : Math.min(previous, backoff))
     if (w.resetAt !== resetAt || w.confirmed !== confirmed) {
       w.confirmed = confirmed
       w.resetAt = resetAt
