@@ -3,7 +3,7 @@ import { useT } from '../../../i18n'
 import type { RemoteComputerView } from '../../../../../shared/remote-control'
 import { subscribePush } from '../../../state/push-subscription'
 import { openRemoteComputer } from '../../../state/open-remote-computer'
-import { Badge, Button, cancelOnEscape, Input, SettingsAlert, SettingsCard, SettingsEmpty, SettingsLine } from '../coss/kit'
+import { Badge, Button, Input, SettingsAlert, SettingsCard, SettingsEmpty, SettingsLine } from '../coss/kit'
 import { useConfirm } from '../capabilities/confirm'
 import { LearnMore } from './LearnMore'
 
@@ -182,7 +182,7 @@ export function ControlComputers(): ReactElement {
             computer.error ?? ''
           ].filter(Boolean).join(' · ')}
           actions={editing?.id === computer.id ? (
-            <div className="flex flex-wrap gap-2" onKeyDown={event => cancelOnEscape(event, () => { if (!busy) setEditing(null) })}>
+            <div className="flex flex-wrap gap-2">
               <Input size="sm" className="min-w-0 flex-1" autoFocus maxLength={60} aria-label={t('devices.localName')} placeholder={t('devices.localNameHint')} value={editing.name}
                 onValueChange={name => setEditing({ id: computer.id, name })}
                 onKeyDown={event => {
@@ -190,7 +190,7 @@ export function ControlComputers(): ReactElement {
                   if (event.key === 'Enter') void saveName(computer)
                 }} />
               <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => void saveName(computer)}>{t('localLaunch.save')}</Button>
-              <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => setEditing(null)}>{t('ui.cancel')}</Button>
+              <Button size="sm" variant="ghost" disabled={busy !== null} data-esc-cancel="" onClick={() => setEditing(null)}>{t('ui.cancel')}</Button>
             </div>
           ) : (
             <div className="flex flex-wrap gap-2">

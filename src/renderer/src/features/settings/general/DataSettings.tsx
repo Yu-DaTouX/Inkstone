@@ -801,7 +801,7 @@ export function DataSettings(): ReactElement {
                   <IconAction label={t('set.dataCancelScheduledMove')} icon={X} disabled={busy !== null} testId="v3-data-move-cancel" onClick={() => void cancelMove()} />
                 ) : canMove && target ? (
                   <>
-                    <IconAction label={text.cancel} icon={X} disabled={busy !== null} onClick={() => setTarget(null)} />
+                    <IconAction label={text.cancel} icon={X} escCancel disabled={busy !== null} onClick={() => setTarget(null)} />
                     <MainAction loading={busy === 'storage'} disabled={busy !== null} testId="v3-data-move-confirm" onClick={() => void move()}>
                       {text.dataMoveConfirm}
                     </MainAction>

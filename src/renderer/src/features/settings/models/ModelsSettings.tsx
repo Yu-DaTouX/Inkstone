@@ -424,7 +424,7 @@ export function ModelsSettings(): ReactElement {
                   <Button type="submit" size="sm" disabled={busy || !draft.trim()}>
                     {t('auth.save')}
                   </Button>
-                  <Button variant="ghost" size="sm" disabled={busy} onClick={auth.cancelEdit}>
+                  <Button variant="ghost" size="sm" disabled={busy} data-esc-cancel="" onClick={auth.cancelEdit}>
                     {t('ui.cancel')}
                   </Button>
                   {keyPage ? (

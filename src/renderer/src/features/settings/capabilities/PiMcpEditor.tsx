@@ -675,7 +675,7 @@ export function PiMcpEditor({
 
       <div className="pi-mcp-editor-foot">
         {onCancel ? (
-          <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onCancel}>
+          <Button type="button" variant="ghost" size="sm" disabled={busy} data-esc-cancel="" onClick={onCancel}>
             {en ? 'Cancel' : '取消'}
           </Button>
         ) : null}

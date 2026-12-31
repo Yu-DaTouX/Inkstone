@@ -6,7 +6,7 @@ import {
   type SearchProvider,
   type SearchProviderState
 } from '../../../../../shared/search'
-import { Button, cancelOnEscape, Input, SettingsSwitch } from '../coss/kit'
+import { Button, Input, SettingsSwitch } from '../coss/kit'
 import { Bell, KeyRound, Trash2, X } from '../../../ui/icons'
 import { useStore } from '../../../state/store'
 import { Entry, Group, IconAction, Panel, StatusBadge, Warn } from './rows'
@@ -161,7 +161,7 @@ function SearchProviderItem({
       }
     >
       {own && !state?.configured && adding ? (
-        <form className="flex items-center gap-2" onSubmit={(event) => void save(event)} onKeyDown={(event) => cancelOnEscape(event, cancel)}>
+        <form className="flex items-center gap-2" onSubmit={(event) => void save(event)}>
           <Input
             size="sm"
             aria-label={placeholder}
@@ -177,7 +177,7 @@ function SearchProviderItem({
           <Button type="submit" size="sm" disabled={busy || !key.trim()} loading={busy}>
             {t('search.apiSave')}
           </Button>
-          <IconAction label={t('ui.cancel')} icon={X} onClick={cancel} />
+          <IconAction label={t('ui.cancel')} icon={X} escCancel onClick={cancel} />
         </form>
       ) : null}
       {error ? <Warn>{error}</Warn> : null}

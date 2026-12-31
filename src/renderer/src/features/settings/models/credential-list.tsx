@@ -1,6 +1,6 @@
 import type { ReactElement, ReactNode } from 'react'
 import { Pencil, Trash2 } from '../../../ui/icons'
-import { Badge, Button, cancelOnEscape, Input } from '../coss/kit'
+import { Badge, Button, Input } from '../coss/kit'
 
 // 已保存的账号和 Key：一行一个，当前项有标记；改备注和移除是图标按钮，移除要再点一次确认
 
@@ -96,13 +96,12 @@ export function CredentialRename({
         event.preventDefault()
         if (value.trim()) onSave()
       }}
-      onKeyDown={(event) => cancelOnEscape(event, () => { if (!disabled) onCancel() })}
     >
       <Input className="flex-1" aria-label={label} value={value} onChange={(event) => onChange(event.target.value)} maxLength={40} disabled={disabled} autoFocus />
       <Button type="submit" size="sm" disabled={disabled || !value.trim()}>
         {saveLabel}
       </Button>
-      <Button variant="ghost" size="sm" disabled={disabled} onClick={onCancel}>
+      <Button variant="ghost" size="sm" disabled={disabled} data-esc-cancel="" onClick={onCancel}>
         {cancelLabel}
       </Button>
     </form>
