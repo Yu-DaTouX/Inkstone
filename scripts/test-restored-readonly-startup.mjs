@@ -160,6 +160,17 @@ try {
     const healthy = { enabled: false, async setAutoRetry(on) { this.enabled = on; return { ok: true } } }
     const success = await setRetry(healthy)
     assert.ok(success.foreground && healthy.enabled && success.response.ok, '正常窗口的前后台会话都启用自动重试')
+    const unreported = []
+    for (const reject of [false, true]) {
+      const offline = { enabled: false, async setAutoRetry() {
+        if (reject) throw new Error('fixture offline')
+        return { ok: false, error: 'fixture offline' }
+      } }
+      const partial = await setRetry(offline)
+      assert.ok(partial.foreground && partial.response.ok, '保留前台成功状态')
+      if (partial.response.backgroundFailures !== 1 || offline.enabled) unreported.push({ reject, partial })
+    }
+    assert.deepEqual(unreported, [], '后台未应用时，调用结果或通知应能区别于全部成功')
     const info = await handlers.get('yan:piInfo')()
     assert.equal(info.version, '1.2.3')
     assert.equal(info.bin, 'fixture-bin')

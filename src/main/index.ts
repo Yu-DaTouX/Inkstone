@@ -704,15 +704,18 @@ const watches = (): WatchClient => (watchClient ??= new WatchClient({ push: (upd
 
 async function applyToAllAgents(
   apply: (agent: AgentController) => Promise<{ ok: boolean; error?: string }>
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string; backgroundFailures?: number }> {
   const active = ac()
   if (!active) return { ok: false, error: piDown() }
   const result = await apply(active)
   if (!result.ok) return result
+  let backgroundFailures = 0
   for (const agent of (runners?.agents() ?? []).filter((candidate) => candidate !== active)) {
-    await apply(agent).catch(() => undefined)
+    try {
+      if (!(await apply(agent)).ok) backgroundFailures++
+    } catch { backgroundFailures++ }
   }
-  return result
+  return backgroundFailures ? { ...result, backgroundFailures } : result
 }
 
 function ac(): AgentController | null {
