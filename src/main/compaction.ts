@@ -121,7 +121,7 @@ export interface CompactionState {
 
 export const EMPTY_COMPACTION_STATE: CompactionState = { running: null, last: null }
 
-const REASONS: readonly string[] = ['manual', 'threshold', 'overflow']
+const REASONS: readonly string[] = ['manual', 'threshold', 'overflow', 'idle']
 
 function readReason(evt: Record<string, unknown>): {
   reason?: CompactionReason
@@ -146,19 +146,21 @@ function readError(evt: Record<string, unknown>): string | undefined {
   return undefined
 }
 
-function readTokens(evt: Record<string, unknown>): { beforeTokens?: number; afterTokens?: number; firstKeptEntryId?: string } {
+function readResult(evt: Record<string, unknown>): Pick<CompactionRun, 'beforeTokens' | 'afterTokens' | 'firstKeptEntryId' | 'awayMs'> {
   const r = evt.result
   if (!r || typeof r !== 'object') return {}
-  const o = r as { tokensBefore?: unknown; estimatedTokensAfter?: unknown; firstKeptEntryId?: unknown }
+  const o = r as { tokensBefore?: unknown; estimatedTokensAfter?: unknown; firstKeptEntryId?: unknown; details?: { idleMs?: unknown } | null }
   const num = (v: unknown): number | undefined =>
     typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.round(v) : undefined
   const before = num(o.tokensBefore)
   const after = num(o.estimatedTokensAfter)
+  const away = num(o.details?.idleMs)
   const kept = typeof o.firstKeptEntryId === 'string' && o.firstKeptEntryId ? o.firstKeptEntryId : undefined
   return {
     ...(before !== undefined ? { beforeTokens: before } : {}),
     ...(after !== undefined ? { afterTokens: after } : {}),
-    ...(kept ? { firstKeptEntryId: kept } : {})
+    ...(kept ? { firstKeptEntryId: kept } : {}),
+    ...(away !== undefined ? { awayMs: away } : {})
   }
 }
 
@@ -299,7 +301,7 @@ export function reduceCompaction(
     endedAt,
     ...(error ? { error } : {}),
     ...(typeof evt.entryId === 'string' && evt.entryId ? { entryId: evt.entryId } : {}),
-    ...readTokens(evt)
+    ...readResult(evt)
   }
   return { running: null, last: run }
 }

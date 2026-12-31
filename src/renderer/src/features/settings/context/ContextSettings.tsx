@@ -5,7 +5,7 @@ import { useStore } from '../../../state/store'
 import { contextUsageSummary, shortTokens } from '../../workbench/context-pane-view'
 import { autoCompactAt, DEFAULT_AUTO_COMPACT_TOKENS } from '../../../../../shared/context-limits'
 import { settingsText } from '../settings-text'
-import { Button, SettingsBlockSubLine, SettingsCard, SettingsLine, SettingsSwitch } from '../coss/kit'
+import { Button, SettingsBlockSubLine, SettingsCard, SettingsLine, SettingsSubLine, SettingsSwitch } from '../coss/kit'
 import { CompactionLimitControl } from './CompactionLimitControl'
 import { useTweenedNumber } from '../root/use-tweened-number'
 import { requestSettingReveal } from '../search/search-model'
@@ -180,26 +180,41 @@ export function ContextSettings({ piNative, lede }: { piNative: PiNativeSettings
         }
         subOpen={autoEnabled}
         sub={
-          <SettingsBlockSubLine
-            settingId="session-compact-at"
-            label={
-              <>
-                {text.contextCompactAt}
-                {actualLabel ? (
-                  <span id={actualId} className="ms-4 whitespace-nowrap text-(length:--t-caption) text-muted-foreground leading-none" data-testid="v3-ctx-compact-actual">
-                    {actualLabel}
-                  </span>
-                ) : null}
-              </>
-            }
-          >
-            <CompactionLimitControl
-              label={text.contextCompactAt}
-              describedBy={actualLabel ? actualId : undefined}
-              value={compactAtValue}
-              onSave={(value) => patchSettings({ autoCompactTokens: value })}
+          <>
+            <SettingsBlockSubLine
+              settingId="session-compact-at"
+              label={
+                <>
+                  {text.contextCompactAt}
+                  {actualLabel ? (
+                    <span id={actualId} className="ms-4 whitespace-nowrap text-(length:--t-caption) text-muted-foreground leading-none" data-testid="v3-ctx-compact-actual">
+                      {actualLabel}
+                    </span>
+                  ) : null}
+                </>
+              }
+            >
+              <CompactionLimitControl
+                label={text.contextCompactAt}
+                describedBy={actualLabel ? actualId : undefined}
+                value={compactAtValue}
+                onSave={(value) => patchSettings({ autoCompactTokens: value })}
+              />
+            </SettingsBlockSubLine>
+            <SettingsSubLine
+              settingId="session-idle-compact"
+              label={text.contextIdleCompact}
+              description={text.contextIdleCompactDesc}
+              control={
+                <SettingsSwitch
+                  label={text.contextIdleCompact}
+                  checked={settings?.idleCompaction !== false}
+                  onChange={(on) => void patchSettings({ idleCompaction: on })}
+                  testId="v3-ctx-idle-compact"
+                />
+              }
             />
-          </SettingsBlockSubLine>
+          </>
         }
       />
     </SettingsCard>

@@ -9,7 +9,7 @@ import { executionBusy, runEnvelope, runStatus } from '../core/run-state'
 import { RuntimeRef } from '../shared/runs'
 import { freemem } from 'node:os'
 import { existsSync } from 'node:fs'
-import { canReclaimIdle, idleReclaimAfterMs, IDLE_RECLAIM_SCAN_MS } from './runner-reclaim'
+import { canReclaimIdle, idleReclaimAfterMs, IDLE_RECLAIM_AFTER_MS, IDLE_RECLAIM_SCAN_MS, IDLE_SUMMARY_HOLD_MS } from './runner-reclaim'
 import {
   admissionClaimedBy,
   guardSameCwdExecute,
@@ -243,6 +243,8 @@ export class RunnerRegistry {
       freeMemory?: () => number
       isSessionVisible?: (state: ReturnType<AgentController['getState']>) => boolean
       isParentProtected?: (sessionId: string | undefined, runId: string) => boolean
+      // 人不在电脑前、也没连着手机：电脑可能很快睡眠，要赶在那之前备好摘要
+      isUserAway?: () => boolean
       hasRunningSubagents?: (sessionId: string) => boolean
       onReclaimed?: (entry: { id: string; sessionId?: string; idleMs: number; remaining: number }) => void
       createAgent: (id: string, cwd: string, generation?: number) => AgentController
@@ -291,8 +293,28 @@ export class RunnerRegistry {
     this.reclaimTimer = setInterval(() => {
       void this.refreshStale().catch((error) => console.error('[runner-refresh]', error))
       void this.reclaimIdle().catch((error) => console.error('[runner-reclaim]', error))
+      this.prepareWhileAway()
     }, IDLE_RECLAIM_SCAN_MS)
     this.reclaimTimer.unref?.()
+  }
+
+  // 人离开时可能有别的程序在接连发消息：连着两次扫描都空闲才备，免得每轮都备一次
+  private awayIdle = new Set<string>()
+
+  prepareWhileAway(): void {
+    const idle = this.opts.isUserAway?.() === true
+      ? [...this.runners.values()].filter((runner) => this.awaitingIdleSummary(runner) && !this.busy(runner))
+      : []
+    for (const runner of idle) if (this.awayIdle.has(runner.id)) void runner.agent.prepareIdleCompaction()
+    this.awayIdle = new Set(idle.map((runner) => runner.id))
+  }
+
+  private awaitingIdleSummary(runner: Runner): boolean {
+    return runner.agent.idleCompactionPending?.() === true
+  }
+
+  hasPendingIdleSummary(): boolean {
+    return [...this.runners.values()].some((runner) => this.awaitingIdleSummary(runner))
   }
 
   reclaimIdle(): Promise<string | null> {
@@ -323,6 +345,10 @@ export class RunnerRegistry {
         }
         if (!canReclaimIdle(facts, now, afterMs)) continue
         const idleMs = now - runner.lastActiveAt
+        if (this.awaitingIdleSummary(runner)) {
+          if (afterMs < IDLE_RECLAIM_AFTER_MS || idleMs >= IDLE_SUMMARY_HOLD_MS) void runner.agent.prepareIdleCompaction()
+          continue
+        }
         if (await this.stopOne(runner.id, false, true)) {
           this.opts.onReclaimed?.({ id: runner.id, sessionId: state?.sessionId, idleMs, remaining: this.size })
           return runner.id
@@ -695,12 +721,14 @@ export class RunnerRegistry {
       return { ok: true, deferred: true, deferredReason: 'preview', sessionId: target.sessionId }
     }
 
-    const reusableBackgroundIdle = idleCandidates.find(
+    // 换去别的会话后就备不了原会话的摘要了，没到上限时宁可新开
+    const spare = idleCandidates.filter((runner) => !this.awaitingIdleSummary(runner))
+    const reusableBackgroundIdle = spare.find(
       (runner) => runner.id !== this.activeId && !(this.opts.isSessionVisible?.(runner.agent.getState()) ?? false)
     )
-    const idle = idleCandidates.find((runner) => canonicalCwd(runner.cwd) === canonicalCwd(target.cwd)) ??
+    const idle = spare.find((runner) => canonicalCwd(runner.cwd) === canonicalCwd(target.cwd)) ??
       (this.runners.size >= this.limit
-        ? idleCandidates[0]
+        ? spare[0] ?? idleCandidates.find((runner) => canonicalCwd(runner.cwd) === canonicalCwd(target.cwd)) ?? idleCandidates[0]
         : this.runners.size >= Math.min(this.limit, IDLE_RUNNER_KEEP_LIMIT + 1)
           ? reusableBackgroundIdle
           : undefined)
@@ -856,7 +884,8 @@ export class RunnerRegistry {
   }
 
   private refreshBlocked(runner: Runner): boolean {
-    return this.hasAdmission(runner.id) || this.runnerHasPendingWork(runner) || this.hasBusyWorkspace(runner.cwd, runner.id)
+    return this.hasAdmission(runner.id) || this.runnerHasPendingWork(runner) || this.hasBusyWorkspace(runner.cwd, runner.id) ||
+      runner.agent.preparingIdleCompaction?.() === true
   }
 
   pendingRefreshIds(): string[] {

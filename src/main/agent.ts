@@ -180,6 +180,8 @@ import { captureMoveContinuation, type SessionMoveAnswer, type SessionMovePrompt
 import { ensureLocalModelReady } from './local-model-launch'
 
 const COMPACT_REQUEST_TIMEOUT_MS = 300_000
+// pi 单次摘要限时 180 秒
+const IDLE_COMPACTION_TIMEOUT_MS = 240_000
 const BASH_REQUEST_TIMEOUT_MS = 30 * 60_000
 const STOP_ABORT_TIMEOUT_MS = 5_000
 const STOP_ABORT_BASH_TIMEOUT_MS = 2_000
@@ -782,6 +784,8 @@ export class AgentController extends EventEmitter {
   private speedCheck?: { rpc: PiRpc; sessionId: string; id: string; until: number; supported: boolean }
   private compactionState: CompactionState = EMPTY_COMPACTION_STATE
   private compactionOrigin: CompactionOrigin = EMPTY_COMPACTION_ORIGIN
+  private idlePending = false
+  private idlePreparing: Promise<void> | null = null
   private retryRun: RetryRun | null = null
   private contextFrom: ContextFrom | undefined
   private compactedSummary: string | undefined
@@ -1216,6 +1220,7 @@ export class AgentController extends EventEmitter {
         PI_COMPACTION_STRATEGY: 'fast',
         PI_COMPACTION_MAX_TOKENS: String(autoCompactTokens),
         PI_COMPACTION_WINDOW_RATIO: String(AUTO_COMPACT_WINDOW_RATIO),
+        PI_COMPACTION_IDLE: desktopSettings?.idleCompaction === false ? '0' : '1',
         ...(process.env.YAN_COMPACT_REINJECT === '0' ? { PI_COMPACTION_REINJECT: '0' } : {}),
         PI_PROVIDER_DIAGNOSTICS: '1',
         PI_PROVIDER_PARALLEL_TOOL_CALLS: '1',
@@ -2060,6 +2065,7 @@ export class AgentController extends EventEmitter {
     else this.speedCheck = undefined
     const acpCompacting = this.acp.compacting?.sessionId === sessionId
     const compacting = !!data.isCompacting || acpCompacting
+    this.idlePending = data.idleCompactionPending === true && !acp
     this.compactionState = clearStaleRunning(this.compactionState, compacting)
     const previous = this.state
     const levels = resolveThinkingLevels(
@@ -2591,8 +2597,9 @@ export class AgentController extends EventEmitter {
       }
 
       case 'entry_appended': {
-        const entry = evt.entry as { type?: unknown; id?: unknown; customType?: unknown } | undefined
+        const entry = evt.entry as { type?: unknown; id?: unknown; customType?: unknown; kind?: unknown } | undefined
         if (entry?.type === 'usage') void this.refreshStats()
+        if (entry?.type === 'usage' && entry.kind === 'idle_compaction') void this.refreshState()
         if (entry?.type === 'custom' && entry.customType === 'inkstone.branch-selection' && typeof entry.id === 'string') {
           this.branchMarkerId = entry.id
         }
@@ -4354,10 +4361,38 @@ export class AgentController extends EventEmitter {
     strategy?: 'classic' | 'fast'
     reinjectFiles?: boolean
     historySnapshot?: boolean
+    idle?: boolean
   }): Promise<{ ok: boolean; error?: string }> {
     if (!this.rpc) return { ok: false, error: pick('pi 尚未就绪', 'pi is not ready') }
     const res = await this.rpc.command('set_runtime_config', { compaction })
+    if (res.success && compaction.idle !== undefined) await this.refreshState()
     return res.success ? { ok: true } : { ok: false, error: res.error }
+  }
+
+  // 长会话的缓存还没过期、又没备过摘要：这时关掉进程或换去别的会话，回来就要按原价重算整段上下文
+  idleCompactionPending(): boolean {
+    return this.idlePreparing !== null || (this.idlePending && this.conn === 'ready')
+  }
+
+  preparingIdleCompaction(): boolean {
+    return this.idlePreparing !== null
+  }
+
+  prepareIdleCompaction(): Promise<void> {
+    if (this.idlePreparing) return this.idlePreparing
+    const rpc = this.rpc
+    if (!rpc || !this.idlePending || this.stopping) return Promise.resolve()
+    const work = rpc.command('prepare_idle_compaction', {}, { timeoutMs: IDLE_COMPACTION_TIMEOUT_MS })
+      .then((res) => res.success, () => false)
+      .then(async (ok) => {
+        // 先清掉再推状态：宿主靠状态推送重算要不要保持唤醒
+        this.idlePreparing = null
+        this.idlePending = false
+        if (ok && this.rpc === rpc) await this.refreshState()
+        else if (this.state) this.push({ ch: 'state', payload: this.state })
+      })
+    this.idlePreparing = work
+    return work
   }
 
   async setProviderConfig(provider: {

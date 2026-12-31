@@ -1,6 +1,6 @@
 import { hourCycleOption } from '../../lib/time-format'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from 'react'
-import { useI18n, useT, type Lang } from '../../i18n'
+import { useI18n, useT, type Lang, type TFunc } from '../../i18n'
 import { useStore } from '../../state/store'
 import { contextViewOf } from '../../state/context-view'
 import { locateMessageInView } from '../../state/message-locator'
@@ -17,7 +17,8 @@ import {
   compactionReclaimText,
   compactionStatusText,
   compactionSummary,
-  compactionTokensText
+  compactionTokensText,
+  idleReasonText
 } from '../../state/compaction-view'
 import { Button, ListRow, Notice, Spinner } from '../../ui'
 import {
@@ -48,7 +49,7 @@ function compactionTime(at: number | undefined, lang: Lang): string {
     : { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', ...hourCycleOption() }).format(date)
 }
 
-function historyDetail(item: CompactionHistoryItem, text: ContextPaneText): string {
+function historyDetail(item: CompactionHistoryItem, text: ContextPaneText, t: TFunc): string {
   const tokens = item.tokensBefore === undefined
     ? null
     : item.tokensAfter === undefined
@@ -59,7 +60,7 @@ function historyDetail(item: CompactionHistoryItem, text: ContextPaneText): stri
           item.afterEstimated ? null : compactionReclaim(item)
         )
   const summary = item.summaryTokens > 0 ? text.compactionSummary(shortTokens(item.summaryTokens)) : null
-  return [tokens, summary].filter(Boolean).join(' · ')
+  return [item.awayMs === undefined ? null : idleReasonText(t, item.awayMs), tokens, summary].filter(Boolean).join(' · ')
 }
 
 const HISTORY_RETRY_MS = [300, 800, 2000, 5000]
@@ -477,7 +478,7 @@ export function ContextPane({ visible = true }: ContextPaneProps): ReactElement 
               {shownHistory.map((item) => {
                 const reclaim = item.afterEstimated ? null : compactionReclaim(item)
                 return (
-                  <li key={item.id} title={historyDetail(item, text)}>
+                  <li key={item.id} title={historyDetail(item, text, t)}>
                     <span className="wb-ctx-history-time">{compactionTime(item.at, lang)}</span>
                     <span className="wb-ctx-history-flow">
                       {item.tokensBefore === undefined

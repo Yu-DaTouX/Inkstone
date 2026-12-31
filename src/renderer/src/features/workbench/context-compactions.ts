@@ -7,6 +7,8 @@ export interface CompactionHistoryItem {
   tokensBefore?: number
   tokensAfter?: number
   afterEstimated?: boolean
+  // 因离开后缓存过期而压缩时，距上一条消息过了多久
+  awayMs?: number
   summaryTokens: number
 }
 
@@ -91,11 +93,13 @@ export function compactionHistory(entries: readonly unknown[], leafId: string | 
     if (entry.type === 'compaction' && typeof entry.id === 'string') {
       const at = timestampOf(entry)
       const tokensBefore = finiteNumber(entry.tokensBefore)
+      const awayMs = finiteNumber(recordOf(entry.details)?.idleMs)
       open = {
         id: entry.id,
         summaryTokens: estimateTokens(typeof entry.summary === 'string' ? entry.summary : ''),
         ...(at !== undefined ? { at } : {}),
-        ...(tokensBefore !== undefined ? { tokensBefore } : {})
+        ...(tokensBefore !== undefined ? { tokensBefore } : {}),
+        ...(awayMs !== undefined ? { awayMs } : {})
       }
       items.push(open)
       continue

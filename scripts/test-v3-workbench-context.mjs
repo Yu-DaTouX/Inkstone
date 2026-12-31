@@ -199,7 +199,7 @@ async function main() {
       { type: 'compaction', id: 'k1', parentId: 'm1', timestamp: '2026-10-20T10:00:00.000Z', summary: 's'.repeat(400), firstKeptEntryId: 'm1', tokensBefore: 300_000 },
       { type: 'message', id: 'm2', parentId: 'k1', message: { role: 'assistant', stopReason: 'error', usage: { input: 9, cacheRead: 0, cacheWrite: 0 } } },
       { type: 'message', id: 'm3', parentId: 'm2', message: { role: 'assistant', usage: { input: 1000, cacheRead: 39_000, cacheWrite: 0, output: 50 } } },
-      { type: 'compaction', id: 'k2', parentId: 'm3', timestamp: '2026-10-21T10:00:00.000Z', summary: 'short', tokensBefore: 380_000 },
+      { type: 'compaction', id: 'k2', parentId: 'm3', timestamp: '2026-10-21T10:00:00.000Z', summary: 'short', tokensBefore: 380_000, details: { idleMs: 7_200_000 } },
       { type: 'compaction', id: 'kx', parentId: 'm1', timestamp: '2026-10-22T10:00:00.000Z', summary: 'other branch', tokensBefore: 1 },
       { type: 'message', id: 'm4', parentId: 'k2', message: { role: 'user', content: 'next' } }
     ]
@@ -209,6 +209,7 @@ async function main() {
     ok(items[0].tokensAfter === undefined && items[0].tokensBefore === 380_000, '还没有后续回复时只有压缩前', items[0])
     ok(items[1].at === Date.parse('2026-10-20T10:00:00.000Z') && items[1].summaryTokens === 100, '时间与摘要大小', items[1])
     ok(compactionReclaim(items[1]) === 87 && compactionReclaim(items[0]) === null, '回收比例')
+    ok(items[0].awayMs === 7_200_000 && items[1].awayMs === undefined, '离开后压缩的那次记得离开了多久', items)
     ok(compactionHistory(entries, 'missing').length === 3, '叶子缺失时退回全部压缩条目')
     ok(compactionHistory([], null).length === 0 && compactionHistory([null, 3, 'x'], null).length === 0, '空或异常条目不报错')
     const asked = []

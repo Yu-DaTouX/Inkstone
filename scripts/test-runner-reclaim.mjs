@@ -7,7 +7,7 @@ export async function runRunnerReclaimTests(ok) {
     stdin: { contents: "export * from './src/main/runners'; export * from './src/main/runner-reclaim'", resolveDir: fileURLToPath(new URL('..', import.meta.url)) },
     bundle: true, platform: 'node', format: 'esm', write: false
   })
-  const { RunnerRegistry, RunnerVisibility, canReclaimIdle, idleReclaimAfterMs, IDLE_RECLAIM_PRESSURE_MS: P, MEMORY_PRESSURE_FREE_BYTES: LOW, IDLE_RECLAIM_AFTER_MS: T, IDLE_RECLAIM_SCAN_MS } =
+  const { RunnerRegistry, RunnerVisibility, canReclaimIdle, idleReclaimAfterMs, IDLE_SUMMARY_HOLD_MS: HOLD, IDLE_RECLAIM_PRESSURE_MS: P, MEMORY_PRESSURE_FREE_BYTES: LOW, IDLE_RECLAIM_AFTER_MS: T, IDLE_RECLAIM_SCAN_MS } =
     await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)
   const deferred = () => {
     let resolve
@@ -41,7 +41,11 @@ export async function runRunnerReclaimTests(ok) {
           async switchSession(path) { this.switches.push(path); this.state.sessionFile = path; return { ok: true } },
           async newSession() { this.state.sessionFile = undefined; return { ok: true } },
           async initializeContextBudgetV1Default() { return { ok: true } },
-          async restoreQueueSnapshot(queue) { this.queue = queue; return { ok: true } }
+          async restoreQueueSnapshot(queue) { this.queue = queue; return { ok: true } },
+          summaryPending: false, prepared: 0, preparing: false,
+          idleCompactionPending() { return this.summaryPending },
+          preparingIdleCompaction() { return this.preparing },
+          async prepareIdleCompaction() { this.prepared++; this.summaryPending = false }
         }
         agents.push(agent)
         return agent
@@ -276,6 +280,64 @@ export async function runRunnerReclaimTests(ok) {
       globalThis.setInterval = previousSet; globalThis.clearInterval = previousClear
       await f.reg.stopAll()
     }
+  }
+  {
+    const f = await setup()
+    const first = f.agents[0]
+    first.summaryPending = true
+    ok(f.reg.hasPendingIdleSummary(), '有会话还等着备摘要')
+    f.at(HOLD - 1)
+    ok(await f.reg.reclaimIdle() === null && first.prepared === 0 && first.stopped === 0, '缓存还热的长会话先留 10 分钟，切回来就省下这次摘要')
+    f.at(HOLD)
+    ok(await f.reg.reclaimIdle() === null && first.prepared === 1 && first.stopped === 0, '到点先备摘要，不直接关进程')
+    ok(await f.reg.reclaimIdle() === first.id && !f.reg.hasPendingIdleSummary(), '备好后照常回收')
+    await f.reg.stopAll()
+  }
+  {
+    const f = await setup({ freeMemory: () => LOW - 1 })
+    f.agents[0].summaryPending = true
+    f.at(P)
+    ok(await f.reg.reclaimIdle() === null && f.agents[0].prepared === 1, '内存紧张时不多留，马上备')
+    ok(await f.reg.reclaimIdle() === f.agents[0].id, '备好就回收')
+    await f.reg.stopAll()
+  }
+  {
+    const f = make({ limit: 2 })
+    const open = (n) => f.reg.select({ cwd: 'C:/p', sessionFile: `C:/s${n}.jsonl` })
+    await open(0)
+    f.agents[0].summaryPending = true
+    const second = await open(1)
+    ok(second.via === 'new' && f.agents[0].state.sessionFile === 'C:/s0.jsonl', '同目录切到别的会话时，不占用还没备摘要的进程')
+    const third = await open(2)
+    ok(third.via === 'reuse' && third.id === second.id, '到上限时先复用不用备摘要的')
+    f.agents[1].summaryPending = true
+    const fourth = await open(3)
+    ok(fourth.ok && fourth.via === 'reuse' && f.reg.size === 2, '都在等时仍然能切会话')
+    await f.reg.stopAll()
+  }
+  {
+    let away = false
+    const f = await setup({ isUserAway: () => away })
+    for (const agent of f.agents) agent.summaryPending = true
+    f.reg.prepareWhileAway(); f.reg.prepareWhileAway()
+    ok(f.agents.every((agent) => agent.prepared === 0), '人在电脑前不提前备')
+    away = true
+    f.agents[1].state.isAgentRunning = true
+    f.reg.prepareWhileAway()
+    ok(f.agents[0].prepared === 0, '第一次扫描先等等，免得别的程序正接着发消息')
+    f.reg.prepareWhileAway()
+    ok(f.agents[0].prepared === 1 && f.agents[1].prepared === 0, '人离开后备好空闲的会话，任务在跑的不动')
+    f.agents[1].state.isAgentRunning = false
+    f.reg.prepareWhileAway(); f.reg.prepareWhileAway()
+    ok(f.agents[1].prepared === 1, '离开后才跑完的任务也备，正开着的会话也算')
+    await f.reg.stopAll()
+  }
+  {
+    const f = await setup()
+    f.agents[0].preparing = true
+    const outcome = await f.reg.refreshInstances()
+    ok(outcome.deferred.includes('r1') && !outcome.restarted.includes('r1'), '正在备摘要时不重启进程')
+    await f.reg.stopAll()
   }
   {
     const f = await setup({}, 3)

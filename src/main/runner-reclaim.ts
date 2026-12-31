@@ -4,6 +4,8 @@ export const IDLE_RECLAIM_AFTER_MS = 60_000
 export const IDLE_RECLAIM_SCAN_MS = 30_000
 export const IDLE_RECLAIM_PRESSURE_MS = 20_000
 export const MEMORY_PRESSURE_FREE_BYTES = 4 * 1024 * 1024 * 1024
+// 关进程前要先备一次摘要的会话多留一会儿：几分钟内切回来的话，就省下这次摘要
+export const IDLE_SUMMARY_HOLD_MS = 10 * 60_000
 
 export function idleReclaimAfterMs(freeBytes: number | undefined): number {
   return freeBytes !== undefined && Number.isFinite(freeBytes) && freeBytes < MEMORY_PRESSURE_FREE_BYTES ? IDLE_RECLAIM_PRESSURE_MS : IDLE_RECLAIM_AFTER_MS
