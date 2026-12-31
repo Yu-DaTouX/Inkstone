@@ -148,6 +148,30 @@ console.log('落盘：本次会话 / 我的技能')
 await withTestDir('yan-acquired-', async (root) => {
   const source = { candidateId: pdf.candidateId, url: pdf.sourceUrls[0], commit }
   const oldRoot = join(root, 'before')
+
+  const install = name => acq.installAcquiredSkill({ root, scope: 'session', sessionId: 'read-error', name, description: 'PDF', files: downloaded, source })
+  await install('pdf')
+  const file = join(acq.sessionSkillsDir(root, 'read-error'), 'index.json')
+  const { default: io } = await import('node:fs/promises')
+  const { syncBuiltinESMExports } = await import('node:module')
+  const original = io.readFile
+  let injected = false
+  io.readFile = async (candidate, ...args) => {
+    if (!injected && candidate === file) {
+      injected = true
+      throw Object.assign(new Error('synthetic EIO'), { code: 'EIO' })
+    }
+    return original(candidate, ...args)
+  }
+  syncBuiltinESMExports()
+  try {
+    await install('other').catch(() => undefined)
+  } finally {
+    io.readFile = original
+    syncBuiltinESMExports()
+  }
+  const skills = await acq.listSessionSkills(root, 'read-error')
+  ok(injected && skills.some(s => s.name === 'pdf'), '会话技能索引首次读取失败时不能用新技能覆盖旧登记')
   const movedRoot = join(root, 'after')
   await acq.installAcquiredSkill({ root: oldRoot, scope: 'session', sessionId: 'moved', name: 'pdf', description: 'PDF', files: downloaded, source })
   await rename(oldRoot, movedRoot)

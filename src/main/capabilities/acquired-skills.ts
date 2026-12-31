@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto'
 import { isSkillProse, reviewSkillFiles, skillSecurityWarnings, type SkillSecurityFinding, type SkillSecurityReview } from '../../shared/skill-security'
 import { USER_SKILL_NAME_PATTERN } from '../../shared/user-skill'
 import { userSkillsDir } from '../user-skills'
+import { readStrictJson } from '../persisted-document'
 import { atomicWriteFile } from '../atomic-write'
 import { isWindowsDeviceName } from '../win-file-names'
 
@@ -173,12 +174,13 @@ async function writeJsonAtomic(file: string, value: unknown): Promise<void> {
 }
 
 async function readIndex(root: string, sessionId: string): Promise<SessionSkillIndex> {
-  try {
-    const parsed = JSON.parse(await readFile(join(sessionSkillsDir(root, sessionId), 'index.json'), 'utf8')) as SessionSkillIndex
-    if (parsed?.version === 1 && parsed.sessionId === sessionId && Array.isArray(parsed.skills)) return parsed
-  } catch {
-  }
-  return { version: 1, sessionId, skills: [] }
+  const file = join(sessionSkillsDir(root, sessionId), 'index.json')
+  return readStrictJson<SessionSkillIndex>(file, (value) => {
+    const parsed = value as SessionSkillIndex
+    if (parsed?.version !== 1 || parsed.sessionId !== sessionId || !Array.isArray(parsed.skills) ||
+        !parsed.skills.every(skill => typeof skill?.name === 'string' && typeof skill.skillFile === 'string')) throw new TypeError(file)
+    return parsed
+  }, () => ({ version: 1, sessionId, skills: [] }))
 }
 
 function hiddenSibling(target: string, kind: 'tmp' | 'old'): string {
