@@ -31,6 +31,14 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const before = total(ctrl.list(), ctrl.clearedUsage())
     ok(before.cost === 4 && before.tokens === 2240 && before.total === 2, '清除前按归属会话合计', JSON.stringify(before))
 
+    const { registerSubagentsIpc } = await compile('src/main/ipc/subagents-ipc.ts', { electron: true })
+    const channels = new Map()
+    registerSubagentsIpc({ handle: (key, handler) => channels.set(key, handler) }, { service: { get: async () => ctrl } })
+    const clear = channels.get('yan:subagents:clear')
+    await clear({ ids: ['sub-1'] }).catch(() => {})
+    const visible = (await open()).list().map(run => run.id).sort()
+    ok(visible.join() === 'sub-1,sub-2,sub-3', '错误形状的参数不能隐藏全部记录', JSON.stringify(visible))
+
     await ctrl.clearFinished(['sub-1'])
     const after = total(ctrl.list(), ctrl.clearedUsage())
     ok(after.total === 1 && after.cost === 4 && after.tokens === 2240, '清除后列表变短，费用和用量不变', JSON.stringify(after))

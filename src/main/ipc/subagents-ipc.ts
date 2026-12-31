@@ -97,6 +97,7 @@ export function registerSubagentsIpc(ipc: IpcRegistrar, deps: SubagentsIpcDeps):
   })
   handle('yan:subagents:storage', () => cachedSubagentStorageUsage(join(YAN_DIR, 'subagents')))
   handle('yan:subagents:clear', async (ids: unknown) => {
+    if (ids !== undefined && !Array.isArray(ids)) return
     const runIds = Array.isArray(ids) ? ids.map(normalizeSubagentId).filter((id): id is string => !!id) : undefined
     await (await service.get()).clearFinished(runIds)
   })
