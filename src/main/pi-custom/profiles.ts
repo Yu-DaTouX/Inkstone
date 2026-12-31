@@ -131,8 +131,12 @@ function parseApplied(value: unknown): Record<string, AppliedProfile> {
   }))
 }
 
-function readDoc(dataDir = YAN_DIR): Promise<ProfilesDoc> {
-  return readPersistedJson<ProfilesDoc>(
+function appliedFile(dataDir = YAN_DIR): string {
+  return join(dataDir, 'agent-profiles-applied.json')
+}
+
+async function readDoc(dataDir = YAN_DIR): Promise<ProfilesDoc> {
+  const doc = await readPersistedJson<ProfilesDoc>(
     profilesFile(dataDir),
     (value) => {
       if (!isObj(value)) throw new Error(pick('预设文件格式无效，已拒绝覆盖', 'The profiles file is invalid. Refusing to overwrite'))
@@ -145,13 +149,30 @@ function readDoc(dataDir = YAN_DIR): Promise<ProfilesDoc> {
     () => ({ profiles: [], applied: {} }),
     (backup) => {
       console.warn(`[pi-profiles] the profiles file was corrupt and was backed up to ${backup}`)
-      return writeDoc({ profiles: [], applied: {} }, dataDir)
+      return writeLibrary([], dataDir)
     }
   )
+  const raw = await readText(appliedFile(dataDir))
+  const migrate = Object.keys(doc.applied).length > 0 || Object.keys(doc.pending ?? {}).length > 0
+  if (raw !== null) {
+    const saved: unknown = JSON.parse(raw)
+    if (!isObj(saved) || saved.version !== 1 || !isObj(saved.applied)) throw badSettings(appliedFile(dataDir))
+    doc.applied = { ...doc.applied, ...parseApplied(saved.applied) }
+    doc.pending = { ...doc.pending, ...(isObj(saved.pending) ? saved.pending as Record<string, SwitchJournal> : {}) }
+  }
+  if (migrate && !isRestoredReadonly()) {
+    await writeDoc(doc, dataDir)
+    await writeLibrary(doc.profiles, dataDir)
+  }
+  return doc
 }
 
-function writeDoc(doc: ProfilesDoc, dataDir = YAN_DIR): Promise<void> {
-  return atomicWriteFile(profilesFile(dataDir), `${JSON.stringify({ version: 1, ...doc }, null, 2)}\n`, { durable: true, strictReplace: true })
+function writeLibrary(profiles: PiAgentProfile[], dataDir = YAN_DIR): Promise<void> {
+  return atomicWriteFile(profilesFile(dataDir), JSON.stringify({ version: 1, profiles }, null, 2) + '\n', { durable: true, strictReplace: true })
+}
+
+function writeDoc({ applied, pending }: ProfilesDoc, dataDir = YAN_DIR): Promise<void> {
+  return atomicWriteFile(appliedFile(dataDir), JSON.stringify({ version: 1, applied, pending }, null, 2) + '\n', { durable: true, strictReplace: true })
 }
 
 let queue: Promise<unknown> = Promise.resolve()
@@ -310,7 +331,7 @@ export function savePiProfile(profile: Omit<PiAgentProfile, 'builtin'>, dataDir 
     const at = doc.profiles.findIndex((item) => item.id === clean.id)
     if (at >= 0) doc.profiles[at] = clean
     else doc.profiles.push(clean)
-    await writeDoc(doc, dataDir)
+    await writeLibrary(doc.profiles, dataDir)
     return { ok: true, path: profilesFile(dataDir), message: pick(`已保存预设「${clean.name}」`, `Saved profile "${clean.name}"`) }
   })
 }
@@ -324,7 +345,7 @@ export function deletePiProfile(id: string, dataDir = YAN_DIR): Promise<PiCustom
     const doc = await readDoc(dataDir)
     const profiles = doc.profiles.filter((item) => item.id !== target)
     if (profiles.length === doc.profiles.length) return { ok: false, error: pick('未找到该自定义预设', 'Custom profile not found') }
-    await writeDoc({ ...doc, profiles }, dataDir)
+    await writeLibrary(profiles, dataDir)
     return { ok: true, path: profilesFile(dataDir), message: pick('已删除预设', 'Deleted profile') }
   })
 }
