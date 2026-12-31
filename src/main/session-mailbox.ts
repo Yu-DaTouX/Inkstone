@@ -187,7 +187,7 @@ export function createSessionMailbox(deps: MailboxDeps): SessionMailbox {
     if (restored) return true
     let loaded: MailboxState
     try {
-      loaded = deps.store?.load(true) ?? { letters: [], stopped: [], words: [] }
+      loaded = deps.store?.load() ?? { letters: [], stopped: [], words: [] }
     } catch {
       return false
     }
