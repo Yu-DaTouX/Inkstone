@@ -24,6 +24,7 @@ export function SkillsPage(): ReactElement {
   const [reloading, setReloading] = useState(false)
   const generation = useRef(0)
   const { cwd, sessionId } = project
+  const skillSessionId = useStore(s => project.live ? s.session?.sessionId ?? null : null)
 
   const refresh = useCallback(async (): Promise<void> => {
     const request = ++generation.current
@@ -89,7 +90,7 @@ export function SkillsPage(): ReactElement {
       {data ? (
         <InstructionsSection key={`instructions:${data.stack.cwd}`} stack={data.stack} profiles={data.profiles} run={run} />
       ) : error ? null : <ListSkeleton rows={2} />}
-      <SkillsSection cwd={stack?.cwd ?? cwd} sessionId={sessionId} run={run} />
+      <SkillsSection key={skillSessionId} cwd={stack?.cwd ?? cwd} sessionId={skillSessionId} run={run} />
       <ExtensionsSection stack={stack ?? null} run={run} refresh={refresh} />
       <PromptsSection live={project.live} />
     </>

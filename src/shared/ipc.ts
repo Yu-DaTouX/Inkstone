@@ -1440,7 +1440,7 @@ export interface PromptTemplateDirectories {
 }
 
 export interface CapabilitiesBridge {
-  snapshot(): Promise<CapabilitySettingsSnapshot>
+  snapshot(expectedSessionId?: string | null): Promise<CapabilitySettingsSnapshot>
   readGlobalInstructions(): Promise<string | null>
   saveGlobalInstructions(content: string, original: string | null): Promise<void>
   promptDirectories(): Promise<PromptTemplateDirectories>
