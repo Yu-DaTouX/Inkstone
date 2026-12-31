@@ -104,9 +104,27 @@ for (const message of ["Unsupported value: 'reasoning.effort'", "reasoning.effor
   assert.equal(predictionUsage({ input: 10, cacheRead: 0 }).cacheHitRate, 0)
   assert.ok(metric.prepareMs >= 0 && metric.requestMs >= 0 && metric.totalMs >= metric.requestMs)
   const prior = process.env.YAN_DATA_DIR
-  const dir = await mkdtemp(resolve('node_modules/.suggestion-metrics-'))
+  const dir = await mkdtemp(resolve(prior, '.suggestion-metrics-'))
   try {
     process.env.YAN_DATA_DIR = dir
+
+    {
+      const settings = join(dir, 'desktop.json')
+      const { ctx, calls } = harness()
+      const suggestion = createPromptSuggestion({ onMetric: () => {} })
+      async function predict() {
+        suggestion.onAgentStart({}, ctx)
+        suggestion.onRequest({ payload: { input: [{ role: 'user', content: 'fixture' }], reasoning: { effort: 'high' } } }, ctx)
+        await suggestion.onMessageEnd({ message: answer }, ctx)
+        await tick()
+      }
+      await writeFile(settings, JSON.stringify({ promptSuggestions: false }))
+      await predict()
+      assert.equal(calls.length, 0)
+      await writeFile(settings, '{"promptSuggestions":fal')
+      await predict()
+      assert.equal(calls.length, 0, '桌面设置截断时不应重新发起用户已关闭的预测')
+    }
     const path = join(dir, 'cache', 'prompt-suggestion', 'metrics.jsonl')
     for (const m of h.metrics) await recordPredictionMetric(m)
     const raw = await readFile(path, 'utf8')
