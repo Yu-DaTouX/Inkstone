@@ -23,6 +23,13 @@ import { getSettingReveal, isSettingRevealPending, settingSelector, subscribeSet
 
 export { Badge, Button, Input }
 
+/** 行内编辑框的 Esc 只退出编辑；继续冒泡会连设置窗口一起关掉。输入法组字时只取消候选 */
+export function cancelOnEscape(event: KeyboardEvent, cancel: () => void): void {
+  if (event.key !== 'Escape') return
+  event.stopPropagation()
+  if (!event.nativeEvent.isComposing) cancel()
+}
+
 export function SettingsCard({
   title,
   description,

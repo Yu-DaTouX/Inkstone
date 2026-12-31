@@ -3,7 +3,7 @@ import { useT } from '../../../i18n'
 import type { RemoteComputerView } from '../../../../../shared/remote-control'
 import { subscribePush } from '../../../state/push-subscription'
 import { openRemoteComputer } from '../../../state/open-remote-computer'
-import { Badge, Button, Input, SettingsAlert, SettingsCard, SettingsEmpty, SettingsLine } from '../coss/kit'
+import { Badge, Button, cancelOnEscape, Input, SettingsAlert, SettingsCard, SettingsEmpty, SettingsLine } from '../coss/kit'
 import { useConfirm } from '../capabilities/confirm'
 import { LearnMore } from './LearnMore'
 
@@ -182,15 +182,12 @@ export function ControlComputers(): ReactElement {
             computer.error ?? ''
           ].filter(Boolean).join(' · ')}
           actions={editing?.id === computer.id ? (
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-2" onKeyDown={event => cancelOnEscape(event, () => { if (!busy) setEditing(null) })}>
               <Input size="sm" className="min-w-0 flex-1" autoFocus maxLength={60} aria-label={t('devices.localName')} placeholder={t('devices.localNameHint')} value={editing.name}
                 onValueChange={name => setEditing({ id: computer.id, name })}
                 onKeyDown={event => {
-                  // Esc 只退出改备注；继续冒泡会连设置窗口一起关掉
-                  if (event.key === 'Escape') event.stopPropagation()
                   if (event.nativeEvent.isComposing || busy) return
                   if (event.key === 'Enter') void saveName(computer)
-                  if (event.key === 'Escape') setEditing(null)
                 }} />
               <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => void saveName(computer)}>{t('localLaunch.save')}</Button>
               <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => setEditing(null)}>{t('ui.cancel')}</Button>
