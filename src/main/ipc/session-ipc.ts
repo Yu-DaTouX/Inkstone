@@ -224,12 +224,13 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
   })
   handle('yan:sessionExclusiveMemories', async (path: unknown) => {
     const targetPath = typeof path === 'string' ? path.trim() : ''
-    if (!targetPath || !host.exclusiveMemoriesForSessions) return []
+    if (!host.exclusiveMemoriesForSessions || !(await isSessionFileInSessionsDir(targetPath))) return []
     await host.sessionChains.load()
     const chain = host.sessionChains.chainOf(targetPath)
     const targets = chain && chain.segments.length > 1 ? chain.segments.map((seg) => seg.sessionFile) : [targetPath]
     const sessionIds = new Set<string>()
     for (const seg of targets) {
+      if (seg !== targetPath && !(await isSessionFileInSessionsDir(seg))) continue
       for (const item of await sessionsToDelete(seg).catch(() => [])) {
         if (item.sessionId) sessionIds.add(item.sessionId)
       }
