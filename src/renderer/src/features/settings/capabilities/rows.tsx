@@ -226,6 +226,7 @@ export function IconAction({
   pressed,
   expanded,
   danger,
+  escCancel,
   testId
 }: {
   label: string
@@ -236,6 +237,8 @@ export function IconAction({
   pressed?: boolean
   expanded?: boolean
   danger?: boolean
+  /** 表单的「取消」：按 Esc 等于点它 */
+  escCancel?: boolean
   testId?: string
 }): ReactElement {
   return (
@@ -250,6 +253,7 @@ export function IconAction({
       disabled={disabled}
       onClick={onClick}
       data-testid={testId}
+      data-esc-cancel={escCancel ? '' : undefined}
       className={danger ? 'hover:text-destructive-foreground' : undefined}
     >
       <Icon className={busy ? 'size-3.5 animate-spin motion-reduce:animate-none' : 'size-3.5'} aria-hidden="true" />

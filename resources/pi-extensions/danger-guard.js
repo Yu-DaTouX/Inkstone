@@ -2418,8 +2418,9 @@ export function detectDanger(toolName, input, cwd, options = {}) {
   return [...new Set(reasons)]
 }
 
-// 砚的远程控制给每台电脑写的 ssh 别名；只有连到这些别名的 ssh 才按远端命令判断
+// 砚的远程控制给每台电脑写的 ssh 别名；连到这些别名和设置里添加的 Linux 主机的 ssh 才按远端命令判断
 const SSH_ALIAS = /^inkstone-[a-z0-9-]{1,40}$/
+const LINUX_HOST = /^[a-z0-9][a-z0-9._-]{0,127}$/
 const SSH_VALUED_FLAGS = new Set('BbcDEeFIiJLlmOoPpQRSWw'.split(''))
 const SSH_EXEC_OPTIONS = /^(?:proxycommand|localcommand|permitlocalcommand|remotecommand|knownhostscommand|match)\b/i
 // 远端路径不在本机；相对路径落在远端家目录里，按「项目内」看待，绝对路径和 ~ 按项目外
@@ -2435,53 +2436,76 @@ function sshWord(word) {
 function sshInvocation(args) {
   const options = []
   let i = 0
-  for (; i < args.length; i++) {
-    const arg = sshWord(args[i])
-    if (arg === '--') { i += 1; break }
-    if (!arg.startsWith('-') || arg.length < 2) break
-    for (let j = 1; j < arg.length; j++) {
-      const flag = arg[j]
-      if (!SSH_VALUED_FLAGS.has(flag)) continue
-      const value = arg.slice(j + 1) || sshWord(args[++i] ?? '')
-      options.push({ flag, value })
-      break
+  const readOptions = () => {
+    for (; i < args.length; i++) {
+      const arg = sshWord(args[i])
+      if (arg === '--') { i += 1; break }
+      if (!arg.startsWith('-') || arg.length < 2) break
+      for (let j = 1; j < arg.length; j++) {
+        const flag = arg[j]
+        if (!SSH_VALUED_FLAGS.has(flag)) continue
+        const value = arg.slice(j + 1) || sshWord(args[++i] ?? '')
+        options.push({ flag, value })
+        break
+      }
     }
   }
-  const destination = sshWord(args[i] ?? '').replace(/^ssh:\/\//i, '')
+  readOptions()
+  const destination = sshWord(args[i++] ?? '').replace(/^ssh:\/\//i, '')
   const host = destination.slice(destination.lastIndexOf('@') + 1).replace(/:\d+$/, '').toLowerCase()
-  return { options, host, rest: args.slice(i + 1) }
+  // OpenSSH 允许参数写在主机名后面：ssh devbox -t "<命令>"
+  readOptions()
+  return { options, host, rest: args.slice(i) }
 }
 
-/** 经砚的 SSH 别名在另一台电脑上跑的命令：引号里的远端命令按本机规则判断，危险的照常问；用户在本会话 @ 过的别名只免去「看不到远端内容」的询问 */
-export function sshRemoteDanger(toolName, input, allowed = []) {
+/**
+ * 经 SSH 在另一台电脑上跑的命令：引号里的远端命令按本机规则判断，危险的照常问；用户在本会话 @ 过的只免去「看不到远端内容」的询问。
+ * hosts 是设置里添加的 Linux 主机；null 表示名单读不出来，这时每个 ssh 目标都按远端命令判断
+ */
+export function sshRemoteDanger(toolName, input, allowed = [], hosts = []) {
   const name = String(toolName ?? '')
   const out = { reasons: [], critical: [] }
   if (name !== 'bash' && name !== 'powershell') return out
-  const segments = splitSegments(String(input?.command ?? ''), toolDialect(name))
-  segments.forEach((segment, index) => {
-    const { head, args } = commandOf(segment.text)
-    if (head !== 'ssh') return
-    const { options, host, rest } = sshInvocation(args)
-    if (!SSH_ALIAS.test(host)) return
-    for (const { flag, value } of options) {
-      if (flag === 'o' && SSH_EXEC_OPTIONS.test(value.trim())) out.reasons.push(`SSH 参数会另外执行命令：-o ${value}`)
+  const home = normalizePath(homedir()).replace(/\/$/, '')
+  const inspect = ({ options, host, rest }, piped) => {
+    const known = SSH_ALIAS.test(host) || hosts?.includes(host)
+    // 主机名来自变量时分不清是哪台，只看得见的远端命令照样判断
+    if (!known && hosts !== null && !(hosts.length && /[$`%]/.test(host))) return
+    const place = known || LINUX_HOST.test(host) ? host : '远程主机'
+    if (known) {
+      for (const { flag, value } of options) {
+        if (flag === 'o' && SSH_EXEC_OPTIONS.test(value.trim())) out.reasons.push(`SSH 参数会另外执行命令：-o ${value}`)
+      }
     }
     const redirect = rest.findIndex((word) => /^\d*[<>]/.test(word))
     const words = (redirect < 0 ? rest : rest.slice(0, redirect)).map(sshWord)
-    const piped = index > 0 && segments[index - 1].sep === '|'
-    const stdin = rest.slice(Math.max(redirect, 0)).some((word) => /^\d*</.test(word))
+    const stdin = redirect >= 0 && rest.slice(redirect).some((word) => /^\d*</.test(word))
     const remote = words.join(' ').trim()
-    if (!remote || piped || (redirect >= 0 && stdin)) {
-      if (allowed.includes(host)) return
+    if (known && (!remote || piped || stdin) && !allowed.includes(host)) {
       out.reasons.push(`经 SSH 在 ${host} 上运行的命令看不到（交互登录，或经管道、重定向送进去的脚本）`)
-      return
     }
+    if (!remote) return
+    // 规则会把 ~ 展开成本机家目录，理由里换回来；远端命令自己写了同样路径时不动
+    const expanded = home && !normalizePath(remote).includes(home) ? home : null
+    const say = (reason) => `在 ${place} 上：${expanded ? reason.split(expanded).join('~') : reason}`
     for (const tool of ['bash', 'powershell']) {
-      const remoteInput = { command: remote }
-      for (const reason of detectDanger(tool, remoteInput, SSH_REMOTE_HOME)) out.reasons.push(`在 ${host} 上：${reason}`)
-      for (const reason of criticalDanger(tool, remoteInput, SSH_REMOTE_HOME)) out.critical.push(`在 ${host} 上：${reason}`)
+      const found = dangerReasons(tool, { command: remote }, SSH_REMOTE_HOME)
+      out.reasons.push(...found.reasons.map(say))
+      out.critical.push(...found.critical.map(say))
     }
-  })
+  }
+  const scan = (command, dialect, depth) => {
+    const segments = splitSegments(command, dialect)
+    segments.forEach(({ text }, index) => {
+      const { head, args } = commandOf(text)
+      if (head === 'ssh') inspect(sshInvocation(args), index > 0 && segments[index - 1].sep === '|')
+      if (depth >= MAX_SHELL_DEPTH) return
+      for (const inner of substitutions(text)) scan(inner, dialect, depth + 1)
+      const wrapped = shellBody(text)
+      if (wrapped) scan(unwrapShellBody(wrapped), dialectOf(head), depth + 1)
+    })
+  }
+  scan(String(input?.command ?? ''), toolDialect(name), 0)
   return { reasons: [...new Set(out.reasons)], critical: [...new Set(out.critical)] }
 }
 
@@ -3184,7 +3208,7 @@ export function reasonLevel(reason) {
   return MILD_REASON.test(text) ? 'mild' : 'certain'
 }
 
-const STRICT_PREFS = { mode: 'danger', outsideWrites: true, allowRoots: [], subagentUserMessages: [], subagentUserTurn: 0, sshAllowed: [] }
+const STRICT_PREFS = { mode: 'danger', outsideWrites: true, allowRoots: [], subagentUserMessages: [], subagentUserTurn: 0, sshAllowed: [], sshHosts: null }
 
 // 存储值沿用旧名：danger 有疑问就问，all 只拦危险操作，open 全部放开
 const GUARD_MODES = new Set(['danger', 'all', 'open'])
@@ -3210,13 +3234,16 @@ async function hostPrefs() {
     const subagentUserTurn = typeof summary.subagentUserTurn === 'number' && Number.isInteger(summary.subagentUserTurn) && summary.subagentUserTurn >= 0
       ? summary.subagentUserTurn
       : subagentUserMessages.length
+    // 名单读不出来时宿主给 null
+    const sshHosts = summary.sshHosts === null ? null : Array.isArray(summary.sshHosts) ? summary.sshHosts.filter((host) => LINUX_HOST.test(host)) : []
     return {
       mode: summary.mode,
       outsideWrites: summary.outsideWrites !== false,
       allowRoots: Array.isArray(summary.allowRoots) ? summary.allowRoots.filter((p) => typeof p === 'string') : [],
       subagentUserMessages,
       subagentUserTurn,
-      sshAllowed: Array.isArray(summary.sshAllowed) ? summary.sshAllowed.filter((alias) => typeof alias === 'string' && SSH_ALIAS.test(alias)) : []
+      sshAllowed: Array.isArray(summary.sshAllowed) ? summary.sshAllowed.filter((alias) => typeof alias === 'string' && (SSH_ALIAS.test(alias) || sshHosts?.includes(alias))) : [],
+      sshHosts
     }
   } catch {
     return STRICT_PREFS
@@ -3388,7 +3415,7 @@ export default function dangerGuardExtension(pi) {
       if (answer.timedOut) criticalTimeouts += 1
       return { block: true, reason: criticalBlockReason(critical, answer.why, { timedOut: answer.timedOut === true }) }
     }
-    const remote = sshRemoteDanger(name, input, prefs.sshAllowed)
+    const remote = sshRemoteDanger(name, input, prefs.sshAllowed, prefs.sshHosts)
     const delegation = certainOnly ? [] : claudeDelegationDanger(name)
     if (delegation.length && JSON.stringify(input).length > 20000) return { block: true, reason: 'The Claude Code delegation is too long to show in full for approval. Use an Inkstone subagent instead.' }
     const mcpReasons = !certainOnly && name.startsWith('mcp__') ? mcpCallDanger(name, toolAnnotations(pi, name)) : []

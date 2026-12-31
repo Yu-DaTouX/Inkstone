@@ -33,6 +33,7 @@ import { normalizeBrowserZoom, normalizeSearchEngine } from '../shared/browser-n
 import { electronGuardSealStore, guardFieldsOf, sameGuardFields, trustedGuardFields, type GuardFields } from './settings-guard-seal'
 import { subscriptionSchedule } from '../shared/subscription-schedule'
 import { atomicWriteFile } from './atomic-write'
+import { guardedSshHosts } from './remote-targets'
 
 const DIR = YAN_DIR
 const FILE = join(DIR, 'desktop.json')
@@ -205,9 +206,9 @@ async function enforceGuardSeal(settings: AppSettings, quiet = false): Promise<A
   return { ...settings, ...trusted }
 }
 
-export async function dangerGuardPrefs(): Promise<{ mode: GuardFields['permissionMode']; outsideWrites: boolean; allowRoots: string[] }> {
+export async function dangerGuardPrefs(): Promise<{ mode: GuardFields['permissionMode']; outsideWrites: boolean; allowRoots: string[]; sshHosts: string[] | null }> {
   const fields = guardFieldsOf(await getSettings())
-  return { mode: fields.permissionMode, outsideWrites: fields.guardOutsideWrites, allowRoots: fields.guardAllowRoots }
+  return { mode: fields.permissionMode, outsideWrites: fields.guardOutsideWrites, allowRoots: fields.guardAllowRoots, sshHosts: await guardedSshHosts() }
 }
 
 function invalidate(): void {

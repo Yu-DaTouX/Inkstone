@@ -40,6 +40,17 @@ export function useSettingsNarrow(): boolean {
   return narrow
 }
 
+/** 窗口里展开的编辑表单在「取消」按钮上标 data-esc-cancel：按 Esc 等于点它，不关窗口。
+ *  先退焦点所在的那个，再退最靠后的；收在折叠里的（inert）不算。 */
+export function openFormCancel(popup: HTMLElement): HTMLButtonElement | undefined {
+  const buttons = [...popup.querySelectorAll<HTMLButtonElement>('[data-esc-cancel]')].filter((button) => !button.closest('[inert]'))
+  for (let node = document.activeElement; node && popup.contains(node); node = node.parentElement) {
+    const inside = buttons.filter((button) => node?.contains(button))
+    if (inside.length) return inside.at(-1)
+  }
+  return buttons.at(-1)
+}
+
 export interface SettingsDialogProps {
   isOpen: boolean
   onOpenChange: (open: boolean) => void
@@ -116,7 +127,15 @@ export function SettingsDialog({
   // 底层是 coss（Base UI）对话框；设置里再开的 coss 对话框按嵌套处理，Esc 先关上面那层。
   // 打开时焦点落在窗口本身（和以前一样不跳到搜索框或第一个按钮）；里面已有聚焦的输入框就留着。
   return (
-    <DialogPrimitive.Root open={isOpen} onOpenChange={(open) => onOpenChange(open)}>
+    <DialogPrimitive.Root
+      open={isOpen}
+      onOpenChange={(open, details) => {
+        const cancel = details.reason === 'escape-key' && popupRef.current ? openFormCancel(popupRef.current) : undefined
+        if (!cancel) return onOpenChange(open)
+        details.cancel()
+        cancel.click()
+      }}
+    >
       <DialogPrimitive.Portal data-react-aria-top-layer="">
         <DialogPrimitive.Viewport className="ui-modal-overlay ui-settings-overlay">
           <DialogPrimitive.Popup

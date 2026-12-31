@@ -402,7 +402,7 @@ export function PiModelsJsonEditor(): ReactElement {
             {error ? <div className="pi-mcp-note" data-tone="err">{error}</div> : null}
 
             <div className="pi-mcp-editor-foot">
-              <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => setDraft(null)}>
+              <Button type="button" variant="ghost" size="sm" disabled={saving} data-esc-cancel="" onClick={() => setDraft(null)}>
                 {en ? 'Cancel' : '取消'}
               </Button>
               <Button type="button" size="sm" loading={saving} disabled={saving} onClick={() => void saveDraft()} data-testid="pi-models-save-provider">

@@ -294,6 +294,20 @@ try {
     await failsWith(commands.run('keys', { id: 'mine', keys: 'ctrl+c,f13' }), 'terminal_bad_keys')
   })
 
+  await check('终端里经 ssh 在 Linux 主机上跑的危险命令先问用户，交互登录和没添加的主机不问', async () => {
+    for (const mode of ['danger', 'all']) {
+      const { host, confirms, commands } = setup({ allow: false, prefs: { mode, outsideWrites: false, allowRoots: [], sshHosts: ['devbox'] } })
+      const term = host.adopt({ id: 'mine', owner: 'sid-a' })
+      await failsWith(commands.run('write', { id: 'mine', text: 'ssh devbox "rm -rf /"', enter: true }), 'terminal_blocked')
+      assert.equal(confirms[0].critical, true)
+      assert.ok(confirms[0].reasons.some((reason) => reason.startsWith('在 devbox 上：')), confirms[0].reasons.join('; '))
+      assert.deepEqual(term.writes, [])
+      await commands.run('write', { id: 'mine', text: 'ssh other "rm -rf /srv/a"', enter: true })
+      await commands.run('write', { id: 'mine', text: 'ssh devbox', enter: true })
+      assert.equal(confirms.length, 1)
+    }
+  })
+
   await check('翻历史、补全或移动光标后的回车：看不到真正的命令，先问用户', async () => {
     assert.deepEqual(planUnseenEdits(false, '\x1b[A\r'), { submitted: true, pending: false })
     assert.deepEqual(planUnseenEdits(true, '\r'), { submitted: true, pending: false })

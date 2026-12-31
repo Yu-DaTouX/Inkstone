@@ -364,7 +364,7 @@ function CandidateRow({
               />
             </div>
             <div className="flex items-center gap-1.5">
-              <Button size="sm" variant="outline" disabled={disabled} onClick={() => setEditing(false)}>{text.cancel}</Button>
+              <Button size="sm" variant="outline" disabled={disabled} data-esc-cancel="" onClick={() => setEditing(false)}>{text.cancel}</Button>
               <Button
                 size="sm"
                 disabled={disabled || !draftText.trim()}
@@ -525,7 +525,7 @@ function AddHabitForm({
           </div>
         )}
         <div className="ms-auto flex items-center gap-1.5">
-          <Button size="sm" variant="outline" disabled={disabled} onClick={onCancel}>{text.cancel}</Button>
+          <Button size="sm" variant="outline" disabled={disabled} data-esc-cancel="" onClick={onCancel}>{text.cancel}</Button>
           <Button
             size="sm"
             data-testid="memory-add-submit"
@@ -705,7 +705,7 @@ function HabitLibrary({ view, text, disabled, change }: {
                           {isConfirming && (
                             <div className="mt-2 flex flex-wrap items-center gap-2 rounded-md bg-muted/40 px-3 py-2 text-xs">
                               <span className="me-auto text-muted-foreground">{text.forgetHint}</span>
-                              <Button size="xs" variant="outline" disabled={disabled} onClick={() => setConfirmForgetId(undefined)}>{text.cancel}</Button>
+                              <Button size="xs" variant="outline" disabled={disabled} data-esc-cancel="" onClick={() => setConfirmForgetId(undefined)}>{text.cancel}</Button>
                               <Button
                                 size="xs"
                                 variant="destructive-outline"

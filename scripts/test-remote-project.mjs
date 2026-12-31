@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { join, resolve } from 'node:path'
-import { mkdir, writeFile, readFile, readdir } from 'node:fs/promises'
+import { mkdir, writeFile, readFile, readdir, symlink } from 'node:fs/promises'
 import { runSuite } from './lib/test-suite.mjs'
 import { bundledPiRuntimeForTest } from './lib/pi-runtime-location.mjs'
 import { remoteHostElectronStub } from './lib/electron-test-fixtures.mjs'
@@ -24,7 +24,7 @@ const ext = name => resolve('resources/pi-extensions', name + '.js')
 const sshFixture = {
   name: 'project-transport',
   setup(b) {
-    b.onResolve({ filter: /^node:child_process$/ }, args => args.importer.endsWith('remote-project-ssh.ts') ? { path: 'ssh', namespace: 'fixture-ssh' } : undefined)
+    b.onResolve({ filter: /^node:child_process$/ }, args => /(?:remote-project-ssh|linux-host)\.ts$/.test(args.importer) ? { path: 'ssh', namespace: 'fixture-ssh' } : undefined)
     b.onLoad({ filter: /.*/, namespace: 'fixture-ssh' }, () => ({ contents: 'export const spawn = (...args) => globalThis.simulateSSH(...args)' }))
   }
 }
@@ -47,6 +47,10 @@ await runSuite(import.meta.url, async (ok, compile) => {
   assert.deepEqual(S.projectDirective('@inkstone-pc D:\\工作区\\砚 修改'), { alias: 'inkstone-pc', root: 'D:\\工作区\\砚' })
   assert.deepEqual(S.projectDirective('@ssh:box /srv/app 检查'), { alias: 'ssh:box', root: '/srv/app' })
   assert.deepEqual(S.projectDirective('@ssh:box:/srv/app 检查'), { alias: 'ssh:box', root: '/srv/app' })
+  assert.deepEqual(S.projectDirective('@ssh:box ~/app 检查'), { alias: 'ssh:box', root: '~/app' })
+  assert.deepEqual(S.projectDirective('@ssh:box ~ 检查'), { alias: 'ssh:box', root: '~' })
+  assert.deepEqual(S.projectDirective('@inkstone-pc ~/app 检查'), { alias: 'inkstone-pc', root: '' })
+  for (const path of ['~/.ssh', '~/../other', '~/a/.env']) assert.throws(() => S.projectDirective(`@ssh:box ${path} 检查`))
   assert.equal(S.projectDirective('me@ssh:devbox is not a mention'), undefined)
   assert.throws(() => S.projectDirective('@ssh:box /srv/app @inkstone-pc D:/work'))
   for (const path of ['../other', '.ssh/config', 'auth.json', '.env', 'D:/elsewhere/a', '/etc/other', 'x\nfile']) assert.throws(() => S.projectFile(parsed, path))
@@ -131,7 +135,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     await writeFile(join(local, path), 'LOCAL-ONLY')
     await writeFile(join(remote, path), 'REMOTE-ONLY\r\nsecond\r\n')
     const read = await turn(directive, 'read', { path, offset: 1, limit: 1 })
-    ok(read.includes('REMOTE-ONLY') && !read.includes('second') && read.includes('external-content'), '绑定后仅从目标读取指定行，结果标记为外部数据', read.slice(-500))
+    ok(read.includes('REMOTE-ONLY') && !read.includes('second') && read.includes(`source=\\"ssh:${alias.replace('ssh:', '')}\\"`), '绑定后仅从目标读取指定行，结果标记为外部数据', read.slice(-500))
     ok(JSON.stringify(requests[0].messages).includes('Bound remote project'), '首轮模型已收到绑定提示')
     const sid = agent.getState().sessionId
     const sessionFile = agent.getState().sessionFile
@@ -170,7 +174,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     machine = 'qa-id'; online = true
     ok(attempts.length === before, '审批拒绝、主机替换和离线未执行任何远端操作')
     drop = true
-    assert.match(await turn('链接失败', 'write', { path, content: 'disconnect' }), /SSH failed/)
+    assert.match(await turn('链接失败', 'write', { path, content: 'disconnect' }), windows ? /SSH failed/ : /连接 devbox 失败.*Check remote state/)
     drop = false
     ok(attempts.length === before + 1 && await readFile(join(local, path), 'utf8') === 'LOCAL-ONLY' && !(await readdir(local)).includes('子目录'), 'SSH 故障未重放，未改写本地同名文件')
     ok(approvals.includes('write') && approvals.includes('edit') && approvals.includes('read') && approvals.includes('bash'), '四类工具均走控制端单次审批')
@@ -179,6 +183,17 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const unbound = await turn('@' + alias + ' 检查项目', 'read', { path })
     ok(/absolute project directory/.test(unbound) && !unbound.includes('LOCAL-ONLY'), '仅指定电脑但未选目录时，不把相对路径解释为本机文件')
     assert.match(await turn(directive, 'read', { path }), /远程修改/)
+    if (!win) {
+      await symlink(remote, join(root, 'current'))
+      const linked = await turn(`@${alias} ${root}/current 继续`, 'bash', { command: 'pwd; seq 1 20000' })
+      ok(S.projectForSession(sid).root === project && /earlier bytes omitted/.test(linked) && linked.includes('20000'), '软链接目录绑定到真实路径；输出过长时保留结尾并说明', linked.slice(-300))
+      const revision = S.projectForSession(sid).revision
+      const count = attempts.length
+      assert.ok((await send(`@${alias} ${root}/current 再看`, async () => ({ ok: true }))).ok)
+      ok(S.projectForSession(sid).revision === revision && attempts.length === count, '重复写同一个软链接目录不重新绑定')
+      const missing = await send(`@${alias} ${root}/不存在 检查`, async () => assert.fail('不应发送'))
+      ok(!missing.ok && /没有这个目录/.test(missing.error) && S.projectForSession(sid).revision === revision, '目录不存在时不发送，保留原绑定', missing.error)
+    }
     assert.ok((await agent.newSession()).ok)
     assert.match(await turn('新会话', 'read', { path }), /LOCAL-ONLY/)
     ok(S.projectForSession(sid)?.alias === alias && !S.projectForSession(agent.getState().sessionId), '新会话不继承原会话绑定')

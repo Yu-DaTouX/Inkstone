@@ -157,7 +157,7 @@ export function MemoryEditor({ item, projectLabel, text, disabled, onCancel, onS
       </Checkbox>
       {error && <p className="m-0 text-destructive text-xs" role="alert">{text[error]}</p>}
       <div className="flex justify-end gap-2">
-        <Button size="sm" variant="outline" disabled={disabled} onClick={onCancel}>{text.cancel}</Button>
+        <Button size="sm" variant="outline" disabled={disabled} data-esc-cancel="" onClick={onCancel}>{text.cancel}</Button>
         <Button
           size="sm"
           data-testid="memory-save"
