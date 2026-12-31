@@ -52,6 +52,7 @@ import { RightPanelT3 } from '../features/workbench/RightPanelT3'
 import { WORKBENCH_PANES } from '../features/workbench/panes'
 import { filesClaimsQuickOpen } from '../features/files/files-quick-open'
 import { useWorkspaceOwner } from '../features/workbench/use-owner'
+import { leaveTurnChanges } from '../features/changes/turn-view'
 import { useChatFilePreview } from '../features/preview/use-chat-file-preview'
 import { useLiveHtmlFollow } from '../features/preview/live-html'
 import { prefetchRepos } from '../features/workbench/repo-memory'
@@ -487,6 +488,7 @@ export default function ShellV3(): ReactElement {
 
   const openWorkspaceTab = useCallback((tab: WorkbenchTabId | PanelToolKind): Promise<boolean> => {
     useUiV3.getState().navigate({ name: 'chat' })
+    if (tab === 'changes') leaveTurnChanges()
     const surface = toolSurface(tab)
     useRightPanel.getState().open(surface)
     if (!WORKBENCH_ACTIVE_TABS.has(surface.kind)) return Promise.resolve(true)

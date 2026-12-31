@@ -170,29 +170,52 @@ export function callFileDiffs(call: UIToolCall): FileDiff[] {
   return diff ? [diff] : []
 }
 
-export function collectTurnChanges(tools: readonly UIToolCall[], cwd?: string, fallback?: (call: UIToolCall) => TurnFileChange | null): TurnChanges | null {
-  const byPath = new Map<string, TurnFileChange>()
-  let countable = true
+export interface TurnFileEdit {
+  call: UIToolCall
+  diff: FileDiff | null
+}
+
+interface FileChangeStep {
+  key: string
+  path: string
+  change: FileDiff | TurnFileChange
+  edit: TurnFileEdit
+}
+
+type ChangeFallback = (call: UIToolCall) => TurnFileChange | null
+
+function fileChangeSteps(tools: readonly UIToolCall[], cwd?: string, fallback?: ChangeFallback): FileChangeStep[] {
+  const steps: FileChangeStep[] = []
   for (const call of tools) {
     if (!settled(call)) continue
     const diffs = callFileDiffs(call)
-    for (const diff of !diffs.length && fallback ? [fallback(call)] : diffs) {
-      if (!diff || diff.status === 'unchanged') continue
-      const path = diff.path || callPath(call) || call.id
+    const guess = !diffs.length && fallback ? fallback(call) : null
+    const changes: Array<[FileDiff | TurnFileChange, FileDiff | null]> = guess ? [[guess, null]] : diffs.map((diff) => [diff, diff])
+    for (const [change, diff] of changes) {
+      if (!change || change.status === 'unchanged') continue
+      const path = change.path || callPath(call) || call.id
       const key = scopedPathKey(path, cwd)
-      if (key === null) continue
-      const known = diff.added >= 0 && diff.removed >= 0
-      if (!known) countable = false
-      const prev = byPath.get(key)
-      const status: TurnFileStatus = diff.status === 'created' || diff.status === 'deleted'
-        ? diff.status
-        : prev?.status === 'created' ? 'created' : 'modified'
-      const row: TurnFileChange = prev ?? { path, status, added: 0, removed: 0 }
-      row.status = status
-      row.added = known && row.added >= 0 ? row.added + diff.added : -1
-      row.removed = known && row.removed >= 0 ? row.removed + diff.removed : -1
-      byPath.set(key, row)
+      if (key !== null) steps.push({ key, path, change, edit: { call, diff } })
     }
+  }
+  return steps
+}
+
+export function collectTurnChanges(tools: readonly UIToolCall[], cwd?: string, fallback?: ChangeFallback): TurnChanges | null {
+  const byPath = new Map<string, TurnFileChange>()
+  let countable = true
+  for (const { key, path, change } of fileChangeSteps(tools, cwd, fallback)) {
+    const known = change.added >= 0 && change.removed >= 0
+    if (!known) countable = false
+    const prev = byPath.get(key)
+    const status: TurnFileStatus = change.status === 'created' || change.status === 'deleted'
+      ? change.status
+      : prev?.status === 'created' ? 'created' : 'modified'
+    const row: TurnFileChange = prev ?? { path, status, added: 0, removed: 0 }
+    row.status = status
+    row.added = known && row.added >= 0 ? row.added + change.added : -1
+    row.removed = known && row.removed >= 0 ? row.removed + change.removed : -1
+    byPath.set(key, row)
   }
   if (!byPath.size) return null
   const files = [...byPath.values()]
@@ -204,6 +227,22 @@ export function collectTurnChanges(tools: readonly UIToolCall[], cwd?: string, f
     added: countable ? files.reduce((sum, f) => sum + f.added, 0) : -1,
     removed: countable ? files.reduce((sum, f) => sum + f.removed, 0) : -1
   }
+}
+
+/** 每个文件在这一轮里被改了哪几次；键是 collectTurnChanges 给出的 path */
+export function collectFileEdits(tools: readonly UIToolCall[], cwd?: string, fallback?: ChangeFallback): Map<string, TurnFileEdit[]> {
+  const byKey = new Map<string, TurnFileEdit[]>()
+  const byPath = new Map<string, TurnFileEdit[]>()
+  for (const { key, path, edit } of fileChangeSteps(tools, cwd, fallback)) {
+    const known = byKey.get(key)
+    if (known) known.push(edit)
+    else {
+      const edits = [edit]
+      byKey.set(key, edits)
+      byPath.set(path, edits)
+    }
+  }
+  return byPath
 }
 
 export function splitChangePath(path: string, cwd?: string): { dir: string; base: string } {
@@ -236,3 +275,6 @@ export function changeRows(files: readonly TurnFileChange[], cwd?: string): Turn
   const key = (row: TurnChangeRow): string => `${row.dir}${row.base}`.toLowerCase()
   return rows.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0))
 }
+
+/** 卡片里最多直接列几行；再多就收成一行，点开在右栏看 */
+export const CHANGE_ROWS_MAX = 4

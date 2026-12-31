@@ -408,4 +408,93 @@
     color: var(--fg3);
     font-size: var(--t-footnote);
   }
+
+  .changes-tab__workspace {
+    display: contents;
+  }
+
+  .changes-tab__workspace[hidden] {
+    display: none;
+  }
+
+  .changes-turn__title {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--fg);
+    font-weight: var(--w-medium);
+  }
+
+  .changes-turn__prompt {
+    display: flex;
+    flex: none;
+    align-items: baseline;
+    gap: var(--s-8);
+    min-width: 0;
+    padding: 0 var(--s-12) var(--s-8);
+    color: var(--fg3);
+    font-size: var(--t-footnote);
+    line-height: var(--t-footnote-lh);
+  }
+
+  .changes-turn__prompt ~ .changes-pane__hint {
+    margin: 0 var(--s-12) var(--s-8);
+  }
+
+  .changes-turn__prompt-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .changes-turn__ignored {
+    margin-inline-start: var(--s-8);
+    color: var(--fg3);
+    font-size: var(--t-footnote);
+    white-space: nowrap;
+  }
+
+  .changes-turn__edit {
+    padding: var(--s-6) var(--s-10);
+  }
+
+  .changes-turn__edit + .changes-turn__edit {
+    border-top: 1px solid var(--line);
+  }
+
+  /* 外层已经有边框，也由右栏统一滚动 */
+  .changes-turn__edit > .v3-step-patch {
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .changes-turn__nth,
+  .changes-turn__heading {
+    display: flex;
+    align-items: center;
+    gap: var(--s-8);
+    margin: 0 0 var(--s-4);
+    color: var(--fg3);
+    font-size: var(--t-footnote);
+    line-height: var(--t-footnote-lh);
+    font-weight: var(--w-regular);
+  }
+
+  .changes-turn__deliverables {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    padding: var(--s-8) var(--s-12);
+  }
+
+  .changes-turn__file {
+    max-width: 100%;
+    margin-inline-start: calc(var(--s-6) * -1);
+    font-weight: var(--w-regular);
+  }
 }

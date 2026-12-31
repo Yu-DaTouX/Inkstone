@@ -285,7 +285,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
 
   // 11. turn-changes
   {
-    const { collectTurnChanges, splitChangePath, isInsideCwd, changeRows } = await compile('src/renderer/src/features/session/turn-changes.ts')
+    const { collectTurnChanges, splitChangePath, isInsideCwd, changeRows, collectFileEdits } = await compile('src/renderer/src/features/session/turn-changes.ts')
     const diff = (path, added, removed, status = 'modified') => ({ fileDiff: { path, added, removed, status, patch: '', before: { text: '' }, after: { text: '' } } })
     const call = (id, details, status = 'success') => ({ id, name: 'edit', status, args: {}, details })
     assert.equal(collectTurnChanges([]), null); assert.equal(collectTurnChanges([call('a', {})]), null)
@@ -309,6 +309,21 @@ await runSuite(import.meta.url, async (ok, compile) => {
       { path: 'E:\\proj\\.local-docs\\STATUS.md', status: 'modified', added: 1, removed: 0 }
     ], 'E:\\proj')
     ok(rows.map((r) => r.dir + r.base).join('|') === '.local-docs/evidence/r/notes.md|.local-docs/STATUS.md|README.md|scripts/x.mjs', 'turn-changes 合并/cwd 过滤/路径拆分/排序全部通过')
+    const edits = collectFileEdits([
+      call('1', diff('E:\\proj\\a.ts', 3, 0, 'created')),
+      call('2', diff('E:\\proj\\b.ts', 1, 1)),
+      call('3', diff('e:/proj/A.ts', 1, 2)),
+      call('4', diff('E:\\other\\c.ts', 1, 0)),
+      call('5', diff('E:\\proj\\b.ts', 0, 0, 'unchanged')),
+      { ...call('6', diff('E:\\proj\\b.ts', 9, 9)), status: 'running' },
+      call('7', {})
+    ], 'E:\\proj', (item) => (item.id === '7' ? { path: 'd.ts', status: 'deleted', added: -1, removed: -1 } : null))
+    assert.deepEqual([...edits].map(([path, list]) => [path, list.map((edit) => `${edit.call.id}${edit.diff ? '' : '?'}`)]), [
+      ['E:\\proj\\a.ts', ['1', '3']],
+      ['E:\\proj\\b.ts', ['2']],
+      ['d.ts', ['7?']]
+    ])
+    ok(true, 'turn-changes 右栏「本轮」：每个文件按先后列出这一轮的每次改动，路径写法不同也归到同一个文件')
   }
 
   // 12. workbench ownership

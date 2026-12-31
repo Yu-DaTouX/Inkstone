@@ -567,7 +567,8 @@ function FileContentPreview({ path, content }: { path: string; content: string }
   )
 }
 
-function ChangeDetail({ call, diff, cwd }: { call: UIToolCall; diff: FileDiff | null; cwd?: string }): JSX.Element {
+/** bare：外面已经写了文件名和行数，只画内容 */
+export function ChangeDetail({ call, diff, cwd, bare = false }: { call: UIToolCall; diff: FileDiff | null; cwd?: string; bare?: boolean }): JSX.Element {
   const t = useT()
   const tt = useSessionText()
   const nowrap = useCodeNowrap()
@@ -582,14 +583,14 @@ function ChangeDetail({ call, diff, cwd }: { call: UIToolCall; diff: FileDiff | 
     const showOutput = !!call.output && (failed || (!pi && !fallback && content === null))
     return (
       <>
-        <div className="v3-step-path">
+        {bare ? null : <div className="v3-step-path">
           <Icon name="file" size={13} />
           <span title={path}>{path ? relativePath(path, cwd) : call.name}</span>
           {content !== null ? <span className="v3-step-status">{tt('contentLines', { n: contentLines })}</span> : null}
           <span className="v3-code-sp" />
           {pi ? <span className="v3-add">+{pi.added}</span> : null}
           {pi ? <span className="v3-del">−{pi.removed}</span> : null}
-        </div>
+        </div>}
         {failed ? <div className="v3-step-note err">{t('tool.notApplied')}</div> : null}
         {showOutput ? <StepOutput text={toolOutputView(call.name, call.output ?? '').body} error={failed} tail={failed} /> : null}
         {pi ? <DiffLines lines={pi.lines} /> : fallback ? (
@@ -605,14 +606,14 @@ function ChangeDetail({ call, diff, cwd }: { call: UIToolCall; diff: FileDiff | 
   const tooLarge = diff.before.tooLarge || diff.after.tooLarge
   return (
     <>
-      <div className="v3-step-path">
+      {bare ? null : <div className="v3-step-path">
         <Icon name="file" size={13} />
         <span title={diff.path}>{relativePath(diff.path, cwd)}</span>
         {status ? <span className="v3-step-status">{status}</span> : null}
         <span className="v3-code-sp" />
         {diff.added >= 0 ? <span className="v3-add">+{diff.added}</span> : null}
         {diff.removed >= 0 ? <span className="v3-del">−{diff.removed}</span> : null}
-      </div>
+      </div>}
       {failed ? <div className="v3-step-note err">{t('tool.notApplied')}</div> : null}
       {tooLarge ? <div className="v3-step-note">{t('tool.diffTooLarge')}</div> : null}
       {diff.patch ? (

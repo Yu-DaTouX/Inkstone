@@ -84,13 +84,13 @@ function plainTitle(title: string): string {
 
 const NO_PATHS: readonly string[] = []
 
-export function TurnResult({ turn, changes, cwd, readOnly, rewindOwner, text, arrive = false }: { turn: AssistantTurn; changes: TurnChangeSet | null; cwd?: string; readOnly: boolean; rewindOwner: string | null; text: string; arrive?: boolean }): JSX.Element {
+export function TurnResult({ turn, sessionId, changes, cwd, readOnly, rewindOwner, text, arrive = false }: { turn: AssistantTurn; sessionId: string | null; changes: TurnChangeSet | null; cwd?: string; readOnly: boolean; rewindOwner: string | null; text: string; arrive?: boolean }): JSX.Element {
   const changedPaths = useMemo(() => changes?.files.map((file) => file.path) ?? NO_PATHS, [changes])
   const hasTools = turn.tools.length > 0
   const deliverables = useMemo(() => (hasTools ? outcomeFiles(replyFileLinks(text), changedPaths) : []), [hasTools, text, changedPaths])
   return (
     <div className="v3-result" data-testid="v3-turn-result" data-arrive={arrive ? '' : undefined}>
-      <TurnChanges turn={turn} changes={changes} deliverables={deliverables} cwd={cwd} previewCwd={cwd} readOnly={readOnly} rewindOwner={rewindOwner} />
+      <TurnChanges turn={turn} sessionId={sessionId} changes={changes} deliverables={deliverables} cwd={cwd} previewCwd={cwd} readOnly={readOnly} rewindOwner={rewindOwner} />
     </div>
   )
 }

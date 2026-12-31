@@ -43,6 +43,7 @@ import { sessionViewIdentity, viewMatchesProjectedSession } from '../session/vie
 import { currentPanelEntry, toolSurface, useRightPanel } from '../../state/right-panel'
 import { activateWorkspaceOwner, captureActivationTarget } from '../workbench/activation'
 import { WORKBENCH_ACTIVE_TABS, type WorkbenchTabId } from '../workbench/types'
+import { leaveTurnChanges } from '../changes/turn-view'
 import { showPreview } from '../workbench/preview-bindings'
 import { toAbsolutePath } from '../files/files-model'
 import { usePaletteFileOwner, usePaletteFileSearch, type PaletteFileSearch } from './use-palette-file-search'
@@ -539,6 +540,7 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate, onAfterClose }: 
       const ok = await activateWorkspaceOwner(target)
       if (!ok) return { ok: false, error: text.activationFailed }
     }
+    if (tab === 'changes') leaveTurnChanges()
     useRightPanel.getState().open(toolSurface(tab))
     return { ok: true }
   }
