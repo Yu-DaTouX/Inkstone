@@ -23,7 +23,7 @@ import { setSessionSpeed } from './session-speed'
 import { activeSpeed, fastModeSupported, sessionSpeed } from '../shared/fast-mode'
 import { autoCompactAt, DEFAULT_AUTO_COMPACT_TOKENS } from '../shared/context-limits'
 import { modelKey } from '../shared/model-selection'
-import { codexNumber, nativeProvider, resolveLegacyChoice } from '../shared/codex-provider'
+import { codexNumber, expandProviderOrder, nativeProvider, resolveLegacyChoice } from '../shared/codex-provider'
 import { boundCodex } from './codex-bindings'
 import { clampThinkingLevel } from '../shared/model-capabilities'
 import { readInitialThinkingLevel } from './pi-runtime-prefs'
@@ -995,14 +995,16 @@ export async function remoteModels(sessionId?: string, includeBadges = false): P
   const thinking = status && levels.length > 1 ? { level: agent.getState()?.thinkingLevel ?? 'off', levels } : current ? draftThinking(current as ModelInfo) : null
   const pending = status ? !!agent.getState()?.pendingModelChange : false
   // Same list the desktop picker shows: hidden models drop out unless in use; favorites only for models still offered.
-  const hidden = new Set((settings.modelHidden ?? []).map(modelKey))
+  const hidden = new Set((settings.modelHidden ?? []).map(choice => modelKey(resolveLegacyChoice(choice, all))))
   const models = all.filter((model) => !hidden.has(modelKey(model)) || (current && modelKey(current) === modelKey(model)))
   const providers = new Set(models.map(model => model.provider))
   const badges = includeBadges && [...providers].filter(codexNumber).length > 1
     ? Object.entries(settings.codexBadges ?? {}).filter(([id]) => providers.has(id)) : []
-  const providerOrder = (settings.modelProviderOrder ?? []).filter(id => providers.has(id))
+  const providerOrder = expandProviderOrder(settings.modelProviderOrder ?? [], all).filter(id => providers.has(id))
   const offered = new Set(models.map(modelKey))
-  const favorites = (settings.modelFavorites ?? []).map(choice => resolveLegacyChoice(choice, all)).filter((choice) => offered.has(modelKey(choice))).map(({ provider, id }) => ({ provider, id }))
+  const favorites = (settings.modelFavorites ?? []).map(choice => resolveLegacyChoice(choice, all))
+    .filter(choice => offered.delete(modelKey(choice)))
+    .map(({ provider, id }) => ({ provider, id }))
   const ultrafastSupported = current?.ultrafastSupported === true
   const speed = fastModeSupported(current) ? { value: activeSpeed(summary ? sessionSpeed(settings.sessionSpeeds, summary.id) : settings.defaultSessionSpeed, ultrafastSupported), ultrafastSupported } : null
   return {

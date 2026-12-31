@@ -20,9 +20,9 @@ await writeFile(join(root, 'yan', 'desktop.json'), JSON.stringify({
   codexBadges: Object.fromEntries(badgeSlots.map(id => [id, { text: 'AB', color: 'blue', key: 'chatgpt:secret', email: 'fake@example.test' }])),
   fastMode: true, sessionSpeeds: { other: 'ultrafast' },
   lastMainModel: { provider: 'p', id: 'f' },
-  modelFavorites: [{ provider: 'p', id: 'f', name: 'F' }, { provider: 'p', id: 'gone' }, { provider: 'p', id: 'h' }],
-  modelProviderOrder: ['not-configured', 'p'],
-  modelHidden: [{ provider: 'p', id: 'h' }, { provider: 'p', id: 'm' }]
+  modelFavorites: [{ provider: 'openai-codex', id: 'star' }, { provider: badgeSlots[1], id: 'star' }, { provider: 'p', id: 'f', name: 'F' }, { provider: 'p', id: 'gone' }, { provider: 'p', id: 'h' }],
+  modelProviderOrder: ['not-configured', 'openai-codex', 'p', badgeSlots[0]],
+  modelHidden: [{ provider: 'openai-codex', id: 'hide' }, { provider: 'p', id: 'h' }, { provider: 'p', id: 'm' }]
 }), 'utf8')
 
 try {
@@ -233,6 +233,14 @@ try {
   assert.equal((await host.remoteModels()).data.accountBadges, undefined)
   agent.listModels = async () => [{ provider: badgeSlots[0], id: 'gpt' }]
   assert.equal((await host.remoteModels(undefined, true)).data.accountBadges, undefined)
+  agent.listModels = async () => [
+    ...await list(),
+    ...badgeSlots.flatMap(provider => ['hide', 'star'].map(id => ({ id, provider, accountDefault: provider === badgeSlots[1] })))
+  ]
+  const migrated = (await host.remoteModels()).data
+  assert.deepEqual(migrated.models.filter(m => m.id === 'hide').map(m => m.provider), [badgeSlots[0], badgeSlots[2]])
+  assert.deepEqual(migrated.providerOrder, [badgeSlots[1], badgeSlots[2], 'p', badgeSlots[0]])
+  assert.deepEqual(migrated.favorites.filter(m => m.id === 'star'), [{ provider: badgeSlots[1], id: 'star' }])
   agent.listModels = list
   const updateSpeed = agent.setProviderConfig
   agent.setProviderConfig = async () => ({ ok: false, error: 'RPC rejected' })
