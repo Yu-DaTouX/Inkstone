@@ -2,7 +2,9 @@ import { existsSync, type Dirent } from 'node:fs'
 import { lstat, readFile, readdir, rm, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { normalizeSubagentId } from '../shared/subagent-id'
-import type { SubagentStorageUsage } from '../shared/ipc'
+import { prepareUsagePrune } from './subagent-ledger'
+import { clearedUsageOf } from '../shared/subagent-usage'
+import type { SubagentRun, SubagentStorageUsage } from '../shared/ipc'
 import { cleanupWorkspace } from './subagent-isolation'
 import { savedOutputsAt } from './subagent-outputs-stamp'
 import { subagentWorktreeRoot } from './subagent-worktree-root'
@@ -35,7 +37,7 @@ export interface SubagentPruneOptions {
   log?: (line: string) => void
 }
 
-interface StoredRecord {
+interface StoredRecord extends Partial<Pick<SubagentRun, 'parentSessionId' | 'parentRunId' | 'usage'>> {
   status?: unknown
   review?: unknown
   hidden?: unknown
@@ -177,13 +179,13 @@ export async function subagentStorageUsage(dir: string): Promise<SubagentStorage
   }
 }
 
-async function removeRecord(dir: string, id: string, record: StoredRecord | undefined, entries: Dirent[]): Promise<number> {
+async function removeRecord(dir: string, id: string, record: StoredRecord | undefined, entries: Dirent[]): Promise<number | null> {
+  try { await rm(join(dir, `${id}.json`), { force: true }) } catch { return null }
   if (record) await removeWorktree(record)
   const outputs = join(dir, `${id}-outputs`)
   const outputsInfo = await lstat(outputs).catch(() => undefined)
   const outputsBytes = outputsInfo?.isDirectory() && !outputsInfo.isSymbolicLink() ? await outputsTreeBytes(outputs) : 0
   await Promise.all([
-    rm(join(dir, `${id}.json`), { force: true }),
     rm(join(dir, `${id}.patch`), { force: true }),
     rm(outputs, { recursive: true, force: true }),
     ...entries.filter((entry) => entry.isFile() && (entry.name.startsWith(`${id}-idle-`) || entry.name.startsWith(`${id}-recovered-`)) && entry.name.endsWith('.patch')).map((entry) => rm(join(dir, entry.name), { force: true })),
@@ -205,7 +207,14 @@ function mb(bytes: number): string {
   return `${(bytes / MB).toFixed(1)}MB`
 }
 
+const pruning = new Set<string>()
 export async function pruneSubagentArchive(dir: string, options: SubagentPruneOptions = {}): Promise<string[]> {
+  if (pruning.has(dir)) return []
+  pruning.add(dir)
+  try { return await pruneArchive(dir, options) } finally { pruning.delete(dir) }
+}
+
+async function pruneArchive(dir: string, options: SubagentPruneOptions): Promise<string[]> {
   const now = options.now ?? Date.now()
   const keepDays = options.keepDays ?? envNumber('YAN_SUBAGENT_KEEP_DAYS', 30)
   const keep = options.keepCount ?? envNumber('YAN_SUBAGENT_KEEP_COUNT', 1500)
@@ -238,14 +247,20 @@ export async function pruneSubagentArchive(dir: string, options: SubagentPruneOp
   let freed = 0
   let outputsFreed = 0
   const removed: string[] = []
+  const prepare = (ids: string[]) => prepareUsagePrune(dir, ids.map(id => ({ id, ...clearedUsageOf(records.get(id)!) }))
+    .filter(item => (item.parentSessionId || item.parentRunId) && (item.tokens || item.cost)))
+  const finish = await prepare(doomed)
   for (const id of doomed) {
     if (guarded(id)) continue
-    outputsFreed += await removeRecord(dir, id, records.get(id), entries)
+    const bytesRemoved = await removeRecord(dir, id, records.get(id), entries)
+    if (bytesRemoved === null) continue
+    outputsFreed += bytesRemoved
     const bytes = scan.records.get(id)?.bytes ?? 0
     total -= bytes
     freed += bytes
     removed.push(id)
   }
+  await finish(removed)
   const capped: string[] = []
   if (total > maxBytes) {
     const recentMs = (options.recentKeepDays ?? RECENT_KEEP_DAYS) * DAY_MS
@@ -275,14 +290,20 @@ export async function pruneSubagentArchive(dir: string, options: SubagentPruneOp
       warn(`[subagent] sessions and records total ${mb(total)} (plus ${mb(scan.untracked)} without a record), over the ${mb(maxBytes)} limit; deleting every eligible record would only free ${mb(deletable)}, so nothing was removed. The rest are running, unhandled, kept, recent or among the latest ${settledKeep} handled records`)
     } else {
       log(`[subagent] sessions and records total ${mb(total)}, over the ${mb(maxBytes)} limit; deleting the oldest finished and handled records (${mb(scan.untracked)} without a record is not counted)`)
-      for (const view of [...normal, ...archived]) {
+      const eligible = [...normal, ...archived]
+      for (const view of eligible) records.set(view.id, view.record)
+      const finishCap = await prepare(eligible.map(view => view.id))
+      for (const view of eligible) {
         if (total <= maxBytes) break
         if (guarded(view.id)) continue
-        outputsFreed += await removeRecord(dir, view.id, view.record, entries)
+        const bytesRemoved = await removeRecord(dir, view.id, view.record, entries)
+        if (bytesRemoved === null) continue
+        outputsFreed += bytesRemoved
         total -= view.bytes
         freed += view.bytes
         capped.push(view.id)
       }
+      await finishCap(capped)
     }
   }
   removed.push(...capped)

@@ -1,5 +1,6 @@
 import { pick } from '../shared/ui-lang'
 import { readFile, readdir, stat } from 'node:fs/promises'
+import { readUsageLedger } from './subagent-ledger'
 import { atomicWriteFile } from './atomic-write'
 import { trackPendingWrite } from './shutdown'
 import { join } from 'node:path'
@@ -75,7 +76,6 @@ function withoutTranscript(run: SubagentRun): SubagentRun {
 const MAX_HISTORY_BYTES = 64 * 1024 * 1024
 const MAX_TRANSCRIPT = 200
 // 记录被自动清理后只剩这里还记着花费
-const LEDGER_FILE = 'cleared-usage.json'
 
 export class SubagentHistory {
   private records = new Map<string, SubagentHistoryRecord>()
@@ -101,7 +101,6 @@ export class SubagentHistory {
     }
     if (!mergeClearedUsage(gone).length) return
     this.ledger = mergeClearedUsage([...this.ledger, ...gone])
-    await trackPendingWrite(atomicWriteFile(join(this.dir, LEDGER_FILE), JSON.stringify({ version: 1, usage: this.ledger }), { durable: true, strictReplace: true }))
   }
 
   clearedUsage(): ClearedSubagentUsage[] {
@@ -124,17 +123,8 @@ export class SubagentHistory {
     return parsed && !('cleared' in parsed) ? parsed : lite
   }
 
-  private async readLedger(): Promise<ClearedSubagentUsage[]> {
-    try {
-      const data = JSON.parse(await readFile(join(this.dir, LEDGER_FILE), 'utf8')) as { usage?: unknown }
-      return Array.isArray(data.usage) ? mergeClearedUsage(data.usage.filter((item): item is ClearedSubagentUsage => !!item && typeof item === 'object')) : []
-    } catch {
-      return []
-    }
-  }
-
   private async readHistory(): Promise<void> {
-    this.ledger = await this.readLedger()
+    this.ledger = await readUsageLedger(this.dir).catch(() => [])
     const files = await readdir(this.dir, { withFileTypes: true }).catch(() => [])
     for (const file of files) {
       if (!file.isFile() || !file.name.endsWith('.json') || !validId(file.name.slice(0, -5))) continue
