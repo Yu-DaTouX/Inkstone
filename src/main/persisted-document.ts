@@ -1,6 +1,7 @@
 import { constants, copyFileSync } from 'node:fs'
 import { copyFile, readFile } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
+import { atomicWriteFile } from './atomic-write'
 import { pick } from '../shared/ui-lang'
 
 export function parsePersistedDocument(text: string, fields: Record<string, 'array' | 'object'>): Record<string, unknown> {
@@ -39,6 +40,23 @@ export async function readOptionalText(file: string): Promise<string | null> {
     return await readFile(file, 'utf8')
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw error
+  }
+}
+
+export async function writeIfUnchanged(file: string, snapshot: string | null, text: string): Promise<void> {
+  if (snapshot !== null && await readOptionalText(file) !== snapshot) {
+    throw new Error(pick('目标文件在替换前发生了变化，已放弃写入', 'Target file changed before replacement; write abandoned'))
+  }
+  await atomicWriteFile(file, text, { createOnly: snapshot === null, strictReplace: true })
+}
+
+export async function createIfMissing(file: string, text: string): Promise<boolean> {
+  try {
+    await atomicWriteFile(file, text, { createOnly: true })
+    return true
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false
     throw error
   }
 }
