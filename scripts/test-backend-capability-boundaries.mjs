@@ -3,7 +3,7 @@ import { electronStub } from './lib/test-suite.mjs'
 import { createCountingAssertions } from './lib/test-report.mjs'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -248,8 +248,8 @@ await test('取消回收站审批后不会移动文件', async () => {
 })
 
 const skillRoot = join(root, 'skills')
-const install = (name, sessionId = 'parallel') => mod.installAcquiredSkill({
-  root: skillRoot, scope: 'session', sessionId, name, description: 'Fixture',
+const install = (name, sessionId = 'parallel', description = 'Fixture') => mod.installAcquiredSkill({
+  root: skillRoot, scope: 'session', sessionId, name, description,
   files: [{ path: 'SKILL.md', content: new TextEncoder().encode(`# ${name}`) }], source: { candidateId: `fixture-${name}` }
 })
 await test('并发安装、读取、删除和提升技能不会丢索引或互相覆盖', async () => {
@@ -271,10 +271,20 @@ await test('并发安装、读取、删除和提升技能不会丢索引或互�
     await rm(join(skillRoot, 'skills', 'beta'), { recursive: true })
   }
 })
+await test('技能索引读不出来时不写任何技能文件，修好后可继续', async () => {
+  const base = mod.sessionSkillsDir(skillRoot, 'unreadable')
+  await mkdir(join(base, 'index.json'), { recursive: true })
+  await assert.rejects(install('blocked', 'unreadable'), { code: 'EISDIR' })
+  assert.equal(existsSync(join(base, 'blocked')), false)
+  await rm(join(base, 'index.json'), { recursive: true })
+  await install('blocked', 'unreadable')
+  assert.equal((await mod.listSessionSkills(skillRoot, 'unreadable')).length, 1)
+})
 await test('技能索引写失败明确保留恢复路径，失败后队列仍可继续', async () => {
   const base = mod.sessionSkillsDir(skillRoot, 'broken')
-  await mkdir(join(base, 'index.json'), { recursive: true })
-  await assert.rejects(install('recoverable', 'broken'), error => error.code === 'index-write' && error.message.includes(join(base, 'recoverable')))
+  // description 只在技能文件写完、索引写入前读取：此时占住索引路径，才能越过读取只让写入失败。
+  const description = { slice: () => { mkdirSync(join(base, 'index.json')); return 'Fixture' } }
+  await assert.rejects(install('recoverable', 'broken', description), error => error.code === 'index-write' && error.message.includes(join(base, 'recoverable')))
   assert.ok(existsSync(join(base, 'recoverable', 'SKILL.md')))
   await rm(join(base, 'index.json'), { recursive: true })
   await install('recoverable', 'broken')
