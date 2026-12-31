@@ -825,6 +825,7 @@ export function usePanelKey(): string {
 const currentActions: PanelActions = useRightPanel.getState()
 
 export function usePanelActions(): PanelActions {
+  'use no memo' // 操作对象按会话固定，其中的 getState 只在触发操作时读取
   const pane = useContext(PanelPaneContext)
   return pane ? panelActionsFor(pane.key) : currentActions
 }

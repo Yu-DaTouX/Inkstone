@@ -40,7 +40,7 @@ function extractSavedNotices(tools: readonly UIToolCall[]): SavedMemoryNotice[] 
   for (const tool of tools) {
     if (tool.name !== 'memory' || tool.status !== 'ok') continue
     const raw = typeof tool.output === 'string' ? tool.output.trim() : ''
-    if (!raw || !raw.startsWith('{')) continue
+    if (!raw) continue
     try {
       const parsed = JSON.parse(raw) as Record<string, unknown>
       const text = typeof parsed.text === 'string' ? parsed.text.trim() : ''
