@@ -509,7 +509,7 @@ async function switchSpareAccount(provider: string, options?: SpareAccountOption
   }
   const account = await switchToSpareAccount(provider, options)
   if (account && !shuttingDown) {
-    quotaHost.service.accountChanged(provider)
+    if (account.switched) quotaHost.service.accountChanged(provider)
     void subagentService.current()?.quotaAccountChanged(provider, account).catch((error) => reportMainError('subagent-quota', error))
   }
   return account

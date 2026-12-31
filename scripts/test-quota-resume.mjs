@@ -1,9 +1,21 @@
+import { readFile } from 'node:fs/promises'
 import { mock } from 'node:test'
 import { runSuite, deferred } from './lib/test-suite.mjs'
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const { QuotaResumes } = await compile('src/main/quota-resume.ts')
   const { quotaHoldUntil } = await compile('src/shared/quota-resume.ts')
+  const entry = await readFile('src/main/index.ts', 'utf8')
+  const switcher = entry.slice(entry.indexOf('async function switchSpareAccount('), entry.indexOf('const quotaHost = createQuotaHost('))
+  const { follow } = await compile(null, { stdin: { loader: 'ts', resolveDir: process.cwd(), contents: `
+    export async function follow(service, provider, notify) {
+      const quotaHost = { service }, shuttingDown = false, codexNumber = () => 0
+      const subagentService = { current: () => ({ quotaAccountChanged: notify }) }
+      const switchToSpareAccount = async () => ({ key: 'current', label: 'current', switched: false })
+      ${switcher}
+      return switchSpareAccount(provider, { refreshFailed: true, failedKey: 'previous' })
+    }
+  ` } })
   const base = 1_800_000_000_000
   const provider = 'openai-codex-2-0123456789abcdef01234567'
   const target = (sessionId = 'a') => ({ sessionId, provider, errorAt: Date.now() })
@@ -228,6 +240,13 @@ await runSuite(import.meta.url, async (ok, compile) => {
       service.accountChanged(undefined)
       await tick(0)
       ok(!sent.length && service.view('c1')?.resetAt === oldReset && service.view('o1')?.resetAt === sharedCodexReset, 'accountChanged(undefined) 不得误清任何服务商的已确认重置时间', JSON.stringify({ sent, c1: service.view('c1'), o1: service.view('o1') }))
+      // 另一个请求已换号；本次只是跟随现有账号，不应清掉此后才确认的满额窗口。
+      const notified = []
+      const follower = await follow(service, sharedCodex, async (provider, account) => notified.push([provider, account]))
+      ok(notified.length === 1 && notified[0][0] === sharedCodex && notified[0][1] === follower, '跟随当前账号仍通知子代理')
+      await tick(0)
+      ok(follower?.switched === false && !sent.length && service.view('o1')?.resetAt === sharedCodexReset,
+        '跟随当前账号不能让一次低读数提前续发', JSON.stringify({ sent, wait: service.view('o1') }))
       // 正在查旧号额度期间手动切换到有额度的新 Anthropic 账号：只影响 anthropic，不动 openai-codex 与固定编号槽位
       const firstGate = claudeGate = deferred()
       await tick(60000)
