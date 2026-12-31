@@ -1,8 +1,7 @@
 import { pick } from '../shared/ui-lang'
 import { ensureCuaDriver } from './mcp/cua-install'
-import { existsSync } from 'node:fs'
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { defaultNativeConfigReader } from './mcp/app-native-witness'
+import { atomicWrite, nativeMcpTextFingerprint } from './mcp/config-write'
 import { computerServerEntry, mcpServersFile } from './mcp/config'
 import { serializedWrite } from './mcp/write-queue'
 import { permissionModeLoosens } from '../shared/approval'
@@ -26,26 +25,25 @@ export interface ComputerUseResult {
   needsManual?: boolean
 }
 
-async function readRawServers(): Promise<{ shape: 'array' | 'object'; list: unknown[]; raw: unknown }> {
+type ServerDocument = { file: string; fingerprint: string; list: unknown[]; raw: unknown }
+
+async function readRawServers(): Promise<ServerDocument> {
   const file = mcpServersFile()
-  if (!existsSync(file)) return { shape: 'array', list: [], raw: [] }
-  const raw = JSON.parse(await readFile(file, 'utf8')) as unknown
-  if (Array.isArray(raw)) return { shape: 'array', list: raw, raw }
+  const text = await defaultNativeConfigReader(file)
+  const fingerprint = nativeMcpTextFingerprint(text)
+  const raw: unknown = text === null ? [] : JSON.parse(text)
+  if (Array.isArray(raw)) return { file, fingerprint, list: raw, raw }
   if (raw && typeof raw === 'object' && Array.isArray((raw as { servers?: unknown }).servers)) {
-    return { shape: 'object', list: (raw as { servers: unknown[] }).servers, raw }
+    return { file, fingerprint, list: (raw as { servers: unknown[] }).servers, raw }
   }
   throw new Error(
     pick(`MCP 配置不是数组或 { servers: [...] }：${file}`, `MCP config is not an array or { servers: [...] }: ${file}`)
   )
 }
 
-async function writeServers(shape: 'array' | 'object', raw: unknown, list: unknown[]): Promise<void> {
-  const file = mcpServersFile()
-  const next = shape === 'array' ? list : { ...(raw as object), servers: list }
-  await mkdir(dirname(file), { recursive: true })
-  const tmp = `${file}.tmp`
-  await writeFile(tmp, JSON.stringify(next, null, 2), 'utf8')
-  await rename(tmp, file)
+async function writeServers({ file, raw, fingerprint }: ServerDocument, list: unknown[]): Promise<void> {
+  const next = Array.isArray(raw) ? list : { ...(raw as object), servers: list }
+  await atomicWrite(file, JSON.stringify(next, null, 2), fingerprint)
 }
 
 const serializeServerWrite = serializedWrite
@@ -101,10 +99,10 @@ export async function enableComputerUse(_mode?: unknown): Promise<ComputerUseRes
     let applied = false
     await serializeServerWrite(async () => {
       if (generation !== desiredGeneration) return
-      const { shape, list, raw } = await readRawServers()
-      await writeServers(shape, raw, [
-        ...list.filter((item) => !isOurs(item)),
-        { ...computerServerEntry(list.find(isOurs)), enabled: true }
+      const doc = await readRawServers()
+      await writeServers(doc, [
+        ...doc.list.filter((item) => !isOurs(item)),
+        { ...computerServerEntry(doc.list.find(isOurs)), enabled: true }
       ])
       applied = true
     })
@@ -117,10 +115,10 @@ export async function enableComputerUse(_mode?: unknown): Promise<ComputerUseRes
 
 export async function refreshComputerUseEntry(_mode?: unknown): Promise<boolean> {
   return serializeServerWrite(async () => {
-    const { shape, list, raw } = await readRawServers()
-    const next = list.map((item) => (isOurs(item) ? computerServerEntry(item) : item))
-    if (JSON.stringify(next) === JSON.stringify(list)) return false
-    await writeServers(shape, raw, next)
+    const doc = await readRawServers()
+    const next = doc.list.map((item) => (isOurs(item) ? computerServerEntry(item) : item))
+    if (JSON.stringify(next) === JSON.stringify(doc.list)) return false
+    await writeServers(doc, next)
     return true
   })
 }
@@ -131,12 +129,8 @@ export async function disableComputerUse(): Promise<ComputerUseResult> {
     let applied = false
     await serializeServerWrite(async () => {
       if (generation !== desiredGeneration) return
-      const { shape, list, raw } = await readRawServers()
-      await writeServers(
-        shape,
-        raw,
-        list.filter((item) => !isOurs(item))
-      )
+      const doc = await readRawServers()
+      await writeServers(doc, doc.list.filter((item) => !isOurs(item)))
       applied = true
     })
     return applied ? { ok: true } : { ok: false, cancelled: true }

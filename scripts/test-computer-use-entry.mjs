@@ -69,6 +69,29 @@ try {
     ok(Array.isArray(document.servers) && document.servers.length === 2, '对象形式保留结构与其他服务')
   }
 
+  {
+    await writeFile(file, JSON.stringify([foreign, { id: COMPUTER_USE_SERVER_ID }]))
+    const { default: io } = await import('node:fs')
+    const { syncBuiltinESMExports } = await import('node:module')
+    const original = io.existsSync
+    let injected = false
+    io.existsSync = (candidate, ...args) => {
+      if (!injected && candidate === file) {
+        injected = true
+        return false
+      }
+      return original(candidate, ...args)
+    }
+    syncBuiltinESMExports()
+    try {
+      await disableComputerUse()
+    } finally {
+      io.existsSync = original
+      syncBuiltinESMExports()
+    }
+    ok((await read()).some(server => server.id === foreign.id), '探测 MCP 配置失败时关闭电脑操作不能覆盖其他服务')
+  }
+
   // 测试下载驱动期间的开/关竞态（F-04）
   {
     await writeFile(file, JSON.stringify([foreign], null, 2), 'utf8')
