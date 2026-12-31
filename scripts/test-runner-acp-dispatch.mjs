@@ -31,6 +31,7 @@ await runSuite(import.meta.url, async (ok) => {
       const agent = Object.create(AgentController.prototype)
       const seen = []
       agent.capabilityOpts = { runnerGeneration: 1 }
+      agent.turn = { taskId: 'task-1' }
       agent.pendingAborts = 0
       agent.acp = { stopTarget: false, abort: async () => { throw new Error('ACP abort must not run without a stop target') } }
       agent.settleExecutionAdmission = () => {}

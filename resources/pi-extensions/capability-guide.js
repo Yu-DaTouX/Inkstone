@@ -235,7 +235,7 @@ export function createTodosTool(call = callHostTool) {
     prepareArguments: prepareTodosArguments,
     async execute(toolCallId, params, signal, _onUpdate, ctx) {
       const { legacy, items, scope, advance, done, start } = prepareTodosArguments(params) ?? {}
-      if (!legacy && !items && !advance && !done && start === undefined) return toolText(`Provide \`items\`, \`advance\`, \`done\` or \`start\`. ${TODO_EXAMPLE}`, {}, true)
+      if (!legacy && !items && !advance && !done && start === undefined) return toolText(`Provide \`items\` (optional \`scope\` heading), \`advance\`, \`done\` or \`start\`. ${TODO_EXAMPLE}`, {}, true)
       const request = legacy ?? { action: 'update', ...(items ? { items } : {}), ...(typeof scope === 'string' ? { scope } : {}), ...(advance ? { advance } : {}), ...(done ? { done } : {}), ...(start !== undefined ? { start } : {}) }
       return todosResult(await call({ command: 'tasks.apply', params: { ...request, operationId: toolCallId }, toolCallId, cwd: ctx?.cwd, signal }))
     }
