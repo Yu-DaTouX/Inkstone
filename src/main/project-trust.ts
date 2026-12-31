@@ -54,7 +54,7 @@ export async function trustStatus(cwd: string): Promise<TrustStatus> {
   const table = await readTable()
   // 写入时用的是真实路径（setTrust 里 realpath），所以经符号链接或联接打开的目录也要按真实路径查；
   // 两种写法都命中时取离目录最近的一条，免得链接路径上层的「信任」盖过克隆时记下的「不信任」
-  const real = await realpath(abs).catch(() => abs)
+  const real = await realpath(abs)
   const hit = closestProjectTrustMatch([tableEntry(table, abs), real !== abs ? tableEntry(table, real) : null])
   if (hit) return { cwd: abs, trusted: hit.trusted, entry: hit.key }
   return { cwd: abs, trusted: projectTrustedFrom(table, abs, await readDefaultTrust()), entry: null }
