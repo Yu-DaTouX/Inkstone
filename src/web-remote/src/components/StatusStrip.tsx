@@ -1,8 +1,11 @@
 import { useState, type ReactElement } from 'react'
 import { Bot, Check, Terminal } from '@icons'
 import type { SessionTodo } from '@shared/ipc'
+import { taskNotes } from '@shared/task-plan'
 
 export type PlanStep = SessionTodo
+
+const NOTES = { missed: '未标完成', stopped: '停在这步' }
 
 const stepState = (step: PlanStep): string => step.status ?? (step.done ? 'done' : 'pending')
 
@@ -14,12 +17,13 @@ export function StatusStrip({ todos, running, agents, jobs, onWork }: { todos: r
   const plan = todos.length > 0 && (done < todos.length || running)
   if (!plan && !agents && !jobs) return null
   const now = todos.find((step) => stepState(step) === 'running') ?? todos.find((step) => stepState(step) !== 'done')
+  const notes = taskNotes(todos, running || agents > 0)
   return (
     <div className="rw-strip" data-testid="remote-status-strip">
       {plan && open ? (
         <ol className="rw-steps">
           {todos.map((step, i) => (
-            <li key={i} data-state={stepState(step)}><span aria-hidden>{stepState(step) === 'done' ? <Check size={12} /> : null}</span>{step.text}</li>
+            <li key={i} data-state={stepState(step)}><span aria-hidden>{stepState(step) === 'done' ? <Check size={12} /> : null}</span><span className="rw-step-text">{step.text}</span>{notes[i] ? <small>{NOTES[notes[i]]}</small> : null}</li>
           ))}
         </ol>
       ) : null}

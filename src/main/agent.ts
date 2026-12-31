@@ -134,7 +134,7 @@ import {
 } from './mcp/app-native-witness'
 import type { McpServerStatus } from '../shared/mcp'
 import type { ApprovalOwner } from '../shared/approval'
-import { taskPlanLogEntry, type TaskAction, type TaskPlanRequest } from '../shared/task-plan'
+import { closingTask, endsWithQuestion, skippedTasks, taskPlanLogEntry, type TaskAction, type TaskPlanRequest } from '../shared/task-plan'
 import { titleSampleImages, titleSamples, titleSampleText, type TitleSampleMessage } from '../shared/title-samples'
 import { diskFlush, writesSession } from './disk-flush'
 import { noteFileWritten } from './checkpoints'
@@ -365,6 +365,7 @@ export interface CapabilityRunOptions {
   preserveResult?: (command: string, operationId: string, data: unknown) => void
   execution?: ExecuteAdmissionPort
   onBashSettled?: () => void
+  hasRunningSubagents?: () => boolean
   trashItem?: (path: string) => Promise<void>
   previewHtml?: (htmlPath: string, root: string, options?: { at?: number[] }) => Promise<unknown>
   exportVideo?: (
@@ -1993,12 +1994,13 @@ export class AgentController extends EventEmitter {
 
     const rawOperationId = typeof params.operationId === 'string' ? params.operationId.trim() : ''
     const request: TaskPlanRequest = {
-      action: params.action as TaskAction,
+      action: (params.action ?? 'update') as TaskAction,
       items: params.items,
       index: params.index,
       ...(typeof params.scope === 'string' ? { scope: params.scope } : {}),
-      ...(params.done !== undefined ? { done: params.done } : {}),
-      ...(params.start !== undefined ? { start: params.start } : {}),
+      advance: params.advance,
+      done: params.done,
+      start: params.start,
       operationId: rawOperationId || randomUUID()
     }
 
@@ -2031,6 +2033,7 @@ export class AgentController extends EventEmitter {
         replayed: outcome.replayed,
         changed: outcome.changed,
         ...(state.scope ? { scope: state.scope } : {}),
+        skipped: skippedTasks(state.todos),
         todos: state.todos
       },
       summary: {
@@ -2043,6 +2046,18 @@ export class AgentController extends EventEmitter {
         changed: outcome.changed.length
       }
     }
+  }
+
+  /** 正常收尾就等于做完了最后一步。只认这一轮写过的清单；后面还有没做的、在问用户、后台还有活，都不替它打勾 */
+  private async closeTaskPlan(): Promise<void> {
+    const sessionId = this.state?.sessionId
+    const closing = this.messages.findLast((message) => message.role === 'assistant')?.text ?? ''
+    if (!sessionId || !isSafeSessionId(sessionId) || !closing.trim() || endsWithQuestion(closing)) return
+    if (this.hasRunningBash() || this.hasPendingTerminalWork() || this.capabilityOpts?.hasRunningSubagents?.()) return
+    const { state, record } = await currentTaskPlan(sessionId)
+    if (!record || closingTask(state.todos) < 0 || record.round !== (await this.currentUserRound())) return
+    const outcome = await applyTaskPlanOperation({ sessionId, round: record.round, request: { action: 'finish', revision: state.revision, operationId: randomUUID() } })
+    if (outcome.ok && outcome.changed.length && this.state?.sessionId === sessionId) await this.refreshTodos()
   }
 
   private refreshCodexSpeed(model: ModelInfo, sessionId: string): void {
@@ -2496,6 +2511,7 @@ export class AgentController extends EventEmitter {
                 : failover ? failover() : undefined
         const publishOutcome = (): void => {
           if (this.turn.taskId !== taskId || this.state?.sessionId !== settledSessionId) return
+          if (outcome === 'completed') void this.closeTaskPlan().catch(() => undefined)
           if (outcome === 'completed') this.memory?.finish(async () => (await this.sessionEntries(undefined, 'leaf')).leafId)
           this.push({ ch: 'turn-settled', payload: { sessionId: settledSessionId, taskId, outcome } })
         }

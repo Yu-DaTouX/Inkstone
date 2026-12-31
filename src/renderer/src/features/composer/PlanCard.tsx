@@ -3,7 +3,7 @@ import { ChevronDown, ChevronUp, CircleCheck } from '../../ui/icons'
 import { useI18n, useT } from '../../i18n'
 import { useStore } from '../../state/store'
 import { Meter } from '../../ui'
-import { activeTodoRow, anchorTodoIndex, buildTodoTileModel, hasTodoTileContent } from '../todos/todo-tile-model'
+import { activeTodoRow, anchorTodoIndex, buildTodoTileModel, hasLiveHelpers, hasTodoTileContent } from '../todos/todo-tile-model'
 import { TodoTileRows, todoTileText } from '../todos/TodoTileView'
 import { ComposerBanner } from '../../t3/components/chat/ComposerBanner'
 import { planCardVisible } from './plan-card-state'
@@ -40,9 +40,10 @@ export function PlanCard(): ReactElement | null {
   const todos = useStore((s) => s.todos)
   const latestRound = useStore((s) => s.todoHistory.at(-1)?.round ?? null)
   const agentRunning = useStore((s) => s.session?.isAgentRunning === true || s.session?.isStreaming === true)
+  const helped = useStore((s) => hasLiveHelpers(s.subagents, s.session?.sessionId))
   const userMessageCount = useStore((s) => (s.todoHistory.length ? s.messages.reduce((n, m) => n + (m.role === 'user' ? 1 : 0), 0) : 0))
 
-  const model = useMemo(() => buildTodoTileModel(todos, agentRunning), [todos, agentRunning])
+  const model = useMemo(() => buildTodoTileModel(todos, agentRunning, helped), [todos, agentRunning, helped])
   const activeRow = activeTodoRow(model)
   const anchorIndex = anchorTodoIndex(model)
 

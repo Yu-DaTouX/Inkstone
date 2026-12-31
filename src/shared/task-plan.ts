@@ -6,8 +6,10 @@ export const TASK_PLAN_CUSTOM_TYPE = 'yan-task-plan'
 
 export const TASK_PLAN_SCHEMA_VERSION = 1
 
-export const TASK_ACTIONS = ['set', 'add', 'complete', 'uncomplete', 'remove', 'clear', 'advance'] as const
-export type TaskAction = (typeof TASK_ACTIONS)[number]
+// update 是 todos 工具用的；其余几种留给 yan tasks 和旧会话里的调用
+export const TASK_ACTIONS = ['update', 'set', 'add', 'complete', 'uncomplete', 'remove', 'clear', 'advance'] as const
+/** finish 只由砚在回合正常结束时发起 */
+export type TaskAction = (typeof TASK_ACTIONS)[number] | 'finish'
 
 export const TASK_STATUSES = ['pending', 'running', 'done', 'blocked'] as const
 
@@ -56,14 +58,21 @@ export interface TaskPlanRequest {
   action: TaskAction
   items?: unknown
   index?: unknown
+  /** 清单上方那句说明 */
   scope?: unknown
+  /** update：打勾正在做的那步，开始它后面第一个没做的 */
+  advance?: unknown
+  /** update：直接打勾的步骤，从 1 数 */
   done?: unknown
+  /** update：接下来做哪步，从 1 数 */
   start?: unknown
+  /** finish：看到的是哪一版；之后又变过就不动 */
+  revision?: number
   operationId: string
 }
 
 export interface TaskChange {
-  kind: 'replaced' | 'added' | 'removed' | 'completed' | 'uncompleted' | 'cleared' | 'advanced'
+  kind: 'replaced' | 'added' | 'removed' | 'completed' | 'uncompleted' | 'started' | 'cleared' | 'advanced'
   index?: number
   text?: string
 }
@@ -80,6 +89,8 @@ export type TaskErrorCode =
   | 'bad_index'
   | 'index_out_of_range'
   | 'empty_add'
+  | 'empty_update'
+  | 'no_plan'
 
 export type TaskPlanApplyResult =
   | {
@@ -241,13 +252,18 @@ export function validateTaskRequest(
   if (typeof request.operationId !== 'string' || request.operationId.trim().length === 0) {
     return fail('missing_operation_id', '缺少 operationId（幂等必须靠它，不能由模型自报身份）')
   }
-  if (!TASK_ACTIONS.includes(request.action)) {
+  if (request.action !== 'finish' && !TASK_ACTIONS.includes(request.action)) {
     return fail('unknown_action', `不认识的操作：${JSON.stringify(request.action)}`)
   }
 
   switch (request.action) {
+    case 'finish':
     case 'clear':
       return { ok: true }
+    case 'update': {
+      const parsed = parseUpdate(request, current)
+      return parsed.ok ? { ok: true } : parsed
+    }
     case 'add':
     case 'set': {
       const parsed = parseRequestItems(request.items)
@@ -287,7 +303,139 @@ export function validateTaskRequest(
   }
 }
 
-export function applyTaskRequest(prev: TaskPlanState, request: TaskPlanRequest): TaskPlanApplyResult {
+export function isTaskDone(item: { done: boolean; status?: TodoStatus }): boolean {
+  return item.done || item.status === 'done'
+}
+
+const finished = (text: string): TaskItemShape => ({ text, done: true, status: 'done' })
+const waiting = (text: string): TaskItemShape => ({ text, done: false, status: 'pending' })
+const started = (text: string): TaskItemShape => ({ text, done: false, status: 'running' })
+
+interface TaskUpdate {
+  items: TaskItemShape[] | null
+  /** items 里自己写了状态的，照它的来 */
+  staged: boolean
+  advance: boolean
+  done: number[]
+  start: number | null
+}
+
+function parseUpdate(request: TaskPlanRequest, current: TaskPlanState): { ok: true; update: TaskUpdate } | { ok: false; code: TaskErrorCode; message: string } {
+  let items: TaskItemShape[] | null = null
+  let staged = false
+  if (request.items !== undefined && request.items !== null) {
+    if (!Array.isArray(request.items)) return fail('bad_items', 'items 必须是数组')
+    const raw = request.items.map((item: unknown) => (typeof item === 'string' ? { text: item } : item))
+    const parsed = parseRequestItems(raw)
+    if (!parsed.ok) return parsed
+    if (parsed.items.length > TASK_PLAN_LIMITS.maxItems) {
+      return fail('too_many_items', `清单最多 ${TASK_PLAN_LIMITS.maxItems} 项，这次有 ${parsed.items.length} 项`)
+    }
+    if (parsed.items.length || !(request.advance === true || request.start || (Array.isArray(request.done) && request.done.length))) items = parsed.items
+    staged = parsed.items.some((item) => item.done || item.status !== undefined)
+  }
+  const raw = request.done === undefined || request.done === null ? [] : Array.isArray(request.done) ? request.done : [request.done]
+  const advance = request.advance === true
+  const jump = request.start !== undefined && request.start !== null
+  if (!items && !advance && !raw.length && !jump) {
+    return fail('empty_update', '要写 items、advance、done 或 start 里的至少一个')
+  }
+  const target = items ? { ...current, todos: items } : current
+  if (!target.todos.length && (advance || raw.length || jump)) return fail('no_plan', '还没有清单，先用 items 写一份')
+  const done: number[] = []
+  for (const value of raw) {
+    const parsed = parseIndex(value, target)
+    if (!parsed.ok) return parsed
+    done.push(parsed.index - 1)
+  }
+  if (!jump) return { ok: true, update: { items, staged, advance, done, start: null } }
+  const start = parseIndex(request.start, target)
+  return start.ok ? { ok: true, update: { items, staged, advance, done, start: start.index - 1 } } : start
+}
+
+/** 重写清单：文字没变的步骤留着勾和「正在做」，没有正在做的就从第一个没做的开始。
+ *  隔了一轮时，原来的步骤一个不少地带着才算接着做；只是碰巧有同名的一步，从头来 */
+function replaceTasks(prev: readonly TaskItemShape[], next: readonly TaskItemShape[], sameRound: boolean): { todos: TaskItemShape[]; kept: boolean } {
+  const before = new Map<string, TaskItemShape[]>()
+  const texts = new Set(next.map((item) => item.text))
+  if (sameRound || prev.every((item) => texts.has(item.text))) for (const item of prev) before.set(item.text, [...(before.get(item.text) ?? []), item])
+  const todos = next.map((item) => {
+    const old = before.get(item.text)?.shift()
+    if (!old) return waiting(item.text)
+    return isTaskDone(old) ? finished(item.text) : { ...old }
+  })
+  const kept = todos.some((item) => item.status === 'running')
+  const first = kept ? -1 : todos.findIndex((item) => !isTaskDone(item) && item.status !== 'blocked')
+  if (first >= 0) todos[first] = started(todos[first].text)
+  return { todos, kept }
+}
+
+function updateTasks(prev: readonly TaskItemShape[], update: TaskUpdate, sameRound: boolean): { todos: TaskItemShape[]; changed: TaskChange[] } {
+  const changed: TaskChange[] = []
+  let todos = prev.map((item) => ({ ...item }))
+  let advance = update.advance
+  if (update.items) {
+    if (update.staged) todos = update.items
+    else {
+      const replaced = replaceTasks(prev, update.items, sameRound)
+      todos = replaced.todos
+      // 新写的清单第一步刚开始，这时的 advance 不能把它勾掉
+      advance &&= replaced.kept
+    }
+    changed.push({ kind: todos.length ? 'replaced' : 'cleared' })
+  }
+  const tick = (index: number): void => {
+    if (isTaskDone(todos[index])) return
+    todos[index] = finished(todos[index].text)
+    changed.push({ kind: 'completed', index: index + 1, text: todos[index].text })
+  }
+  const begin = (index: number): void => {
+    todos = todos.map((item, i) => (i !== index && item.status === 'running' ? waiting(item.text) : item))
+    todos[index] = started(todos[index].text)
+    changed.push({ kind: 'started', index: index + 1, text: todos[index].text })
+  }
+  let current = todos.findIndex((item) => item.status === 'running')
+  for (const index of update.done) tick(index)
+  if (advance) {
+    if (current < 0) current = todos.findLastIndex(isTaskDone)
+    else tick(current)
+    // 只往后走，不绕回前面跳过的：跳过的要么由模型打勾，要么留给用户看见
+    const next = todos.findIndex((item, i) => i > current && !isTaskDone(item) && item.status !== 'blocked')
+    if (next >= 0 && update.start === null) begin(next)
+  }
+  if (update.start !== null) begin(update.start)
+  return { todos, changed }
+}
+
+/** 走到过的最远一步之前还没打勾的步骤，从 1 数 */
+export function skippedTasks(todos: readonly TaskItemShape[]): number[] {
+  const reached = todos.findLastIndex((item) => isTaskDone(item) || item.status === 'running')
+  return todos.flatMap((item, i) => (i < reached && !isTaskDone(item) && item.status !== 'running' ? [i + 1] : []))
+}
+
+/** 没打勾的步骤旁边那句话：missed 走过了却没勾，stopped 停在这步。还没轮到的看图标就够了 */
+export type TaskNote = 'missed' | 'stopped'
+
+export function taskNotes(todos: readonly TaskItemShape[], live: boolean): (TaskNote | null)[] {
+  const skipped = new Set(skippedTasks(todos))
+  return todos.map((item, i) => {
+    if (skipped.has(i + 1)) return item.status === 'blocked' ? null : 'missed'
+    return !live && item.status === 'running' && !item.done ? 'stopped' : null
+  })
+}
+
+/** 正常收尾时能不能替模型打上最后一勾：只有正在做的那步后面再没有没做的，才算做完了 */
+export function closingTask(todos: readonly TaskItemShape[]): number {
+  const current = todos.findIndex((item) => item.status === 'running' && !item.done)
+  return current >= 0 && todos.every((item, i) => i <= current || isTaskDone(item)) ? current : -1
+}
+
+/** 最后一句是在问用户：活儿还没完 */
+export function endsWithQuestion(text: string): boolean {
+  return /[?？][\s"'”’）)」』*_~`]*$/.test(text.trimEnd())
+}
+
+export function applyTaskRequest(prev: TaskPlanState, request: TaskPlanRequest, sameRound = true): TaskPlanApplyResult {
   if (request.operationId && prev.operationId === request.operationId) {
     return { ok: true, state: prev, changed: [], replayed: true }
   }
@@ -304,6 +452,22 @@ export function applyTaskRequest(prev: TaskPlanState, request: TaskPlanRequest):
   })
 
   switch (request.action) {
+    case 'update': {
+      const parsed = parseUpdate(request, prev)
+      if (!parsed.ok) return parsed
+      const next = updateTasks(prev.todos, parsed.update, sameRound)
+      const items = parsed.update.items
+      // 整份换成别的计划时，旧标题不再适用
+      const samePlan = !items || (sameRound && items.some((item) => prev.todos.some((old) => old.text === item.text)))
+      const scope = request.scope !== undefined ? normalizePlanScope(request.scope) : undefined
+      return commit(next.todos, next.changed, next.todos.length ? scope ?? (samePlan ? prev.scope : '') : '')
+    }
+    case 'finish': {
+      const last = request.revision === undefined || request.revision === prev.revision ? closingTask(prev.todos) : -1
+      if (last < 0) return { ok: true, state: prev, changed: [], replayed: true }
+      const todos = prev.todos.map((item, i) => (i === last ? finished(item.text) : item))
+      return commit(todos, [{ kind: 'completed', index: last + 1, text: todos[last].text }])
+    }
     case 'set': {
       const parsed = parseRequestItems(request.items)
       if (!parsed.ok) return parsed

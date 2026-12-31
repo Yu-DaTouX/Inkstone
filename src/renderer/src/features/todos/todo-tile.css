@@ -46,11 +46,17 @@
   }
 
   .v3-todo-text {
-    flex: 1 1 auto;
+    flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .v3-todo-note {
+    flex: none;
+    color: var(--fg3);
+    font-size: var(--t-footnote);
   }
 
   .v3-todo-row[data-kind='done'] {
