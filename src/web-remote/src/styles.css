@@ -1491,6 +1491,12 @@ div.rw-group > button[aria-expanded='false'] > svg:last-child { transform: rotat
   & .v3-qhead .ui-btn { min-width: 44px; min-height: 44px; font-size: 13px; background: none; box-shadow: none; }
   & .v3-qhead .ui-card__control .ui-btn { margin-right: -14px; }
   & .rw-steps-balance { width: 44px; }
+  &[data-layout='phone'] .v3-qhead[data-steps] {
+    column-gap: 4px;
+    & .rw-steps-balance { display: none; }
+    & .v3-qsteps-slot { flex: 1 0 80px; }
+    & .ui-card__status, & .ui-card__meta { flex: none; }
+  }
 
   & .v3-msg.user :is(.v3-bubble, .v3-qa) { padding: 10px 16px 11px; border-radius: 24px; background: var(--muted); box-shadow: none; }
   & .rw-jump { border-radius: var(--rr-ctl); }
