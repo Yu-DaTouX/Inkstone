@@ -266,7 +266,10 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
       if (typeof body.text !== 'string' || body.text.length > MAX_MESSAGE_CHARS || (!body.text.trim() && !images?.length)) return BAD_MESSAGE
       const mode = body.mode === 'steer' || body.mode === 'followUp' ? body.mode : undefined
       if (body.taskId !== undefined && !validText(body.taskId, 128)) return pick('任务标识无效', 'Invalid task id')
-      return withSession(body, { text: body.text, ...(body.taskId ? { taskId: body.taskId } : {}), ...(images ? { images } : {}), ...(mode ? { mode } : {}), ...(typeof body.agent === 'string' && body.agent.trim() ? { agent: agentLabel(body.agent) } : {}) })
+      const expected = body.expectedSpeed
+      if (expected !== undefined && (!isRecord(expected) || !validText(expected.provider, 200) || !validText(expected.modelId, 300) ||
+        (expected.speed !== 'standard' && expected.speed !== 'fast' && expected.speed !== 'ultrafast'))) return pick('速度设置无效', 'Invalid speed')
+      return withSession(body, { text: body.text, ...(expected ? { expectedSpeed: expected as RemoteActionArgs['session.send']['expectedSpeed'] } : {}), ...(body.taskId ? { taskId: body.taskId } : {}), ...(images ? { images } : {}), ...(mode ? { mode } : {}), ...(typeof body.agent === 'string' && body.agent.trim() ? { agent: agentLabel(body.agent) } : {}) })
     },
     // 程序设备发的一律标明来源，不自报名字就用设备名
     run: (ctx, { agent, ...args }) => {
@@ -285,7 +288,7 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
     parse: (body) => withSession(body, validText(body.provider, 200) && validText(body.modelId, 300) &&
       (body.speed === 'standard' || body.speed === 'fast' || body.speed === 'ultrafast')
       ? { provider: body.provider, modelId: body.modelId, speed: body.speed } : pick('速度设置无效', 'Invalid speed')),
-    run: (ctx, args) => ctx.handlers.models ? ctx.handlers.command({ action: 'speed', ...args }) : unsupported()
+    run: (ctx, args) => ctx.handlers.models ? ctx.handlers.command({ action: 'speed', ...args, ...(ctx.device?.agent ? { rememberDefault: false } : {}) }) : unsupported()
   },
   'session.thinking': {
     idempotency: { required: false, fingerprint: (args) => fingerprintOf('thinking', args.sessionId, args.level) },
@@ -500,7 +503,7 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
 export const AGENT_ACTIONS: ReadonlySet<string> = new Set<RemoteAction>([
   'info', 'status', 'sessions', 'questions', 'search',
   'session.history', 'session.subagents', 'session.jobs', 'session.workflows', 'session.insight', 'session.diff', 'session.models', 'session.approvals',
-  'session.new', 'session.select', 'session.receipt', 'session.send', 'session.model', 'session.thinking', 'session.queue', 'session.rename', 'session.flags',
+  'session.new', 'session.select', 'session.receipt', 'session.send', 'session.model', 'session.thinking', 'session.speed', 'session.queue', 'session.rename', 'session.flags',
   'question.answer', 'run.abort', 'device.revoke'
 ])
 

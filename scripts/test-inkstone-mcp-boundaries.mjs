@@ -79,6 +79,40 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline, tempDir })
     }
   }
 
+  const invoked = []
+  const model = { provider: 'openai-codex', id: 'gpt-6.3-astra' }
+  const available = { models: [model], current: model, speed: { value: 'fast', ultrafastSupported: true } }
+  const setup = {
+    'session.new': () => ({ sessionId: 's' }),
+    'session.models': () => available,
+    'session.model': () => { invoked.push('model'); return {} },
+    'session.thinking': ({ level }) => { invoked.push(level); return { level } },
+    'session.speed': ({ provider, modelId, speed }) => { invoked.push([provider, modelId, speed]); return { speed } },
+    'session.send': () => { invoked.push('sent'); return {} },
+    'session.history': () => ({ messages: [], speed: 'fast' })
+  }
+  const configured = useClient(setup)
+  assert.deepEqual((await configured('models')).speeds, ['standard', 'fast', 'ultrafast'])
+  assert.equal((await configured('progress')).speed, 'fast')
+  assert.equal((await configured('send', { session_id: undefined, text: 'hi', model: model.id, thinking_level: 'high', speed: 'ultrafast' })).speed, 'ultrafast')
+  assert.deepEqual(invoked.splice(0), ['model', 'high', [model.provider, model.id, 'ultrafast'], 'sent'])
+  assert.equal((await configured('set_model', { speed: 'standard' })).speed, 'standard')
+  assert.equal((await configured('send', { speed: 'turbo', text: 'hi' })).code, 'bad_arguments')
+  for (const [override, code] of [
+    [{ 'session.models': () => ({ ...available, speed: null }) }, 'speed_unavailable'],
+    [{ 'session.models': () => ({ ...available, speed: { value: 'fast', ultrafastSupported: false } }) }, 'speed_unavailable'],
+    [{ 'session.models': () => ({ ...available, pending: true }) }, 'model_pending'],
+    [{ 'session.speed': () => ({ speed: 'fast' }) }, 'speed_unavailable'],
+    ...['not_found', 'session_busy', 'human_only', 'unknown_action'].map(code => [{ 'session.speed': () => { throw new S.InkstoneError('fixture', code) } }, code])
+  ]) {
+    const result = await useClient({ ...setup, ...override })('send', { text: 'hi', speed: 'ultrafast' })
+    assert.equal(result.code, code)
+    assert.equal(result.sent, false)
+    if (['human_only', 'unknown_action'].includes(code)) assert.match(result.error, /更新砚|update Inkstone/i)
+  }
+  assert.ok(!invoked.includes('sent'))
+  ok(true, '首发先设模型、思考和速度；切速失败、旧宿主、忙碌或不支持时都不发送')
+
   const messages = Array.from({ length: 10_037 }, (_, i) => ({ id: 'm' + i, role: 'assistant', text: '消息' + i }))
   const history = useClient({
     'session.history': ({ limit, before }) => S.remoteHistoryPage(messages, limit, before)
