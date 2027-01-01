@@ -1606,11 +1606,13 @@ div.rw-group > button[aria-expanded='false'] > svg:last-child { transform: rotat
 .rw-sheet-actions button[data-line] { margin-top: 10px; }
 
 /* 模型、速度、思考强度 */
+.rw-picker .rw-sheet-back { justify-content: flex-start; padding-left: 0; }
 .rw-model-panel .rw-picker-list > button[aria-pressed=true] { background: none; color: inherit; }
+.rw-model-panel .rw-picker-list > .rw-thinking-option[aria-pressed=true] { color: var(--accent-t); }
+.rw-thinking span { display: flex; align-items: center; gap: 6px; color: var(--fg3); }
 .rw-model-panel .rw-picker-list > button > svg { color: var(--accent-t); }
 .rw-model-panel .rw-picker-list > .rw-more-models > svg { color: var(--fg3); }
-.rw-model-panel section { padding: 0 4px 4px; }
-.rw-model-panel section:not(section ~ section) { margin-top: 10px; }
+.rw-model-panel section { margin-top: 10px; padding: 0 4px 4px; }
 .rw-model-panel h4 { margin: 6px; color: var(--fg2); font-size: 13px; line-height: 18px; font-weight: 400; }
 .rw-model-panel .rw-segment { margin-bottom: 6px; }
 .rw-model-panel .rw-segment button { width: auto; padding: 4px 0.35em; font-size: 13px; border-radius: var(--rr-ctl); }
