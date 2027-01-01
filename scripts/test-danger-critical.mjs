@@ -100,6 +100,24 @@ await runSuite(import.meta.url, async (ok) => {
       ok(limited(critical(command)) && limited(inspect(command).reasons), '命令与选项展开超限走已有询问')
     }
 
+    for (const list of ['{a,~}', '{a,.}', '{a,$HOME}', '{a,/e/fixture/project}']) {
+      const command = `for d in ${list}; do rm -rf $d; done`
+      ok(critical(command).some((reason) => reason.includes('关键位置')), `循环变量逐项检查：${list}`)
+    }
+    const mixed = 'for d in {a,~}; do {rm,-rf} "$d"; done'
+    ok(inspect(mixed, 'all').critical.some((reason) => reason.includes('关键位置')), '循环变量与命令展开可组合')
+    for (const command of ['for f in {1..3}; do echo $f; done', 'for d in {a,~}; do echo "$d"; done',
+      'for d in {a,b}; do rm -rf "$d"; done', 'for d in "{a,~}"; do rm -rf "$d"; done', "for d in '{a,~}'; do rm -rf $d; done"]) {
+      const found = inspect(command)
+      ok(!found.critical.length && !found.reasons.length && !found.outside.length, `普通循环保持放行：${command}`, found)
+    }
+    const late = 'for d in {a,b,c,d,e,f,g,h,i,j,k,l,~}; do rm -rf "$d"; done'
+    ok(critical(late).length > 0, '不得因变量候选上限漏过第 13 个循环值')
+    const longLoop = `for d in {${first64},~}; do rm -rf "$d"; done`
+    ok(limited(critical(longLoop)) && limited(inspect(longLoop).reasons), '循环列表超限时询问')
+    ok(inspect('for d in {a,~}; do rm -rf $d; done').reasons.length > 0, '循环里的家目录也进入普通写入检查')
+    ok(inspect('for d in {a,/e/other}; do rm -rf "$d"; done').outside.length > 0, '项目外循环值不再被视为普通相对路径')
+
     const hits = [
       ['bash', 'rm -rf /', '文件系统根'],
       ['bash', 'rm -rf C:\\', 'C:\\'],

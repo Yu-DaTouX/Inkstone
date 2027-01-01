@@ -1110,7 +1110,8 @@ function scanCommand(command, reasons, depth = 0, cwd = '', base = cwd, dialect 
     scanCommand(body, found, depth + 1, cwd, base, inside, budget)
     reasons.push(...(file ? found.filter((reason) => !/^命令名来自变量|^PowerShell 动态执行代码/.test(reason)) : found))
   }
-  const table = assignmentTable(dialect === 'posix' ? reduceSubstitutions(live) : live, dialect)
+  const table = assignmentTable(dialect === 'posix' ? reduceSubstitutions(live) : live, dialect, budget)
+  if (budget.limit) reasons.push(budget.limit)
   inlineCodeReasons(command, reasons, dialect, (segment) => {
     const heads = headVariants(segment, table, base, dialect)
     const found = []
@@ -1306,7 +1307,18 @@ function clobbered(segment, dialect) {
   return ['unset', 'read', 'mapfile', 'readarray'].includes(head) ? args.map(unquote).filter((arg) => /^\w+$/.test(arg)) : []
 }
 
-function assignmentTable(command, dialect) {
+function braceLoopValues(words, budget) {
+  let expanded
+  for (const [index, word] of words.entries()) {
+    const values = expandBraces(word, budget)
+    if (!values) return null
+    if (!expanded && values[0] !== word) expanded = words.slice(0, index)
+    if (expanded) expanded.push(...values)
+  }
+  return expanded ?? words
+}
+
+function assignmentTable(command, dialect, budget) {
   const table = new Map()
   const add = (name, value) => { const key = variableKey(name, dialect); table.set(key, [...(table.get(key) ?? []), DYNAMIC_VARIABLE.test(name) ? '$(' : value]) }
   if (dialect === 'cmd') return table
@@ -1318,7 +1330,15 @@ function assignmentTable(command, dialect) {
     const words = tokens(segment, dialect)
     const loop = words.indexOf('for')
     if (loop >= 0 && loop < 2 && words[loop + 2] === 'in') {
-      for (const word of words.slice(loop + 3)) add(words[loop + 1], word)
+      const list = words.slice(loop + 3)
+      const values = dialect === 'posix' && budget ? braceLoopValues(list, budget) : list
+      const name = words[loop + 1]
+      // 不能把展开后的末项交给 valuesOf 静默截掉。
+      if (!values || (values !== list && (table.get(name)?.length ?? 0) + values.length > VALUES_MAX)) {
+        budget.limit = BRACE_LIMIT
+        continue
+      }
+      for (const value of values) add(name, value)
       continue
     }
     for (const word of words) {
@@ -1606,7 +1626,8 @@ function scanCritical(command, reasons, depth, cwd, start, dialect = 'posix', ou
   for (const inner of heredocSubstitutions(live, bodies)) scanCritical(inner, reasons, depth + 1, cwd, start, dialect, outer, budget)
   for (const { run, body, dialect: inside } of bodies) if (run) scanCritical(body, reasons, depth + 1, cwd, start, inside, undefined, budget)
   const vars = assignedVariables(live)
-  const table = new Map([...(outer ?? []), ...assignmentTable(dialect === 'posix' ? reduceSubstitutions(live) : live, dialect)])
+  const table = new Map([...(outer ?? []), ...assignmentTable(dialect === 'posix' ? reduceSubstitutions(live) : live, dialect, budget)])
+  if (budget.limit) reasons.push(budget.limit)
   const settled = new Set(outer?.keys() ?? [])
   const sweep = (raw, options) => {
     const paths = dialect === 'posix' ? expandBraces(String(raw), budget) : [raw]
@@ -1865,7 +1886,8 @@ function contentReads(command, cwd, spec, dialect, depth = 0, fed = false, start
   if (depth > MAX_SHELL_DEPTH) return { ...out, limit: SHELL_TOO_DEEP }
   const { live, bodies } = splitHeredocs(command, dialect)
   const source = dialect === 'posix' ? reduceSubstitutions(live) : live
-  const table = new Map([...(outer ?? []), ...assignmentTable(source, dialect)])
+  const table = new Map([...(outer ?? []), ...assignmentTable(source, dialect, budget)])
+  out.limit ??= budget.limit
   const merge = (inner) => { out.text.push(...inner.text); out.reached ??= inner.reached; out.limit ??= inner.limit }
   const files = spec.dirs.flatMap((dir) => spec.names.map((name) => `${dir}/${name}`))
   const parts = joinFdCopies(splitSegments(source, dialect))
@@ -3114,12 +3136,21 @@ function loopValue(list) {
   return /(?:^|\s|["'(])(?:[a-z]:|[\\/]|~)/i.test(list) ? null : LOOP_ITEM
 }
 
-function rememberVariables(segment, vars, upstream = null) {
+function rememberVariables(segment, vars, upstream = null, budget) {
   const text = segment.trim()
   let match = /^\$([A-Za-z_]\w*)\s*=\s*([\s\S]+)$/.exec(text)
   if (match) { vars.set(match[1].toLowerCase(), variableValue(match[2])); return }
   match = /\bfor\s+([A-Za-z_]\w*)\s+in\b([\s\S]*)$/.exec(text)
-  if (match) { vars.set(match[1], loopValue(match[2])); return }
+  if (match) {
+    let value = loopValue(match[2])
+    if (budget && match[2].includes('{') && /^(?:(?:do|then|else)\s+)?for\s/.test(text)) {
+      const words = tokens(match[2], 'posix')
+      const values = braceLoopValues(words, budget)
+      if (!values || (values !== words && loopValue(values.join(' ')) === null)) value = null
+    }
+    vars.set(match[1], value)
+    return
+  }
   match = /\bforeach\s*\(\s*\$([A-Za-z_]\w*)\s+in\b([^)]*)\)/i.exec(text)
   if (match) vars.set(match[1].toLowerCase(), loopValue(match[2]))
   match = /\bread\s+(?:-\w+\s+)*([A-Za-z_]\w*)\s*$/.exec(text)
@@ -3246,7 +3277,7 @@ export function shellWrites(command, cwd, depth = 0, scope, dialect = 'posix', b
     const segment = part.text.replace(/^\s*[({]+/, '')
     const prev = parts[index - 1]
     const upstream = prev?.sep === '|' ? prev.text : null
-    rememberVariables(segment, vars, upstream)
+    rememberVariables(segment, vars, upstream, dialect === 'posix' ? budget : undefined)
     const cmd = mkdirArgs(segment, commandOf(segment), part.temp)
     const both = bothStreamsTarget(part, parts[index + 1])
     const collect = (segment, cmd, both) => {
