@@ -10,7 +10,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     '../../state/store': 'export const useStore = pick => pick(window.fixture); useStore.getState = () => window.fixture',
     '../../ui': 'export const Badge = p => p.children, Notice = Badge, Spinner = () => null',
     '../../ui-coss/button': "import React from 'react'; export const Button = p => React.createElement('button', p, p.children)",
-    '../../ui-coss/form-dialogs': 'export const FormDialog = p => p.children, FormDialogBody = FormDialog, FormDialogFooter = FormDialog',
+    '../../ui-coss/form-dialogs': "import React from 'react'; export const FormDialogBody = p => p.children, FormDialogFooter = FormDialogBody, FormDialog = p => React.createElement(React.Fragment, null, p.title, p.children)",
     './rewind-dialog.css': ''
   }
   const { RewindDialogV3 } = await compile('src/renderer/src/features/session/RewindDialogV3.tsx', {
@@ -121,7 +121,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const kept = [{ path: 'out/later.txt', reason: 'later' }, { path: 'out/none.txt', reason: 'unsaved' }]
     const asked = []
     const openCard = async (preview, result) => {
-      window.fixture = { rewind: { recordId: 'card', entryId: null, preview: 'fixture', files: ['out/a.txt'] }, closeRewind() {} }
+      window.fixture = { rewind: { recordId: 'card', entryId: null, preview: 'fixture', turn: { files: ['out/a.txt'] } }, closeRewind() {} }
       window.yan = { checkpoints: {
         preview: async (...args) => { asked.push(args); return { ok: true, changes: [], ...preview } },
         restore: async (...args) => { asked.push(args); return { ok: true, undoId: 'back', ...result } },
@@ -130,15 +130,17 @@ await runSuite(import.meta.url, async (ok, compile) => {
       await render()
     }
     await openCard({ total: 0, kept })
-    ok(shown('rewind.willKeep') && shown('out/later.txt') && shown('rewind.keptUnsaved') && !shown('rewind.nothing') && button('confirm').disabled, '全都恢复不了时逐个写明原因，不说「不用恢复」')
+    ok(shown('rewind.turnWillKeep') && shown('out/later.txt') && shown('rewind.keptUnsaved') && !shown('rewind.turnNothing') && button('confirm').disabled, '全都恢复不了时逐个写明原因，不说「不用恢复」')
     await openCard({ total: 0 })
-    ok(shown('rewind.nothing') && shown('rewind.note'), '什么都没变时才说不用恢复')
-    await openCard({ total: 1, changes: [{ path: 'out/a.txt', status: 'A' }], kept }, { restored: 1, kept })
-    ok(shown('rewind.counts') && shown('out/a.txt') && shown('rewind.willKeep'), '动手之前列出会删的和不会恢复的')
+    ok(shown('rewind.turnNothing') && shown('rewind.turnNote') && shown('rewind.turnTitle') && !shown('rewind.note'), '什么都没变时才说不用撤，说明写的是只撤这一轮')
+    await openCard({ total: 1, folderMissing: true, changes: [{ path: 'a.txt', status: 'D' }] })
+    ok(shown('rewind.note') && !shown('rewind.turnNote') && button('confirm').textContent === 'rewind.confirmFiles', '项目文件夹没了：说的是整个恢复')
+    await openCard({ total: 2, changes: [{ path: 'out/a.txt', status: 'A' }, { path: 'lock.json', status: 'M', command: true }], kept: [...kept, { path: 'both.txt', reason: 'other' }] }, { restored: 1, kept })
+    ok(shown('rewind.counts') && shown('out/a.txt') && shown('rewind.turnWillKeep') && shown('rewind.keptOther') && document.body.textContent.split('rewind.byCommand').length === 2, '动手之前列出会删的和不会恢复的，命令改的标出来')
     await click('confirm')
-    ok(shown('rewind.done') && shown('rewind.wasKept') && shown('out/none.txt') && JSON.stringify(asked.at(-1)) === '["card",["out/a.txt"]]', '恢复完仍写明哪些没有恢复，并只撤卡片那一轮')
+    ok(shown('rewind.turnDone') && shown('rewind.turnWasKept') && shown('out/none.txt') && button('undo').textContent === 'rewind.turnUndo' && JSON.stringify(asked.at(-1)) === '["card",{"files":["out/a.txt"]}]', '恢复完仍写明哪些没有恢复，并只撤卡片那一轮')
     await click('undo')
-    ok(shown('rewind.undone') && shown('out/again.txt') && !shown('out/none.txt'), '撤回来时没能变回去的也写明')
+    ok(shown('rewind.turnUndone') && shown('out/again.txt') && !shown('out/none.txt'), '撤回来时没能变回去的也写明')
 
     for (const preview of [async () => ({ ok: false, error: 'unreadable' }), async () => { throw new Error('unreadable') }]) {
       const calls = await openChat({ preview })

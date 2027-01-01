@@ -5,6 +5,7 @@ import { outputsTreeBytes, subagentOutputsPolicy } from './subagent-prune'
 import { SubagentController, type SubagentRun, type SubagentOptions, type SubagentApprovalOrigin, type SubagentDangerAnswer, type SubagentExtensionSkip, type SubagentQuotaWatch } from './subagents'
 import type { ModelReviewReceiptInput } from './approval-log'
 import { dangerGuardPrefs, getSettings } from './settings'
+import { noteTurnEnd } from './checkpoints'
 import { CapabilityCommandError, type CapabilityCommandResult } from './capability-server'
 import type { SubagentCommandContext, SubagentCommandHost } from './agent'
 import type { ModelLabelResolution } from './subagents/model-label'
@@ -241,6 +242,7 @@ export class SubagentService {
       ...(this.deps.resolveModelApi ? { resolveModelApi: (label, origin) => this.deps.resolveModelApi!(label, origin) } : {}),
       ...(this.deps.quotaWatch ? { quotaWatch: this.deps.quotaWatch } : {}),
       onChange: (run, patch) => this.deps.onChange(run, patch),
+      onWorkEnd: (cwd, sessionId) => void getSettings().then((settings) => settings.checkpointsEnabled !== false && noteTurnEnd(cwd, sessionId)).catch(() => undefined),
       ...(this.deps.onPatch ? { onPatch: (payload) => this.deps.onPatch?.(payload) } : {}),
       onRemove: (id) => this.deps.onRemove(id),
       onFinished: (run, activation) => this.deps.onFinished?.(run, activation),

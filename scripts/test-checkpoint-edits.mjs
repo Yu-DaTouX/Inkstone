@@ -3,8 +3,8 @@ import { access, appendFile, mkdir, readFile, readdir, rm, symlink, utimes, writ
 import { join } from 'node:path'
 
 // 被 .gitignore 忽略的文件不进检查点，撤销靠写文件工具前后的记录
-await runSuite(import.meta.url, async (ok, compile, { tempDir }) => {
-  const cp = await compile('src/main/checkpoints.ts')
+await runSuite(import.meta.url, async (ok, compile, { tempDir, compileInline }) => {
+  const cp = await compileInline(`export * from './src/main/checkpoints'\nexport * from './src/main/turn-undo'`)
   const snap = await compile('src/main/snapshots.ts')
   const exists = (path) => access(path).then(() => true, () => false)
   const text = (path) => readFile(path, 'utf8').catch(() => null)
@@ -59,18 +59,18 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir }) => {
     await aiWrite(cwd, 'out/report/one.md', '# one\n')
     await aiWrite(cwd, 'out/report/one.md', '# one, again\n')
     const files = ['.env', 'out/logo.bin', join(cwd, 'out/report/one.md')]
-    const preview = await cp.previewCheckpoint(cwd, record.id, 's', files)
+    const preview = await cp.previewTurnUndo(cwd, record.id, 's', { files })
     ok(preview.ok && preview.total === 3 && listed(preview.changes) === 'M:.env M:out/logo.bin A:out/report/one.md' && !preview.kept, '全被忽略：预览列出会改回和会删除的文件', listed(preview.changes))
     ok(await text(join(cwd, '.env')) === 'KEY=new\n', '预览不动文件')
-    const done = await cp.restoreCheckpoint(cwd, record.id, 's', files)
+    const done = await cp.undoTurn(cwd, record.id, 's', { files })
     ok(done.ok && done.restored === 3 && !done.kept, '全被忽略：三个都恢复')
     ok(await text(join(cwd, '.env')) === 'KEY=old\r\n' && (await readFile(join(cwd, 'out/logo.bin'))).equals(binary), '改过的文件一个字节不差地改回，换行和二进制都不变')
     ok(!(await exists(join(cwd, 'out/report'))) && await text(join(cwd, 'out/mine.txt')) === '用户自己的\n', '新建的删掉，空文件夹一起收走，用户自己的文件不碰')
-    const again = await cp.previewCheckpoint(cwd, record.id, 's', files)
+    const again = await cp.previewTurnUndo(cwd, record.id, 's', { files })
     ok(again.ok && again.total === 0 && !again.kept, '撤销过再点：没有要动的')
-    const undo = await cp.restoreCheckpoint(cwd, done.undoId, 's')
+    const undo = await cp.undoRestore(cwd, done.undoId, 's')
     ok(undo.ok && !undo.kept && await text(join(cwd, '.env')) === 'KEY=new\n' && await text(join(cwd, 'out/report/one.md')) === '# one, again\n', '撤回来：被忽略的文件也跟着回来')
-    const redo = await cp.restoreCheckpoint(cwd, record.id, 's', files)
+    const redo = await cp.undoTurn(cwd, record.id, 's', { files })
     ok(redo.ok && redo.restored === 3 && await text(join(cwd, '.env')) === 'KEY=old\r\n' && !(await exists(join(cwd, 'out/report'))), '撤回来之后还能再撤一次')
   }
 
@@ -81,9 +81,9 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir }) => {
     await aiWrite(cwd, 'src/b.ts', 'b\n')
     await aiWrite(cwd, 'out/c.js', 'c\n')
     const files = ['src/a.ts', 'src/b.ts', 'out/c.js']
-    const preview = await cp.previewCheckpoint(cwd, record.id, 's', files)
+    const preview = await cp.previewTurnUndo(cwd, record.id, 's', { files })
     ok(preview.total === 3 && listed(preview.changes) === 'A:out/c.js M:src/a.ts A:src/b.ts', '一部分被忽略：两种文件列在一起，不重复', listed(preview.changes))
-    const done = await cp.restoreCheckpoint(cwd, record.id, 's', files)
+    const done = await cp.undoTurn(cwd, record.id, 's', { files })
     ok(done.ok && done.restored === 3 && await text(join(cwd, 'src/a.ts')) === 'a1\n' && !(await exists(join(cwd, 'src/b.ts'))) && !(await exists(join(cwd, 'out'))), '一部分被忽略：全部恢复')
   }
 
@@ -93,13 +93,13 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir }) => {
     const plain = await turn(cwd, '不在 Git 里')
     await aiWrite(cwd, 'notes.md', 'n2\n')
     await aiWrite(cwd, 'new.md', 'new\n')
-    const preview = await cp.previewCheckpoint(cwd, plain.id, 's', ['notes.md', 'new.md'])
-    const done = await cp.restoreCheckpoint(cwd, plain.id, 's', ['notes.md', 'new.md'])
+    const preview = await cp.previewTurnUndo(cwd, plain.id, 's', { files: ['notes.md', 'new.md'] })
+    const done = await cp.undoTurn(cwd, plain.id, 's', { files: ['notes.md', 'new.md'] })
     ok(preview.total === 2 && !preview.kept && done.restored === 2 && await text(join(cwd, 'notes.md')) === 'n1\n' && !(await exists(join(cwd, 'new.md'))), '不在 Git 里：照旧全部恢复')
     await put(cwd, '.gitignore', 'out/\n')
     const ruled = await turn(cwd, '不在 Git 里但有忽略规则')
     await aiWrite(cwd, 'out/x.txt', 'x\n')
-    ok((await cp.restoreCheckpoint(cwd, ruled.id, 's', ['out/x.txt'])).restored === 1 && !(await exists(join(cwd, 'out'))), '不在 Git 里、写了 .gitignore：被忽略的也恢复')
+    ok((await cp.undoTurn(cwd, ruled.id, 's', { files: ['out/x.txt'] })).restored === 1 && !(await exists(join(cwd, 'out'))), '不在 Git 里、写了 .gitignore：被忽略的也恢复')
   }
 
   {
@@ -119,9 +119,9 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir }) => {
     await aiWrite(cwd, 'out/other.txt', '别的会话写的\n', 'another')
     await rm(join(cwd, 'out/removed.txt'))
     const files = ['kept', 'new', 'other', 'removed', 'gap'].map((name) => `out/${name}.txt`)
-    const preview = await cp.previewCheckpoint(cwd, record.id, 's', files)
-    ok(preview.ok && preview.total === 0 && listed(preview.kept) === 'changed:out/gap.txt changed:out/kept.txt changed:out/new.txt changed:out/other.txt', '用户、别的会话后来改过的都不动，并写明；已经删掉的不用管', listed(preview.kept))
-    const done = await cp.restoreCheckpoint(cwd, record.id, 's', files)
+    const preview = await cp.previewTurnUndo(cwd, record.id, 's', { files })
+    ok(preview.ok && preview.total === 0 && listed(preview.kept) === 'changed:out/gap.txt changed:out/kept.txt changed:out/new.txt other:out/other.txt', '用户、别的会话后来改过的都不动，并写明；已经删掉的不用管', listed(preview.kept))
+    const done = await cp.undoTurn(cwd, record.id, 's', { files })
     ok(done.ok && done.restored === 0 && done.kept.length === 4 && await text(join(cwd, 'out/new.txt')) === '用户接着写\n' && await text(join(cwd, 'out/kept.txt')) === '用户改的\n' && await text(join(cwd, 'out/gap.txt')) === 'g3\n', '硬要恢复也不覆盖、不删')
   }
 
@@ -133,8 +133,8 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir }) => {
     await turn(cwd, '第二轮')
     await aiWrite(cwd, 'out/same.txt', '2\n')
     await aiWrite(cwd, 'out/second.txt', '2\n')
-    const card = await cp.previewCheckpoint(cwd, first.id, 's', ['out/same.txt', 'out/first.txt'])
-    ok(listed(card.changes) === 'A:out/first.txt' && listed(card.kept) === 'later:out/same.txt later:out/second.txt', '从卡片撤旧的一轮：只动这一轮的，后面几轮改过的写明没动', `${listed(card.changes)} | ${listed(card.kept)}`)
+    const card = await cp.previewTurnUndo(cwd, first.id, 's', { files: ['out/same.txt', 'out/first.txt'] })
+    ok(listed(card.changes) === 'A:out/first.txt' && listed(card.kept) === 'later:out/same.txt', '从卡片撤旧的一轮：只动这一轮的，后面几轮改过的写明没动，后面几轮才有的不提', `${listed(card.changes)} | ${listed(card.kept)}`)
     const whole = await cp.previewCheckpoint(cwd, first.id)
     ok(whole.total === 3 && !whole.kept, '从消息回到那句之前：后面几轮的一起恢复', listed(whole.changes))
     const done = await cp.restoreCheckpoint(cwd, first.id, 's')
@@ -160,7 +160,7 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir }) => {
     await finish(three, 's')
     await write(cwd, 'out/new.txt', '2\n')
     await finish(four, 's')
-    const done = await cp.restoreCheckpoint(cwd, record.id, 's', ['out/a.txt', 'out/new.txt'])
+    const done = await cp.undoTurn(cwd, record.id, 's', { files: ['out/a.txt', 'out/new.txt'] })
     ok(done.restored === 2 && !done.kept && await text(join(cwd, 'out/a.txt')) === 'x\ny\n' && !(await exists(join(cwd, 'out/new.txt'))), '同一条回复里同时改同一个文件：回到最初')
   }
 
@@ -184,9 +184,9 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir }) => {
       for (const blob of await readdir(edits).catch(() => [])) if (await text(join(edits, blob)) === 'l1\n') await writeFile(join(edits, blob), '坏掉的存档')
     }
     const files = ['out/big.txt', 'out/lost.txt', 'out/cli.txt', 'out/late.txt', '../outside.txt']
-    const preview = await cp.previewCheckpoint(cwd, record.id, 's', files)
+    const preview = await cp.previewTurnUndo(cwd, record.id, 's', { files })
     ok(preview.ok && listed(preview.changes) === 'A:out/pair.txt' && listed(preview.kept) === 'unsaved:out/big.txt unsaved:out/cli.txt unsaved:out/late.txt unsaved:out/lost.txt', '太大、存档坏了、读晚了、不是写文件工具改的：都说没有记录；同时开始的几次里有一次读到就够', listed(preview.kept))
-    const done = await cp.restoreCheckpoint(cwd, record.id, 's', files)
+    const done = await cp.undoTurn(cwd, record.id, 's', { files })
     ok(done.ok && done.restored === 1 && done.kept.length === 4 && !(await exists(join(cwd, 'out/pair.txt'))) && /读晚了/.test(await text(join(cwd, 'out/late.txt'))) && await text(join(cwd, 'out/lost.txt')) === 'l2\n', '恢复不了的不动，也不报成功')
   }
 
@@ -203,7 +203,7 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir }) => {
       await aiWrite(cwd, 'out/link/real.txt', '改了外面的\n')
       await aiWrite(cwd, '../yan-escape.txt', '项目外\n')
       const files = ['out/link/new.txt', 'out/link/real.txt', '../yan-escape.txt']
-      const done = await cp.restoreCheckpoint(cwd, record.id, 's', files)
+      const done = await cp.undoTurn(cwd, record.id, 's', { files })
       ok(done.ok && done.restored === 0 && listed(done.kept) === 'link:out/link/new.txt link:out/link/real.txt' && await text(join(outside, 'real.txt')) === '改了外面的\n' && await exists(join(outside, 'new.txt')), '不顺着链接改到项目外面', listed(done.kept))
       ok(await exists(join(cwd, '../yan-escape.txt')), '项目外的文件不记也不动')
       await rm(join(cwd, '../yan-escape.txt'), { force: true })
@@ -216,10 +216,10 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir }) => {
     await aiWrite(cwd, 'dist/x.js', 'x\n')
     await aiWrite(cwd, '.gitignore', 'dist/\n')
     const files = ['dist/x.js', '.gitignore']
-    ok(listed((await cp.previewCheckpoint(cwd, record.id, 's', files)).changes) === 'A:dist/x.js M:.gitignore', '写完才被忽略的文件也列出来')
-    const done = await cp.restoreCheckpoint(cwd, record.id, 's', files)
+    ok(listed((await cp.previewTurnUndo(cwd, record.id, 's', { files })).changes) === 'M:.gitignore A:dist/x.js', '写完才被忽略的文件也列出来')
+    const done = await cp.undoTurn(cwd, record.id, 's', { files })
     ok(done.restored === 2 && !(await exists(join(cwd, 'dist'))) && await text(join(cwd, '.gitignore')) === 'nothing\n', '写完才被忽略的文件也恢复')
-    ok((await cp.restoreCheckpoint(cwd, done.undoId, 's')).ok && await text(join(cwd, 'dist/x.js')) === 'x\n' && await text(join(cwd, '.gitignore')) === 'dist/\n', '忽略规则和文件一起撤回来')
+    ok((await cp.undoRestore(cwd, done.undoId, 's')).ok && await text(join(cwd, 'dist/x.js')) === 'x\n' && await text(join(cwd, '.gitignore')) === 'dist/\n', '忽略规则和文件一起撤回来')
   }
 
   {

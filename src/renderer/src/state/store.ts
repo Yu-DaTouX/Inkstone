@@ -33,7 +33,7 @@ import type {
   GitInstallProgress,
   ZoomState
 } from '../../../shared/ipc'
-import type { CheckpointRecord } from '../../../shared/checkpoints'
+import type { CheckpointRecord, TurnUndoScope } from '../../../shared/checkpoints'
 import { attentionForOutcome } from '../../../shared/turn-outcome'
 import { playSound } from '../lib/sound'
 import type { BrowserOpenTarget } from '../features/browser/browser-open'
@@ -123,8 +123,8 @@ export interface Notice {
 }
 
 export interface RewindTarget {
-  /** 卡片上列着的文件：给了就只撤这一轮，没有恢复的也会列出来 */
-  files?: string[]
+  /** 从「本轮改动」卡片来的：只撤这一轮，没有恢复的也会列出来 */
+  turn?: TurnUndoScope
   recordId: string | null
   entryId: string | null
   /** 弹窗里引用的那句话 */
