@@ -12,6 +12,7 @@ import com.yudatoux.yan.mobile.data.LegacyPairing
 import com.yudatoux.yan.mobile.data.Store
 import com.yudatoux.yan.mobile.data.SendJournal
 import com.yudatoux.yan.mobile.data.ReadingCache
+import com.yudatoux.yan.mobile.data.SavedDraft
 import com.yudatoux.yan.mobile.data.ReadingPoint
 import com.yudatoux.yan.mobile.ui.MAX_IMAGES
 import kotlinx.coroutines.CancellationException
@@ -43,17 +44,31 @@ data class Draft(val text: String = "", val images: List<ImageInput> = emptyList
         Draft(if (text == submittedText) "" else text, images - sent.images.toSet())
     } else copy(sending = false, submittedText = submittedText.takeIf { unconfirmed != null })
 
+    internal fun sendable(changing: Boolean, converting: Boolean) = !changing && !converting && !sending &&
+        (images.isNotEmpty() || (!needsImage && text.isNotBlank()))
+
     internal fun edit(value: String) = copy(text = value, unconfirmed = null, submittedText = submittedText.takeIf { sending })
 }
 
 /**
- * 要存到本机的草稿文字，键和传入的一样。
+ * 只存草稿文字和缺图标记，键和传入的一样。
  * 发出去的归发件记录管，这里再存一份会在重启后冒出来，看着像没发过；新任务还没建好会话时例外，那时什么都没发出去。
  * 回答提问的内容可能是密钥，不存。
  */
-fun unsentTexts(drafts: Map<String, Draft>): Map<String, String> = drafts.filter { (key, d) ->
-    key.endsWith("|") && d.text.isNotBlank() && (d.text != d.submittedText || key.endsWith("|null|"))
-}.mapValues { it.value.text }
+internal fun unsentDrafts(drafts: Map<String, Draft>): Map<String, SavedDraft> = drafts.filter { (key, d) ->
+    key.endsWith("|") && (d.text.isNotBlank() || d.images.isNotEmpty() || d.needsImage) &&
+        (d.text != d.submittedText || key.endsWith("|null|"))
+}.mapValues { it.value.saved() }
+
+private fun Draft.saved() = SavedDraft(text, needsImage || images.isNotEmpty())
+
+internal fun Draft.rejected(item: SendIntent): Draft {
+    if (unconfirmed != item.key && (text.isNotEmpty() || images.isNotEmpty() || needsImage)) return this
+    return copy(text = item.text, unconfirmed = null, submittedText = null, needsImage = images.isEmpty() && item.attachments != null)
+}
+
+internal fun List<Question>.activeQuestion(selected: String?) =
+    firstOrNull { !it.isApproval && it.id == selected } ?: firstOrNull { !it.isApproval }
 
 /** 只有上一份 runners 里正在忙或等待用户的实例本次变成已退出/失败才标未读；空闲退出或上一份没有时不标 */
 internal fun newlyExitedSessions(previous: List<Runner>, next: List<Runner>): Set<String> {
@@ -138,7 +153,7 @@ class AppModel(private val app: Application) {
     var changing by mutableStateOf(false); private set
     var compacting by mutableStateOf<String?>(null); private set
     val drafts = mutableStateMapOf<String, Draft>()
-    private var savedDrafts = emptyMap<String, String>()
+    private var savedDrafts = emptyMap<String, SavedDraft>()
 
     var theme by mutableStateOf(store.theme); private set
     var grouped by mutableStateOf(store.grouped); private set
@@ -248,7 +263,7 @@ class AppModel(private val app: Application) {
             }
             open(connections.find { it.id == store.activeId } ?: connections.firstOrNull())
             booting = false
-            launch { snapshotFlow { unsentTexts(drafts) }.collectLatest { delay(300); saveDrafts() } }
+            launch { snapshotFlow { unsentDrafts(drafts) }.collectLatest { delay(300); saveDrafts() } }
             wanted?.invoke()
             wanted = null
         }
@@ -481,6 +496,7 @@ class AppModel(private val app: Application) {
     fun setSession(id: String?) {
         if (id == sessionId && id != null) return
         val previous = sessionId
+        selectedQuestion = null
         sessionId = id
         id?.let(backgroundPlans::forget)
         previous?.let(::requestPlan)
@@ -517,16 +533,16 @@ class AppModel(private val app: Application) {
         val key = "${c.connection.id}|$sid|"
         if (key in drafts || key in savedDrafts) return null
         return scope.launch {
-            val text = cache.draft(c.connection.id, "$sid") ?: return@launch
+            val saved = cache.draft(c.connection.id, "$sid") ?: return@launch
             if (client !== c || unauthorized || key in drafts) return@launch
-            savedDrafts = savedDrafts + (key to text)
-            drafts[key] = Draft(text)
+            savedDrafts = savedDrafts + (key to saved)
+            drafts[key] = Draft(saved.text, needsImage = saved.needsImage)
         }
     }
 
     private fun saveDrafts() {
         val old = savedDrafts
-        val now = unsentTexts(drafts)
+        val now = unsentDrafts(drafts)
         savedDrafts = now
         (old.keys + now.keys).filter { old[it] != now[it] }.forEach { key ->
             scope.launch { cache.saveDraft(key.substringBefore('|'), key.substringAfter('|').dropLast(1), now[key]) }
@@ -984,7 +1000,31 @@ class AppModel(private val app: Application) {
         }
     }
 
-    val answerTarget get() = if (composing) null else here.firstOrNull { it.answersInComposer }
+    private var selectedQuestion by mutableStateOf<String?>(null)
+    val activeQuestion get() = if (composing) null else here.activeQuestion(selectedQuestion)
+    val answerTarget get() = activeQuestion?.takeIf { it.answersInComposer }
+    fun selectQuestion(id: String) { selectedQuestion = id }
+
+    private val conversions = mutableStateMapOf<String, Unit>()
+    fun converting(key: String) = key in conversions
+    fun addImages(key: String, read: suspend () -> List<ImageInput?>) {
+        val source = client ?: return
+        if (!key.startsWith("${source.connection.id}|") || !key.endsWith("|") || converting(key) || drafts[key]?.sending == true) return
+        conversions[key] = Unit
+        scope.launch {
+            try {
+                val made = withContext(Dispatchers.IO) { read() }
+                if (!current(source)) return@launch
+                if (made.any { it == null }) error = "有图片读不出来，已跳过"
+                val now = drafts[key] ?: Draft()
+                if (now.images.size + made.size > MAX_IMAGES) error = "一次最多发 $MAX_IMAGES 张图片"
+                drafts[key] = now.copy(images = (now.images + made.filterNotNull()).take(MAX_IMAGES))
+            } finally { conversions.remove(key) }
+        }
+    }
+
+    fun canSend(draft: Draft): Boolean = client != null && !cached && !unauthorized &&
+        activeQuestion?.answersInComposer != false && draft.sendable(changing, converting(draftKey()))
     fun draftKey(sid: String? = sessionId) = "${connection?.id}|$sid|${if (sid == sessionId) answerTarget?.id.orEmpty() else ""}"
 
     private fun recover(c: RemoteClient, sid: String) {
@@ -1008,22 +1048,16 @@ class AppModel(private val app: Application) {
                     }
                 } else if (receipt.state == "rejected") {
                     if (now.unconfirmed != null && now.unconfirmed != item.key) return@launch
-                    if (now.unconfirmed == null && (now.text.isNotEmpty() || now.images.isNotEmpty())) {
-                        // 新版已取代旧稿，确认它保存成功后才能删掉旧发件记录。
-                        receipt.saveRejected {
-                            now.text.isNotBlank() && cache.saveDraft(c.connection.id, sid, now.text) != null
-                        }
-                        return@launch
-                    }
-                    val restored = now.copy(text = item.text, unconfirmed = null, submittedText = null, needsImage = false)
+                    val restored = now.rejected(item)
                     drafts[key] = restored
                     receipt.saveRejected {
-                        if (item.text.isBlank() || cache.saveDraft(c.connection.id, sid, item.text) == null) return@saveRejected false
+                        val saved = restored.saved()
+                        if (cache.saveDraft(c.connection.id, sid, saved) == null) return@saveRejected false
                         if (!current(c, sid) || drafts[key] !== restored) return@saveRejected false
-                        savedDrafts = savedDrafts + (key to item.text)
+                        savedDrafts = savedDrafts + (key to saved)
                         true
                     }
-                } else if (now.text.isEmpty() && now.images.isEmpty()) {
+                } else if (now.text.isEmpty() && now.images.isEmpty() && !now.needsImage) {
                     drafts[key] = Draft(item.text, unconfirmed = item.key, needsImage = item.attachments != null)
                 }
             } catch (e: Exception) { if (current(c, sid)) fail(c, e) }
@@ -1045,8 +1079,7 @@ class AppModel(private val app: Application) {
         val target = answerTarget
         var key = draftKey()
         val sent = drafts[key] ?: return
-        if (unauthorized || sent.sending || (sent.needsImage && sent.images.isEmpty()) || (sent.text.isBlank() && sent.images.isEmpty())) return
-        if (cached) { error = "正在显示缓存，连接电脑并同步后才能发送"; return }
+        if (!canSend(sent)) return
         if (target == null) recovery?.cancel()
         drafts[key] = sent.copy(sending = true, submittedText = sent.text)
         saveDrafts()
@@ -1096,7 +1129,7 @@ class AppModel(private val app: Application) {
 
     /** 点了现成的回答。双击、建议刚好被撤掉都不能再发；发送失败时文字留在输入框里 */
     fun replyWith(text: String) {
-        if (changing || pair?.choices?.contains(text) != true || (drafts[draftKey()] ?: Draft()) != Draft()) return
+        if (!canSend(Draft(text)) || pair?.choices?.contains(text) != true || (drafts[draftKey()] ?: Draft()) != Draft()) return
         drafts[draftKey()] = Draft(text)
         send(null)
     }

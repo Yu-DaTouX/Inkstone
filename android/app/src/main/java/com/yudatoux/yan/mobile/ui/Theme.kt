@@ -38,6 +38,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -332,8 +335,28 @@ fun ToggleRow(text: String, detail: String? = null, on: Boolean, enabled: Boolea
 private val THUMB = Squircle(16.dp)
 private val THUMB_LOW = Squircle(13.dp)
 
+internal fun segmentColumns(count: Int, available: Int, cell: Int): Int {
+    val fit = (available / cell.coerceAtLeast(1)).coerceAtLeast(1)
+    val rows = (count + fit - 1) / fit
+    return ((count + rows - 1) / rows.coerceAtLeast(1)).coerceAtLeast(1)
+}
+
 @Composable
-fun <V> Segmented(options: List<Pair<V, String>>, value: V?, modifier: Modifier = Modifier, enabled: Boolean = true, low: Boolean = false, onChange: (V) -> Unit) = Row(
+fun <V> Segmented(options: List<Pair<V, String>>, value: V?, modifier: Modifier = Modifier, enabled: Boolean = true, low: Boolean = false, onChange: (V) -> Unit) = BoxWithConstraints(modifier) {
+    val measure = rememberTextMeasurer()
+    // 用选中态的字重给每项留宽，切换选项时整组不会跳行。
+    val style = T.small.copy(fontWeight = FontWeight.SemiBold)
+    val widest = options.maxOfOrNull { measure.measure(it.second, style, softWrap = false).size.width } ?: 0
+    val columns = with(LocalDensity.current) {
+        segmentColumns(options.size, constraints.maxWidth - (if (low) 3.dp else 4.dp).roundToPx() * 2, widest + 4.dp.roundToPx() * 2)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.chunked(columns).forEach { row -> SegmentRow(row, value, Modifier.fillMaxWidth(), enabled, low, onChange) }
+    }
+}
+
+@Composable
+private fun <V> SegmentRow(options: List<Pair<V, String>>, value: V?, modifier: Modifier, enabled: Boolean, low: Boolean, onChange: (V) -> Unit) = Row(
     modifier.clip(if (low) R.ctl else R.row).background(c.muted).padding(if (low) 3.dp else 4.dp).height(IntrinsicSize.Min)
 ) {
     val thumb = if (low) THUMB_LOW else THUMB
@@ -354,6 +377,11 @@ fun Sheet(title: String?, onClose: () -> Unit, scroll: Boolean = true, content: 
     onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Color.Transparent, contentColor = c.fg, shape = RectangleShape,
     tonalElevation = 0.dp, dragHandle = null, contentWindowInsets = { bottomBar() }
 ) {
+    // 弹层有自己的 Window。系统的三键对比度底色会盖住遮罩，主窗口的 edge-to-edge 对它无效。
+    val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+    SideEffect {
+        if (android.os.Build.VERSION.SDK_INT >= 29) window?.isNavigationBarContrastEnforced = false
+    }
     On(Plane.Lift) {
         Column(Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 8.dp).fillMaxWidth().lifted(R.xl, c.dark).clip(R.xl).background(c.surface)) {
             Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 9.dp, bottom = if (title == null) 5.dp else 12.dp).size(32.dp, 4.dp).background(c.line2, CircleShape))

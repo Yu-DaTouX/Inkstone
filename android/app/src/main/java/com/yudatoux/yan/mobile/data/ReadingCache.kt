@@ -4,6 +4,7 @@ import com.yudatoux.yan.mobile.core.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 
+@Serializable internal data class SavedDraft(val text: String, val needsImage: Boolean = false)
 @Serializable data class ReadingPoint(val key: String, val offset: Int)
 @Serializable internal data class Directory(val sessions: List<SessionItem>, val projects: List<Project>)
 internal data class Reading(val messages: List<Message>, val point: ReadingPoint?)
@@ -41,14 +42,19 @@ internal class ReadingCache(private val store: Store) {
         if (text.toByteArray().size <= 1024 * 1024) write("page", sid, text, 12) else remove("page", sid)
     }
 
-    suspend fun draft(owner: String, sid: String) = access(owner) { read("draft", sid) }
+    suspend fun draft(owner: String, sid: String) = access(owner) {
+        // 老版存的是任意纯文本，不能把碰巧是 JSON 的用户消息当作元数据。
+        read("draft2", sid)?.let { AppJson.decodeFromString<SavedDraft>(it) }
+            ?: read("draft", sid)?.let { SavedDraft(it) }
+    }
 
-    suspend fun saveDraft(owner: String, sid: String, text: String?) = access(owner) {
-        if (text == null) remove("draft", sid) else write("draft", sid, text, 100)
+    suspend fun saveDraft(owner: String, sid: String, draft: SavedDraft?) = access(owner) {
+        if (draft == null) remove("draft2", sid) else write("draft2", sid, AppJson.encodeToString(draft), 100)
+        remove("draft", sid)
     }
 
     suspend fun delete(owner: String, sid: String) = access(owner) {
-        remove("page", sid); remove("point", sid); remove("draft", sid)
+        remove("page", sid); remove("point", sid); remove("draft", sid); remove("draft2", sid)
         if (read("active", "") == sid) remove("active", "")
         remove("index", "")
     }

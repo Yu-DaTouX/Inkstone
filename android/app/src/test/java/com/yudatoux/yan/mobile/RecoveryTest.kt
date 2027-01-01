@@ -2,6 +2,7 @@ package com.yudatoux.yan.mobile
 
 import com.yudatoux.yan.mobile.core.*
 import com.yudatoux.yan.mobile.data.readPairings
+import com.yudatoux.yan.mobile.data.SavedDraft
 import com.yudatoux.yan.mobile.data.recoverReceipt
 import kotlinx.coroutines.runBlocking
 import com.yudatoux.yan.mobile.ui.imageTarget
@@ -386,9 +387,12 @@ class RecoveryTest {
         assertFalse(old.fresh(99)); assertTrue(old.fresh(101)); assertFalse(old.fresh(86_400_100))
     }
 
-    @Test fun `只存没发出去的草稿文字`() {
+    @Test fun `只存没发出去的草稿文字和缺图标记`() {
         val image = ImageInput("image/png", "image-bytes")
-        assertEquals(mapOf("pc|s1|" to "写了一半", "pc|null|" to "还在建会话", "pc|s6|" to "带图"), unsentTexts(mapOf(
+        assertEquals(mapOf(
+            "pc|s1|" to SavedDraft("写了一半"), "pc|null|" to SavedDraft("还在建会话"),
+            "pc|s5|" to SavedDraft("", true), "pc|s6|" to SavedDraft("带图", true)
+        ), unsentDrafts(mapOf(
             "pc|s1|" to Draft("写了一半"),
             "pc|null|" to Draft("还在建会话", sending = true),
             "pc|s1|q1" to Draft("回答里可能有密钥"),

@@ -397,7 +397,8 @@ private fun Chat(model: AppModel, scroll: ChatScroll, nav: Nav, wide: Boolean, c
         Box(if (crease == null) Modifier.fillMaxWidth().footFade(c.bg, bottomBar()) else Modifier.fillMaxWidth(), Alignment.TopCenter) { Column(edge.windowInsetsPadding(bottomBar())) {
             val tall = LocalConfiguration.current.screenHeightDp
             // 半折时只有折痕以下能放：大折叠屏横放剩不到 400，竖着折的小折叠屏够放
-            if ((if (crease != null) tall / 2 >= 400 else tall >= SHORT) || model.here.none { it.isApproval }) Composer(model, strip = if (asking) null else ({ StatusStrip(model) { nav.push(Page.Bench("activity")) } }))
+            if (model.activeQuestion?.answersInComposer == false) Spacer(Modifier.height(bottomGap() - 8.dp))
+            else if ((if (crease != null) tall / 2 >= 400 else tall >= SHORT) || model.here.none { it.isApproval } || model.answerTarget != null) Composer(model, strip = if (asking) null else ({ StatusStrip(model) { nav.push(Page.Bench("activity")) } }))
             // 审批卡下面自带 8dp，半折时高度紧，不重复留
             else Spacer(Modifier.height(bottomGap() - 8.dp))
         } }
