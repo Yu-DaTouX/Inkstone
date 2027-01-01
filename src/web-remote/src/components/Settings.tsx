@@ -59,7 +59,9 @@ function PushToggle({ client }: { client: RemoteClient }): ReactElement {
 const THEMES = [['system', '跟随系统'], ['light', '浅色'], ['dark', '深色'], ['oled', '纯黑']] as const satisfies readonly (readonly [ThemePref, string])[]
 const LAYOUTS = [['grouped', '按项目分组'], ['flat', '平铺']] as const satisfies readonly (readonly [SidebarLayoutPref, string])[]
 
-export function Settings({ client, connection, connections, theme, onThemeChange, sidebarLayout, onSidebarLayoutChange, onSwitchConnection, onAddDevice, onUnpair, onUsage }: {
+export function Settings({ client, connection, connections, theme, onThemeChange, sidebarLayout, onSidebarLayoutChange, onSwitchConnection, onAddDevice, onUnpair, onUsage, host, onHost }: {
+  host: boolean
+  onHost: (open: boolean) => void
   client: RemoteClient
   connection: Connection
   connections: readonly Connection[]
@@ -75,15 +77,14 @@ export function Settings({ client, connection, connections, theme, onThemeChange
   onUsage?: () => void
 }): ReactElement {
   const [asking, setAsking] = useState(false)
-  const [subpage, setSubpage] = useState<'root' | 'host'>('root')
-  if (subpage === 'host') {
+  if (host) {
     return (
       <div className="rw-settings">
-        <div className="rw-settings-subhead">
-          <button type="button" className="ui-bare-btn rw-settings-back" onClick={() => setSubpage('root')} data-testid="remote-host-settings-back">
+        {onUsage ? null : <div className="rw-settings-subhead">
+          <button type="button" className="ui-bare-btn rw-settings-back" onClick={() => onHost(false)} data-testid="remote-host-settings-back">
             <ArrowLeft size={16} /><span>返回设置</span>
           </button>
-        </div>
+        </div>}
         <HostPreferences key={connection.deviceId} client={client} />
       </div>
     )
@@ -99,7 +100,7 @@ export function Settings({ client, connection, connections, theme, onThemeChange
       <SetSection title="这台电脑">
         <SetRow label={connection.computerName} icon={<Monitor size={18} />}
           detail={[channelLabel(Boolean(connection.relay.direct?.length), Boolean(connection.relay.join)), connection.fingerprint ? `指纹 ${connection.fingerprint}` : ''].filter(Boolean).join('\n')} />
-        <SetRow label="电脑端全局设置" detail="执行权限、回复详略、自动继续与防休眠" onPress={() => setSubpage('host')} trailing={<ChevronRight size={14} />} testId="remote-host-settings-entry" />
+        <SetRow label="电脑端全局设置" detail="执行权限、回复详略、自动继续与防休眠" onPress={() => onHost(true)} trailing={<ChevronRight size={14} />} testId="remote-host-settings-entry" />
         {onUsage ? <SetRow label="配额" onPress={onUsage} trailing={<ChevronRight size={14} />} testId="remote-open-usage" /> : null}
         <SetRow label="解除配对" icon={<Unplug size={18} />} danger onPress={() => setAsking(true)} testId="remote-unpair" />
       </SetSection>

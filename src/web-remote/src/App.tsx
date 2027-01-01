@@ -65,6 +65,7 @@ import { ChangesSheet } from './components/PatchSheet'
 import { PushPrompt } from './components/PushPrompt'
 import { pick } from '@shared/ui-lang'
 import { Sidebar } from './components/Sidebar'
+import { ImagePreview } from './components/ImagePreview'
 import { SidePanel, type PanelSizeMode, type SidePanelTab } from './components/SidePanel'
 import { StatusStrip } from './components/StatusStrip'
 import { UsageRing } from './components/UsageRing'
@@ -1110,7 +1111,7 @@ export function App(): ReactElement {
   useOverlayBack([
     { open: shellShown && lightboxUrl !== null, close: () => setLightboxUrl(null) },
     { open: shellShown && beside, close: () => setShowChanges(false) },
-    { open: shellShown && atHome && panelTab === 'usage', close: () => setPanelTab('settings') },
+    { open: shellShown && (panelTab === 'host' || (atHome && panelTab === 'usage')), close: () => setPanelTab('settings') },
     { open: shellShown && panelTab !== null && (narrow || panelSize === 'max'), close: () => { setPanelTab(null); setPanelSize('normal') } },
     { open: shellShown && narrow && !sidebarOpen, close: () => leaveChat() }
   ])
@@ -1750,11 +1751,7 @@ export function App(): ReactElement {
         }} />
       ) : null}
 
-      {lightboxUrl ? (
-        <div className="v3w-lightbox" onClick={() => setLightboxUrl(null)}>
-          <img src={lightboxUrl} alt="" />
-        </div>
-      ) : null}
+      {lightboxUrl ? <ImagePreview url={lightboxUrl} onClose={() => setLightboxUrl(null)} /> : null}
     </div>
   )
 }

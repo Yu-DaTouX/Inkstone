@@ -40,7 +40,9 @@ function RemoteImageThumb({
 
   if (failed) return <span className="v3-step-note">图片加载失败</span>
   if (!src) return <span className="rw-thumb" data-loading="" />
-  return <img className="rw-thumb" src={src} alt="" onClick={() => onOpen(src)} />
+  return <button type="button" aria-label={`打开图片 ${index + 1}`} onClick={() => onOpen(src)}>
+    <img className="rw-thumb" src={src} alt="" />
+  </button>
 }
 
 // ---------- 步骤：分类、动词、目标，文案照桌面端 features/session/text.ts ----------
@@ -755,7 +757,7 @@ export function MessageList({
   const scrollToBottom = (smooth = false): void => {
     const el = scrollRef.current
     if (!el) return
-    el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' })
+    el.scrollTo({ top: el.scrollHeight, behavior: smooth && !window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' })
     topRef.current = el.scrollTop
     pinnedRef.current = true
     setShowJump(false)

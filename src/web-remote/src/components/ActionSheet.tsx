@@ -77,13 +77,13 @@ export function ActionSheet({ title, actions, at, onClose }: { title: string; ac
   )
 }
 
-export function ConfirmSheet({ title, text, action, onConfirm, onClose }: { title: string; text: string; action: string; onConfirm: () => void; onClose: () => void }): ReactElement {
+export function ConfirmSheet({ title, text, action, danger = true, onConfirm, onClose }: { title: string; text: string; action: string; danger?: boolean; onConfirm: () => void; onClose: () => void }): ReactElement {
   return (
     <Sheet title={title} onClose={onClose}>
       <p className="rw-confirm-text">{text}</p>
       <div className="rw-confirm">
         <button type="button" className="v3w-btn" onClick={onClose}>取消</button>
-        <button type="button" className="v3w-btn danger" onClick={() => { onClose(); onConfirm() }} data-testid="remote-confirm">{action}</button>
+        <button type="button" className={`v3w-btn ${danger ? 'danger' : 'primary'}`} onClick={() => { onClose(); onConfirm() }} data-testid="remote-confirm">{action}</button>
       </div>
     </Sheet>
   )
