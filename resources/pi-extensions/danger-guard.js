@@ -12,6 +12,7 @@ const PREFS_TIMEOUT_MS = 5000
 const APPROVAL_DETAIL_MAX = 20000
 const CHANGE_PREVIEW_MAX = 12000
 const MAX_SHELL_DEPTH = 6
+const SHELL_TOO_DEEP = '命令嵌套层数过多，砚无法检查最内层的操作'
 const FILE_TOOLS = new Set(['write', 'edit', 'multi_edit', 'apply_patch'])
 const CHANGED_AFTER_APPROVAL = 'Not run: the operation changed while it was waiting for approval. Start it again.'
 const CHANGE_CLIPPED = (rest) => `…（其余 ${rest} 字未显示，以哈希为准）`
@@ -1070,6 +1071,7 @@ function mkdirArgs(segment, cmd, binding) {
 
 // 跟随 cd 判断：递归删除或移动的对象是项目目录本身或它的上级时，整个项目会从原处消失
 function projectRootRemovals(command, cwd, depth = 0, scope, dialect = 'posix') {
+  if (depth > MAX_SHELL_DEPTH) return [SHELL_TOO_DEEP]
   const root = canonicalRoot(String(cwd || process.cwd()))
   const out = []
   let base = scope ? scope.base : root
@@ -1086,7 +1088,7 @@ function projectRootRemovals(command, cwd, depth = 0, scope, dialect = 'posix') 
       const target = resolveFrom(raw, base, vars, part.temp)
       if (typeof target === 'string' && target && (target === root || root.startsWith(target.endsWith('/') ? target : `${target}/`))) out.push(ROOT_REMOVAL(target))
     }
-    const inner = depth < MAX_SHELL_DEPTH ? nestedScript(segment, cmd) : ''
+    const inner = nestedScript(segment, cmd)
     if (inner) out.push(...projectRootRemovals(inner, cwd, depth + 1, { base, vars: new Map(vars) }, encodedPowerShell(cmd) ? 'powershell' : dialectOf(cmd.head)))
     if (LOCATION_COMMANDS.has(cmd.head)) base = nextLocation(cmd, base)
   }
@@ -1099,27 +1101,27 @@ function heredocSubstitutions(live, bodies) {
 }
 
 function scanCommand(command, reasons, depth = 0, cwd = '', base = cwd, dialect = 'posix') {
+  if (depth > MAX_SHELL_DEPTH) { reasons.push(SHELL_TOO_DEEP); return }
   const { live, bodies } = splitHeredocs(command, dialect)
-  if (depth < MAX_SHELL_DEPTH) {
-    for (const inner of heredocSubstitutions(live, bodies)) scanCommand(inner, reasons, depth + 1, cwd, base, dialect)
-    for (const { run, file, body, dialect: inside } of bodies) {
-      if (!run) continue
-      const found = []
-      scanCommand(body, found, depth + 1, cwd, base, inside)
-      reasons.push(...(file ? found.filter((reason) => !/^命令名来自变量|^PowerShell 动态执行代码/.test(reason)) : found))
-    }
+  for (const inner of heredocSubstitutions(live, bodies)) scanCommand(inner, reasons, depth + 1, cwd, base, dialect)
+  for (const { run, file, body, dialect: inside } of bodies) {
+    if (!run) continue
+    const found = []
+    scanCommand(body, found, depth + 1, cwd, base, inside)
+    reasons.push(...(file ? found.filter((reason) => !/^命令名来自变量|^PowerShell 动态执行代码/.test(reason)) : found))
   }
   const table = assignmentTable(dialect === 'posix' ? reduceSubstitutions(live) : live, dialect)
   inlineCodeReasons(command, reasons, dialect, (segment) => {
     const heads = headVariants(segment, table, base, dialect)
     const found = []
-    if (depth < MAX_SHELL_DEPTH) for (const text of heads.texts) if (text !== segment) scanCommand(text, found, depth + 1, cwd, base, dialect)
+    for (const text of heads.texts) if (text !== segment) scanCommand(text, found, depth + 1, cwd, base, dialect)
     reasons.push(...found)
     if (heads.known && heads.texts.length) return false
     const rest = heads.rest ?? segment.slice(segment.indexOf(heads.raw) + heads.raw.length)
     const guess = []
-    if (depth < MAX_SHELL_DEPTH) for (const name of ['git', 'bash', 'powershell', 'cmd', 'reg', 'schtasks', 'npm', ...(RM_FLAGS.test(rest) ? ['rm'] : [])]) scanCommand(`${name}${rest}`, guess, depth + 1, cwd, base, dialect)
-    return depth >= MAX_SHELL_DEPTH || guess.length > 0
+    if (depth >= MAX_SHELL_DEPTH) { reasons.push(SHELL_TOO_DEEP); return true }
+    for (const name of ['git', 'bash', 'powershell', 'cmd', 'reg', 'schtasks', 'npm', ...(RM_FLAGS.test(rest) ? ['rm'] : [])]) scanCommand(`${name}${rest}`, guess, depth + 1, cwd, base, dialect)
+    return guess.length > 0
   })
   for (const { text: segment, upstream } of pipedSegments(live, dialect)) {
     const cmd = commandOf(segment, dialect)
@@ -1133,23 +1135,19 @@ function scanCommand(command, reasons, depth = 0, cwd = '', base = cwd, dialect 
     if (encoded === '') reasons.push('PowerShell 编码命令无法解读，砚无法检查其中的操作')
     else if (encoded !== null) {
       const inner = []
-      if (depth < MAX_SHELL_DEPTH) scanCommand(encoded, inner, depth + 1, cwd, base, 'powershell')
-      else inner.push('命令嵌套层数过多，砚无法检查最内层的操作')
+      scanCommand(encoded, inner, depth + 1, cwd, base, 'powershell')
       if (inner.length) reasons.push(...inner, `PowerShell 编码命令，解码后为：${encoded.slice(0, 300)}`)
     }
     const wrapped = shellBody(segment)
-    if (wrapped && depth < MAX_SHELL_DEPTH) scanCommand(unwrapShellBody(wrapped), reasons, depth + 1, cwd, base, dialectOf(cmd.head))
-    else if (wrapped) reasons.push('命令嵌套层数过多，砚无法检查最内层的操作')
-    if (depth < MAX_SHELL_DEPTH) {
-      if (dialect === 'cmd') {
-        const ctrl = cmdControlBody(segment)
-        if (ctrl) scanCommand(ctrl, reasons, depth + 1, cwd, base, 'cmd')
-      }
-      if (dialect === 'powershell') {
-        for (const block of psScriptBlocks(segment)) scanCommand(block, reasons, depth + 1, cwd, base, 'powershell')
-      }
-      for (const sub of findExecCommands(cmd)) scanCommand(sub.command, reasons, depth + 1, cwd, base, sub.dialect)
+    if (wrapped) scanCommand(unwrapShellBody(wrapped), reasons, depth + 1, cwd, base, dialectOf(cmd.head))
+    if (dialect === 'cmd') {
+      const ctrl = cmdControlBody(segment)
+      if (ctrl) scanCommand(ctrl, reasons, depth + 1, cwd, base, 'cmd')
     }
+    if (dialect === 'powershell') {
+      for (const block of psScriptBlocks(segment)) scanCommand(block, reasons, depth + 1, cwd, base, 'powershell')
+    }
+    for (const sub of findExecCommands(cmd)) scanCommand(sub.command, reasons, depth + 1, cwd, base, sub.dialect)
   }
   const ruleSource = ruleText(command, dialect)
   for (const rule of COMMAND_RULES) {
@@ -1168,7 +1166,6 @@ const COMMON_TOP_DIRS = new Set(['bin', 'boot', 'data', 'dev', 'etc', 'home', 'l
 const DISK_WIPE = /\b(?:mkfs(?:\.\w+)?|diskpart|format-volume|clear-disk|initialize-disk|remove-partition)\b|\bdd\s+[^;&|\n]*\bof=\/dev\/|\bformat(?:\.com)?\s+[a-z]:/i
 const TARGET_TOKEN = /\$\((?:[^()]|\([^()]*\))*\)|`[^`]*`|\$\{([^}]*)\}|\$env:([A-Za-z_]\w*)|\$([A-Za-z_]\w*|\d|[@*?#])|%([A-Za-z_]\w*)%|!([A-Za-z_]\w*)!/gi
 const DIRECTORY_PRINTERS = /^\s*(?:pwd|git\s+rev-parse\s+--show-toplevel|get-location|\(get-location\)\.path)\s*$/i
-const CRITICAL_TOO_DEEP = '命令嵌套层数过多，无法排除删除关键位置'
 const BASE_VALUE = Symbol('base')
 
 function shellWords(segment, escapes = true) {
@@ -1599,11 +1596,10 @@ function skillInstall({ head, args }) {
 }
 
 function scanCritical(command, reasons, depth, cwd, start, dialect = 'posix', outer) {
+  if (depth > MAX_SHELL_DEPTH) { reasons.push(SHELL_TOO_DEEP); return }
   const { live, bodies } = splitHeredocs(command, dialect)
-  if (depth < MAX_SHELL_DEPTH) {
-    for (const inner of heredocSubstitutions(live, bodies)) scanCritical(inner, reasons, depth + 1, cwd, start, dialect, outer)
-    for (const { run, body, dialect: inside } of bodies) if (run) scanCritical(body, reasons, depth + 1, cwd, start, inside)
-  }
+  for (const inner of heredocSubstitutions(live, bodies)) scanCritical(inner, reasons, depth + 1, cwd, start, dialect, outer)
+  for (const { run, body, dialect: inside } of bodies) if (run) scanCritical(body, reasons, depth + 1, cwd, start, inside)
   const vars = assignedVariables(live)
   const table = new Map([...(outer ?? []), ...assignmentTable(dialect === 'posix' ? reduceSubstitutions(live) : live, dialect)])
   const settled = new Set(outer?.keys() ?? [])
@@ -1618,8 +1614,8 @@ function scanCritical(command, reasons, depth, cwd, start, dialect = 'posix', ou
   let base = start
   for (const { text: written, sep, upstream, temp } of pathSegments(pipedSegments(live, dialect), depth, dialect)) {
     const heads = headVariants(written, table, base, dialect)
-    if (heads.texts[0] !== written && depth < MAX_SHELL_DEPTH) for (const text of heads.texts) scanCritical(text, reasons, depth + 1, cwd, base, dialect, table)
-    if (!heads.known && heads.rest && RM_FLAGS.test(heads.rest) && depth < MAX_SHELL_DEPTH) {
+    if (heads.texts[0] !== written) for (const text of heads.texts) scanCritical(text, reasons, depth + 1, cwd, base, dialect, table)
+    if (!heads.known && heads.rest && RM_FLAGS.test(heads.rest)) {
       const worst = []
       scanCritical(`rm${heads.rest}`, worst, depth + 1, cwd, base, dialect, table)
       if (worst.length) reasons.push(`命令名来自变量（${heads.raw}），如果是删除命令就会${worst[0]}`)
@@ -1653,22 +1649,18 @@ function scanCritical(command, reasons, depth, cwd, start, dialect = 'posix', ou
     const encoded = encodedPowerShell(plain)
     if (encoded === '') reasons.push('PowerShell 编码命令无法解读，无法排除删除关键位置')
     else if (encoded !== null) {
-      if (depth < MAX_SHELL_DEPTH) scanCritical(encoded, reasons, depth + 1, cwd, base, 'powershell')
-      else reasons.push(CRITICAL_TOO_DEEP)
+      scanCritical(encoded, reasons, depth + 1, cwd, base, 'powershell')
     }
     const wrapped = shellBody(segment)
-    if (wrapped && depth < MAX_SHELL_DEPTH) scanCritical(unwrapShellBody(wrapped), reasons, depth + 1, cwd, base, dialectOf(plain.head), table)
-    else if (wrapped) reasons.push(CRITICAL_TOO_DEEP)
-    if (depth < MAX_SHELL_DEPTH) {
-      if (dialect === 'cmd') {
-        const ctrl = cmdControlBody(segment)
-        if (ctrl) scanCritical(ctrl, reasons, depth + 1, cwd, base, 'cmd')
-      }
-      if (dialect === 'powershell') {
-        for (const block of psScriptBlocks(segment)) scanCritical(block, reasons, depth + 1, cwd, base, 'powershell')
-      }
-      for (const sub of findExecCommands(cmd)) scanCritical(sub.command, reasons, depth + 1, cwd, base, sub.dialect, table)
+    if (wrapped) scanCritical(unwrapShellBody(wrapped), reasons, depth + 1, cwd, base, dialectOf(plain.head), table)
+    if (dialect === 'cmd') {
+      const ctrl = cmdControlBody(segment)
+      if (ctrl) scanCritical(ctrl, reasons, depth + 1, cwd, base, 'cmd')
     }
+    if (dialect === 'powershell') {
+      for (const block of psScriptBlocks(segment)) scanCritical(block, reasons, depth + 1, cwd, base, 'powershell')
+    }
+    for (const sub of findExecCommands(cmd)) scanCritical(sub.command, reasons, depth + 1, cwd, base, sub.dialect, table)
     if (LOCATION_COMMANDS.has(plain.head)) base = nextLocation(plain, base)
     if (sep !== '&' && sep !== '|') for (const name of assignmentTable(written, dialect).keys()) settled.add(name)
     const lost = clobbered(written, dialect)
@@ -1750,11 +1742,12 @@ function searchParts(args) {
  * text：仍需按文字匹配的片段；reached：能算出确切路径并且确实够得到的文件
  */
 function contentReads(command, cwd, spec, dialect, depth = 0, fed = false, start = canonicalRoot(cwd || process.cwd()), outer) {
-  const out = { text: [], reached: null }
+  const out = { text: [], reached: null, limit: null }
+  if (depth > MAX_SHELL_DEPTH) return { ...out, limit: SHELL_TOO_DEEP }
   const { live, bodies } = splitHeredocs(command, dialect)
   const source = dialect === 'posix' ? reduceSubstitutions(live) : live
   const table = new Map([...(outer ?? []), ...assignmentTable(source, dialect)])
-  const merge = (inner) => { out.text.push(...inner.text); out.reached ??= inner.reached }
+  const merge = (inner) => { out.text.push(...inner.text); out.reached ??= inner.reached; out.limit ??= inner.limit }
   const files = spec.dirs.flatMap((dir) => spec.names.map((name) => `${dir}/${name}`))
   const parts = joinFdCopies(splitSegments(source, dialect))
   let base = start
@@ -1776,7 +1769,7 @@ function contentReads(command, cwd, spec, dialect, depth = 0, fed = false, start
     const comment = all.findIndex((arg) => arg.startsWith('#'))
     const args = comment < 0 ? all : all.slice(0, comment)
     const wrapped = shellBody(raw)
-    if (wrapped && depth < MAX_SHELL_DEPTH) { merge(contentReads(unwrapShellBody(wrapped), cwd, spec, dialectOf(head), depth + 1, fed, base, table)); return }
+    if (wrapped) { merge(contentReads(unwrapShellBody(wrapped), cwd, spec, dialectOf(head), depth + 1, fed, base, table)); return }
     let next = index
     while (parts[next]?.sep === '|' && NAME_FILTERS.has(commandOf(parts[next + 1]?.text ?? '', dialect).head)) next += 1
     const feeds = fed || parts[next]?.sep === '|'
@@ -1820,12 +1813,10 @@ function contentReads(command, cwd, spec, dialect, depth = 0, fed = false, start
     out.text.push(inner.reduce((text, body) => text.split(body).join(' '), `${/[\\/]/.test(head) ? '' : head} ${kept.join(' ')}`))
     if (LOCATION_COMMANDS.has(head)) base = nextLocation({ head, args }, base)
   })
-  if (depth < MAX_SHELL_DEPTH) {
-    for (const inner of heredocSubstitutions(live, bodies)) merge(contentReads(inner, cwd, spec, dialect, depth + 1, true, base, table))
-    for (const { run, code, body, dialect: inside } of bodies) {
-      if (run) merge(contentReads(body, cwd, spec, inside, depth + 1, false, base, table))
-      else if (code) out.text.push(body)
-    }
+  for (const inner of heredocSubstitutions(live, bodies)) merge(contentReads(inner, cwd, spec, dialect, depth + 1, true, base, table))
+  for (const { run, code, body, dialect: inside } of bodies) {
+    if (run) merge(contentReads(body, cwd, spec, inside, depth + 1, false, base, table))
+    else if (code) out.text.push(body)
   }
   return out
 }
@@ -1846,6 +1837,7 @@ export function credentialAccess(toolName, input, cwd) {
     const markers = [...dirs, '.pi/agent', '.inkstone/pi-agent', 'pi_coding_agent_dir']
     const reads = contentReads(command, cwd, { dirs, names: ['auth.json'] }, toolDialect(name))
     if (reads.reached) return [`${CREDENTIAL_REASON}${reads.reached}`]
+    if (reads.limit) return [reads.limit]
     const shown = slashed(reads.text.join('\n'))
     if (wildcardReaches(shown, markers, ['auth.json'])) return [`${CREDENTIAL_REASON}${file}`]
     if (!/(?:^|[^\w.-])auth\.json(?![\w.-])/.test(shown)) return []
@@ -1882,6 +1874,7 @@ export function vaultCredentialAccess(toolName, input, cwd) {
     const markers = [...dirs, '.inkstone/yan', '.pi/agent/yan', 'yan_data_dir']
     const reads = contentReads(command, cwd, { dirs, names: VAULT_SAMPLES, pattern: VAULT_FILE }, toolDialect(name))
     if (reads.reached) return [`${VAULT_REASON}${reads.reached}`]
+    if (reads.limit) return [reads.limit]
     const shown = slashed(reads.text.join('\n'))
     if (wildcardReaches(shown, markers, VAULT_SAMPLES)) return [`${VAULT_REASON}${dir}`]
     const hit = VAULT_IN_COMMAND.exec(shown)
@@ -2393,7 +2386,8 @@ export function detectDanger(toolName, input, cwd, options = {}) {
     }
     const writeScope = () => (options.base === undefined ? undefined : { base: options.base, vars: new Map() })
     let intoFolders
-    for (const { target } of shellWrites(command, cwd, 0, writeScope(), dialect)) {
+    for (const { target, limit } of shellWrites(command, cwd, 0, writeScope(), dialect)) {
+      if (limit) reasons.push(limit)
       const hook = target ? projectHookTarget(target) : null
       if (hook === 'folder') intoFolders ??= new Set(shellWrites(withoutFolderCreation(command, dialect), cwd, 0, writeScope(), dialect).map((write) => write.target))
       if (touchesHostConfig(target, cwd)) reasons.push(`${HOST_CONFIG_REASON}${target}`)
@@ -2495,11 +2489,11 @@ export function sshRemoteDanger(toolName, input, allowed = [], hosts = []) {
     }
   }
   const scan = (command, dialect, depth) => {
+    if (depth > MAX_SHELL_DEPTH) { out.reasons.push(SHELL_TOO_DEEP); out.critical.push(SHELL_TOO_DEEP); return }
     const segments = splitSegments(command, dialect)
     segments.forEach(({ text }, index) => {
       const { head, args } = commandOf(text)
       if (head === 'ssh') inspect(sshInvocation(args), index > 0 && segments[index - 1].sep === '|')
-      if (depth >= MAX_SHELL_DEPTH) return
       for (const inner of substitutions(text)) scan(inner, dialect, depth + 1)
       const wrapped = shellBody(text)
       if (wrapped) scan(unwrapShellBody(wrapped), dialectOf(head), depth + 1)
@@ -3110,6 +3104,7 @@ function bothStreamsTarget(part, next) {
 }
 
 export function shellWrites(command, cwd, depth = 0, scope, dialect = 'posix') {
+  if (depth > MAX_SHELL_DEPTH) return [{ raw: SHELL_TOO_DEEP, target: undefined, limit: SHELL_TOO_DEEP }]
   const out = []
   let base = scope ? scope.base : canonicalRoot(String(cwd || process.cwd()))
   const vars = scope?.vars ?? new Map()
@@ -3125,19 +3120,17 @@ export function shellWrites(command, cwd, depth = 0, scope, dialect = 'posix') {
     const removes = DELETE_HEADS.has(cmd.head)
     const redirected = removes ? redirectTargets(segment, dialect) : []
     for (const raw of [...segmentWriteTargets(segment, cmd, dialect), ...(both ? [both] : [])].flatMap((raw) => (dialect === 'posix' ? expandBraces(raw) : [raw]))) out.push({ raw, target: resolveFrom(raw, base, vars, tempTarget(raw, part.temp) === undefined ? undefined : part.temp, dialect), ...(removes && !redirected.includes(raw) ? { removal: isRecursiveDelete(cmd) ? 'tree' : 'file' } : {}) })
-    const inner = depth < MAX_SHELL_DEPTH ? nestedScript(segment, cmd) : ''
+    const inner = nestedScript(segment, cmd)
     if (inner) out.push(...shellWrites(inner, cwd, depth + 1, { base, vars: new Map(vars) }, encodedPowerShell(cmd) ? 'powershell' : dialectOf(cmd.head)))
-    if (depth < MAX_SHELL_DEPTH) {
-      if (dialect === 'cmd') {
-        const ctrl = cmdControlBody(segment)
-        if (ctrl) out.push(...shellWrites(ctrl, cwd, depth + 1, { base, vars: new Map(vars) }, 'cmd'))
-      }
-      if (dialect === 'powershell') {
-        for (const block of psScriptBlocks(segment)) out.push(...shellWrites(block, cwd, depth + 1, { base, vars: new Map(vars) }, 'powershell'))
-      }
-      for (const sub of findExecCommands(cmd)) out.push(...shellWrites(sub.command, cwd, depth + 1, { base, vars: new Map(vars) }, sub.dialect))
-      for (const sub of substitutions(withoutHeredocBodies(part.text, true))) out.push(...shellWrites(sub, cwd, depth + 1, { base, vars: new Map(vars) }, dialect))
+    if (dialect === 'cmd') {
+      const ctrl = cmdControlBody(segment)
+      if (ctrl) out.push(...shellWrites(ctrl, cwd, depth + 1, { base, vars: new Map(vars) }, 'cmd'))
     }
+    if (dialect === 'powershell') {
+      for (const block of psScriptBlocks(segment)) out.push(...shellWrites(block, cwd, depth + 1, { base, vars: new Map(vars) }, 'powershell'))
+    }
+    for (const sub of findExecCommands(cmd)) out.push(...shellWrites(sub.command, cwd, depth + 1, { base, vars: new Map(vars) }, sub.dialect))
+    for (const sub of substitutions(withoutHeredocBodies(part.text, true))) out.push(...shellWrites(sub, cwd, depth + 1, { base, vars: new Map(vars) }, dialect))
     if (LOCATION_COMMANDS.has(cmd.head)) base = nextLocation(cmd, base)
   })
   return out

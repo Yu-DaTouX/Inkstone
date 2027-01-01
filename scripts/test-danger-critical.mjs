@@ -17,6 +17,25 @@ await runSuite(import.meta.url, async (ok) => {
     const encode = (text) => Buffer.from(text, 'utf16le').toString('base64')
     const home = homedir()
 
+    const nested = (n, body) => 'echo $('.repeat(n) + body + ')'.repeat(n)
+    const inspect = (command, mode = 'danger') => guard.dangerReasons('bash', { command }, project, { mode, outsideWrites: true })
+    const limited = (reasons) => reasons.some((reason) => reason.includes('砚无法检查'))
+    for (const depth of [3, 4, 6]) {
+      const safe = inspect(nested(depth, 'pwd'))
+      ok(!safe.reasons.length && !safe.critical.length, `第 ${depth} 层没有下一层，不询问`, safe)
+    }
+    ok(check('bash', nested(6, 'rm -rf ~')).some((reason) => reason.includes('关键位置')), '第六层照常判断目标')
+    for (const body of ['echo $(rm -rf ~)', 'bash -c "pwd"', 'find . -exec echo {} +', '$CMD -rf .']) {
+      const command = nested(6, body)
+      const result = inspect(command)
+      ok(limited(result.reasons) && limited(result.critical) && limited(inspect(command, 'all').critical), `第七层必须询问：${body}`, result)
+    }
+    const deep = { command: nested(7, 'ssh inkstone-pc pwd') }
+    const ssh = guard.sshRemoteDanger('bash', deep)
+    ok(limited(ssh.critical) && limited(ssh.reasons), 'SSH 扫描不能静默跳过第七层', ssh)
+    ok(limited(guard.credentialAccess('bash', deep, project)), '凭据扫描报告嵌套超限')
+    ok(guard.shellWrites(deep.command, project).some(({ raw, target }) => !target && raw.includes('砚无法检查')), '写入扫描保留无法判断的目标')
+
     const hits = [
       ['bash', 'rm -rf /', '文件系统根'],
       ['bash', 'rm -rf C:\\', 'C:\\'],
