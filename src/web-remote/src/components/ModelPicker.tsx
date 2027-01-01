@@ -6,7 +6,7 @@ import { buildGroupedEntries } from '@shared/model-picker-groups'
 import { rankModelPickerSearch } from '@shared/model-picker-search'
 import { formatContextWindow, modelKey, type ModelChoice } from '@shared/model-selection'
 import type { RemoteModel, RemoteSpeed } from '@shared/remote-protocol'
-import { levelRows, quickModels, shortName } from '../api/model-panel'
+import { quickModels, shortName } from '../api/model-panel'
 import { useOverlayBack } from '../useOverlayBack'
 import { Sheet } from './ActionSheet'
 
@@ -201,29 +201,64 @@ function ModelPanel({ at, onMore, close, models, favorites, currentModel, changi
   // 打开后顺序不再变：选中的那个不会一点就跳到最上面
   const multi = new Set(models.map(m => m.provider).filter(codexNumber)).size > 1
   const [quick] = useState(() => quickModels(models, favorites, currentModel))
+  const [choosing, setChoosing] = useState(false)
+  const list = useRef<HTMLDivElement>(null)
+  const previousHeight = useRef(0)
+  const level = thinkingLevel || thinkingLevels[0]
+  const thinking = choosing && thinkingLevels.length > 1
+  function changePage(next: boolean): void {
+    previousHeight.current = list.current?.parentElement?.offsetHeight ?? 0
+    setChoosing(next)
+  }
+  useLayoutEffect(() => {
+    const body = list.current?.parentElement
+    const height = previousHeight.current
+    if (!body || !height) return
+    previousHeight.current = 0
+    const focus = body.querySelector<HTMLButtonElement>(thinking ? 'header button' : '.rw-thinking')
+    if (!thinking) focus?.scrollIntoView({ block: 'nearest' })
+    if (focus && !focus.disabled) focus.focus()
+    else body.closest('dialog')?.focus()
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const resize = body.animate([{ height: height + 'px' }, { height: body.offsetHeight + 'px' }], {
+      duration: 180, easing: getComputedStyle(body).getPropertyValue('--pop').trim()
+    })
+    return () => resize.cancel()
+  }, [thinking])
   return (
-    <Sheet title="模型" className="rw-model-panel" at={at} onClose={close}>
-      <div className="rw-picker-list" data-testid="remote-model-panel">
-        {quick.map((m) => (
-          <button key={modelKey(m)} type="button" aria-pressed={modelKey(m) === active} disabled={changing} onClick={() => { if (modelKey(m) !== active) void onSelectModel(m) }}>
-            <span>{m.name || m.id}{multi && accountMark(m.provider, m.accountBadge)}<small>{[providerName(m.provider), m.contextWindow && formatContextWindow(m.contextWindow)].filter(Boolean).join(' · ')}</small></span>
-            {modelKey(m) === active ? <CheckIcon size={18} /> : null}
+    <Sheet title={thinking ? '思考强度' : '模型'} className="rw-model-panel" at={at} onClose={close} onBack={thinking ? () => changePage(false) : undefined}>
+      <div ref={list} key={thinking ? 'levels' : 'models'} className="rw-picker-list" data-testid="remote-model-panel">
+        {thinking ? thinkingLevels.map((value) => (
+          <button key={value} type="button" className="rw-thinking-option" aria-pressed={value === level} disabled={changing} onClick={() => {
+            if (value !== level) void onSelectThinking(value)
+            changePage(false)
+          }}>
+            {levelLabel(value)}
+            {value === level ? <CheckIcon size={18} /> : null}
           </button>
-        ))}
-        {models.length > quick.length ? <button type="button" className="rw-more-models" onClick={onMore}>更多模型<ChevronRight size={16} /></button> : null}
-        {speed ? (
-          <section>
-            <h4>速度</h4>
-            <Segment label="速度" value={speed.value} disabled={changing} onChange={(v) => void onSelectSpeed(v)}
-              options={[['standard', '标准'], ['fast', '快速'], ...(speed.ultrafastSupported ? [['ultrafast', '极速'] as const] : [])]} />
-          </section>
-        ) : null}
-        {thinkingLevels.length > 1 ? (
-          <section>
-            <h4>思考强度</h4>
-            {levelRows(thinkingLevels).map((row) => <Segment key={row[0]} label="思考强度" value={thinkingLevel} disabled={changing} onChange={(v) => void onSelectThinking(v)} options={row.map((v) => [v, levelLabel(v)] as const)} />)}
-          </section>
-        ) : null}
+        )) : (
+          <>
+            {quick.map((m) => (
+              <button key={modelKey(m)} type="button" aria-pressed={modelKey(m) === active} disabled={changing} onClick={() => { if (modelKey(m) !== active) void onSelectModel(m) }}>
+                <span>{m.name || m.id}{multi && accountMark(m.provider, m.accountBadge)}<small>{[providerName(m.provider), m.contextWindow && formatContextWindow(m.contextWindow)].filter(Boolean).join(' · ')}</small></span>
+                {modelKey(m) === active ? <CheckIcon size={18} /> : null}
+              </button>
+            ))}
+            {models.length > quick.length ? <button type="button" className="rw-more-models" onClick={onMore}>更多模型<ChevronRight size={16} /></button> : null}
+            {speed ? (
+              <section>
+                <h4>速度</h4>
+                <Segment label="速度" value={speed.value} disabled={changing} onChange={(v) => void onSelectSpeed(v)}
+                  options={[['standard', '标准'], ['fast', '快速'], ...(speed.ultrafastSupported ? [['ultrafast', '极速'] as const] : [])]} />
+              </section>
+            ) : null}
+            {thinkingLevels.length > 1 ? (
+              <button type="button" className="rw-thinking" disabled={changing} onClick={() => changePage(true)}>
+                思考强度<span>{levelLabel(level)}<ChevronRight size={16} /></span>
+              </button>
+            ) : null}
+          </>
+        )}
       </div>
     </Sheet>
   )

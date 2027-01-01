@@ -311,13 +311,13 @@ export class RelayTunnel {
   lastFailure: 'timeout' | 'offline' | 'socket' | 'heartbeat' | 'handshake' | 'blocked' | null = null
 
   // 换网和回前台可能同时触发。共用一次探活，任一通过认证的回包都证明链路仍可用。
-  checkNetwork(reason: 'network-change' | 'wake' = 'network-change'): void {
+  checkNetwork(reason: 'network-change' | 'wake' | 'idle' = 'network-change', timeoutMs = 3000): void {
     if (reason === 'network-change') this.preferRelayUntil = 0
     if (!this.ws || !this.channel || this.probeTimer) return
     this.env.trace?.(`${reason}: probe`)
     this.probeTimer = setTimeout(() => {
       this.reset('heartbeat')
-    }, 3000)
+    }, timeoutMs)
     try { this.ws.send(this.channel.seal({ t: 'ping' })) } catch {
       this.lastFailure = 'socket'
       this.reset()

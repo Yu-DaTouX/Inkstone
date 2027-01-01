@@ -65,6 +65,8 @@ import { ChangesSheet } from './components/PatchSheet'
 import { PushPrompt } from './components/PushPrompt'
 import { pick } from '@shared/ui-lang'
 import { Sidebar } from './components/Sidebar'
+import { ImagePreview } from './components/ImagePreview'
+import type { SubagentItem } from './api/client'
 import { SidePanel, type PanelSizeMode, type SidePanelTab } from './components/SidePanel'
 import { StatusStrip } from './components/StatusStrip'
 import { UsageRing } from './components/UsageRing'
@@ -230,6 +232,8 @@ export function App(): ReactElement {
   const [sideWidth, setSideWidth] = useState(() => Math.max(SIDE_MIN_W, loadPaneWidths().side ?? SIDE_DEFAULT_W))
   // 书本姿态下左栏默认对齐折痕；拖离折痕后用拖出来的宽度，双击分隔条回到折痕
   const [bookDetached, setBookDetached] = useState(false)
+  const [detail, setDetail] = useState<{ client: RemoteClient; sid: string | null; run: SubagentItem } | null>(null)
+  const detailSignal = useRef<(() => void) | null>(null)
   const [panelTab, setPanelTab] = useState<SidePanelTab | null>(null)
   const [panelWidth, setPanelWidth] = useState(() => Math.max(PANEL_MIN_W, loadPaneWidths().panel ?? PANEL_DEFAULT_W))
   const [panelSize, setPanelSize] = useState<PanelSizeMode>('normal')
@@ -239,6 +243,16 @@ export function App(): ReactElement {
   const [streamState, setStreamState] = useState<StreamState>('connecting')
   // 连不上超过 20 秒就不再只说「正在重连」，改成列出能自己排查的几项
   const [stalled, setStalled] = useState(false)
+  const offline = streamState !== 'open'
+  const [showOffline, setShowOffline] = useState(false)
+  useEffect(() => {
+    if (!offline) {
+      setShowOffline(false)
+      return undefined
+    }
+    const timer = window.setTimeout(() => setShowOffline(true), LATE_MS)
+    return () => window.clearTimeout(timer)
+  }, [offline])
   useEffect(() => {
     if (streamState === 'open') {
       setStalled(false)
@@ -277,7 +291,7 @@ export function App(): ReactElement {
     bridge.notify(title, body)
   }, [questions])
   const [activeSessionId, setActiveSessionId] = useState<string | null>(() => initialSessionFromQuery(connection) ?? client?.reading.last() ?? null)
-  const [{ messages, hasMore = false, nextBefore, cached, loaded, unreadRunIds, owner }, setHistory] = useState<LoadedHistory & { cached?: boolean; loaded?: boolean; unreadRunIds?: string[]; owner?: string }>({ messages: [] })
+  const [{ messages, hasMore = false, nextBefore, cached, loaded, readError, unreadRunIds, owner }, setHistory] = useState<LoadedHistory & { cached?: boolean; loaded?: boolean; readError?: string; unreadRunIds?: string[]; owner?: string }>({ messages: [] })
   // 新任务页：发出第一句才在电脑上建会话。before 是点新任务之前开着的会话，取消时回到它
   const [composing, setComposing] = useState<{ projectId?: string; before: string | null } | null>(null)
   const [showOutline, setShowOutline] = useState(false)
@@ -314,6 +328,7 @@ export function App(): ReactElement {
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null)
   const [compacting, setCompacting] = useState<string | null>(null)
 
+  useEffect(() => { setDetail(null) }, [client, activeSessionId, panelTab])
   const activeSessionRef = useRef<string | null>(activeSessionId)
   activeSessionRef.current = activeSessionId
 
@@ -620,6 +635,7 @@ export function App(): ReactElement {
 
   const loadHistory = useCallback(async (c: RemoteClient, sid: string, signalOnly = false): Promise<void> => {
     const finish = refresh.beginHistory(sid)
+    if (!signalOnly) setHistory(prev => prev.readError ? { ...prev, readError: undefined } : prev)
     try {
       const page = await readForSync(() => c.history(sid, signalOnly ? 8 : 150), () => activeClient.current === c && activeSessionRef.current === sid)
       const events = finish(page.messageSeq)
@@ -627,7 +643,7 @@ export function App(): ReactElement {
       refresh.recordRead(true)
       setHistory(previous => ({
         ...mergeHistoryTail(previous.cached && !signalOnly ? { messages: [] } : previous, page, refresh.ledger),
-        loaded: true, unreadRunIds: page.unreadRunIds, owner: JSON.stringify([c.connection.id, sid])
+        loaded: true, readError: undefined, unreadRunIds: page.unreadRunIds, owner: JSON.stringify([c.connection.id, sid])
       }))
       if (!signalOnly) c.reading.save(sid, page.messages)
       setSessionState(page.state ?? null)
@@ -645,8 +661,8 @@ export function App(): ReactElement {
     } catch (err) {
       if (finish() && activeClient.current === c && activeSessionRef.current === sid) {
         if (signalOnly) refresh.recordRead(false)
-        setHistory(previous => ({ ...previous, loaded: true }))
-        setErrorBanner(err instanceof Error ? err.message : String(err))
+        const readError = (err instanceof Error ? err.message : String(err)) || '读取会话失败'
+        setHistory(previous => ({ ...previous, readError }))
       }
     }
   }, [loadModels, loadChanges, loadHelpers, refresh, applyDataEvent])
@@ -829,6 +845,7 @@ export function App(): ReactElement {
       }
       case 'subagent':
       case 'terminal-jobs':
+        if (event.channel === 'subagent' && sid === activeSessionRef.current) detailSignal.current?.()
         if (sid && sid === activeSessionRef.current) void loadHelpers()
         break
       default:
@@ -843,6 +860,7 @@ export function App(): ReactElement {
     void loadSnapshot(client)
     let reconnecting = false
     const stream = new RemoteEventStream(connection, {
+      isActive: () => document.visibilityState === 'visible' && runnersRef.current.some(isRunnerBusy),
       onEvent: applyEvent,
       onResync: () => {
         refresh.reset()
@@ -1108,9 +1126,10 @@ export function App(): ReactElement {
   const shellShown = Boolean(connection) && !initialPairing && !addingPair
   useOverlayBack([
     { open: shellShown && lightboxUrl !== null, close: () => setLightboxUrl(null) },
+    { open: shellShown && !!detail, close: () => setDetail(null) },
     { open: shellShown && beside, close: () => setShowChanges(false) },
-    { open: shellShown && atHome && panelTab === 'usage', close: () => setPanelTab('settings') },
-    { open: shellShown && panelTab !== null && (narrow || panelSize === 'max'), close: () => { setPanelTab(null); setPanelSize('normal') } },
+    { open: shellShown && (panelTab === 'host' || (atHome && panelTab === 'usage')), close: () => setPanelTab('settings') },
+    { open: shellShown && panelTab !== null && (narrow || panelSize === 'max' || panelTab === 'activity'), close: () => { setPanelTab(null); setPanelSize('normal') } },
     { open: shellShown && narrow && !sidebarOpen, close: () => leaveChat() }
   ])
 
@@ -1439,11 +1458,11 @@ export function App(): ReactElement {
           </div>
           <button type="button" className="v3w-btn sm" onClick={() => client && void loadSnapshot(client)} data-testid="remote-stalled-retry">{pick('重试', 'Retry')}</button>
         </div>
-      ) : streamState !== 'open' ? (
-        <Late><div className="v3w-banner warn">
+      ) : offline && showOffline ? (
+        <div className="v3w-banner warn">
           <span>{streamState === 'reconnecting' ? '正在重连电脑…' : '正在建立端到端加密连接…'}</span>
           <button type="button" className="v3w-btn sm" onClick={() => client && void loadSnapshot(client)}>重试</button>
-        </div></Late>
+        </div>
       ) : errorBanner ? (
         <div className="v3w-banner error" role="alert">
           <span>{errorBanner}</span>
@@ -1462,16 +1481,23 @@ export function App(): ReactElement {
         </div>
       ) : null}
 
-      {cached && !atHome && streamState === 'open' ? <Late><div className="v3w-banner warn" role="status">正在显示本机缓存，等待电脑同步</div></Late> : null}
+      {readError && !atHome && client && activeSessionId && !unauthorized ? (
+        <div className="v3w-banner error" role="alert">
+          <span>{cached ? '正在显示本机缓存 · ' : ''}{readError}</span>
+          <button type="button" className="v3w-btn sm" onClick={() => void loadHistory(client, activeSessionId)}>重新读取</button>
+        </div>
+      ) : cached && !atHome && !(offline && showOffline) ? <Late><div className="v3w-banner warn" role="status">正在显示本机缓存，等待电脑同步</div></Late> : null}
       {pushPrompt && client && !unauthorized ? <PushPrompt client={client} onDone={closePushPrompt} /> : null}
     </>
   )
 
   const splitPanel = narrow && !atHome && !panelSlide && halfFold === null && panelTab !== null && panelSize !== 'max'
-  const headStatus = visibleQuestions.length ? visibleQuestions.some(isApprovalQuestion) ? '等你确认' : '等你回答' : isRunning ? '运行中' : ''
+  const retry = activeRunner?.retry
+  const headStatus = visibleQuestions.length ? (visibleQuestions.some(isApprovalQuestion) ? '等你确认' : '等你回答')
+    : retry ? `重试 ${retry.attempt}/${retry.maxAttempts}` : isRunning ? '运行中' : ''
 
   return (
-    <div data-split={splitPanel ? '' : undefined} className={`v3w-shell${dragging ? ' dragging' : ''}`} data-testid="remote-shell" data-layout={narrow ? 'phone' : 'wide'} data-screen={narrow ? (atHome ? 'home' : 'chat') : undefined} data-book={bookPosture && !bookDetached ? '' : undefined} data-halffold={halfFold ?? undefined} data-rail={railMode ? '' : undefined}>
+    <div data-split={splitPanel ? '' : undefined} className={`v3w-shell${dragging ? ' dragging' : ''}`} data-testid="remote-shell" data-layout={narrow ? 'phone' : 'wide'} data-touch={coarse || navigator.maxTouchPoints > 0 || undefined} data-screen={narrow ? (atHome ? 'home' : 'chat') : undefined} data-book={bookPosture && !bookDetached ? '' : undefined} data-halffold={halfFold ?? undefined} data-rail={railMode ? '' : undefined}>
       {narrow || touchSide ? <Home
         key={connection.id}
         side={touchSide ? { width: effectiveSideW, active: activeSessionId } : undefined}
@@ -1588,7 +1614,8 @@ export function App(): ReactElement {
             models={models}
             hasMore={hasMore}
             loadingMore={loadingMore}
-            loading={!loaded}
+            loading={!loaded && !readError}
+            readFailed={!!readError}
             running={isRunning}
             changes={changes}
             onOpenChanges={() => setShowChanges(true)}
@@ -1699,6 +1726,10 @@ export function App(): ReactElement {
       {panelTab && client && !beside ? (
         <SidePanel
           tab={panelTab}
+          detail={detail?.client === client && detail.sid === activeSessionId ? detail.run : null}
+          onDetail={run => setDetail(run ? { client, sid: activeSessionId, run } : null)}
+          signal={detailSignal}
+          connected={!offline}
           onTabChange={setPanelTab}
           sizeMode={atHome ? 'max' : panelSize}
           standalone={atHome}
@@ -1741,11 +1772,7 @@ export function App(): ReactElement {
         }} />
       ) : null}
 
-      {lightboxUrl ? (
-        <div className="v3w-lightbox" onClick={() => setLightboxUrl(null)}>
-          <img src={lightboxUrl} alt="" />
-        </div>
-      ) : null}
+      {lightboxUrl ? <ImagePreview url={lightboxUrl} onClose={() => setLightboxUrl(null)} /> : null}
     </div>
   )
 }

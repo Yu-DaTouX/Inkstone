@@ -86,7 +86,8 @@ await runSuite(import.meta.url, async (ok, _, { compileInline }) => {
   }
   tunnel.reset = () => resets++
   tunnel.checkNetwork = reason => probes.push(reason)
-  const make = () => new RemoteEventStream(connection, {
+  const make = (active = false) => new RemoteEventStream(connection, {
+    isActive: () => active,
     onState: () => {}, onUnauthorized: () => denied++,
     onEvent: e => events.push(e.payload), onResync: e => events.push(e.reason)
   })
@@ -140,7 +141,7 @@ await runSuite(import.meta.url, async (ok, _, { compileInline }) => {
     assert.deepEqual(events.slice(3), ['buffer_overflow', 'server_restarted', '新'])
     ok(active.size === 1, '半截事件按游标重读，重复不追加，乱序和重启补快照')
     stream.wake(); stream.networkChanged()
-    assert.deepEqual(probes, ['wake', undefined])
+    assert.deepEqual(probes, ['wake', 'network-change'])
     clock.setTime(Date.now() + 120000)
     stream.wake(); stream.wake()
     ok(resets === 1 && active.size === 1 && current.path.endsWith('since=10'), '冻结两分钟后只重建一次，保留游标')
@@ -154,7 +155,24 @@ await runSuite(import.meta.url, async (ok, _, { compileInline }) => {
     current.onChunk('event: resync\ndata: {"reason":"server_restarted","latestSeq":0}\n\n' + data(1, '从头开始'))
     assert.deepEqual(events.slice(-2), ['server_restarted', '从头开始'])
     gap.stop()
-    const flapping = make()
+    const busy = make(true)
+    const before = probes.length
+    busy.start(); current.onStart(200)
+    clock.tick(9900); current.onChunk(': heartbeat\n\n')
+    clock.tick(9900)
+    assert.equal(probes.length, before)
+    clock.tick(100)
+    assert.equal(probes.at(-1), 'idle')
+    assert.equal(active.size, 1)
+    for (const delay of [1, 2, 4, 5, 5]) {
+      current.end(new Error('offline'))
+      clock.tick(delay * 1000 - 1)
+      assert.equal(active.size, 0)
+      clock.tick(1)
+      assert.equal(active.size, 1)
+    }
+    busy.stop()
+    const flapping = make(true)
     flapping.start()
     for (const delay of [1, 2, 4, 8, 16, 30, 30]) {
       current.onStart(200); ready('a', 0); current.end()

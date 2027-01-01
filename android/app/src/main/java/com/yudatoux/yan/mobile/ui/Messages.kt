@@ -133,24 +133,30 @@ internal fun List<Item>.userIndex(id: String, hasMore: Boolean): Int? =
     indexOfFirst { it is Item.User && it.m.id == id }.takeIf { it >= 0 }?.let { it + if (hasMore) 1 else 0 }
 
 @Composable
-fun MessageList(model: AppModel, scroll: ChatScroll, modifier: Modifier, space: DockSpace, inset: Dp, onChanges: () -> Unit, onArtifact: (Artifact) -> Unit) {
-    val sid = model.sessionId
-    val messages = model.history.messages
-    val rows = remember(messages, model.running, model.models.models) { arrange(messages, model.running, model.models.models) }
+internal fun MessageList(model: AppModel, scroll: ChatScroll, modifier: Modifier, space: DockSpace, inset: Dp, detail: SubagentReader? = null, onChanges: () -> Unit, onArtifact: (Artifact) -> Unit) {
+    val sid = model.sessionId.takeIf { detail == null }
+    fun history() = detail?.page ?: model.history
+    fun livePage() = detail?.ready ?: model.livePage
+    fun loadingMore() = detail?.older ?: model.loadingMore
+    suspend fun loadEarlier() = detail?.loadEarlier() ?: model.loadEarlier()
+    val running = detail?.running ?: model.running
+    val pointReady = detail != null || model.pointReady
+    val messages = history().messages
+    val rows = remember(messages, running, model.models.models) { arrange(messages, running, model.models.models) }
     val lastEnd = remember(rows) { rows.lastOrNull { it is Item.End } }
     val list = scroll.list
     val scope = rememberCoroutineScope()
     var viewing by remember(list) { mutableStateOf<ImageBitmap?>(null) }
     val last = messages.lastOrNull { !it.isHostNotice() }
-    val pair = model.pair
+    val pair = model.pair.takeIf { detail == null }
     val sweep = remember(last?.id, pair?.quote) { Animatable(0f) }
     val ink = pair?.let { Ink(it.quote, inkColor(model.suggestionInk), sweep) }
     val owner = model.connection?.id
-    LaunchedEffect(list, model.pointReady, rows.isNotEmpty()) {
-        if (!model.pointReady || rows.isEmpty() || scroll.restored) return@LaunchedEffect
-        val point = model.point
+    LaunchedEffect(list, pointReady, rows.isNotEmpty()) {
+        if (!pointReady || rows.isEmpty() || scroll.restored) return@LaunchedEffect
+        val point = model.point.takeIf { detail == null }
         val row = rows.indexOfFirst { it.key == point?.key }
-        if (point != null && row >= 0) list.scrollToItem(row + (if (model.history.hasMore) 1 else 0), point.offset)
+        if (point != null && row >= 0) list.scrollToItem(row + (if (history().hasMore) 1 else 0), point.offset)
         else scroll.follow = true
         scroll.restored = true
     }
@@ -177,24 +183,30 @@ fun MessageList(model: AppModel, scroll: ChatScroll, modifier: Modifier, space: 
     LaunchedEffect(list) { list.interactionSource.interactions.filterIsInstance<DragInteraction.Start>().collect { scroll.follow = false } }
     LaunchedEffect(list) { snapshotFlow { scroll.restored && !list.isScrollInProgress && !list.canScrollForward }.collect { if (it) scroll.follow = true } }
     LaunchedEffect(list) {
-        snapshotFlow { Triple(scroll.follow, list.layoutInfo.viewportSize to list.layoutInfo.afterContentPadding, list.layoutInfo.visibleItemsInfo.lastOrNull()?.let { it.index to it.size } to list.layoutInfo.totalItemsCount) }
-            .collect { (on, _, end) -> if (on && list.canScrollForward) list.scrollToItem((end.second - 1).coerceAtLeast(0), Int.MAX_VALUE / 2) }
+        // 正文在固定的「正在处理」上方增长时，末行序号和高度不变，但列表又可以往下滚了。
+        snapshotFlow {
+            if (scroll.follow && !list.isScrollInProgress && list.canScrollForward) list.layoutInfo else null
+        }.collect { layout ->
+            if (layout != null && layout.totalItemsCount > 0 && scroll.follow && !list.isScrollInProgress) {
+                list.scrollToItem(layout.totalItemsCount - 1, Int.MAX_VALUE / 2)
+            }
+        }
     }
     var jump by remember(list) { mutableStateOf<String?>(null) }
     var failedBefore by remember(list) { mutableStateOf<String?>(null) }
     LaunchedEffect(list) {
         // 只观察进入顶部的动作；游标更新和 loadingMore 复位发生在列表重新布局之前。
         snapshotFlow { scroll.restored && !scroll.follow && list.firstVisibleItemIndex <= 2 }.collect { nearTop ->
-            val before = model.history.nextBefore
-            if (nearTop && model.livePage && model.history.hasMore && !model.loadingMore && !scroll.outline &&
-                jump == null && before != null && before != failedBefore && !model.loadEarlier()) failedBefore = before
+            val before = history().nextBefore
+            if (nearTop && livePage() && history().hasMore && !loadingMore() && !scroll.outline &&
+                jump == null && before != null && before != failedBefore && !loadEarlier()) failedBefore = before
         }
     }
     // 当尾页只有宿主提示时，列表没有可用于恢复位置的行。
-    LaunchedEffect(list, rows.isEmpty(), model.history.nextBefore, model.livePage) {
-        if (model.livePage && rows.isEmpty() && model.history.hasMore && !model.loadingMore && !scroll.outline && !scroll.restored) {
-            val before = model.history.nextBefore
-            if (before != null && before != failedBefore && !model.loadEarlier()) failedBefore = before
+    LaunchedEffect(list, rows.isEmpty(), history().nextBefore, livePage()) {
+        if (livePage() && rows.isEmpty() && history().hasMore && !loadingMore() && !scroll.outline && !scroll.restored) {
+            val before = history().nextBefore
+            if (before != null && before != failedBefore && !loadEarlier()) failedBefore = before
         }
     }
 
@@ -210,7 +222,7 @@ fun MessageList(model: AppModel, scroll: ChatScroll, modifier: Modifier, space: 
         knownSecond = secondKey
         val target = jump
         if (target != null) {
-            val index = rows.userIndex(target, model.history.hasMore)
+            val index = rows.userIndex(target, history().hasMore)
             if (index != null) {
                 scroll.follow = false
                 scroll.restored = true
@@ -220,7 +232,7 @@ fun MessageList(model: AppModel, scroll: ChatScroll, modifier: Modifier, space: 
         } else if (previous != null && previous != firstKey && !scroll.follow && list.firstVisibleItemIndex <= 1) {
             val at = rows.anchorIndex(previous, next)
             if (at > 0) {
-                val header = if (model.history.hasMore) 1 else 0
+                val header = if (history().hasMore) 1 else 0
                 val offset = if (list.firstVisibleItemIndex == 1) list.firstVisibleItemScrollOffset else 0
                 list.scrollToItem(at + header, offset)
             }
@@ -236,24 +248,24 @@ fun MessageList(model: AppModel, scroll: ChatScroll, modifier: Modifier, space: 
         }
     }
 
-    val empty = rows.isEmpty() && !model.history.hasMore
-    val phase = if (model.sessionState?.isCompacting == true) "正在压缩上下文…" else model.runner?.phase
+    val empty = rows.isEmpty() && !history().hasMore
+    val phase = if (detail != null) null else if (model.sessionState?.isCompacting == true) "正在压缩上下文…" else model.runner?.phase
     Box(modifier) {
         when {
-            empty && (model.loadingHistory || !model.pointReady) -> Loading()
-            empty && model.running -> Row(Modifier.fillMaxSize().padding(space).padding(24.dp), Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) { Pixels("awaitReply"); Note(phase ?: "正在处理…") }
-            empty && !model.livePage -> Box(Modifier.fillMaxSize().padding(space), Alignment.Center) { Btn("重新读取") { model.retry() } }
+            empty && (detail?.let { !it.ready } ?: (model.loadingHistory || !pointReady)) -> Loading()
+            empty && running -> Row(Modifier.fillMaxSize().padding(space).padding(24.dp), Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) { Pixels("awaitReply"); Note(phase ?: "正在处理…") }
+            empty && !livePage() -> Box(Modifier.fillMaxSize().padding(space), Alignment.Center) { Btn("重新读取") { model.retry() } }
             empty -> Column(Modifier.fillMaxSize().padding(space).padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
                 Logo(40.dp, c.fg3); Text("还没有内容", Modifier.padding(top = 16.dp), c.fg2)
             }
             else -> LazyColumn(Modifier.fillMaxSize().topFade(c.bg, list::scrolled, inset), list, contentPadding = remember(space, inset) { object : PaddingValues by PaddingValues(start = 18.dp, end = 18.dp, top = inset + 12.dp) { override fun calculateBottomPadding() = space.calculateBottomPadding() + 20.dp } }, horizontalAlignment = Alignment.CenterHorizontally) {
-                if (model.history.hasMore) item(key = "more") {
+                if (history().hasMore) item(key = "more") {
                     Box(Modifier.fillMaxWidth().height(56.dp), Alignment.Center) {
-                        if (model.loadingMore) Spinner()
-                        else Btn(if (failedBefore != null && failedBefore == model.history.nextBefore) "加载失败，点此重试" else "加载更早的消息") {
+                        if (loadingMore()) Spinner()
+                        else Btn(if (failedBefore != null && failedBefore == history().nextBefore) "加载失败，点此重试" else "加载更早的消息") {
                             scope.launch {
-                                val before = model.history.nextBefore
-                                failedBefore = if (model.loadEarlier()) null else before
+                                val before = history().nextBefore
+                                failedBefore = if (loadEarlier()) null else before
                             }
                         }
                     }
@@ -266,14 +278,14 @@ fun MessageList(model: AppModel, scroll: ChatScroll, modifier: Modifier, space: 
                             is Item.Body -> Body(model, row.m, ink.takeIf { row.m === last }, onArtifact) { viewing = it }
                             is Item.Work -> Work(model, row) { viewing = it }
                             // 卡片挂在这一行里而不是单独占一行：大纲跳转和阅读位置都按行号算
-                            is Item.End -> Column { End(row); if (row === lastEnd) model.changes?.takeIf { it.total > 0 && !model.cached }?.let { ChangesCard(it, onChanges) } }
+                            is Item.End -> Column { End(row); if (detail == null && row === lastEnd) model.changes?.takeIf { it.total > 0 && !model.cached }?.let { ChangesCard(it, onChanges) } }
                             is Item.Shell -> Code("$ ${row.m.bash!!.command}\n${row.m.text.orEmpty()}".trimEnd(), if (row.m.bash.cancelled) "命令 · 已取消" else row.m.bash.exitCode?.let { "命令 · 退出码 $it" } ?: "命令")
                             is Item.Info -> if (!row.m.text.isNullOrBlank()) Note(row.m.text)
                         }
                     }
                 }
-                if (model.running && (phase != null || rows.lastOrNull().let { it !is Item.Work || !it.live })) item(key = "live") { Row(Modifier.widthIn(max = 764.dp).fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-                    val packing = model.sessionState?.isCompacting == true || model.runner?.compacting == true
+                if (running && (phase != null || rows.lastOrNull().let { it !is Item.Work || !it.live })) item(key = "live") { Row(Modifier.widthIn(max = 764.dp).fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                    val packing = detail == null && (model.sessionState?.isCompacting == true || model.runner?.compacting == true)
                     Pixels(held(if (packing) "compacting" else if (rows.lastOrNull() is Item.Body) "reply" else "awaitReply")); Note(phase ?: "正在处理…")
                 } }
             }

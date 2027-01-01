@@ -16,6 +16,16 @@ import kotlinx.serialization.json.longOrNull
 
 enum class Link { Connecting, Open, Reconnecting }
 
+internal data class EventWatch(val next: Long, val probe: Boolean)
+internal fun eventWatch(idle: Long, active: Boolean): EventWatch = when {
+    !active -> EventWatch(10_000, false)
+    idle < 10_000 -> EventWatch(10_000 - idle.coerceAtLeast(0), false)
+    else -> EventWatch(10_000, true)
+}
+
+internal fun retryDelay(wait: Long, active: Boolean) = if (active) wait.coerceAtMost(5_000) else wait
+internal fun probeTimeout(active: Boolean) = if (active) 8_000L else 3_000L
+
 private fun elapsed() = TimeUnit.NANOSECONDS.toMillis(System.nanoTime())
 
 internal class EventCursor {
@@ -45,10 +55,11 @@ internal class EventCursor {
     }
 }
 
-/** 事件流：断了按 1、2、4…30 秒退避重连，65 秒没动静当断线处理。handler 都在 scope 的线程里按序调用 */
+/** handler 都在 scope 的线程里按序调用；隧道能回包但事件流停滞时仍由 65 秒兜底。 */
 class EventStream(
     private val client: RemoteClient, private val scope: CoroutineScope,
-    private val onEvent: (Envelope) -> Unit, private val onResync: () -> Unit, private val onLink: (Link) -> Unit, private val onUnauthorized: (upgrade: Boolean) -> Unit
+    private val onEvent: (Envelope) -> Unit, private val onResync: () -> Unit, private val onLink: (Link) -> Unit, private val onUnauthorized: (upgrade: Boolean) -> Unit,
+    private val active: () -> Boolean
 ) {
     private sealed interface Signal {
         class Started(val status: Int) : Signal
@@ -74,14 +85,19 @@ class EventStream(
         if (force || elapsed() - lastActivity > 55_000) {
             lastActivity = elapsed()
             client.tunnel.reset()
-        } else client.tunnel.probe(networkChanged)
+        } else client.tunnel.probe(networkChanged, probeTimeout(active()))
     }
 
     private suspend fun run() = coroutineScope {
         launch {
+            var next = 10_000L
             while (true) {
-                delay(10_000)
-                if (elapsed() - lastActivity > 65_000) { lastActivity = elapsed(); client.tunnel.reset() }
+                delay(next)
+                val idle = elapsed() - lastActivity
+                val watch = eventWatch(idle, active())
+                next = watch.next
+                if (idle > 65_000) { lastActivity = elapsed(); client.tunnel.reset() }
+                else if (watch.probe) client.tunnel.probe(false, probeTimeout(true))
             }
         }
         var wait = 1_000L
@@ -114,7 +130,7 @@ class EventStream(
             if (rotated) continue
             onLink(Link.Reconnecting)
             wakeUp.tryReceive()
-            if (withTimeoutOrNull(wait) { wakeUp.receive() } != null) wait = 1_000 else wait = (wait * 2).coerceAtMost(30_000)
+            if (withTimeoutOrNull(retryDelay(wait, active())) { wakeUp.receive() } != null) wait = 1_000 else wait = (wait * 2).coerceAtMost(30_000)
         }
     }
 

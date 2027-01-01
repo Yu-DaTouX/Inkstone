@@ -75,6 +75,7 @@ export interface RemoteServerHandlers {
   queue?(sessionId: string, op: RemoteQueueOp): Promise<RemoteOperationResult>
   jobs?(sessionId: string): Promise<RemoteOperationResult>
   stopJob?(sessionId: string, jobId: string): Promise<RemoteOperationResult>
+  subagentHistory?(sessionId: string, runId: string, limit: number, before?: string): Promise<RemoteOperationResult>
   subagentPatch?(sessionId: string, runId: string): Promise<RemoteOperationResult>
   workflows?(sessionId: string): Promise<RemoteOperationResult>
   workflowControl?(sessionId: string, workflowId: string, action: 'pause' | 'resume' | 'stop'): Promise<RemoteOperationResult>
@@ -147,6 +148,16 @@ const DEVICE_STREAM_LIMIT = 4
 const VIEWER_STREAM_LIMIT = 2
 const WATCH_STREAMS_MAX = 64
 const WATCH_BUFFER_BYTES = 8 * 1024 * 1024
+const SSE_QUEUE_BYTES = 4 * 1024 * 1024
+// 同步补发只用一半队列，给 ready、分块开销、紧随的实时事件和隧道封装留余量。
+const SSE_REPLAY_BYTES = SSE_QUEUE_BYTES / 2
+
+type SseFrame = { seq: number; text: string; bytes: number }
+
+function overflowFrame(latestSeq: number, watch: boolean): string {
+  const data = watch ? { latestSeq } : { reason: 'buffer_overflow', latestSeq }
+  return `event: resync\ndata: ${JSON.stringify(data)}\n\n`
+}
 const PAIR_RATE_WINDOW_MS = 60_000
 const MAX_INVITE_ISSUES = 5
 const PAIR_RATE_LIMIT = 10
@@ -326,16 +337,15 @@ export class RemoteServer {
   private boundPort: number
   private readonly streamId = randomUUID()
   private seq = 0
-  private readonly buffer: RemoteEventEnvelope[] = []
+  private readonly buffer: SseFrame[] = []
   private bufferBytes = 0
-  private readonly eventFrames = new WeakMap<RemoteEventEnvelope, { text: string; bytes: number }>()
   private readonly idempotency = new Map<string, { at: number; result: Promise<RemoteOperationResult>; fingerprint?: string }>()
   private pairAttempts: number[] = []
   private readonly pairAttemptsBySource = new Map<string, number[]>()
   private readonly inviteAttempts = new Map<string, number[]>()
   private readonly watchers = new Map<ServerResponse, { sessionId: string; deviceId: string }>()
   private watchSeq = 0
-  private readonly watchBuffer: Array<{ seq: number; sessionId: string; text: string; bytes: number }> = []
+  private readonly watchBuffer: Array<SseFrame & { sessionId: string }> = []
   private watchBufferBytes = 0
   private viewerPrompt = false
   private inviteCache: { key: string; issued: number; value: { hostKey: string; code: string; hostFingerprint?: string } } | null = null
@@ -538,7 +548,8 @@ export class RemoteServer {
       this.watchBufferBytes -= this.watchBuffer.shift()!.bytes
     }
     if (!this.server) return
-    for (const [client, meta] of [...this.watchers]) if (meta.sessionId === sessionId) this.writeSse(client, text)
+    const live = bytes > SSE_QUEUE_BYTES ? overflowFrame(seq, true) : text
+    for (const [client, meta] of [...this.watchers]) if (meta.sessionId === sessionId) this.writeSse(client, live)
   }
 
   publish(message: MainPush): void {
@@ -560,20 +571,19 @@ export class RemoteServer {
     }
     const text = `id: ${envelope.seq}\nevent: ${envelope.channel}\ndata: ${JSON.stringify(envelope)}\n\n`
     const bytes = Buffer.byteLength(text)
-    this.eventFrames.set(envelope, { text, bytes })
-    this.buffer.push(envelope)
+    this.buffer.push({ seq: envelope.seq, text, bytes })
     this.bufferBytes += bytes
     while (this.buffer.length > REMOTE_EVENT_BUFFER || this.bufferBytes > 8 * 1024 * 1024) {
-      const removed = this.buffer.shift()!
-      this.bufferBytes -= this.eventFrames.get(removed)!.bytes
+      this.bufferBytes -= this.buffer.shift()!.bytes
     }
     if (!this.server) return
-    for (const client of this.clients) this.writeEvent(client, envelope)
+    const live = bytes > SSE_QUEUE_BYTES ? overflowFrame(envelope.seq, false) : text
+    for (const client of this.clients) this.writeSse(client, live)
   }
 
   private writeSse(client: ServerResponse, text: string): boolean {
     try {
-      if (client.destroyed || client.writableEnded || client.writableLength + Buffer.byteLength(text) > 4 * 1024 * 1024) {
+      if (client.destroyed || client.writableEnded || client.writableLength + Buffer.byteLength(text) > SSE_QUEUE_BYTES) {
         throw new Error('SSE client exceeded queue budget')
       }
       client.write(text)
@@ -586,9 +596,13 @@ export class RemoteServer {
     }
   }
 
-  private writeEvent(client: ServerResponse, envelope: RemoteEventEnvelope): boolean {
-    return this.writeSse(client, this.eventFrames.get(envelope)?.text ??
-      `id: ${envelope.seq}\nevent: ${envelope.channel}\ndata: ${JSON.stringify(envelope)}\n\n`)
+  private replaySse(client: ServerResponse, frames: SseFrame[], latestSeq: number, watch: boolean): void {
+    const bytes = frames.reduce((total, frame) => total + frame.bytes, 0)
+    if (client.writableLength + bytes > SSE_REPLAY_BYTES) {
+      this.writeSse(client, overflowFrame(latestSeq, watch))
+      return
+    }
+    for (const frame of frames) if (!this.writeSse(client, frame.text)) break
   }
 
   private log(text: string, level: 'info' | 'error' = 'info'): void {
@@ -1123,12 +1137,11 @@ export class RemoteServer {
     if (!Number.isSafeInteger(since) || since < 0) return
     const oldest = this.watchBuffer[0]?.seq ?? this.watchSeq + 1
     if (since > this.watchSeq || since < oldest - 1) {
-      this.writeSse(res, `event: resync\ndata: ${JSON.stringify({ latestSeq: this.watchSeq })}\n\n`)
+      this.writeSse(res, overflowFrame(this.watchSeq, true))
       return
     }
-    for (const entry of this.watchBuffer) {
-      if (entry.seq > since && entry.sessionId === sessionId && !this.writeSse(res, entry.text)) break
-    }
+    const pending = this.watchBuffer.filter(entry => entry.seq > since && entry.sessionId === sessionId)
+    this.replaySse(res, pending, this.watchSeq, true)
   }
 
   private async openEvents(req: IncomingMessage, res: ServerResponse, caller: Caller, sinceRaw: string | null): Promise<void> {
@@ -1158,9 +1171,9 @@ export class RemoteServer {
       if (since > this.seq) {
         this.writeSse(res, `event: resync\ndata: ${JSON.stringify({ reason: 'server_restarted', latestSeq: this.seq })}\n\n`)
       } else if (since < oldest - 1) {
-        this.writeSse(res, `event: resync\ndata: ${JSON.stringify({ reason: 'buffer_overflow', latestSeq: this.seq })}\n\n`)
+        this.writeSse(res, overflowFrame(this.seq, false))
       } else {
-        for (const envelope of this.buffer) if (envelope.seq > since && !this.writeEvent(res, envelope)) break
+        this.replaySse(res, this.buffer.filter(frame => frame.seq > since), this.seq, false)
       }
     }
   }

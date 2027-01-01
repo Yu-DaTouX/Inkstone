@@ -142,6 +142,17 @@ await runSuite(import.meta.url, async (ok, _, { compileInline, tempDir }) => {
     await fast.connect(); clock.tick(15000)
     ok(fast.via === 'direct' && dials.length === count + 1, '直连胜出后取消中继拨号与握手超时')
     hold = Promise.withResolvers()
+    fast.checkNetwork('idle', 8000)
+    const pong = await hold.promise
+    hold = null
+    clock.tick(6000)
+    assert.ok(fast.connected)
+    const receivedPong = once(fast.ws, 'message')
+    pong()
+    await receivedPong
+    clock.tick(2000)
+    ok(fast.connected && !fast.probeTimer, '慢网六秒后收到认证回包，不重建隧道')
+    hold = Promise.withResolvers()
     fast.checkNetwork(); fast.checkNetwork('wake')
     await hold.promise
     clock.tick(3000)

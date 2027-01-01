@@ -42,8 +42,11 @@ private val ROOM = 32.dp
 
 /** 菜单和小面板：双栏时是按钮旁的浮层，手机上是底部弹层。title 只在底部弹层里显示，浮层挨着按钮不用再说一遍 */
 @Composable
-fun Panel(spot: Spot?, title: String?, onClose: () -> Unit, width: Dp = 232.dp, content: @Composable ColumnScope.() -> Unit) {
-    if (spot == null || spot.at.isEmpty || !LocalRoomy.current) return Sheet(title, onClose, content = content)
+fun Panel(spot: Spot?, title: String?, onClose: () -> Unit, width: Dp = 232.dp, scroll: Boolean = true, onBack: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+    if (spot == null || spot.at.isEmpty || !LocalRoomy.current) return Sheet(title, onClose, scroll = scroll) {
+        androidx.activity.compose.BackHandler(enabled = onBack != null) { onBack?.invoke() }
+        content()
+    }
     val density = LocalDensity.current
     var from by remember { mutableStateOf(TransformOrigin.Center) }
     val place = remember(spot, density) {
@@ -59,14 +62,14 @@ fun Panel(spot: Spot?, title: String?, onClose: () -> Unit, width: Dp = 232.dp, 
     }
     val fg = c.fg
     val tall = LocalConfiguration.current.screenHeightDp
-    Popup(place, onClose, PopupProperties(focusable = true, clippingEnabled = false)) {
+    Popup(place, onBack ?: onClose, PopupProperties(focusable = true, clippingEnabled = false)) {
         val shown = remember { Animatable(0f) }
         LaunchedEffect(Unit) { shown.animateTo(1f, Motion.pop()) }
         // 浮层窗口只有内容那么大，四周留出 ROOM 画影子，摆放时再扣掉
         CompositionLocalProvider(LocalContentColor provides fg) { On(Plane.Lift) {
             Column(
                 Modifier.pointerInput(Unit) { detectTapGestures { onClose() } }.graphicsLayer { alpha = shown.value; val s = .94f + .06f * shown.value; scaleX = s; scaleY = s; transformOrigin = from }.padding(ROOM).width(width).heightIn(max = (tall - 120).coerceAtLeast(200).dp)
-                    .lifted(R.pill, c.dark, high = true).clip(R.pill).background(c.surface).pointerInput(Unit) { detectTapGestures {} }.verticalScroll(rememberScrollState()).padding(8.dp), content = content
+                    .lifted(R.pill, c.dark, high = true).clip(R.pill).background(c.surface).pointerInput(Unit) { detectTapGestures {} }.then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(8.dp), content = content
             )
         } }
     }

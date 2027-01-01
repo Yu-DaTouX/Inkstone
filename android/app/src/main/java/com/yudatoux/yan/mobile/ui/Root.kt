@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +39,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
@@ -71,12 +73,13 @@ private sealed interface Page {
     data object Settings : Page
     data object HostSettings : Page
     data object Changes : Page
-    data class Bench(val tab: String) : Page
+    data class Bench(val tab: String) : Page { val state = BenchState(tab) }
+    data class Detail(val sid: String, val run: Subagent) : Page
     data class Diff(val run: Subagent) : Page
     data class View(val artifact: Artifact) : Page
 }
 
-private class Nav {
+private class Nav(val restored: Boolean = false) {
     var sideHidden by mutableStateOf(false)
     /** 菜单里点了「会话大纲」，会话页看到数字变了就打开 */
     var outline by mutableIntStateOf(0)
@@ -85,6 +88,38 @@ private class Nav {
     fun pop() { if (pages.size > 1) pages = pages.dropLast(1) }
     fun open(vararg page: Page) { pages = listOf(Page.Home) + page }
 }
+
+// 只保留路由，不保存问题、回答、命令、成果或补丁内容。会话对象仍由 AppModel 提供。
+private fun navSaver(model: AppModel) = listSaver<Nav, String>(
+    save = { nav ->
+        listOf(model.connection?.id.orEmpty(), model.sessionId.orEmpty()) + nav.pages.mapNotNull {
+            when (it) {
+                Page.Home, is Page.Detail, is Page.Diff, is Page.View -> null
+                Page.Chat -> "chat"
+                Page.New -> "new"
+                Page.Settings -> "settings"
+                Page.HostSettings -> "host"
+                Page.Changes -> "changes"
+                is Page.Bench -> "bench:" + it.tab
+            }
+        }
+    },
+    restore = { saved ->
+        if (saved[0] != model.connection?.id || saved[1] != model.sessionId.orEmpty()) null
+        else Nav(restored = true).apply {
+            saved.drop(2).forEach { route ->
+                when (route) {
+                    "chat" -> push(Page.Chat)
+                    "new" -> if (model.composing) push(Page.New)
+                    "settings" -> push(Page.Settings)
+                    "host" -> push(Page.HostSettings)
+                    "changes" -> push(Page.Changes)
+                    else -> if (route.startsWith("bench:")) push(Page.Bench(route.substringAfter(':')))
+                }
+            }
+        }
+    }
+)
 
 /** 双栏时首页常驻左边，右边那一栏从会话（没有会话就是新任务）起算；看改动时改动自己占一栏，不进这个栈 */
 private fun shown(pages: List<Page>, wide: Boolean, hasSession: Boolean): List<Page> {
@@ -96,20 +131,29 @@ private fun shown(pages: List<Page>, wide: Boolean, hasSession: Boolean): List<P
 @Composable
 fun Root(model: AppModel) {
     Surface(Modifier.fillMaxSize(), color = c.bg, contentColor = c.fg) {
+        val nav = rememberSaveable(model.connection?.id, saver = navSaver(model)) { Nav() }
+        LaunchedEffect(nav) { if (nav.restored) model.loadQuestions(silent = true) }
         if (model.client == null || model.pairing) {
             BackHandler(model.pairing) { model.pairing = false }
             PairScreen(model, if (model.pairing) ({ model.pairing = false }) else null)
             return@Surface
         }
-        val nav = remember(model.connection?.id) { Nav() }
         val home = remember(model.connection?.id) { HomeState() }
-        LaunchedEffect(model.noticeOpened) { if (model.noticeOpened > 0) { if (model.composing) nav.open(Page.New) else if (model.sessionId != null) nav.open(Page.Chat) else nav.open() } }
-        LaunchedEffect(model.quotaOpened) { if (model.quotaOpened > 0) { nav.open(); nav.push(Page.Bench("quota")) } }
+        LaunchedEffect(model.navigation) {
+            val request = model.takeNavigation() ?: return@LaunchedEffect
+            when {
+                request.quota -> nav.open(Page.Bench("quota"))
+                model.composing -> nav.open(Page.New)
+                model.sessionId != null -> nav.open(Page.Chat)
+                else -> nav.open()
+            }
+        }
         // 新任务发出去、会话建好以后换到会话页
         LaunchedEffect(model.sessionId) {
+            if ((nav.pages.last() as? Page.Detail)?.let { it.sid != model.sessionId } == true) nav.open(Page.Chat)
             if (model.sessionId != null) { if (nav.pages.last() == Page.New) nav.open(Page.Chat) }
             // 双栏里栈上没有 Chat，只查它的话，会话没了以后改动页、成果页会剩一片空白
-            else if (nav.pages.last().let { it != Page.Home && it != Page.New && it != Page.Settings && it != Page.HostSettings }) nav.open()
+            else if (nav.pages.last().let { it != Page.Home && it != Page.New && it != Page.Settings && it != Page.HostSettings && it != Page.Bench("quota") }) nav.open()
         }
 
         val screen = LocalConfiguration.current.screenWidthDp
@@ -154,7 +198,12 @@ fun Root(model: AppModel) {
                 Row { Box(Modifier.width(side.dp)) { list() }; Leaf(Modifier.weight(1f)) { stage() } }
                 Splitter(Modifier.offset(x = (side - 14 - GUTTER.value / 2).dp), side, screen, model::dragSide, model::saveSide) { nav.sideHidden = true }
             }
-        } else if (wide) Leaf(Modifier.fillMaxSize(), alone = true) { stage() } else stage()
+        } else if (wide) Leaf(Modifier.fillMaxSize(), alone = true) { stage() }
+        else {
+            // foundation 1.12.1 搬回无消费祖先的分支时会沿用 Leaf 的已消费值。
+            // 在搬动范围外给单栏（含半折）一个零消费祖先，让重新挂接的节点读到当前值。
+            Box(Modifier.consumeWindowInsets(WindowInsets(0))) { stage() }
+        }
 
         menu?.takeIf { it.first === model.client && !model.unauthorized }?.let { (_, s, at) -> SessionMenu(model, s, at, nav, wide) { menu = null } }
         computers?.let { at -> Panel(at, "电脑", { computers = null }, 288.dp) {
@@ -243,7 +292,7 @@ private fun Stage(model: AppModel, nav: Nav, wide: Boolean, split: Boolean, crea
         val moving = this.transition.isRunning
         val page = pages.last()
         // 会话是纸，列表、设置、改动这些卡片页是桌面。两页同色时滑动靠左缘一条细线分出层次
-        On(if (page == Page.Chat || page == Page.New) Plane.Paper else Plane.Desk) { Box(Modifier.fillMaxSize().background(c.bg).drawWithContent { drawContent(); if (moving) drawRect(line, Offset.Zero, Size(1.dp.toPx(), size.height)) }) {
+        On(if (page == Page.Chat || page == Page.New || page is Page.Detail) Plane.Paper else Plane.Desk) { Box(Modifier.fillMaxSize().background(c.bg).drawWithContent { drawContent(); if (moving) drawRect(line, Offset.Zero, Size(1.dp.toPx(), size.height)) }) {
             when (page) {
                 Page.Home -> home()
                 Page.New -> NewTask(model, Page.New in nav.pages, if (pages.size > 1) pop else leaveNew, onComputers, sideButton)
@@ -251,7 +300,8 @@ private fun Stage(model: AppModel, nav: Nav, wide: Boolean, split: Boolean, crea
                 Page.Settings -> SettingsScreen(model, pop, { nav.push(Page.HostSettings) }, setReminder)
                 Page.HostSettings -> HostSettingsScreen(model, pop)
                 Page.Changes -> ChangesScreen(model, onBack = pop)
-                is Page.Bench -> Workbench(model, page.tab, pop, { nav.push(Page.Changes) }) { nav.push(Page.Diff(it)) }
+                is Page.Bench -> Workbench(model, page.state, pop, { nav.push(Page.Changes) }, { nav.push(Page.Diff(it)) }) { sid, run -> nav.push(Page.Detail(sid, run)) }
+                is Page.Detail -> if (model.sessionId == page.sid) SubagentScreen(model, page.sid, page.run, pop)
                 is Page.Diff -> PatchScreen(model, page.run, pop)
                 is Page.View -> ArtifactScreen(model, page.artifact, pop)
             }
@@ -325,12 +375,18 @@ private fun UsagePanel(model: AppModel, spot: Spot, onClose: () -> Unit) {
     }
 }
 
+internal fun shortPhone(width: Int, height: Int, smallest: Int, tabletop: Boolean) =
+    !tabletop && smallest < 600 && height < SHORT && width > height
+
 @Composable
 private fun Chat(model: AppModel, scroll: ChatScroll, nav: Nav, wide: Boolean, crease: IntRect?, onBack: (() -> Unit)?, onMenu: (SessionItem, Spot) -> Unit, onDoneReminder: (Boolean) -> Unit, sideButton: @Composable () -> Unit) {
     val focus = LocalFocusManager.current
     val where = listOfNotNull(model.projectName(model.session).ifEmpty { null }, model.connection?.computerName?.takeIf { model.connections.size > 1 }).joinToString(" · ")
     val edge = Modifier.widthIn(max = 800.dp).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
     val asking = model.here.isNotEmpty()
+    val screen = LocalConfiguration.current
+    val compact = shortPhone(screen.screenWidthDp, screen.screenHeightDp, screen.smallestScreenWidthDp, crease != null)
+    val hideExtras = compact || WindowInsets.ime.getBottom(LocalDensity.current) > 0
     // 半折时状态栏压在消息流上，顶栏在屏幕中间，不用再让一次
     val status = WindowInsets.safeDrawing.only(WindowInsetsSides.Top)
     val space = remember { DockSpace() }
@@ -343,20 +399,25 @@ private fun Chat(model: AppModel, scroll: ChatScroll, nav: Nav, wide: Boolean, c
                 UsageButton(model)
                 Box(Modifier.spot(more)) { RoundBtn(Icons.More, "更多", model.session != null) { focus.clearFocus(); model.session?.let { onMenu(it, more) } } }
             })
-            Banner(model, wide) { model.openSession(it); nav.open(Page.Chat) }
+            Banner(model, wide || hideExtras) { model.openSession(it); nav.open(Page.Chat) }
         }
     }, messages = {
-        MessageList(model, scroll, Modifier.fillMaxSize().then(if (crease == null) Modifier.backdrop(behind) else Modifier), space, if (crease != null) status.asPaddingValues().calculateTopPadding() else 0.dp, { nav.push(Page.Changes) }) { nav.push(Page.View(it)) }
+        MessageList(model, scroll, Modifier.fillMaxSize().then(if (crease == null) Modifier.backdrop(behind) else Modifier), space, if (crease != null) status.asPaddingValues().calculateTopPadding() else 0.dp, onChanges = { nav.push(Page.Changes) }) { nav.push(Page.View(it)) }
     }, dock = {
         Box(Modifier.fillMaxWidth(), Alignment.TopCenter) { Column(edge) {
-            if (model.keepAlive == null && model.link == Link.Open && model.running && !asking) DoneReminderAsk(onDoneReminder)
+            if (!hideExtras && model.keepAlive == null && allowReminder(model.link, model.liveIndex) && model.running && !asking) DoneReminderAsk(onDoneReminder)
             if (asking) AskDock(model, model.here)
         } }
     }, foot = {
         Box(if (crease == null) Modifier.fillMaxWidth().footFade(c.bg, bottomBar()) else Modifier.fillMaxWidth(), Alignment.TopCenter) { Column(edge.windowInsetsPadding(bottomBar())) {
             val tall = LocalConfiguration.current.screenHeightDp
             // 半折时只有折痕以下能放：大折叠屏横放剩不到 400，竖着折的小折叠屏够放
-            if ((if (crease != null) tall / 2 >= 400 else tall >= SHORT) || model.here.none { it.isApproval }) Composer(model, strip = if (asking) null else ({ StatusStrip(model) { nav.push(Page.Bench("activity")) } }))
+            val canFit = if (crease != null) tall / 2 >= 400 else tall >= SHORT
+            val showComposer = model.activeQuestion?.answersInComposer != false &&
+                (canFit || model.here.none { it.isApproval } || model.answerTarget != null)
+            if (showComposer) Composer(model, compact = compact, strip = if (asking || hideExtras) null else ({
+                StatusStrip(model) { nav.push(Page.Bench("activity")) }
+            }))
             // 审批卡下面自带 8dp，半折时高度紧，不重复留
             else Spacer(Modifier.height(bottomGap() - 8.dp))
         } }
@@ -371,6 +432,8 @@ private fun DoneReminderAsk(onChoose: (Boolean) -> Unit) = Row(
     TextBtn("不用", style = T.small) { onChoose(false) }
     TextBtn("开启", c.accentText, T.small) { onChoose(true) }
 }
+
+internal fun allowReminder(link: Link, liveIndex: Boolean) = link == Link.Open || liveIndex
 
 /** wide 时左栏已经把等你处理的会话排在最前，不再重复提示。onOpen 为空表示就在首页，同样不用提示 */
 @Composable

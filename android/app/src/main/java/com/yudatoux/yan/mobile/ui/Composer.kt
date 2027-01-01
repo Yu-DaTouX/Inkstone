@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
@@ -63,10 +65,7 @@ import com.yudatoux.yan.mobile.core.ModelsInfo
 import com.yudatoux.yan.mobile.core.QueueItem
 import com.yudatoux.yan.mobile.core.b64
 import com.yudatoux.yan.mobile.core.fromB64
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 
 const val MAX_IMAGES = 4
@@ -115,9 +114,8 @@ private val STOP = Squircle(4.dp)
 
 /** 闲着时是一行；点进去或有内容才展开成两行，露出模型等选项。fresh 是新任务页：一直展开，左下角放 tools；asked 是用户自己点进来的，才弹键盘 */
 @Composable
-fun Composer(model: AppModel, fresh: Boolean = false, asked: Boolean = false, strip: (@Composable () -> Unit)? = null, tools: @Composable RowScope.() -> Unit = {}) {
+fun Composer(model: AppModel, fresh: Boolean = false, asked: Boolean = false, compact: Boolean = false, strip: (@Composable () -> Unit)? = null, tools: @Composable RowScope.() -> Unit = {}) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val key = model.draftKey()
     val draft = model.drafts[key] ?: Draft()
     val answer = model.answerTarget
@@ -125,7 +123,7 @@ fun Composer(model: AppModel, fresh: Boolean = false, asked: Boolean = false, st
     var mode by remember { mutableStateOf("steer") }
     var picker by remember(key) { mutableStateOf(false) }
     val chip = remember { Spot() }
-    var converting by remember { mutableStateOf(false) }
+    val converting = model.converting(key)
     var focused by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     val hard = remember { HardEnter() }
@@ -136,36 +134,28 @@ fun Composer(model: AppModel, fresh: Boolean = false, asked: Boolean = false, st
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_IMAGES)) { uris ->
         val target = imageTarget(picking, model.draftKey())
         picking = null
-        val source = model.client
-        if (uris.isEmpty() || target == null || source == null) return@rememberLauncherForActivityResult
-        converting = true
-        scope.launch {
-            val made = withContext(Dispatchers.IO) { uris.map { shrink(context, it) } }
-            converting = false
-            if (model.client !== source || model.unauthorized) return@launch
-            if (made.any { it == null }) model.error = "有图片读不出来，已跳过"
-            val now = model.drafts[target] ?: Draft()
-            if (now.images.size + made.size > MAX_IMAGES) model.error = "一次最多发 $MAX_IMAGES 张图片"
-            model.drafts[target] = now.copy(images = (now.images + made.filterNotNull()).take(MAX_IMAGES))
-        }
+        if (uris.isEmpty() || target == null) return@rememberLauncherForActivityResult
+        val app = context.applicationContext
+        model.addImages(target) { uris.map { shrink(app, it) } }
     }
     val blank = draft.text.isBlank() && draft.images.isEmpty()
-    val open = fresh || focused || !blank || converting
+    val open = !compact && (fresh || focused || !blank || converting)
+    val steering = !fresh && running && !blank && answer == null
     val idle = answer == null && !running && !converting && draft == Draft()
     val hint = if (idle) model.hint else null
     val fill = { text: String -> model.drafts[key] = (model.drafts[key] ?: Draft()).copy(text = text); focus.requestFocus() }
     // 等页面滑到位再弹键盘，两个动画叠在一起会卡
     if (asked) LaunchedEffect(Unit) { delay(320); focus.requestFocus() }
 
-    val add = @Composable { if (answer == null) IconBtn(Icons.Plus, "添加图片", !draft.sending && draft.images.size < MAX_IMAGES) { picking = key; pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } }
+    val add = @Composable { if (answer == null) IconBtn(Icons.Plus, "添加图片", !draft.sending && !converting && draft.images.size < MAX_IMAGES) { picking = key; pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } }
     val go = @Composable {
-        val empty = blank || model.cached || model.unauthorized || (draft.needsImage && draft.images.isEmpty())
+        val ready = model.canSend(draft)
         val stop = running && model.runner != null && blank && answer == null && !model.cached && !model.unauthorized
-        val dim = empty && !stop
+        val dim = !ready && !stop
         val cover by animateFloatAsState(if (stop) 1f else 0f, Motion.mid(), label = "stop")
         val touch = remember { MutableInteractionSource() }
         Box(
-            Modifier.size(50.dp, 48.dp).sink(touch).clickable(touch, null, enabled = stop || hint != null || (!empty && !draft.sending && !converting), role = Role.Button) { if (hint != null) { fill(hint); return@clickable }; haptic.performHapticFeedback(HapticFeedbackType.Confirm); if (stop) model.abort() else model.send(if (running) mode else null) }.semantics { contentDescription = if (hint != null) "填入建议：$hint" else if (stop) "停止" else "发送" }, Alignment.Center
+            Modifier.size(50.dp, 48.dp).sink(touch).clickable(touch, null, enabled = stop || hint != null || ready, role = Role.Button) { if (hint != null) { fill(hint); return@clickable }; haptic.performHapticFeedback(HapticFeedbackType.Confirm); if (stop) model.abort() else send() }.semantics { contentDescription = if (hint != null) "填入建议：$hint" else if (stop) "停止" else "发送" }, Alignment.Center
         ) {
             Box(Modifier.size(40.dp).clip(R.ctl).background(if (dim) c.muted else c.primary), Alignment.Center) {
                 if (draft.sending) Spinner(16.dp, if (dim) c.fg3 else c.onPrimary) else if (hint != null) Ic(Icons.Fill, 19.dp, c.fg) else Ic(Icons.Send, 19.dp, if (dim) c.fg3 else c.onPrimary)
@@ -186,9 +176,14 @@ fun Composer(model: AppModel, fresh: Boolean = false, asked: Boolean = false, st
                 }
             }
         }
-        if (draft.unconfirmed != null && !draft.sending) Row(Modifier.padding(bottom = 8.dp).clip(R.pill).background(c.muted).solid().padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Note(if (draft.needsImage && draft.images.isEmpty()) "上次发送未确认，请核对会话并重新添加图片" else "上次发送未确认，请先核对会话", Modifier.weight(1f))
-            Btn("清空草稿") { model.clearRecovered() }
+        if ((draft.unconfirmed != null || (draft.needsImage && draft.images.isEmpty())) && !draft.sending) Row(Modifier.padding(bottom = 8.dp).clip(R.pill).background(c.muted).solid().padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (draft.unconfirmed != null) {
+                Note(if (draft.needsImage && draft.images.isEmpty()) "上次发送未确认，请核对会话并重新添加图片" else "上次发送未确认，请先核对会话", Modifier.weight(1f))
+                Btn("清空草稿") { model.clearRecovered() }
+            } else {
+                Note("请重新添加图片", Modifier.weight(1f))
+                TextBtn(if (draft.text.isBlank()) "清空草稿" else "只留文字") { model.drafts[key] = draft.copy(needsImage = false) }
+            }
         }
         val queue = model.queue?.items
         queue?.steering?.forEach { QueueRow(model, it, false) }
@@ -197,7 +192,7 @@ fun Composer(model: AppModel, fresh: Boolean = false, asked: Boolean = false, st
         // 收起的动画里还要画着刚才那两个
         val kept = remember { arrayOf(pair) }.also { if (pair != null) it[0] = pair }[0]
         AnimatedVisibility(pair != null, enter = expandVertically(Motion.mid()) + fadeIn(Motion.mid()), exit = shrinkVertically(Motion.mid()) + fadeOut(Motion.mid())) {
-            if (kept != null) Box(Modifier.padding(bottom = 8.dp)) { SuggestedReplies(kept, inkColor(model.suggestionInk), !model.changing, { haptic.performHapticFeedback(HapticFeedbackType.Confirm); model.replyWith(it) }) { if (idle) fill(it) } }
+            if (kept != null) Box(Modifier.padding(bottom = 8.dp)) { SuggestedReplies(kept, inkColor(model.suggestionInk), model.canSend(Draft(kept.choices.first())), { haptic.performHapticFeedback(HapticFeedbackType.Confirm); model.replyWith(it) }) { if (idle) fill(it) } }
         }
         val under = c.bg
         On(Plane.Lift) { Column(Modifier.fillMaxWidth().lifted(R.pill, c.dark, high = true).glass(R.pill, c.surface, under, c.dark).animateContentSize(Motion.mid())) {
@@ -218,18 +213,18 @@ fun Composer(model: AppModel, fresh: Boolean = false, asked: Boolean = false, st
                 if (!open) add()
                 Box(Modifier.weight(1f).padding(top = if (open) 14.dp else 12.dp, bottom = if (open) 4.dp else 14.dp)) {
                     Plain(
-                        draft.text, { if (hard.fresh && addsNewline(draft.text, it)) send() else model.drafts[key] = draft.copy(text = it) },
+                        draft.text, { if (hard.fresh && addsNewline(draft.text, it)) send() else model.drafts[key] = (model.drafts[key] ?: draft).edit(it) },
                         answer?.let { it.placeholder?.ifBlank { null } ?: "回答上面的问题" } ?: if (fresh) "交代一件事" else if (running && open) (if (mode == "steer") "插话，读到后接着做" else "排队，本轮结束后发送") else hint ?: "接着说",
-                        Modifier.heightIn(max = 160.dp).focusRequester(focus).onFocusChanged { focused = it.isFocused }
+                        Modifier.heightIn(max = if (compact) 48.dp else 160.dp).focusRequester(focus).onFocusChanged { focused = it.isFocused }
                             .onInterceptKeyBeforeSoftKeyboard(hard::note).onPreviewKeyEvent { e -> (hard.isEnter(e) && hard.fresh).also { if (it && e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) send() } }, T.body, singleLine = false, hintLines = if (open) 3 else 1
                     )
                 }
-                if (!open && answer == null && model.sessionId != null) ModelChip(model, chip, 120.dp, !model.changing && !draft.sending) { picker = true }
-                if (!open && (running || hint != null)) go()
+                if (compact && steering) Segmented(listOf("steer" to "插话", "followUp" to "排队"), mode, Modifier.width(140.dp), low = true) { mode = it }
+                else if (!open && answer == null && model.sessionId != null) ModelChip(model, chip, 120.dp, !model.changing && !draft.sending) { picker = true }
+                if (!open && (running || hint != null || !blank)) go()
             }
             if (open) Row(Modifier.padding(start = 4.dp, end = 2.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 add()
-                val steering = !fresh && running && draft.text.isNotEmpty() && answer == null
                 val choosing = !steering && (fresh || (answer == null && model.sessionId != null))
                 // 只有一个模型按钮时不滚动，名字太长就地省略；后面还有电脑按钮才需要横滑
                 Row(Modifier.weight(1f).then(if (fresh && model.connections.size > 1) Modifier.horizontalScroll(rememberScrollState()) else Modifier), verticalAlignment = Alignment.CenterVertically) {
@@ -291,27 +286,49 @@ private fun ModelPanel(model: AppModel, spot: Spot, onClose: () -> Unit) {
     val current = info.current ?: model.sessionState?.model
     // 打开后顺序不再变：选中的那个不会一点就跳到最上面
     val quick = remember(info.models, info.favorites) { quickModels(info, current) }
-    Panel(spot, null, onClose, 340.dp) {
-        quick.forEach { m ->
-            Row2(m.label, listOfNotNull(providerDisplayName(m.provider, info.accountBadges), m.contextWindow?.let(::count)).joinToString(" · "), enabled = !model.changing, lines = 1, trailing = { if (m.key == current?.key) Ic(Icons.Check, 18.dp, c.accentText, "正在用") }) {
-                if (m.key != current?.key) model.chooseModel(m)
+    val level = levelOf(model)
+    var thinking by remember(level != null) { mutableStateOf(false) }
+    val back = { thinking = false }
+    Panel(spot, null, onClose, 340.dp, scroll = false, onBack = if (thinking) back else null) {
+        val scroll = key(thinking) { rememberScrollState() }
+        Column(Modifier.fillMaxWidth().animateContentSize(Motion.mid()).verticalScroll(scroll)) {
+            if (thinking && level != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    BackBtn(back)
+                    Text("思考强度", Modifier.padding(start = 6.dp), style = T.title)
+                }
+                level.levels.forEach { value ->
+                    val active = level.level == value
+                    Row(
+                        Modifier.fillMaxWidth().clip(R.row).selectable(active, enabled = !model.changing, role = Role.RadioButton) {
+                            if (!active) model.chooseLevel(value)
+                            back()
+                        }.heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(levelName(value), Modifier.weight(1f), if (active) c.accentText else c.fg, style = T.item)
+                        if (active) Ic(Icons.Check, 18.dp, c.accentText)
+                    }
+                }
+                return@Column
             }
-        }
-        if (info.models.size > quick.size) Row2("更多模型", trailing = { Ic(Icons.Right, 16.dp, c.fg3) }) { all = true }
-        val speed = info.speed?.takeIf { current != null }
-        val level = levelOf(model)
-        if (speed != null || level != null) PanelLine()
-        if (speed != null) {
-            Note("速度", Modifier.padding(start = 14.dp, top = 6.dp, bottom = 6.dp))
-            Segmented(listOfNotNull("standard" to "标准", "fast" to "快速", ("ultrafast" to "极速").takeIf { speed.ultrafastSupported }), speed.value, Modifier.fillMaxWidth().padding(horizontal = 8.dp), !model.changing) { model.chooseSpeed(current!!, it) }
-        }
-        if (level != null) {
-            Note("思考强度", Modifier.padding(start = 14.dp, top = 10.dp, bottom = 6.dp))
-            // 档位多时排两行，一行挤不下英文名
-            val rows = if (level.levels.size > 5) level.levels.chunked((level.levels.size + 1) / 2) else listOf(level.levels)
-            Column(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp), Arrangement.spacedBy(8.dp)) {
-                rows.forEach { row -> Segmented(row.map { it to levelName(it) }, level.level, Modifier.fillMaxWidth(), !model.changing) { model.chooseLevel(it) } }
+            quick.forEach { m ->
+                Row2(m.label, listOfNotNull(providerDisplayName(m.provider, info.accountBadges), m.contextWindow?.let(::count)).joinToString(" · "), enabled = !model.changing, lines = 1, trailing = { if (m.key == current?.key) Ic(Icons.Check, 18.dp, c.accentText, "正在用") }) {
+                    if (m.key != current?.key) model.chooseModel(m)
+                }
             }
+            if (info.models.size > quick.size) Row2("更多模型", trailing = { Ic(Icons.Right, 16.dp, c.fg3) }) { all = true }
+            val speed = info.speed?.takeIf { current != null }
+            if (speed != null || level != null) PanelLine()
+            if (speed != null) {
+                Note("速度", Modifier.padding(start = 14.dp, top = 6.dp, bottom = 6.dp))
+                Segmented(listOfNotNull("standard" to "标准", "fast" to "快速", ("ultrafast" to "极速").takeIf { speed.ultrafastSupported }), speed.value, Modifier.fillMaxWidth().padding(horizontal = 8.dp), !model.changing) { model.chooseSpeed(current!!, it) }
+            }
+            if (level != null) Row2("思考强度", enabled = !model.changing, trailing = {
+                Text(levelName(level.level), color = c.fg3, style = T.item)
+                Spacer(Modifier.width(6.dp))
+                Ic(Icons.Right, 16.dp, c.fg3)
+            }) { thinking = true }
         }
     }
 }

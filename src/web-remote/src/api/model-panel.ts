@@ -21,10 +21,3 @@ export function quickModels<T extends RemoteModel>(models: readonly T[], favorit
   ]
   return [...new Map(order.map((m) => [modelKey(m), m])).values()].slice(0, limit)
 }
-
-/** 超过 5 档分两行，一行挤不下英文名 */
-export const levelRows = <T>(levels: readonly T[]): T[][] => {
-  if (levels.length <= 5) return [[...levels]]
-  const half = Math.ceil(levels.length / 2)
-  return [levels.slice(0, half), levels.slice(half)]
-}

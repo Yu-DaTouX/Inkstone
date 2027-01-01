@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
-import { X } from '@icons'
+import { ArrowLeft, X } from '@icons'
 import { popAt } from '../api/pop-at'
 import { useOverlayBack } from '../useOverlayBack'
 
@@ -19,10 +19,10 @@ export interface SheetAction {
 const ROOMY_MQ = '(min-width: 601px)'
 
 /** 手机上从底部弹出；宽屏给了 at 就贴着那个按钮弹出，没给就居中。返回键和点空白处都关它 */
-export function Sheet({ title, onClose, className, head, at, children }: { title: string; onClose: () => void; className?: string; head?: ReactNode; at?: Element | null; children: ReactNode }): ReactElement {
+export function Sheet({ title, onClose, onBack, className, head, at, children }: { title: string; onClose: () => void; onBack?: () => void; className?: string; head?: ReactNode; at?: Element | null; children: ReactNode }): ReactElement {
   const dialog = useRef<HTMLDialogElement>(null)
   const [pop] = useState(() => !!at && window.matchMedia(ROOMY_MQ).matches)
-  useOverlayBack([{ open: true, close: onClose }])
+  useOverlayBack([{ open: !!onBack, close: onBack ?? onClose }, { open: true, close: onClose }])
   // 先打开再摆位置，同一帧里做完，不会在左上角闪一下
   useLayoutEffect(() => {
     const el = dialog.current!
@@ -51,10 +51,12 @@ export function Sheet({ title, onClose, className, head, at, children }: { title
   }, [pop, at])
   return (
     <dialog ref={dialog} className={['rw-picker', pop && 'rw-pop', className].filter(Boolean).join(' ')} aria-label={title}
-      onCancel={(event) => { event.preventDefault(); onClose() }}
+      onCancel={(event) => { event.preventDefault(); (onBack ?? onClose)() }}
       onClick={(event) => { if (event.target === event.currentTarget) onClose() }}>
       <div className="rw-picker-body">
-        {pop ? null : head ?? <header><strong className="rw-sheet-title">{title}</strong><button type="button" aria-label="关闭" onClick={onClose}><X size={18} /></button></header>}
+        {onBack ? (
+          <header className="rw-sheet-back"><button type="button" aria-label="返回" onClick={onBack}><ArrowLeft size={18} /></button><strong className="rw-sheet-title">{title}</strong></header>
+        ) : pop ? null : head ?? <header><strong className="rw-sheet-title">{title}</strong><button type="button" aria-label="关闭" onClick={onClose}><X size={18} /></button></header>}
         {children}
       </div>
     </dialog>
@@ -77,13 +79,13 @@ export function ActionSheet({ title, actions, at, onClose }: { title: string; ac
   )
 }
 
-export function ConfirmSheet({ title, text, action, onConfirm, onClose }: { title: string; text: string; action: string; onConfirm: () => void; onClose: () => void }): ReactElement {
+export function ConfirmSheet({ title, text, action, danger = true, onConfirm, onClose }: { title: string; text: string; action: string; danger?: boolean; onConfirm: () => void; onClose: () => void }): ReactElement {
   return (
     <Sheet title={title} onClose={onClose}>
       <p className="rw-confirm-text">{text}</p>
       <div className="rw-confirm">
         <button type="button" className="v3w-btn" onClick={onClose}>取消</button>
-        <button type="button" className="v3w-btn danger" onClick={() => { onClose(); onConfirm() }} data-testid="remote-confirm">{action}</button>
+        <button type="button" className={`v3w-btn ${danger ? 'danger' : 'primary'}`} onClick={() => { onClose(); onConfirm() }} data-testid="remote-confirm">{action}</button>
       </div>
     </Sheet>
   )

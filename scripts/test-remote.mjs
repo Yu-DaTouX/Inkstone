@@ -5,6 +5,89 @@ await runSuite(import.meta.url, async (ok, compile) => {
   await runRemoteServerTests(ok, await compile('src/main/remote-server.ts'))
 })
 
+async function testReplayBudget(ok, RemoteServer, watch) {
+  const relayToken = 'test-replay-relay-1234567890'
+  const server = new RemoteServer({
+    host: '127.0.0.1', port: 0, relayToken, handlers: {},
+    devices: { async authenticate() { return { id: 'test', kind: watch ? 'viewer' : 'phone', watchSessionId: 's' } } }
+  })
+  const { port } = await server.start()
+  const path = watch ? 'watch/events' : 'events'
+  const headers = { ...VERSION_HEADERS, authorization: 'Bearer replay-test-token', 'x-yan-relay': relayToken }
+  let seq = 0
+  function publish(text) {
+    seq++
+    if (watch) server.publishWatch('s', 'msg-add', { text })
+    else server.publish({ ch: 'msg-add', payload: { text } })
+  }
+  async function probe(since, live) {
+    let reader
+    const seen = []
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/remote/v1/${path}?since=${since}`, { headers, signal: AbortSignal.timeout(4000) })
+      if (!response.ok) return `HTTP ${response.status}`
+      reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+      let pending = ''
+      for (;;) {
+        const { value, done } = await reader.read()
+        if (done) return 'closed'
+        const frames = (pending + value).split('\n\n')
+        pending = frames.pop()
+        for (const frame of frames) {
+          const event = frame.match(/^event: (.+)$/m)?.[1]
+          if (!event) continue
+          const data = JSON.parse(frame.split('\ndata: ')[1])
+          if (event === 'ready') {
+            seen.push(`ready:${data.latestSeq}`)
+            if (live) publish(live)
+            publish('sentinel')
+          } else if (event === 'resync') seen.push(`resync:${data.latestSeq}`)
+          else {
+            seen.push(data.seq)
+            if (data.payload.text === 'sentinel' && data.seq === seq) return seen.join(',')
+          }
+        }
+      }
+    } catch (error) {
+      return error.cause?.code ?? error.message
+    } finally {
+      await reader?.cancel().catch(() => {})
+    }
+  }
+  try {
+    const chunk = 'x'.repeat(768 * 1024)
+    for (let i = 0; i < 8; i++) publish(chunk)
+    for (const since of [0, 2]) {
+      const attempts = []
+      for (let i = 0; i < 2; i++) {
+        const latest = seq
+        const result = await probe(since)
+        if (result !== `ready:${latest},resync:${latest},${latest + 1}`) attempts.push(result)
+      }
+      ok(!attempts.length, `${path} 6 MiB 积压 since=${since} 连续两次重同步后仍能收新事件`, attempts.join(' / '))
+    }
+    const unicodeCursor = seq
+    publish('界'.repeat(768 * 1024))
+    ok(await probe(unicodeCursor) === `ready:${unicodeCursor + 1},resync:${unicodeCursor + 1},${unicodeCursor + 2}`, `${path} 2.25 MiB 回放按 UTF-8 字节而非字符计费`)
+    if (watch) {
+      server.publishWatch('other', 'msg-add', { text: chunk.repeat(3) })
+      seq++
+    }
+    const cursor = seq
+    publish('a')
+    publish('b')
+    ok(await probe(watch ? cursor - 1 : cursor) === `ready:${cursor + 2},${cursor + 1},${cursor + 2},${cursor + 3}`, `${path} 只按序补发游标后的两条并接续在线事件`)
+    const before = seq
+    const online = await probe(before, chunk.repeat(6))
+    ok(online === `ready:${before},resync:${before + 1},${before + 2}`, `${path} 在线单条 4.5 MiB 不断流`, online)
+    const latest = seq
+    const retry = await probe(before)
+    ok(retry === `ready:${latest},resync:${latest},${latest + 1}`, `${path} 重连不再重复发送超大单条`, retry)
+  } finally {
+    await server.stop()
+  }
+}
+
 export async function runRemoteServerTests(ok, { RemoteServer }) {
   const calls = []
   const { mkdtemp, writeFile, rm } = await import('node:fs/promises')
@@ -293,6 +376,8 @@ export async function runRemoteServerTests(ok, { RemoteServer }) {
   } finally {
     await server.stop()
   }
+
+  for (const watch of [false, true]) await testReplayBudget(ok, RemoteServer, watch)
 
   const phoneCalls = []
   const kinds = { 'phone-token': 'phone' }
