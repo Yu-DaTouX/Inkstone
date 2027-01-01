@@ -167,21 +167,20 @@
   .v3-time { color: var(--fg3); font-variant-numeric: tabular-nums; }
   .v3-user-actions { min-height: var(--size-btn-sm); gap: var(--s-2); }
   .v3-user-actions > .v3-msg-btn { color: var(--fg3); }
-  /* 非对称揭示编排：鼠标离开 60ms 无延迟快出，悬停/聚焦进入等 100ms 意图延迟再 120ms 柔和落下 */
+  /* 只在进入时等待悬停意图，移出立即开始淡出。 */
   .v3-user-actions > :is(.v3-msg-btn, .v3-time) {
     opacity: 0;
     scale: 0.98;
     transform-origin: top;
     transition-property: opacity, scale;
-    transition-duration: 60ms;
-    transition-timing-function: var(--ease-reveal-snap, cubic-bezier(0.32, 0.72, 0, 1));
+    transition-duration: var(--dur-1);
+    transition-timing-function: var(--ease-linear);
     transition-delay: 0s;
   }
   .v3-user-actions > .v3-msg-btn { pointer-events: none; }
   .v3-msg.user:is(:hover, :focus-within) .v3-user-actions > :is(.v3-msg-btn, .v3-time) {
     opacity: 1;
     scale: 1;
-    transition-duration: 120ms;
     transition-delay: 100ms;
   }
   .v3-msg.user:is(:hover, :focus-within) .v3-user-actions > .v3-msg-btn { pointer-events: auto; }
@@ -241,14 +240,13 @@
     scale: 0.98;
     transform-origin: top;
     transition-property: opacity, scale;
-    transition-duration: 60ms;
-    transition-timing-function: var(--ease-reveal-snap, cubic-bezier(0.32, 0.72, 0, 1));
+    transition-duration: var(--dur-1);
+    transition-timing-function: var(--ease-linear);
     transition-delay: 0s;
   }
   .v3-msg.assistant:not([data-tail]):is(:hover, :focus-within) .v3-turn-meta > :not([data-sum]) {
     opacity: 1;
     scale: 1;
-    transition-duration: 120ms;
     transition-delay: 100ms;
   }
   @media (hover: none), (pointer: coarse) { .v3-msg.assistant:not([data-tail]) .v3-turn-meta > :not([data-sum], .v3-process-strip) { opacity: 1; scale: 1; } }
