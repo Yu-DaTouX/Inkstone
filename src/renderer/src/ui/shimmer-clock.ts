@@ -5,7 +5,6 @@ export const SHIMMER_WINDOW_PX = 72
 const SWEEP_MS = 1450
 const REST_MS = 850
 const HIDDEN_RECHECK_MS = 500
-const SWEEP_EASING = 'cubic-bezier(0.714, 0.121, 0.211, 0.888)'
 
 const members = new Set<HTMLElement>()
 const owned = new WeakMap<HTMLElement, Animation[]>()
@@ -70,7 +69,7 @@ function apply({ el, win, hi, width, hiWidth: nextWidth }: SweepPlan, startTime:
     win.animate(
       [
         { offset: 0, transform: `translateX(${-SHIMMER_WINDOW_PX}px)` },
-        { offset: 0.15, transform: `translateX(${-SHIMMER_WINDOW_PX}px)`, easing: SWEEP_EASING },
+        { offset: 0.15, transform: `translateX(${-SHIMMER_WINDOW_PX}px)` },
         { offset: 0.85, transform: `translateX(${width}px)` },
         { offset: 1, transform: `translateX(${width}px)` }
       ],
@@ -79,7 +78,7 @@ function apply({ el, win, hi, width, hiWidth: nextWidth }: SweepPlan, startTime:
     hi.animate(
       [
         { offset: 0, transform: `translateX(${SHIMMER_WINDOW_PX}px)` },
-        { offset: 0.15, transform: `translateX(${SHIMMER_WINDOW_PX}px)`, easing: SWEEP_EASING },
+        { offset: 0.15, transform: `translateX(${SHIMMER_WINDOW_PX}px)` },
         { offset: 0.85, transform: `translateX(${-width}px)` },
         { offset: 1, transform: `translateX(${-width}px)` }
       ],
@@ -139,5 +138,5 @@ export function joinShimmer(el: HTMLElement): () => void {
 
 export function sweepOnce(el: HTMLElement): void {
   if (reducedMotion() || document.visibilityState !== 'visible') return
-  driveAnimation(el.animate([{ transform: 'translateX(-100%)' }, { transform: 'translateX(300%)' }], { duration: 650, easing: SWEEP_EASING }))
+  driveAnimation(el.animate([{ transform: 'translateX(-100%)' }, { transform: 'translateX(300%)' }], { duration: 650 }))
 }
