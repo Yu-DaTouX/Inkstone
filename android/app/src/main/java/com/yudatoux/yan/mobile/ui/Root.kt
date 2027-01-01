@@ -402,7 +402,7 @@ private fun Chat(model: AppModel, scroll: ChatScroll, nav: Nav, wide: Boolean, c
         MessageList(model, scroll, Modifier.fillMaxSize().then(if (crease == null) Modifier.backdrop(behind) else Modifier), space, if (crease != null) status.asPaddingValues().calculateTopPadding() else 0.dp, { nav.push(Page.Changes) }) { nav.push(Page.View(it)) }
     }, dock = {
         Box(Modifier.fillMaxWidth(), Alignment.TopCenter) { Column(edge) {
-            if (!hideExtras && model.keepAlive == null && model.link == Link.Open && model.running && !asking) DoneReminderAsk(onDoneReminder)
+            if (!hideExtras && model.keepAlive == null && allowReminder(model.link, model.liveIndex) && model.running && !asking) DoneReminderAsk(onDoneReminder)
             if (asking) AskDock(model, model.here)
         } }
     }, foot = {
@@ -429,6 +429,8 @@ private fun DoneReminderAsk(onChoose: (Boolean) -> Unit) = Row(
     TextBtn("不用", style = T.small) { onChoose(false) }
     TextBtn("开启", c.accentText, T.small) { onChoose(true) }
 }
+
+internal fun allowReminder(link: Link, liveIndex: Boolean) = link == Link.Open || liveIndex
 
 /** wide 时左栏已经把等你处理的会话排在最前，不再重复提示。onOpen 为空表示就在首页，同样不用提示 */
 @Composable

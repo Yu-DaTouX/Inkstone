@@ -297,7 +297,8 @@ class AppModel(private val app: Application) {
             if (index != null) { sessions = index.sessions; projects = index.projects }
             if (initial == selection && last != null && sessions.any { it.id == last }) setSession(last)
         }
-        stream = EventStream(c, scope, ::onEvent, onResync = { refresh.reset(); gap = true; loadSnapshot() }, onLink = ::onLink, onUnauthorized = { upgrade -> blockAccess(c, upgrade) }).also { it.start() }
+        stream = EventStream(c, scope, ::onEvent, onResync = { refresh.reset(); gap = true; loadSnapshot() }, onLink = ::onLink, onUnauthorized = { upgrade -> blockAccess(c, upgrade) },
+            active = { foreground && (running || runners.any { it.busy }) }).also { it.start() }
         watchStall()
         loadSnapshot()
         KeepAliveService.sync(app, this)

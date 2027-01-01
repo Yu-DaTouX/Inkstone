@@ -139,14 +139,14 @@ class Tunnel(val config: RelayConfig, private val deviceName: String) {
     private var handshakeResult: CompletableDeferred<Unit>? = null
     private var preferRelayUntil = 0L
 
-    fun probe(networkChanged: Boolean = false) {
+    fun probe(networkChanged: Boolean, timeoutMs: Long) {
         scope.launch {
             if (networkChanged) preferRelayUntil = 0
             val current = socket ?: return@launch
             val crypto = channel ?: return@launch
             if (probe != null) return@launch
             probe = launch {
-                delay(3_000)
+                delay(timeoutMs)
                 if (socket === current) teardown(RelayException(DISCONNECTED))
             }
             if (!current.ws.send(crypto.seal("""{"t":"ping"}"""))) teardown(RelayException(DISCONNECTED))
