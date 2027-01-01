@@ -196,7 +196,12 @@ fun Root(model: AppModel) {
                 Row { Box(Modifier.width(side.dp)) { list() }; Leaf(Modifier.weight(1f)) { stage() } }
                 Splitter(Modifier.offset(x = (side - 14 - GUTTER.value / 2).dp), side, screen, model::dragSide, model::saveSide) { nav.sideHidden = true }
             }
-        } else if (wide) Leaf(Modifier.fillMaxSize(), alone = true) { stage() } else stage()
+        } else if (wide) Leaf(Modifier.fillMaxSize(), alone = true) { stage() }
+        else {
+            // foundation 1.12.1 搬回无消费祖先的分支时会沿用 Leaf 的已消费值。
+            // 在搬动范围外给单栏（含半折）一个零消费祖先，让重新挂接的节点读到当前值。
+            Box(Modifier.consumeWindowInsets(WindowInsets(0))) { stage() }
+        }
 
         menu?.takeIf { it.first === model.client && !model.unauthorized }?.let { (_, s, at) -> SessionMenu(model, s, at, nav, wide) { menu = null } }
         computers?.let { at -> Panel(at, "电脑", { computers = null }, 288.dp) {
