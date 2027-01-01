@@ -836,18 +836,16 @@ export function subagentHistory(sessionId: string, runId: string, run: SubagentR
   for (const item of page.messages.reverse()) {
     const { sourceCwd: _cwd, ...message } = historyMessage(item)
     if (message.role === 'user') message.text = message.text.replace(FORWARDED_MSG_PREFIX, '')
-    const encoded = JSON.stringify(message, (key, value) =>
-      typeof value === 'string' && key !== 'id' && key !== 'entryId' ? scrubRemoteError(value) : value)
-    const size = Buffer.byteLength(encoded)
+    const size = Buffer.byteLength(JSON.stringify(message))
     if (bytes + size > 1024 * 1024) {
       if (messages.length) break
-      const clipped = { id: item.id, role: item.role, timestamp: item.timestamp, text: scrubRemoteError(message.text.slice(0, 64000)) + '…', thinking: item.thinking && scrubRemoteError(item.thinking.slice(0, 64000)) }
+      const clipped = { id: item.id, role: item.role, timestamp: item.timestamp, text: message.text.slice(0, 64000) + '…', thinking: item.thinking?.slice(0, 64000) }
       messages.push(clipped)
       bytes = Buffer.byteLength(JSON.stringify(clipped))
       truncatedBytes = size - bytes
       break
     }
-    messages.push(JSON.parse(encoded) as typeof message)
+    messages.push(message)
     bytes += size
   }
   messages.reverse()

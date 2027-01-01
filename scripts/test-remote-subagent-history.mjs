@@ -10,7 +10,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
   const run = { id: 'sub-a', parentSessionId: 's-1', task: '检查', status: 'running', transcript: [
     { id: 'a', role: 'user', text: '检查' },
     { id: 'b', role: 'user', text: '【用户追加】\n\n继续' },
-    { id: 'c', role: 'assistant', text: '完成 /home/private/demo.txt', sourceCwd: 'C:/private', images: [{ mimeType: 'image/png', data: 'private' }], toolCalls: [{ id: 't', args: { path: 'C:/private/test.ts' }, output: 'x'.repeat(50000) }] }
+    { id: 'c', role: 'assistant', text: 'D:/demo/a.ts 已改完并通过测试', sourceCwd: 'C:/private', images: [{ mimeType: 'image/png', data: 'private' }], toolCalls: [{ id: 't', args: { command: 'cd D:/demo && npm test' }, output: 'x'.repeat(50000) }] }
   ] }
   let reads = 0
   const server = new RemoteServer({ host: '127.0.0.1', port: 0, relayToken,
@@ -27,7 +27,8 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const { body } = await get()
     const page = body.data ?? body
     ok(page.total === 3 && page.hasMore && page.nextBefore === 'b' && page.messages[0].text === '继续', '过滤任务、追加前缀并分页', JSON.stringify(body).slice(0, 180))
-    ok(!JSON.stringify(page).includes('private') && page.messages[1].toolCalls[0].output.length === 4001, '移除路径、图片正文并限制工具输出')
+    ok(!JSON.stringify(page).includes('private') && page.messages[1].toolCalls[0].output.length === 4001, '移除图片正文并限制工具输出')
+    ok(page.messages[1].text === 'D:/demo/a.ts 已改完并通过测试' && JSON.stringify(page.messages[1].toolCalls).includes('cd D:/demo && npm test'), '带路径的正文和命令与主会话历史一样完整')
     const first = (await get({ before: 'b' })).body
     ok((first.data ?? first).messages.map(m => m.text).join() === '检查', '首条只展示一次任务')
     run.transcript.push({ id: 'd', role: 'assistant', text: '大'.repeat(2000000) })
