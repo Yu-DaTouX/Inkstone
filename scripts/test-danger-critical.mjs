@@ -118,6 +118,48 @@ await runSuite(import.meta.url, async (ok) => {
     ok(inspect('for d in {a,~}; do rm -rf $d; done').reasons.length > 0, '循环里的家目录也进入普通写入检查')
     ok(inspect('for d in {a,/e/other}; do rm -rf "$d"; done').outside.length > 0, '项目外循环值不再被视为普通相对路径')
 
+    const loop = (list, body) => `for i in ${list}; do ${body}; done`
+    const items = (n) => Array.from({ length: n }, (_, i) => 'x' + i).join(',')
+    const inspectLoop = (command) => guard.dangerReasons('bash', { command }, fixture, { outsideWrites: true })
+    for (const command of [
+      ...['{1..13}', '{1..24}', '{1..40}', '{1..45}', '{1..50}', '{1..500}', '{a..z}', '{Z..A..2}', '{001..999..3}'].map((list) => loop(list, 'echo $i')),
+      loop('{1..30}', 'curl -s localhost:3000 && break; sleep 1'), loop('{01..20}', 'npm test'),
+      loop(`{${items(30)}}`, 'mkdir -p src/$i'), loop(`{${items(30)}}`, 'rm -rf out/$i'),
+      loop('{1..30}', 'rm -rf out/$i'), loop('{1..500}', 'rm -rf out/$i'), loop('{1..500}', 'echo $i > out/$i'),
+      loop(`{${items(30)},~}`, 'echo $i'), loop(`{${items(64)},~}`, 'echo $i'), loop(`{${items(64)},~}`, 'sleep $i'),
+      loop(`{${items(64)},~}`, 'curl -s localhost/$i'), loop(`{${items(64)},~}`, 'echo ok && rm -rf out/test')
+    ]) {
+      const found = inspectLoop(command)
+      ok(!found.critical.length && !found.reasons.length && !found.outside.length, `不因普通循环的项数询问：${command.slice(-58)}`, found)
+    }
+    for (const command of [
+      loop('/{1..30}', 'rm -rf $i'), loop('{1..30}/../..', 'rm -rf $i'),
+      ...['{1..30}', '{1..500}'].flatMap((range) => [loop(range, 'rm -rf /$i'), loop(range, 'rm -rf $i/../..')]),
+      ...[12, 29, 63].map((n) => loop(`{${items(n)},~}`, 'rm -rf "$i"')),
+      loop(`{${items(30)},rm}`, '$i -rf ~'), loop(`{${items(30)},.}`, 'rm -rf $i')
+    ]) {
+      const found = inspectLoop(command)
+      ok(found.critical.some((reason) => reason.includes('关键位置')) && !limited(found.critical), `实际识别拼接或靠后的关键目标：${command.slice(-58)}`, found)
+    }
+    for (const command of [
+      loop('~/{1..30}', 'rm -rf $i'), loop('../{1..30}', 'rm -rf $i'), loop('{1..30}', 'rm -rf ~/$i'),
+      loop('{1..30}', 'rm -rf ../$i'), loop(`{${items(30)},../other}`, 'mkdir "$i"')
+    ]) {
+      const found = inspectLoop(command)
+      ok(found.outside.length && found.reasons.length && !limited(found.critical), `逐项检查项目外路径：${command.slice(-58)}`, found)
+    }
+    for (const body of ['mkdir "$i"', 'rm -rf "$i"', '$i -rf ~', 'cat "$i"']) {
+      const found = inspectLoop(loop(`{${items(64)},~}`, body))
+      ok(limited(found.critical), `确实无法穷举的敏感用法保留审批：${body}`, found)
+    }
+
+    const repeated = inspectLoop(loop('{1..30}', 'rm -rf out/$i/$i'))
+    ok(!repeated.critical.length && !repeated.reasons.length, '同一循环变量的两次引用必须取同一项', repeated)
+    const fileOption = inspectLoop(loop(`{${items(64)},~}`, 'curl -K "$i"'))
+    ok(limited(fileOption.critical), 'curl 的配置文件参数不同于普通 URL，超限不能放过', fileOption)
+    const symbolic = inspectLoop(loop('{1..500}', 'mkdir /$i'))
+    ok(symbolic.outside.length && !symbolic.outside.includes('/0'), '超长数字范围不虚构第 0 项作为授权路径', symbolic)
+
     const hits = [
       ['bash', 'rm -rf /', '文件系统根'],
       ['bash', 'rm -rf C:\\', 'C:\\'],

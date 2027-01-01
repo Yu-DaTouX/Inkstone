@@ -1111,9 +1111,9 @@ function scanCommand(command, reasons, depth = 0, cwd = '', base = cwd, dialect 
     reasons.push(...(file ? found.filter((reason) => !/^命令名来自变量|^PowerShell 动态执行代码/.test(reason)) : found))
   }
   const table = assignmentTable(dialect === 'posix' ? reduceSubstitutions(live) : live, dialect, budget)
-  if (budget.limit) reasons.push(budget.limit)
   inlineCodeReasons(command, reasons, dialect, (segment) => {
     const heads = headVariants(segment, table, base, dialect)
+    if (heads.limit) reasons.push(BRACE_LIMIT)
     const found = []
     for (const text of heads.texts) if (text !== segment) scanCommand(text, found, depth + 1, cwd, base, dialect, budget)
     reasons.push(...found)
@@ -1307,15 +1307,21 @@ function clobbered(segment, dialect) {
   return ['unset', 'read', 'mapfile', 'readarray'].includes(head) ? args.map(unquote).filter((arg) => /^\w+$/.test(arg)) : []
 }
 
-function braceLoopValues(words, budget) {
-  let expanded
-  for (const [index, word] of words.entries()) {
-    const values = expandBraces(word, budget)
-    if (!values) return null
-    if (!expanded && values[0] !== word) expanded = words.slice(0, index)
-    if (expanded) expanded.push(...values)
+// 列表声明本身不读写文件。第一次在检查位置取值时才展开，同一轮扫描复用结果。
+function braceLoop(words, budget) {
+  let cached
+  return () => {
+    if (cached !== undefined) return cached
+    const items = []
+    for (const word of words) {
+      let values = expandBraces(word, budget)
+      // 超长纯数字范围仍是一个普通路径段。保留外侧路径，不能把 /$i 或 $i/../.. 当成安全目标。
+      if (!values && /^\{-?\d+\.\.-?\d+(?:\.\.-?\d+)?\}$/.test(word)) values = [word]
+      if (!values || items.length + values.length > LOOP_VALUES_MAX) return (cached = null)
+      items.push(...values)
+    }
+    return (cached = items)
   }
-  return expanded ?? words
 }
 
 function assignmentTable(command, dialect, budget) {
@@ -1331,14 +1337,9 @@ function assignmentTable(command, dialect, budget) {
     const loop = words.indexOf('for')
     if (loop >= 0 && loop < 2 && words[loop + 2] === 'in') {
       const list = words.slice(loop + 3)
-      const values = dialect === 'posix' && budget ? braceLoopValues(list, budget) : list
       const name = words[loop + 1]
-      // 不能把展开后的末项交给 valuesOf 静默截掉。
-      if (!values || (values !== list && (table.get(name)?.length ?? 0) + values.length > VALUES_MAX)) {
-        budget.limit = BRACE_LIMIT
-        continue
-      }
-      for (const value of values) add(name, value)
+      if (dialect === 'posix' && budget && list.some((word) => word.includes('{'))) add(name, braceLoop(list, budget))
+      else for (const word of list) add(name, word)
       continue
     }
     for (const word of words) {
@@ -1353,18 +1354,37 @@ function assignmentTable(command, dialect, budget) {
 
 const VALUE_REFERENCE = /\$env:([A-Za-z_]\w*)|\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/i
 const VALUES_MAX = 12
+const LOOP_VALUES_MAX = 256
 
-function valuesOf(name, table, base, depth = 0) {
+function valuesOf(name, table, base, depth = 0, state = {}) {
   const key = name.toLowerCase()
   if (key === 'pwd') return [base ?? undefined]
   const list = table.get(name) ?? table.get(`ps:${key}`)
-  if (list) return depth > 4 ? [undefined] : [...new Set(list.flatMap((value) => expandValues(value, table, base, depth + 1)))].slice(0, VALUES_MAX)
+  if (list) {
+    if (depth > 4) return [undefined]
+    const values = new Set()
+    for (const entry of list) {
+      const loop = typeof entry === 'function'
+      if (loop) state.loop = true
+      const items = loop ? entry() : [entry]
+      if (loop && items) state.visits = (state.visits ?? 0) + items.length
+      if (!items || state.visits > LOOP_VALUES_MAX) {
+        state.limit = true
+        return [undefined]
+      }
+      for (const item of items) {
+        for (const value of expandValues(item, table, base, depth + 1, state)) values.add(value)
+        if (state.limit || (state.loop && values.size > LOOP_VALUES_MAX)) { state.limit = true; return [undefined] }
+      }
+    }
+    return [...values].slice(0, state.loop ? LOOP_VALUES_MAX : VALUES_MAX)
+  }
   if (key === 'home' || key === 'userprofile') return [homedir()]
   const env = Object.keys(process.env).find((k) => k.toLowerCase() === key)
   return [env ? process.env[env] : undefined]
 }
 
-function expandValues(raw, table, base, depth = 0) {
+function expandValues(raw, table, base, depth = 0, state = {}) {
   const text = String(raw)
   if (/^'[^']*'$/.test(text)) return [text.slice(1, -1)]
   let open = [text.replace(/^~(?=[\\/]|$)/, () => homedir()).replace(/"/g, '')]
@@ -1372,8 +1392,18 @@ function expandValues(raw, table, base, depth = 0) {
     open = [...new Set(open.flatMap((item) => {
       const match = item === undefined ? null : VALUE_REFERENCE.exec(item)
       if (!match) return [item]
-      return valuesOf(match[1] ?? match[2] ?? match[3], table, base, depth).map((value) => (value === undefined ? undefined : item.slice(0, match.index) + value + item.slice(match.index + match[0].length)))
-    }))].slice(0, VALUES_MAX)
+      const name = match[1] ?? match[2] ?? match[3]
+      const values = valuesOf(name, table, base, depth, state)
+      const loop = table.get(name)?.some((entry) => typeof entry === 'function')
+      return values.map((value) => {
+        if (value === undefined) return undefined
+        // 同一次迭代里的 $i/$i 只有 N 种取值，不是 N² 种。
+        if (loop) return item.replace(new RegExp(VALUE_REFERENCE.source, 'gi'), (ref, ps, braced, plain) => (ps ?? braced ?? plain) === name ? value : ref)
+        return item.slice(0, match.index) + value + item.slice(match.index + match[0].length)
+      })
+    }))]
+    if (state.loop && open.length > LOOP_VALUES_MAX) { state.limit = true; return [undefined] }
+    if (!state.loop) open = open.slice(0, VALUES_MAX)
   }
   return open.map((item) => {
     const text = item === undefined ? undefined : expandEnv(item)
@@ -1381,14 +1411,20 @@ function expandValues(raw, table, base, depth = 0) {
   })
 }
 
-// 目标里引用到的变量逐个代入可能的值；多个变量时只取前几种组合
-function valueScopes(raw, table, base, vars, settled) {
+// 一般变量仍按原上限推演；含花括号循环的目标不能截去后面的组合。
+function valueScopes(raw, table, base, vars, settled, writing = false) {
+  const state = {}
   const names = [...new Set([...String(raw).matchAll(new RegExp(VALUE_REFERENCE.source, 'gi'))].map((m) => m[1] ?? m[2] ?? m[3]))].filter((name) => table.has(name) || table.has(`ps:${name.toLowerCase()}`))
   let scopes = [vars]
   for (const name of names) {
     // 还没赋值、被 unset 或改写过的变量可能是空的，连同已知的值一起检查
-    const values = [...valuesOf(name, table, base), ...(settled.has(name) || table.has(`ps:${name.toLowerCase()}`) ? [] : [undefined])]
-    scopes = scopes.flatMap((scope) => values.flatMap((value) => (value === undefined ? [scope, new Map(scope).set(name.toLowerCase(), UNKNOWN_VALUE)] : [new Map(scope).set(name.toLowerCase(), value)]))).slice(0, VALUES_MAX * 2)
+    const values = [...valuesOf(name, table, base, 0, state), ...(settled.has(name) || table.has(`ps:${name.toLowerCase()}`) ? [] : [undefined])]
+    if (state.limit || (state.loop && scopes.length * values.length > LOOP_VALUES_MAX)) return null
+    const key = writing ? name : name.toLowerCase()
+    scopes = scopes.flatMap((scope) => values.flatMap((value) => {
+      if (writing) return [new Map(scope).set(key, value ?? null)]
+      return value === undefined ? [scope, new Map(scope).set(key, UNKNOWN_VALUE)] : [new Map(scope).set(key, value)]
+    })).slice(0, state.loop ? LOOP_VALUES_MAX : VALUES_MAX * 2)
   }
   return [...new Set(scopes)]
 }
@@ -1399,10 +1435,11 @@ function headVariants(segment, table, base, dialect) {
   const { raw } = headWord(segment, dialect)
   const name = /^"?\$\{?([A-Za-z_]\w*)\}?"?$/.exec(raw)?.[1]
   if (!name) return { texts: [segment], raw, known: !/^["']?\$/.test(raw) }
-  const values = valuesOf(name, table, base)
+  const state = {}
+  const values = valuesOf(name, table, base, 0, state)
   const at = segment.indexOf(raw)
   const texts = values.filter((value) => value !== undefined).map((value) => segment.slice(0, at) + (raw.startsWith('"') ? `"${value}"` : value) + segment.slice(at + raw.length))
-  return { texts, raw, known: values.every((value) => value !== undefined), rest: segment.slice(at + raw.length) }
+  return { texts, raw, limit: state.limit, known: values.every((value) => value !== undefined), rest: segment.slice(at + raw.length) }
 }
 
 const RM_FLAGS = /(?:^|\s)(?:-(?=[a-zA-Z]*[rR])[rRfdvIi]+|--recursive)(?=\s|$)/
@@ -1627,7 +1664,6 @@ function scanCritical(command, reasons, depth, cwd, start, dialect = 'posix', ou
   for (const { run, body, dialect: inside } of bodies) if (run) scanCritical(body, reasons, depth + 1, cwd, start, inside, undefined, budget)
   const vars = assignedVariables(live)
   const table = new Map([...(outer ?? []), ...assignmentTable(dialect === 'posix' ? reduceSubstitutions(live) : live, dialect, budget)])
-  if (budget.limit) reasons.push(budget.limit)
   const settled = new Set(outer?.keys() ?? [])
   const sweep = (raw, options) => {
     const paths = dialect === 'posix' ? expandBraces(String(raw), budget) : [raw]
@@ -1636,7 +1672,9 @@ function scanCritical(command, reasons, depth, cwd, start, dialect = 'posix', ou
     if (paths[0] !== raw) paths.push(raw)
     for (const path of paths) {
       const plain = dialect === 'posix' ? reduceSubstitutions(path) : path
-      for (const scope of valueScopes(plain, table, options.base, vars, settled)) {
+      const scopes = valueScopes(plain, table, options.base, vars, settled)
+      if (!scopes) return BRACE_LIMIT
+      for (const scope of scopes) {
         const hit = criticalTarget(plain, { ...options, vars: scope })
         if (hit) return hit
       }
@@ -1647,6 +1685,7 @@ function scanCritical(command, reasons, depth, cwd, start, dialect = 'posix', ou
   const parts = pathSegments(pipedSegments(live, dialect), depth, dialect)
   for (const { text: written, sep, upstream, temp, expanded } of commandForms(parts, dialect, budget, reasons)) {
     const heads = headVariants(written, table, base, dialect)
+    if (heads.limit) reasons.push(BRACE_LIMIT)
     if (heads.texts[0] !== written) for (const text of heads.texts) scanCritical(text, reasons, depth + 1, cwd, base, dialect, table, budget)
     if (!heads.known && heads.rest && RM_FLAGS.test(heads.rest)) {
       const worst = []
@@ -1721,7 +1760,7 @@ const SEARCH_COMMANDS = new Set(['rg', 'grep', 'egrep', 'fgrep', 'ag', 'ack', 'f
 
 const BRACE_LIMIT = '花括号展开过多或嵌套复杂，砚无法检查全部目标'
 const BRACE_ITEMS = 64
-const braceBudget = () => ({ items: 256, chars: 65536 })
+const braceBudget = () => ({ items: LOOP_VALUES_MAX, chars: 65536 })
 
 function braceRange(body) {
   const match = /^(-?\d+|[a-zA-Z])\.\.(-?\d+|[a-zA-Z])(?:\.\.(-?\d+))?$/.exec(body)
@@ -1887,12 +1926,11 @@ function contentReads(command, cwd, spec, dialect, depth = 0, fed = false, start
   const { live, bodies } = splitHeredocs(command, dialect)
   const source = dialect === 'posix' ? reduceSubstitutions(live) : live
   const table = new Map([...(outer ?? []), ...assignmentTable(source, dialect, budget)])
-  out.limit ??= budget.limit
   const merge = (inner) => { out.text.push(...inner.text); out.reached ??= inner.reached; out.limit ??= inner.limit }
   const files = spec.dirs.flatMap((dir) => spec.names.map((name) => `${dir}/${name}`))
   const parts = joinFdCopies(splitSegments(source, dialect))
   let base = start
-  const readValues = (word) => {
+  const readValues = (word, checked) => {
     const raw = String(word).replace(/^\d?<+/, '')
     const paths = expandBraces(raw, budget)
     if (!paths) {
@@ -1901,9 +1939,13 @@ function contentReads(command, cwd, spec, dialect, depth = 0, fed = false, start
       if (!base || spec.dirs.some((dir) => ancestorOrEqual(base, dir)) || !local) out.limit ??= BRACE_LIMIT
       return [undefined]
     }
-    return /\n/.test(word) || word.length > 1024 ? [undefined] : paths.flatMap((item) => expandValues(item, table, base))
+    if (/\n/.test(word) || word.length > 1024) return [undefined]
+    const state = {}
+    const values = paths.flatMap((item) => expandValues(item, table, base, 0, state))
+    if (state.limit && checked) out.limit ??= BRACE_LIMIT
+    return values
   }
-  const pathsOf = (word) => readValues(word).map((value) => {
+  const pathsOf = (word, checked = true) => readValues(word, checked).map((value) => {
     if (value === undefined || !value.trim()) return undefined
     const full = isAbsolutePath(value) ? value : base === null ? undefined : `${base}/${value}`
     if (full === undefined) return undefined
@@ -1954,9 +1996,12 @@ function contentReads(command, cwd, spec, dialect, depth = 0, fed = false, start
     }
     // 能算出确切位置、又不是受保护文件的路径（测试夹具里的 auth.json）不参与文字匹配
     const code = LANGUAGE_HEADS.test(head)
+    const plainCurl = head === 'curl' && args.every((arg) => !/[@<]/.test(arg) && (!arg.startsWith('-') || /^-[sSfLkI]+$/.test(arg)))
     const kept = words.filter((word) => {
       if (code && /[\s(]/.test(word)) return true
-      const paths = pathsOf(word)
+      // 循环头只声明候选值；实际读取从循环体里的参数和重定向判断。
+      if (dialect === 'posix' && head === 'for' && args[1] === 'in' && word.includes('{')) return true
+      const paths = pathsOf(word, !plainCurl && (head !== 'sleep' || raw.includes('<')))
       for (const path of paths) if (path) out.reached ??= hits(path)
       if (!/^["']?(?:[a-z]:|~|\$\{?\w+\}?)?["']?[\\/][\w .~\\/${}+"-]*$/i.test(word)) return true
       return paths.some((path) => path === undefined || !isAbsolutePath(expandValues(word, table, null)[0] ?? ''))
@@ -3144,9 +3189,7 @@ function rememberVariables(segment, vars, upstream = null, budget) {
   if (match) {
     let value = loopValue(match[2])
     if (budget && match[2].includes('{') && /^(?:(?:do|then|else)\s+)?for\s/.test(text)) {
-      const words = tokens(match[2], 'posix')
-      const values = braceLoopValues(words, budget)
-      if (!values || (values !== words && loopValue(values.join(' ')) === null)) value = null
+      value = braceLoop(tokens(match[2], 'posix'), budget)
     }
     vars.set(match[1], value)
     return
@@ -3266,6 +3309,13 @@ function bothStreamsTarget(part, next) {
   return word && !/^(?:\d+|-)$/.test(word) ? word : null
 }
 
+function writeScopes(raw, vars, base) {
+  if (!raw.includes('$')) return [vars]
+  const loops = new Map()
+  for (const [name, value] of vars) if (typeof value === 'function') loops.set(name, [value])
+  return loops.size ? valueScopes(raw, loops, base, vars, new Set(loops.keys()), true) : [vars]
+}
+
 export function shellWrites(command, cwd, depth = 0, scope, dialect = 'posix', budget = braceBudget()) {
   if (depth > MAX_SHELL_DEPTH) return [{ raw: SHELL_TOO_DEEP, target: undefined, limit: SHELL_TOO_DEEP }]
   const out = []
@@ -3286,7 +3336,11 @@ export function shellWrites(command, cwd, depth = 0, scope, dialect = 'posix', b
       for (const word of [...segmentWriteTargets(segment, cmd, dialect), ...(both ? [both] : [])]) {
         const paths = dialect === 'posix' ? expandBraces(word, budget) : [word]
         if (!paths) { out.push({ raw: BRACE_LIMIT, target: undefined, limit: BRACE_LIMIT }); continue }
-        for (const raw of paths) out.push({ raw, target: resolveFrom(raw, base, vars, tempTarget(raw, part.temp) === undefined ? undefined : part.temp, dialect), ...(removes && !redirected.includes(raw) ? { removal: isRecursiveDelete(cmd) ? 'tree' : 'file' } : {}) })
+        for (const raw of paths) {
+          const scopes = writeScopes(raw, vars, base)
+          if (!scopes) { out.push({ raw: BRACE_LIMIT, target: undefined, limit: BRACE_LIMIT }); continue }
+          for (const scope of scopes) out.push({ raw, target: resolveFrom(raw, base, scope, tempTarget(raw, part.temp) === undefined ? undefined : part.temp, dialect), ...(removes && !redirected.includes(raw) ? { removal: isRecursiveDelete(cmd) ? 'tree' : 'file' } : {}) })
+        }
       }
     }
     collect(segment, cmd, both)
