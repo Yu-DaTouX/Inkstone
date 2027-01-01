@@ -87,7 +87,8 @@ function freeSpaceBytes(dir: string): number | null {
 const YAN_V2_ROOT_FILES = ['session-chains.json', 'session-layout.json', 'manual-titles.json', 'titles.json']
 const YAN_V3_ROOT_FILES = ['mcp-servers.json', 'local-models.json', 'usage-stats.json']
 const YAN_V3_DIRS = ['skills', 'plugins', 'checkpoints', 'subagents', 'workflows', 'task-plans', 'sources', 'managed-packages', 'memory', 'remote-projects']
-const PI_V3_ROOT_FILES = ['settings.json', 'models.json', 'mcp.json', 'trust.json', 'AGENTS.md']
+const PI_V3_ROOT_FILES = ['models.json', 'mcp.json', 'trust.json', 'AGENTS.md']
+const PROFILE_FILES = ['yan/agent-profiles.json', 'yan/agent-profiles-applied.json', 'pi-agent/APPEND_SYSTEM.md', 'pi-agent/settings.json']
 const PI_V3_DIRS = ['prompts', 'extensions', 'skills']
 
 // 更新前自动备份只留体积小、升级迁移会改写的核心文件；会话及随会话增长的旁路数据动辄数 GiB，整份复制必然超限并打断更新
@@ -122,7 +123,7 @@ function allowed(path: string, version: 1 | 2 | 3): boolean {
     if (/^yan\/(attachments|artifacts|session-quotes)\/.+/.test(path)) return true
   }
   if (version >= 3) {
-    if (path === BINDINGS_PATH || path === CREDENTIAL_BUNDLE_FILE || /^yan\/memory\/(?:[a-f0-9]{64}|candidates)\.json$/.test(path)) return true
+    if (PROFILE_FILES.includes(path) || path === BINDINGS_PATH || path === CREDENTIAL_BUNDLE_FILE || /^yan\/memory\/(?:[a-f0-9]{64}|candidates)\.json$/.test(path)) return true
     if (YAN_V3_ROOT_FILES.some((name) => path === `yan/${name}`)) return true
     if (/^yan\/(skills|plugins|checkpoints|subagents|workflows|task-plans|sources|managed-packages)\/.+/.test(path) || /^yan\/remote-projects\/[a-f0-9]{64}\.json$/.test(path)) return true
     if (PI_V3_ROOT_FILES.some((name) => path === `pi-agent/${name}`)) return true
@@ -140,7 +141,7 @@ export async function hashBackupFile(file: string): Promise<string> {
 function metadataFile(path: string): boolean {
   return (
     /^yan\/(desktop\.json|(?:manual-)?titles\.json|session-(?:chains|layout)\.json|mcp-servers\.json|local-models\.json|usage-stats\.json|interaction-state\/[a-f0-9]{64}\.json|antigravity-sessions\/[^/]+\.json|artifacts\/[^/]+\/manifest\.json)$/.test(path) ||
-    /^pi-agent\/(settings|models|mcp|trust)\.json$/.test(path) || path === 'pi-agent/AGENTS.md' ||
+    /^pi-agent\/(models|mcp|trust)\.json$/.test(path) || path === 'pi-agent/AGENTS.md' || PROFILE_FILES.includes(path) ||
     /^yan\/remote-projects\/[a-f0-9]{64}\.json$/.test(path) ||
     path === CREDENTIAL_BUNDLE_FILE || path === BINDINGS_PATH
   )
@@ -181,13 +182,16 @@ async function scan(sessions: string, yan: string, { piAgent, signal, coreOnly, 
     await visit(join(yan, name), `yan/${name}`, 0)
   }
   if (piAgent) {
-    if (!coreOnly && !skipParts?.includes('sessions')) {
-      const source = join(yan, 'codex-bindings.json')
+    const metadata = coreOnly || skipParts?.includes('sessions') ? PROFILE_FILES : [...PROFILE_FILES, BINDINGS_PATH]
+    for (const path of metadata) {
+      const [top, name] = path.split('/')
+      const source = join(top === 'yan' ? yan : piAgent, name)
       const info = await lstat(source).catch(missingFile)
       if (info) {
-        if (!info.isFile() || info.isSymbolicLink() || info.size > MAX_METADATA_BYTES) throw new Error('Invalid ChatGPT account bindings')
-        files.push({ path: BINDINGS_PATH, source, size: info.size, mtime: info.mtimeMs })
-      } else if (await lstat(source + '.initialized').catch(missingFile)) {
+        if (!info.isFile() || info.isSymbolicLink()) throw new Error(`Invalid backup metadata: ${path}`)
+        if (info.size > MAX_METADATA_BYTES) throw new Error(`Backup metadata is too large: ${path}`)
+        files.push({ path, source, size: info.size, mtime: info.mtimeMs })
+      } else if (path === BINDINGS_PATH && await lstat(source + '.initialized').catch(missingFile)) {
         throw new Error('Missing ChatGPT account bindings')
       }
     }
@@ -359,7 +363,18 @@ export async function createDataBackup(parent: string, sessions: string, yan: st
     const copiedPaths = new Set(planned.map((entry) => entry.path))
     const now = await scan(sessions, yan, options)
     const added = now.filter((entry) => !copiedPaths.has(entry.path) && !skipParts.has(partOf(entry.path) as BackupPartId) && (!options.coreOnly || isCoreBackupPath(entry.path)))
-    if (added.some(entry => entry.path === BINDINGS_PATH)) throw new Error('ChatGPT account bindings changed during backup')
+    // A profile switch spans several atomic writes. Individually stable copies can still mix two revisions.
+    for (const name of [...PROFILE_FILES, BINDINGS_PATH]) {
+      if (name === BINDINGS_PATH && skipParts.has('sessions')) continue
+      const before = planned.find(entry => entry.path === name)
+      const after = now.find(entry => entry.path === name)
+      if (!before && !after) continue
+      const copy = files.find(entry => entry.path === name)
+      if (!before || !after || !copy || before.mtime !== after.mtime || before.size !== after.size ||
+        (name !== BINDINGS_PATH && await hashBackupFile(after.source) !== copy.sha256)) {
+        throw new Error(`Metadata changed during backup: ${name}`)
+      }
+    }
     for (const entry of added) changed.push({ path: entry.path, kind: 'added' })
     const version: 2 | 3 = options.piAgent || hasCredentials ? 3 : 2
     const manifest: BackupManifest = {
