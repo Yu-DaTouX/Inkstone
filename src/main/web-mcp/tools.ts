@@ -2,10 +2,10 @@ import type { CallToolResult, Tool } from '@modelcontextprotocol/server'
 import type { RemoteSessionDiff } from '../../shared/remote-protocol'
 import type { RemoteServerHandlers } from '../remote-server'
 
-type Reader = Pick<RemoteServerHandlers, 'snapshot' | 'sessions' | 'search' | 'history' | 'diff'>
+type Reader = Pick<RemoteServerHandlers, 'sessions' | 'search' | 'history' | 'diff'>
 interface Session { id: string; projectId?: string; title?: string; updatedAt?: number; archivedAt?: number }
 interface Runner { sessionId: string; projectId?: string; running?: boolean; waiting?: boolean; compacting?: boolean; failed?: boolean }
-interface Snapshot { projects?: { id: string; name: string }[]; agent?: { runners?: Runner[] } }
+interface Snapshot { projects: { id: string; name: string }[]; sessions: Session[]; runners?: Runner[] }
 interface History {
   session?: Session
   messages: { role: string; text?: string; timestamp?: number; hostNotice?: boolean }[]
@@ -50,12 +50,13 @@ export async function readTool(host: Reader, allowed: ReadonlySet<string>, name:
       : typeof value !== 'string' || !value.trim() || value.length > field.maxLength) return invalid()
   }
   try {
-    const [snapshot, list] = await Promise.all([host.snapshot(true) as Promise<Snapshot>, host.sessions?.(Number.MAX_SAFE_INTEGER, true)])
+    const list = allowed.size ? await host.sessions?.(Number.MAX_SAFE_INTEGER, allowed) : { ok: true, data: { projects: [], sessions: [] } }
     if (!list?.ok) return missing()
-    const projects = (snapshot.projects ?? []).filter(p => allowed.has(p.id)).map(p => ({ project_id: p.id, name: p.name }))
+    const snapshot = list.data as Snapshot
+    const projects = snapshot.projects.filter(p => allowed.has(p.id)).map(p => ({ project_id: p.id, name: p.name }))
     const ids = new Set(projects.map(p => p.project_id))
-    const sessions = (list.data as { sessions: Session[] }).sessions.filter(s => s.projectId && ids.has(s.projectId))
-    const runners = new Map(snapshot.agent?.runners?.map(r => [r.sessionId, r]))
+    const sessions = snapshot.sessions.filter(s => s.projectId && ids.has(s.projectId))
+    const runners = new Map(snapshot.runners?.map(r => [r.sessionId, r]))
     const status = (s: Session) => {
       const runner = runners.get(s.id)
       return state(runner?.projectId && runner.projectId !== s.projectId ? undefined : runner)

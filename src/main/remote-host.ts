@@ -113,9 +113,13 @@ async function remoteSessionsWith(sessionId: string, fresh = false): Promise<Ses
   return remoteSessions(Number.MAX_SAFE_INTEGER, fresh)
 }
 
-export async function remoteSessionList(limit: number, web?: true): Promise<RemoteOperationResult> {
-  const all = await remoteSessions(Number.MAX_SAFE_INTEGER, web)
-  if (web) {
+export async function remoteSessionList(limit: number, webProjects?: ReadonlySet<string>): Promise<RemoteOperationResult> {
+  const all = await remoteSessions(Number.MAX_SAFE_INTEGER, !!webProjects)
+  if (webProjects) {
+    const settings = await getSettings()
+    const projects = settings.projects.filter(p => webProjects.has(p.id) && !p.archived)
+      .map(p => ({ id: p.id, name: projectDisplayName(p, settings.projectNames) }))
+    const active = new Set(projects.map(p => p.id))
     await host.sessionChains.load()
     const chains = host.sessionChains.chains()
     const owners = new Map(all.map(s => [normalizeChainKey(s.path), s.projectId]))
@@ -126,9 +130,11 @@ export async function remoteSessionList(limit: number, web?: true): Promise<Remo
       ids.add(s.id)
     }
     // 历史按整条链读取；只检查代表段会把其他项目的旧消息带回来。
-    const sessions = all.filter(s => s.projectId && !duplicate.has(s.id) && isRepresentative(chains, s.path) &&
+    const sessions = all.filter(s => s.projectId && active.has(s.projectId) && !duplicate.has(s.id) && isRepresentative(chains, s.path) &&
       !chainForFile(chains, s.path)?.segments.some(part => owners.get(normalizeChainKey(part.sessionFile)) !== s.projectId))
-    return { ok: true, data: { sessions: sessions.slice(0, limit).map(remoteSessionSummary) } }
+    const visible = new Set(sessions.map(s => s.id))
+    const runners = (host.runners()?.statuses() ?? []).filter(r => r.sessionId && visible.has(r.sessionId)).map(remoteRunnerStatus)
+    return { ok: true, data: { projects, runners, sessions: sessions.slice(0, limit).map(remoteSessionSummary) } }
   }
   const summaries = await filterChainRepresentatives(all)
   return { ok: true, data: { sessions: summaries.slice(0, limit).map(remoteSessionSummary), total: summaries.length } }
@@ -506,8 +512,8 @@ export function remoteUnreadSessions(runs: readonly RunSnapshot[]): string[] {
   return [...latest.values()].flatMap(({ sessionId, phase }) => (phase.kind === 'done' || phase.kind === 'failed') && !phase.seen ? [sessionId] : [])
 }
 
-export async function remoteSnapshot(web?: true): Promise<Record<string, unknown>> {
-  const summaries = web ? [] : await filterChainRepresentatives(await remoteSessions(200))
+export async function remoteSnapshot(): Promise<Record<string, unknown>> {
+  const summaries = await filterChainRepresentatives(await remoteSessions(200))
   const state = host.ac()?.getState() ?? null
   const connection = host.ac()?.getConn() ?? { state: 'exited' as const, detail: pick('pi 未运行', 'pi is not running') }
   const win = host.win()

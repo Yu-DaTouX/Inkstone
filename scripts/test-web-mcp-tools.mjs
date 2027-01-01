@@ -15,8 +15,11 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
   const calls = []
   const result = data => ({ ok: true, data })
   const host = {
-    snapshot: async () => ({ projects: [{ id: 'p', name: 'project' }, { id: 'hidden', name: 'private' }], sessions: [hidden], agent: { runners: [{ sessionId: 'private', running: true }, { sessionId: 's', running: true }] } }),
-    sessions: async () => result({ sessions: [hidden, session, { ...hidden, id: 'unassigned', projectId: undefined }] }),
+    sessions: async () => result({
+      projects: [{ id: 'p', name: 'project' }, { id: 'hidden', name: 'private' }],
+      runners: [{ sessionId: 'private', running: true }, { sessionId: 's', running: true }],
+      sessions: [hidden, session, { ...hidden, id: 'unassigned', projectId: undefined }]
+    }),
     search: async () => result({ hits: [{ sessionId: 'private', snippet: 'private' }, { sessionId: 's', snippet: 'found' }] }),
     history: async id => { calls.push(id); return result({ session, messages: [{ role: 'assistant', text: 'ok', artifacts: [{ filename: 'private' }] }, { hostNotice: true, text: 'private' }] }) },
     diff: async (id, project) => { calls.push(id); assert.equal(project, 'p'); return result({ files: [{ path: 'a', patch: '+ok' }, { omitted: 'sensitive', path: 'private' }] }) }

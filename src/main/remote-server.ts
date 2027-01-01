@@ -61,7 +61,7 @@ export interface RemoteArtifactFile {
 export interface RemoteServerHandlers {
   desktop?(deviceId: string, request: RemoteDesktopCall): Promise<RemoteOperationResult>
   stopDesktop?(deviceId?: string): void
-  snapshot(web?: true): Promise<unknown>
+  snapshot(): Promise<unknown>
   history(sessionId: string, limit: number, before?: string, sequence?: () => number, liveOnly?: boolean, planOnly?: boolean): Promise<RemoteOperationResult>
   unreadRuns?(sessionId: string): string[]
   markRunSeen?(id: string): void
@@ -86,7 +86,7 @@ export interface RemoteServerHandlers {
   branches?(sessionId: string): Promise<RemoteOperationResult>
   switchBranch?(sessionId: string, branch: string, requireClean?: boolean): Promise<RemoteOperationResult>
   search?(query: string, limit: number): Promise<RemoteOperationResult>
-  sessions?(limit: number, web?: true): Promise<RemoteOperationResult>
+  sessions?(limit: number, webProjects?: ReadonlySet<string>): Promise<RemoteOperationResult>
   approvals?(sessionId: string): Promise<RemoteOperationResult>
   image?(sessionId: string, messageId: string, index: number): Promise<RemoteArtifactFile | RemoteOperationResult>
   command(command: RemoteCommand): Promise<RemoteOperationResult>
