@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { pick } from '../shared/ui-lang'
 import {
   REMOTE_IDEMPOTENCY_KEY_RE,
@@ -12,7 +12,7 @@ import {
   type RemoteQueueOp
 } from '../shared/remote-protocol'
 import type { RemoteOperationResult, RemoteServerHandlers } from './remote-server'
-import { agentLabel } from '../shared/session-message'
+import { agentLabel, buildAgentMessage } from '../shared/session-message'
 import { isPreferenceChange } from '../shared/remote-preferences'
 import { validatePushSubscription } from './remote-web-push'
 
@@ -266,7 +266,10 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
       if (typeof body.text !== 'string' || body.text.length > MAX_MESSAGE_CHARS || (!body.text.trim() && !images?.length)) return BAD_MESSAGE
       const mode = body.mode === 'steer' || body.mode === 'followUp' ? body.mode : undefined
       if (body.taskId !== undefined && !validText(body.taskId, 128)) return pick('任务标识无效', 'Invalid task id')
-      return withSession(body, { text: body.text, ...(body.taskId ? { taskId: body.taskId } : {}), ...(images ? { images } : {}), ...(mode ? { mode } : {}), ...(typeof body.agent === 'string' && body.agent.trim() ? { agent: agentLabel(body.agent) } : {}) })
+      const expected = body.expectedSpeed
+      if (expected !== undefined && (!isRecord(expected) || !validText(expected.provider, 200) || !validText(expected.modelId, 300) ||
+        (expected.speed !== 'standard' && expected.speed !== 'fast' && expected.speed !== 'ultrafast'))) return pick('速度设置无效', 'Invalid speed')
+      return withSession(body, { text: body.text, ...(expected ? { expectedSpeed: expected as RemoteActionArgs['session.send']['expectedSpeed'] } : {}), ...(body.taskId ? { taskId: body.taskId } : {}), ...(images ? { images } : {}), ...(mode ? { mode } : {}), ...(typeof body.agent === 'string' && body.agent.trim() ? { agent: agentLabel(body.agent) } : {}) })
     },
     // 程序设备发的一律标明来源，不自报名字就用设备名
     run: (ctx, { agent, ...args }) => {
@@ -285,7 +288,7 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
     parse: (body) => withSession(body, validText(body.provider, 200) && validText(body.modelId, 300) &&
       (body.speed === 'standard' || body.speed === 'fast' || body.speed === 'ultrafast')
       ? { provider: body.provider, modelId: body.modelId, speed: body.speed } : pick('速度设置无效', 'Invalid speed')),
-    run: (ctx, args) => ctx.handlers.models ? ctx.handlers.command({ action: 'speed', ...args }) : unsupported()
+    run: (ctx, args) => ctx.handlers.models ? ctx.handlers.command({ action: 'speed', ...args, ...(ctx.device?.agent ? { rememberDefault: false } : {}) }) : unsupported()
   },
   'session.thinking': {
     idempotency: { required: false, fingerprint: (args) => fingerprintOf('thinking', args.sessionId, args.level) },
@@ -329,7 +332,7 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
   'session.branch': {
     idempotency: { required: false, fingerprint: (args) => `branch:${args.sessionId}:${args.branch}` },
     parse: (body) => withSession(body, validText(body.branch, 250) ? { branch: body.branch } : pick('分支名无效', 'Invalid branch name')),
-    run: (ctx, args) => ctx.handlers.switchBranch?.(args.sessionId, args.branch) ?? unsupported()
+    run: (ctx, args) => ctx.handlers.switchBranch?.(args.sessionId, args.branch, ctx.device?.agent) ?? unsupported()
   },
   'session.rename': {
     parse: (body) => withSession(body, validText(body.name, MAX_NAME_CHARS) ? { name: body.name.trim() } : pick('名称不能为空且不得超过 200 个字符', 'Name must not be empty or exceed 200 characters')),
@@ -360,7 +363,7 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
       if (typeof base === 'string') return base
       return validText(body.text, MAX_MESSAGE_CHARS) ? { ...base, text: body.text } : BAD_MESSAGE
     },
-    run: (ctx, args) => ctx.handlers.sendSubagent?.(args.sessionId, args.runId, args.text) ?? unsupported()
+    run: (ctx, args) => ctx.handlers.sendSubagent?.(args.sessionId, args.runId, ctx.device?.agent ? buildAgentMessage(agentLabel(ctx.device.name.split(' · ')[0]), args.text, randomUUID()) : args.text) ?? unsupported()
   },
   'job.stop': {
     idempotency: { required: true, fingerprint: (args) => `job-stop:${args.sessionId}:${args.jobId}` },
@@ -500,7 +503,8 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
 export const AGENT_ACTIONS: ReadonlySet<string> = new Set<RemoteAction>([
   'info', 'status', 'sessions', 'questions', 'search',
   'session.history', 'session.subagents', 'session.jobs', 'session.workflows', 'session.insight', 'session.diff', 'session.models', 'session.approvals',
-  'session.new', 'session.select', 'session.receipt', 'session.send', 'session.model', 'session.thinking', 'session.queue', 'session.rename', 'session.flags',
+  'session.new', 'session.select', 'session.receipt', 'session.send', 'session.model', 'session.thinking', 'session.speed', 'session.queue', 'session.rename', 'session.flags',
+  'session.branches', 'session.branch', 'session.compact', 'subagent.send', 'subagent.stop', 'subagent.patch', 'job.stop', 'workflow.control',
   'question.answer', 'run.abort', 'device.revoke'
 ])
 

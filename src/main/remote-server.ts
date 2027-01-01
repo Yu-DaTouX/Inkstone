@@ -24,7 +24,7 @@ import {
   type RemoteQueueOp
 } from '../shared/remote-protocol'
 import type { PreferenceChange, RemotePreferences } from '../shared/remote-preferences'
-import type { RemoteDesktopCall, RemoteHumanApproval, RemoteImageInput, RemoteSshInfo, RemoteWebPushSubscription } from '../shared/remote-protocol'
+import type { RemoteDesktopCall, RemoteHumanApproval, RemoteSshInfo, RemoteWebPushSubscription } from '../shared/remote-protocol'
 import { artifactResponseSecurityHeaders, isSafeArtifactId } from '../shared/artifact-security'
 import type { RemoteDeviceStore } from './remote-devices'
 import { AGENT_ACTIONS, isRecord, remoteAction, validSessionId, type ActionContext } from './remote-actions'
@@ -36,9 +36,9 @@ export const REMOTE_API_VERSION = REMOTE_PROTOCOL_VERSION
 export type RemoteCommand =
   | { action: 'select'; sessionId: string }
   | { action: 'new'; projectId?: string; worktree?: boolean }
-  | { action: 'send'; sessionId: string; taskId?: string; text: string; agent?: string; images?: RemoteImageInput[]; mode?: 'steer' | 'followUp' }
+  | ({ action: 'send' } & import('../shared/remote-protocol').RemoteActionArgs['session.send'])
   | { action: 'model'; sessionId: string; provider: string; modelId: string }
-  | ({ action: 'speed' } & import('../shared/remote-protocol').RemoteActionArgs['session.speed'])
+  | ({ action: 'speed'; rememberDefault?: false } & import('../shared/remote-protocol').RemoteActionArgs['session.speed'])
   | { action: 'thinking'; sessionId: string; level: string }
   | { action: 'abort'; runId: string; taskId?: string }
   | { action: 'rename'; sessionId: string; name: string }
@@ -84,7 +84,7 @@ export interface RemoteServerHandlers {
   deleteSession?(sessionId: string): Promise<RemoteOperationResult>
   compact?(sessionId: string): Promise<RemoteOperationResult>
   branches?(sessionId: string): Promise<RemoteOperationResult>
-  switchBranch?(sessionId: string, branch: string): Promise<RemoteOperationResult>
+  switchBranch?(sessionId: string, branch: string, requireClean?: boolean): Promise<RemoteOperationResult>
   search?(query: string, limit: number): Promise<RemoteOperationResult>
   sessions?(limit: number): Promise<RemoteOperationResult>
   approvals?(sessionId: string): Promise<RemoteOperationResult>

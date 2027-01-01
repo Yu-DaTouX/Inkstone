@@ -464,7 +464,7 @@ export interface RemoteActionArgs {
   'session.receipt': { key: string }
   'session.seen': SessionArgs & { runIds: string[] }
   /** agent：替用户发消息的 Agent 自报的名字，只用来标明来源 */
-  'session.send': SessionArgs & { taskId?: string; text: string; agent?: string; images?: RemoteImageInput[]; mode?: 'steer' | 'followUp' }
+  'session.send': SessionArgs & { expectedSpeed?: Pick<RemoteActionArgs['session.speed'], 'provider' | 'modelId' | 'speed'>; taskId?: string; text: string; agent?: string; images?: RemoteImageInput[]; mode?: 'steer' | 'followUp' }
   'session.model': SessionArgs & { provider: string; modelId: string }
   'session.speed': SessionArgs & { provider: string; modelId: string; speed: RemoteSpeed['value'] }
   'session.thinking': SessionArgs & { level: string }

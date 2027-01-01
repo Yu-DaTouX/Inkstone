@@ -28,7 +28,7 @@ async function freePort(host) {
 await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
   const S = await compileInline(`
     export { RemoteAccess } from './src/main/remote-access'
-    export { AGENT_ACTIONS, REMOTE_ACTIONS } from './src/main/remote-actions'
+    export { AGENT_ACTIONS, REMOTE_ACTIONS, remoteAction } from './src/main/remote-actions'
     export { remoteApprovalQuestion } from './src/main/remote-approval'
     export { chooseModel, createTools, TOOLS } from './src/main/inkstone-mcp/tools'
     export { prepareFiles, sameComputer } from './src/main/inkstone-mcp/files'
@@ -243,8 +243,16 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
         refused('session.delete', { sessionId: 's-1', confirm: true }),
         refused('subagent.review', { sessionId: 's-1', runId: 'sub-1', action: 'merge', confirm: true }),
         refused('device.sshKey', { publicKey: 'ssh-ed25519 AAAA' }),
-        refused('preferences.get', {})
+        refused('preferences.get', {}),
+        refused('preferences.set', { permissionMode: 'off' }),
+        refused('subagent.review', { sessionId: 's-1', runId: 'sub-1', action: 'discard', confirm: true }),
+        refused('desktop.call', {}),
+        refused('voice.transcribe', {})
       ])
+      for (const name of ['account.switch', 'quota.reset', 'device.revokeOther']) {
+        assert.match(await refused(name, {}), /^403 human_only|^404 unknown_action/)
+      }
+      assert.deepEqual(S.remoteAction('device.revoke').parse({ deviceId: 'other' }), {})
       raw.close()
       ok(attempts.every((r) => r === '403 human_only') && !answered.length && !calls.some((c) => c.action === 'delete'), '拿着程序设备的令牌直接调接口，砚也拒绝批准、删除、合并、改权限和交 SSH 公钥', attempts.join())
       ok([...S.AGENT_ACTIONS].every((name) => Object.hasOwn(S.REMOTE_ACTIONS, name)), '放行名单里的动作都存在')

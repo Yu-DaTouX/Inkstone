@@ -766,6 +766,11 @@ function settledCall(call: UIToolCall, live: UIToolCall | undefined): UIToolCall
   return { ...call, cancelled: undefined, status: live.status, output: live.output, ...(live.denied ? { denied: true } : {}) }
 }
 
+function liveSpeed(sessionId: string, settings: Awaited<ReturnType<typeof getSettings>>) {
+  const model = sessionAgent(sessionId)?.getState()?.model
+  return model ? fastModeSupported(model) ? activeSpeed(sessionSpeed(settings.sessionSpeeds, sessionId), !!model.ultrafastSupported) : null : undefined
+}
+
 export async function remoteHistory(sessionId: string, limit: number, before?: string, sequence?: () => number, liveOnly = false, planOnly = false): Promise<RemoteOperationResult> {
   if (planOnly) {
     const summary = (await remoteSessionsWith(sessionId)).find(item => item.id === sessionId)
@@ -790,7 +795,7 @@ export async function remoteHistory(sessionId: string, limit: number, before?: s
     if (unsaved) {
       const queue = before ? undefined : sessionQueue(sessionId)
       const messages = live ? [{ ...live, images: undefined }] : []
-      return { ok: true, data: { ...cursor, session: remoteSessionSummary(unsaved), messages, ...(queue ? { queue } : {}), total: messages.length, returned: messages.length, hasMore: false, truncated: false, truncatedBytes: 0, bytes: 0 } }
+      return { ok: true, data: { ...cursor, session: remoteSessionSummary(unsaved), speed: liveSpeed(sessionId, await getSettings()), messages, ...(queue ? { queue } : {}), total: messages.length, returned: messages.length, hasMore: false, truncated: false, truncatedBytes: 0, bytes: 0 } }
     }
     return { ok: false, status: 404, error: pick('找不到目标会话，可能已被删除', 'Session not found. It may have been deleted') }
   }
@@ -819,6 +824,7 @@ export async function remoteHistory(sessionId: string, limit: number, before?: s
     data: {
       ...cursor,
       session: remoteSessionSummary(summary),
+      speed: settings ? liveSpeed(summary.id, settings) : undefined,
       messages,
       ...(state ? { state } : {}),
       ...(plan ? { plan } : {}),
@@ -1037,7 +1043,16 @@ export async function executeRemoteCommand(command: RemoteCommand): Promise<Remo
   if (command.action === 'send') {
     if (command.images?.some((image) => nativeImage.createFromBuffer(Buffer.from(image.data, 'base64')).isEmpty())) return { ok: false, status: 400, error: pick('图片无法解码，请重新选择', 'Cannot decode the image. Choose another') }
     if (!command.taskId) quotaResumes?.cancel(command.sessionId)
-    return withRemoteSession(command.sessionId, async (agent, runId, summary, generation) => {
+    return withRemoteSession(command.sessionId, async (agent, runId, summary, generation, current) => {
+      if (command.expectedSpeed) {
+        const expected = command.expectedSpeed
+        const settings = await getSettings()
+        const state = agent.getState()
+        if (!current() || state?.pendingModelChange || state?.model?.provider !== expected.provider || state.model.id !== expected.modelId ||
+            changingSpeed.has(summary.id) || sessionBusy(summary.id) || liveSpeed(summary.id, settings) !== expected.speed) {
+          return { ok: false, status: 409, error: pick('模型、速度或运行状态已变化，未发送', 'Model, speed or run state changed. Nothing sent') }
+        }
+      }
       if (command.taskId && agent.getState()?.taskId !== command.taskId) return { ok: false, status: 409, error: pick('目标任务已变化', 'Target task changed') }
       const model = agent.getState()?.model
       if (command.images?.length && model?.input && !model.input.includes('image')) return { ok: false, status: 409, error: pick('当前模型不支持图片，请选择支持图片的模型', 'This model does not support images. Choose one that does') }
@@ -1068,9 +1083,14 @@ export async function executeRemoteCommand(command: RemoteCommand): Promise<Remo
     changingSpeed.add(command.sessionId)
     try {
       return await withRemoteSession(command.sessionId, async (agent, _runId, _summary, _generation, current) => {
+        const busy = () => {
+          const state = agent.getState()
+          return command.rememberDefault === false && (state?.pendingModelChange || state?.isAgentRunning || state?.isStreaming || state?.isCompacting || sessionBusy(command.sessionId))
+        }
+        if (busy()) return { ok: false, status: 409, code: 'session_busy', error: pick('会话运行或模型切换中，完成后再切换速度', 'Wait for the run or model change to finish before changing speed') }
         const matches = () => {
           const model = agent.getState()?.model
-          return current() && model?.provider === command.provider && model.id === command.modelId &&
+          return current() && !busy() && model?.provider === command.provider && model.id === command.modelId &&
             fastModeSupported(model) && (command.speed !== 'ultrafast' || model.ultrafastSupported === true)
         }
         if (!matches()) return { ok: false, status: 409, error: pick('当前模型不支持此速度，请刷新', 'Speed unavailable. Refresh the current model') }
@@ -1078,7 +1098,7 @@ export async function executeRemoteCommand(command: RemoteCommand): Promise<Remo
         const sessionId = agent.getState()?.sessionId
         if (!sessionId) return { ok: false, status: 409, error: pick('目标会话已变化', 'Target session changed') }
         try {
-          await setSessionSpeed(sessionId, fastMode, agent, matches)
+          await setSessionSpeed(sessionId, fastMode, agent, matches, { rememberDefault: command.rememberDefault })
         } catch (error) {
           return { ok: false, status: 409, error: String(error) }
         }
@@ -1363,7 +1383,7 @@ export async function remoteBranches(sessionId: string): Promise<RemoteOperation
   }
 }
 
-export async function remoteSwitchBranch(sessionId: string, branch: string): Promise<RemoteOperationResult> {
+export async function remoteSwitchBranch(sessionId: string, branch: string, requireClean = false): Promise<RemoteOperationResult> {
   const resolved = await gitContextOf(sessionId)
   if (!resolved.ok) return resolved
   const summary = resolved.summary
@@ -1376,6 +1396,7 @@ export async function remoteSwitchBranch(sessionId: string, branch: string): Pro
     const listing = await listRefs(repo.root)
     if (!listing.refs.some((ref) => ref.kind === 'local' && ref.ref === branch)) return { ok: false, status: 404, error: pick('找不到这个本地分支', 'Local branch not found') }
     const snapshot = await readRepoSnapshot(repo)
+    if (requireClean && snapshot.repo.changedCount) return { ok: false, status: 409, code: 'dirty_worktree', error: pick('有未提交改动，未切换分支', 'Uncommitted changes; branch not switched') }
     const result = await runGitAction({ requestId: randomUUID(), cwd: summary.cwd, kind: 'switch-branch', branch, expected: snapshot.expected })
     if (!result.ok) return { ok: false, status: 409, error: (result as { failure?: { message?: string } }).failure?.message ?? pick('切换分支失败', 'Switch branch failed') }
     return { ok: true, data: { branch } }

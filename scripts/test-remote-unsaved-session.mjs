@@ -1,6 +1,7 @@
 import './lib/test-isolate.mjs'
 import { importTestOutput } from './lib/test-bundle.mjs'
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { mkdtemp, mkdir, rm, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -223,6 +224,48 @@ try {
     assert.equal(settings.fastMode, undefined)
     assert.deepEqual(settings.sessionSpeeds, { other: 'ultrafast', ...(mode ? { 'pending-2': mode } : {}) })
     assert.equal((await host.remoteModels('pending-2')).data.speed.value, value)
+  }
+  {
+    const { remoteAction, AGENT_ACTIONS } = await importTestOutput({ entryPoints: ['src/main/remote-actions.ts'], outfile: join(root, 'actions.mjs'), plugins: [remoteHostElectronStub()] })
+    const { AgentController } = await importTestOutput({ entryPoints: ['src/main/agent.ts'], outfile: join(root, 'agent.mjs'), plugins: [remoteHostElectronStub()] })
+    const cwd = unsaved.cwd
+    const repo = join(root, 'repo')
+    await mkdir(repo)
+    const git = (...args) => execFileSync('git', args, { cwd: repo, windowsHide: true, encoding: 'utf8' }).trim()
+    git('init', '-q', '-b', 'base')
+    git('-c', 'user.name=Fixture', '-c', 'user.email=test@example.invalid', 'commit', '--allow-empty', '--no-gpg-sign', '-qm', 'fixture')
+    git('branch', 'topic')
+    await writeFile(join(repo, 'untracked.txt'), 'fixture')
+    unsaved.cwd = repo
+    const branch = () => remoteAction('session.branch').run({ device: { agent: true }, handlers: { switchBranch: host.remoteSwitchBranch } }, { sessionId: 'pending-2', branch: 'topic' })
+    unsaved.running = true
+    assert.equal((await branch()).status, 409)
+    unsaved.running = false
+    assert.equal((await branch()).code, 'dirty_worktree')
+    assert.equal(git('branch', '--show-current'), 'base')
+    unsaved.cwd = cwd
+    const spec = remoteAction('session.speed')
+    assert.ok(AGENT_ACTIONS.has('session.speed'))
+    const rpcCalls = []
+    const rpc = { launchOptions: { env: {} }, command: async (...args) => { rpcCalls.push(args); return { success: true } } }
+    const previous = agent.setProviderConfig
+    agent.setProviderConfig = AgentController.prototype.setProviderConfig.bind({ rpc })
+    const command = speed => spec.run({ device: { agent: true }, handlers: { models: host.remoteModels, command: host.executeRemoteCommand } }, spec.parse({ sessionId: 'pending-2', provider: model.provider, modelId: model.id, speed, rememberDefault: true }))
+    unsaved.running = true
+    assert.equal((await command('fast')).status, 409)
+    unsaved.running = false
+    assert.equal((await command('ultrafast')).ok, true)
+    assert.deepEqual(rpcCalls, [['set_runtime_config', { provider: { fastMode: 'ultrafast' } }]])
+    assert.equal(rpc.launchOptions.env.PI_PROVIDER_FAST_MODE, 'ultrafast')
+    assert.equal((await host.remoteHistory('pending-2', 1)).data.speed, 'ultrafast')
+    assert.equal(JSON.parse(await readFile(join(root, 'yan', 'desktop.json'), 'utf8')).defaultSessionSpeed, undefined)
+    const expectedSpeed = { provider: model.provider, modelId: model.id, speed: 'fast' }
+    const changed = await host.executeRemoteCommand({ action: 'send', sessionId: 'pending-2', text: 'wrong speed', expectedSpeed })
+    assert.equal(changed.status, 409)
+    assert.ok(!sent.includes('wrong speed'))
+    assert.equal((await command('standard')).ok, true)
+    agent.setProviderConfig = previous
+    speeds.length = 0
   }
   const list = agent.listModels
   agent.listModels = async () => [model, ...(await list())]
