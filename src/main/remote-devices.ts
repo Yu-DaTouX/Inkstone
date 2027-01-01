@@ -1,3 +1,4 @@
+import { WebDevices } from './web-mcp/devices'
 import { RemoteSendReceipts } from './remote-send-receipts'
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto'
 import { readFile, copyFile } from 'node:fs/promises'
@@ -55,6 +56,7 @@ export type ViewerPairResult =
   | { ok: false; error: 'invalid_code' | 'device_limit' }
 
 export class RemoteDeviceStore {
+  readonly web: WebDevices
   readonly receipts: RemoteSendReceipts
   private readonly file: string
   private devices: StoredDevice[] | null = null
@@ -68,6 +70,7 @@ export class RemoteDeviceStore {
 
   constructor(dir: string, private readonly now: () => number = Date.now) {
     this.file = join(dir, 'remote-devices.json')
+    this.web = new WebDevices(dir, now)
     this.receipts = new RemoteSendReceipts(dir, now)
   }
 
@@ -271,6 +274,7 @@ export class RemoteDeviceStore {
   }
 
   async revoke(id: string): Promise<boolean> {
+    if (id.startsWith('web-')) return this.web.revoke(id)
     return this.enqueue(async () => {
       const devices = await this.load()
       const device = devices.find((item) => item.id === id && item.revokedAt === null)
