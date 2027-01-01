@@ -125,21 +125,22 @@ fun clampLevel(level: String, levels: List<String>): String {
     val name: String, val label: String = "", val kind: String = "text", val options: List<JsonElement> = emptyList(), val min: Double? = null, val max: Double? = null,
     val step: Double? = null, val placeholder: String? = null, val optional: Boolean = false, val detected: Boolean = false
 ) {
-    val choices: List<Pair<String, String?>> get() = options.mapNotNull {
+    val choices: List<OptionDetail> get() = options.mapNotNull {
         when (it) {
-            is JsonPrimitive -> it.contentOrNull?.let { label -> label to null }
-            is JsonObject -> it.str("label")?.let { label -> label to it.str("description") }
+            is JsonPrimitive -> it.contentOrNull?.let { label -> OptionDetail(label) }
+            is JsonObject -> it.str("label")?.let { label -> OptionDetail(label, it.str("description"), it["recommended"] == JsonPrimitive(true)) }
             else -> null
         }
     }
 }
-@Serializable data class OptionDetail(val label: String, val description: String? = null)
+@Serializable data class OptionDetail(val label: String, val description: String? = null, val recommended: Boolean = false)
 @Serializable data class Question(
     val id: String, val sessionId: String? = null, val runId: String = "", val method: String = "input", val title: String = "", val message: String = "",
     val options: List<String>? = null, val optionDetails: List<OptionDetail>? = null, val form: List<Field>? = null, val placeholder: String? = null, val sensitive: Boolean = false,
-    val approvalDigest: String? = null, val protectedKind: String? = null, val deadline: Double = 0.0, val silent: Boolean = false
+    val approvalDigest: String? = null, val protectedKind: String? = null, val deadline: Double = 0.0, val silent: Boolean = false, val onTimeout: String? = null
 ) {
-    fun optionDescription(index: Int) = optionDetails?.getOrNull(index)?.takeIf { it.label == options?.getOrNull(index) }?.description
+    fun optionDetail(index: Int) = optionDetails?.getOrNull(index)?.takeIf { it.label == options?.getOrNull(index) }
+    fun optionDescription(index: Int) = optionDetail(index)?.description
     val isApproval get() = sensitive && method == "confirm"
     /** 和电脑端一致：没给标题时，一行的说明或唯一一项的问题就是标题。审批的 message 是 JSON，不能拿来当标题 */
     val heading get() = title.ifBlank { if (isApproval) "确认操作" else message.takeIf { it.isNotBlank() && '\n' !in it } ?: form?.singleOrNull()?.label ?: "Agent 提问" }

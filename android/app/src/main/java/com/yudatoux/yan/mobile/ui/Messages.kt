@@ -177,8 +177,14 @@ fun MessageList(model: AppModel, scroll: ChatScroll, modifier: Modifier, space: 
     LaunchedEffect(list) { list.interactionSource.interactions.filterIsInstance<DragInteraction.Start>().collect { scroll.follow = false } }
     LaunchedEffect(list) { snapshotFlow { scroll.restored && !list.isScrollInProgress && !list.canScrollForward }.collect { if (it) scroll.follow = true } }
     LaunchedEffect(list) {
-        snapshotFlow { Triple(scroll.follow, list.layoutInfo.viewportSize to list.layoutInfo.afterContentPadding, list.layoutInfo.visibleItemsInfo.lastOrNull()?.let { it.index to it.size } to list.layoutInfo.totalItemsCount) }
-            .collect { (on, _, end) -> if (on && list.canScrollForward) list.scrollToItem((end.second - 1).coerceAtLeast(0), Int.MAX_VALUE / 2) }
+        // 正文在固定的「正在处理」上方增长时，末行序号和高度不变，但列表又可以往下滚了。
+        snapshotFlow {
+            if (scroll.follow && !list.isScrollInProgress && list.canScrollForward) list.layoutInfo else null
+        }.collect { layout ->
+            if (layout != null && layout.totalItemsCount > 0 && scroll.follow && !list.isScrollInProgress) {
+                list.scrollToItem(layout.totalItemsCount - 1, Int.MAX_VALUE / 2)
+            }
+        }
     }
     var jump by remember(list) { mutableStateOf<String?>(null) }
     var failedBefore by remember(list) { mutableStateOf<String?>(null) }
