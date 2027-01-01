@@ -9,6 +9,7 @@ import { DEFAULT_PERMISSION_MODE } from '../shared/approval'
 import type { BackupProgress, BackupSummary, DamagedSessionRecords } from '../shared/data-backup'
 import { hashBackupFile, inside, readDataBackup, type BackupProgressCallback } from './data-backup'
 import { CREDENTIAL_BUNDLE_FILE, decryptCredentialBundle, importCredentialBundle } from './backup-credentials'
+import { BINDINGS_PATH } from './backup-bindings'
 import { rebaseDataRoot } from './data-rebase'
 import { atomicWriteFile } from './atomic-write'
 import { clearIncompleteMarker, writeIncompleteMarker } from './restore-incomplete'
@@ -192,6 +193,7 @@ export async function restoreDataBackup(backup: string, parent: string, protecte
       await mkdir(dirname(dest), { recursive: true, mode: 0o700 })
       await copyFile(source, dest, 1)
       if ((await stat(dest)).size !== entry.size || await hashBackupFile(dest) !== entry.sha256) throw new Error(`Backup changed during restore: ${entry.path}`)
+      if (entry.path === BINDINGS_PATH) await writeFile(dest + '.initialized', '1\n', { flag: 'wx', mode: 0o600 })
       copiedBytes += entry.size
       emitRestore('copy', i + 1, copyEntries.length, copiedBytes, totalBytes, i + 1 === copyEntries.length)
     }

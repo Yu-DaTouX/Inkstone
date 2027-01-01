@@ -4,6 +4,7 @@ import { copyFile, lstat, mkdir, readdir, readFile, realpath, rm, stat, writeFil
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { AutoBackupEntry, BackupChange, BackupPartId, BackupPartUsage, BackupProgress, BackupSummary, BackupTooLarge } from '../shared/data-backup'
 import { CREDENTIAL_BUNDLE_FILE, encryptCredentialBundle, exportCurrentCredentials } from './backup-credentials'
+import { backupBindings, BINDINGS_PATH } from './backup-bindings'
 
 interface Entry {
   path: string
@@ -94,11 +95,11 @@ const PI_V3_DIRS = ['prompts', 'extensions', 'skills']
 const BULK_PATH = /^(?:sessions\/|yan\/(?:attachments|artifacts|session-quotes|checkpoints|subagents|sources|workflows)\/)/
 
 export function isCoreBackupPath(path: string): boolean {
-  return !BULK_PATH.test(path) && path !== CREDENTIAL_BUNDLE_FILE
+  return !BULK_PATH.test(path) && path !== CREDENTIAL_BUNDLE_FILE && path !== BINDINGS_PATH
 }
 
 function partOf(path: string): BackupPartId | null {
-  if (path.startsWith('sessions/')) return 'sessions'
+  if (path.startsWith('sessions/') || path === BINDINGS_PATH) return 'sessions'
   const match = /^yan\/(attachments|artifacts|session-quotes|checkpoints|subagents)\//.exec(path)
   return match ? (match[1] as BackupPartId) : null
 }
@@ -121,7 +122,7 @@ function allowed(path: string, version: 1 | 2 | 3): boolean {
     if (/^yan\/(attachments|artifacts|session-quotes)\/.+/.test(path)) return true
   }
   if (version >= 3) {
-    if (path === CREDENTIAL_BUNDLE_FILE || /^yan\/memory\/(?:[a-f0-9]{64}|candidates)\.json$/.test(path)) return true
+    if (path === BINDINGS_PATH || path === CREDENTIAL_BUNDLE_FILE || /^yan\/memory\/(?:[a-f0-9]{64}|candidates)\.json$/.test(path)) return true
     if (YAN_V3_ROOT_FILES.some((name) => path === `yan/${name}`)) return true
     if (/^yan\/(skills|plugins|checkpoints|subagents|workflows|task-plans|sources|managed-packages)\/.+/.test(path) || /^yan\/remote-projects\/[a-f0-9]{64}\.json$/.test(path)) return true
     if (PI_V3_ROOT_FILES.some((name) => path === `pi-agent/${name}`)) return true
@@ -141,15 +142,20 @@ function metadataFile(path: string): boolean {
     /^yan\/(desktop\.json|(?:manual-)?titles\.json|session-(?:chains|layout)\.json|mcp-servers\.json|local-models\.json|usage-stats\.json|interaction-state\/[a-f0-9]{64}\.json|antigravity-sessions\/[^/]+\.json|artifacts\/[^/]+\/manifest\.json)$/.test(path) ||
     /^pi-agent\/(settings|models|mcp|trust)\.json$/.test(path) || path === 'pi-agent/AGENTS.md' ||
     /^yan\/remote-projects\/[a-f0-9]{64}\.json$/.test(path) ||
-    path === CREDENTIAL_BUNDLE_FILE
+    path === CREDENTIAL_BUNDLE_FILE || path === BINDINGS_PATH
   )
+}
+
+function missingFile(error: NodeJS.ErrnoException): null {
+  if (error.code === 'ENOENT') return null
+  throw error
 }
 
 function checkAborted(signal?: AbortSignal): void {
   if (signal?.aborted) throw new BackupAbortedError()
 }
 
-async function scan(sessions: string, yan: string, piAgent?: string, signal?: AbortSignal): Promise<Source[]> {
+async function scan(sessions: string, yan: string, { piAgent, signal, coreOnly, skipParts }: BackupOptions): Promise<Source[]> {
   const version: 2 | 3 = piAgent ? 3 : 2
   const files: Source[] = []
   const visit = async (source: string, path: string, depth: number): Promise<void> => {
@@ -175,6 +181,16 @@ async function scan(sessions: string, yan: string, piAgent?: string, signal?: Ab
     await visit(join(yan, name), `yan/${name}`, 0)
   }
   if (piAgent) {
+    if (!coreOnly && !skipParts?.includes('sessions')) {
+      const source = join(yan, 'codex-bindings.json')
+      const info = await lstat(source).catch(missingFile)
+      if (info) {
+        if (!info.isFile() || info.isSymbolicLink() || info.size > MAX_METADATA_BYTES) throw new Error('Invalid ChatGPT account bindings')
+        files.push({ path: BINDINGS_PATH, source, size: info.size, mtime: info.mtimeMs })
+      } else if (await lstat(source + '.initialized').catch(missingFile)) {
+        throw new Error('Missing ChatGPT account bindings')
+      }
+    }
     for (const name of [...YAN_V3_ROOT_FILES, ...YAN_V3_DIRS]) {
       await visit(join(yan, name), `yan/${name}`, 0)
     }
@@ -229,6 +245,11 @@ function suggestSkips(parts: readonly BackupPartUsage[], core: { files: number; 
 }
 
 async function copyStable(entry: Source, dest: string, signal?: AbortSignal): Promise<{ sha256: string; size: number; changed: boolean } | null> {
+  if (entry.path === BINDINGS_PATH) {
+    const text = backupBindings(await readFile(entry.source, 'utf8'))
+    await writeFile(dest, text, { flag: 'wx', mode: 0o600 })
+    return { sha256: createHash('sha256').update(text).digest('hex'), size: Buffer.byteLength(text), changed: false }
+  }
   for (let attempt = 1; ; attempt++) {
     checkAborted(signal)
     await rm(dest, { force: true })
@@ -259,7 +280,7 @@ export async function createDataBackup(parent: string, sessions: string, yan: st
     if (inside(actual, target)) throw new Error('Choose a folder outside the source data')
   }
   const limits: BackupLimits = { maxFiles: options.limits?.maxFiles ?? MAX_FILES, maxBytes: options.limits?.maxBytes ?? MAX_BYTES }
-  const found = await scan(sessions, yan, options.piAgent, options.signal)
+  const found = await scan(sessions, yan, options)
   const usage = usageOf(found)
   let skipParts = new Set<BackupPartId>(options.skipParts ?? [])
   const plan = (): Source[] => found.filter((entry) => {
@@ -336,7 +357,9 @@ export async function createDataBackup(parent: string, sessions: string, yan: st
     if (!files.length) throw new Error('No data to back up')
     checkAborted(options.signal)
     const copiedPaths = new Set(planned.map((entry) => entry.path))
-    const added = await scan(sessions, yan, options.piAgent, options.signal).then((now) => now.filter((entry) => !copiedPaths.has(entry.path) && !skipParts.has(partOf(entry.path) as BackupPartId) && (!options.coreOnly || isCoreBackupPath(entry.path))), () => [])
+    const now = await scan(sessions, yan, options)
+    const added = now.filter((entry) => !copiedPaths.has(entry.path) && !skipParts.has(partOf(entry.path) as BackupPartId) && (!options.coreOnly || isCoreBackupPath(entry.path)))
+    if (added.some(entry => entry.path === BINDINGS_PATH)) throw new Error('ChatGPT account bindings changed during backup')
     for (const entry of added) changed.push({ path: entry.path, kind: 'added' })
     const version: 2 | 3 = options.piAgent || hasCredentials ? 3 : 2
     const manifest: BackupManifest = {
@@ -397,6 +420,10 @@ export async function readDataBackup(root: string, onProgress?: BackupProgressCa
     }
     const fileInfo = await stat(file)
     if (!fileInfo.isFile() || fileInfo.size !== entry.size || await hashBackupFile(file) !== entry.sha256) throw new Error(`Backup checksum mismatch: ${entry.path}`)
+    if (entry.path === BINDINGS_PATH) {
+      const text = await readFile(file, 'utf8')
+      if (backupBindings(text) !== text) throw new Error('Invalid ChatGPT account bindings')
+    }
     emitVerify(i + 1, bytes, i + 1 === totalFiles)
   }
   const skipped = (Array.isArray(manifest.skipped) ? manifest.skipped : []).filter((item): item is BackupPartUsage => !!item && PART_IDS.includes(item.part) && Number.isSafeInteger(item.files) && Number.isSafeInteger(item.bytes))
