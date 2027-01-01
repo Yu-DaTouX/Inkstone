@@ -37,12 +37,11 @@ assert.deepEqual(JSON.parse(await readFile(join(dirs.agentDir, 'settings.json'))
 await writeFile(join(backup.path, 'yan', 'agent-profiles-applied.json'), '{}')
 await assert.rejects(restoreDataBackup(backup.path, process.env.YAN_USER_DATA), /checksum/)
 
-// A switch between the first and last copies must not publish a mixed group.
-await assert.rejects(createDataBackup(process.env.YAN_DOWNLOADS_DIR, process.env.YAN_SESSIONS_DIR, root, {
+// A single library edit after planning must not invalidate the backup.
+const updated = await createDataBackup(process.env.YAN_DOWNLOADS_DIR, process.env.YAN_SESSIONS_DIR, root, {
   piAgent: opts.agentDir,
   onProgress(event) {
-    if (event.phase === 'copy' && event.done === event.total) {
-      writeFileSync(join(root, 'agent-profiles.json'), '{}')
-    }
+    if (event.phase === 'copy' && event.done === 0) writeFileSync(join(root, 'agent-profiles.json'), '{"profiles":[]}')
   }
-}), /changed during backup/)
+})
+assert.deepEqual(JSON.parse(await readFile(join(updated.path, 'yan/agent-profiles.json'))), { profiles: [] })

@@ -2,9 +2,11 @@ import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream, statfsSync } from 'node:fs'
 import { copyFile, lstat, mkdir, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import type { AutoBackupEntry, BackupChange, BackupPartId, BackupPartUsage, BackupProgress, BackupSummary, BackupTooLarge } from '../shared/data-backup'
 import { CREDENTIAL_BUNDLE_FILE, encryptCredentialBundle, exportCurrentCredentials } from './backup-credentials'
 import { backupBindings, BINDINGS_PATH } from './backup-bindings'
+import { isSafeSessionId } from './session-id'
 
 interface Entry {
   path: string
@@ -139,10 +141,25 @@ function allowed(path: string, version: 1 | 2 | 3): boolean {
   return false
 }
 
-export async function hashBackupFile(file: string): Promise<string> {
+export async function hashBackupFile(file: string, onHead?: (chunk: Buffer) => void): Promise<string> {
   const digest = createHash('sha256')
-  for await (const chunk of createReadStream(file)) digest.update(chunk)
+  for await (const chunk of createReadStream(file)) {
+    if (onHead) {
+      onHead(chunk)
+      onHead = undefined
+    }
+    digest.update(chunk)
+  }
   return digest.digest('hex')
+}
+
+function sessionHeaderId(chunk: Buffer): string | undefined {
+  const end = chunk.indexOf(10)
+  try {
+    const header = JSON.parse(chunk.toString('utf8', 0, end < 0 ? chunk.length : end).trim())
+    if (header?.type === 'session' && isSafeSessionId(header.id)) return header.id
+  } catch { /* An incomplete or damaged header is not proof that a binding is unused. */ }
+  return undefined
 }
 
 function metadataFile(path: string): boolean {
@@ -163,7 +180,24 @@ function checkAborted(signal?: AbortSignal): void {
   if (signal?.aborted) throw new BackupAbortedError()
 }
 
-async function scan(sessions: string, yan: string, { piAgent, signal, coreOnly, skipParts }: BackupOptions): Promise<Source[]> {
+async function scanMetadata(yan: string, piAgent: string, names: readonly string[], requireBindings = false): Promise<Source[]> {
+  const files: Source[] = []
+  for (const path of names) {
+    const [top, name] = path.split('/')
+    const source = join(top === 'yan' ? yan : piAgent, name)
+    const info = await lstat(source).catch(missingFile)
+    if (info) {
+      if (!info.isFile() || info.isSymbolicLink()) throw new Error(`Invalid backup metadata: ${path}`)
+      if (info.size > MAX_METADATA_BYTES) throw new Error(`Backup metadata is too large: ${path}`)
+      files.push({ path, source, size: info.size, mtime: info.mtimeMs })
+    } else if (path === BINDINGS_PATH && (requireBindings || await lstat(source + '.initialized').catch(missingFile))) {
+      throw new Error('Missing ChatGPT account bindings')
+    }
+  }
+  return files
+}
+
+async function scan(sessions: string, yan: string, { piAgent, signal }: BackupOptions): Promise<Source[]> {
   const version: 2 | 3 = piAgent ? 3 : 2
   const files: Source[] = []
   const visit = async (source: string, path: string, depth: number): Promise<void> => {
@@ -189,19 +223,6 @@ async function scan(sessions: string, yan: string, { piAgent, signal, coreOnly, 
     await visit(join(yan, name), `yan/${name}`, 0)
   }
   if (piAgent) {
-    const metadata = coreOnly || skipParts?.includes('sessions') ? PROFILE_FILES : [...PROFILE_FILES, BINDINGS_PATH]
-    for (const path of metadata) {
-      const [top, name] = path.split('/')
-      const source = join(top === 'yan' ? yan : piAgent, name)
-      const info = await lstat(source).catch(missingFile)
-      if (info) {
-        if (!info.isFile() || info.isSymbolicLink()) throw new Error(`Invalid backup metadata: ${path}`)
-        if (info.size > MAX_METADATA_BYTES) throw new Error(`Backup metadata is too large: ${path}`)
-        files.push({ path, source, size: info.size, mtime: info.mtimeMs })
-      } else if (path === BINDINGS_PATH && await lstat(source + '.initialized').catch(missingFile)) {
-        throw new Error('Missing ChatGPT account bindings')
-      }
-    }
     for (const name of [...YAN_V3_ROOT_FILES, ...YAN_V3_DIRS]) {
       await visit(join(yan, name), `yan/${name}`, 0)
     }
@@ -255,12 +276,7 @@ function suggestSkips(parts: readonly BackupPartUsage[], core: { files: number; 
   return skipped.map((item) => item.part)
 }
 
-async function copyStable(entry: Source, dest: string, signal?: AbortSignal): Promise<{ sha256: string; size: number; changed: boolean } | null> {
-  if (entry.path === BINDINGS_PATH) {
-    const text = backupBindings(await readFile(entry.source, 'utf8'))
-    await writeFile(dest, text, { flag: 'wx', mode: 0o600 })
-    return { sha256: createHash('sha256').update(text).digest('hex'), size: Buffer.byteLength(text), changed: false }
-  }
+async function copyStable(entry: Source, dest: string, signal?: AbortSignal): Promise<{ sha256: string; size: number; changed: boolean; sessionId?: string } | null> {
   for (let attempt = 1; ; attempt++) {
     checkAborted(signal)
     await rm(dest, { force: true })
@@ -271,15 +287,63 @@ async function copyStable(entry: Source, dest: string, signal?: AbortSignal): Pr
       throw error
     }
     checkAborted(signal)
-    const sha256 = await hashBackupFile(dest)
+    let sessionId: string | undefined
+    const sha256 = await hashBackupFile(dest, entry.path.startsWith('sessions/') ? chunk => { sessionId = sessionHeaderId(chunk) } : undefined)
     const original = await hashBackupFile(entry.source).catch((error: NodeJS.ErrnoException) => {
       if (error.code === 'ENOENT') return null
       throw error
     })
     if (original === null) return null
-    if (original === sha256) return { sha256, size: (await stat(dest)).size, changed: false }
-    if (attempt >= COPY_ATTEMPTS) return { sha256, size: (await stat(dest)).size, changed: true }
+    if (original === sha256 || attempt >= COPY_ATTEMPTS) return { sha256, size: (await stat(dest)).size, changed: original !== sha256, sessionId }
   }
+}
+
+// A profile switch spans multiple atomic writes. Validate the whole set after its
+// last copy, independently of the time spent copying sessions or the other group.
+async function copyMetadataGroup(
+  root: string, yan: string, piAgent: string, names: readonly string[], signal?: AbortSignal,
+  bindings?: { required: boolean; sessions?: ReadonlySet<string> }
+): Promise<Entry[]> {
+  let required = bindings?.required ?? false
+  for (let attempt = 1; attempt <= COPY_ATTEMPTS; attempt++) {
+    checkAborted(signal)
+    const before = await scanMetadata(yan, piAgent, names, required)
+    if (bindings && before.length) required = true
+    const copies: Entry[] = []
+    let rawBindingHash: string | undefined
+    try {
+      for (const entry of before) {
+        checkAborted(signal)
+        const dest = join(root, entry.path)
+        await mkdir(dirname(dest), { recursive: true })
+        if (entry.path === BINDINGS_PATH) {
+          const raw = await readFile(entry.source)
+          const text = backupBindings(raw.toString('utf8'), bindings?.sessions)
+          await writeFile(dest, text, { flag: 'wx', mode: 0o600 })
+          rawBindingHash = createHash('sha256').update(raw).digest('hex')
+          copies.push({ path: entry.path, size: Buffer.byteLength(text), sha256: createHash('sha256').update(text).digest('hex') })
+        } else {
+          await copyFile(entry.source, dest, 1)
+          copies.push({ path: entry.path, size: (await stat(dest)).size, sha256: await hashBackupFile(dest) })
+        }
+      }
+      const after = await scanMetadata(yan, piAgent, names, required)
+      if (bindings && after.length) required = true
+      let stable = before.length === after.length
+      for (let i = 0; stable && i < after.length; i++) {
+        const file = after[i]
+        const expected = file.path === BINDINGS_PATH ? rawBindingHash : copies[i].sha256
+        stable = file.path === before[i].path && file.size === before[i].size && file.mtime === before[i].mtime &&
+          await hashBackupFile(file.source) === expected
+      }
+      if (stable) return copies
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    }
+    for (const entry of copies) await rm(join(root, entry.path), { force: true })
+    if (attempt < COPY_ATTEMPTS) await delay(20 * attempt)
+  }
+  throw new Error(`Metadata changed during backup: ${names.join(', ')}`)
 }
 
 export async function createDataBackup(parent: string, sessions: string, yan: string, options: BackupOptions = {}): Promise<BackupSummary> {
@@ -292,6 +356,8 @@ export async function createDataBackup(parent: string, sessions: string, yan: st
   }
   const limits: BackupLimits = { maxFiles: options.limits?.maxFiles ?? MAX_FILES, maxBytes: options.limits?.maxBytes ?? MAX_BYTES }
   const found = await scan(sessions, yan, options)
+  const metadata = options.coreOnly || options.skipParts?.includes('sessions') ? PROFILE_FILES : [...PROFILE_FILES, BINDINGS_PATH]
+  if (options.piAgent) found.push(...await scanMetadata(yan, options.piAgent, metadata))
   const usage = usageOf(found)
   let skipParts = new Set<BackupPartId>(options.skipParts ?? [])
   const plan = (): Source[] => found.filter((entry) => {
@@ -308,6 +374,8 @@ export async function createDataBackup(parent: string, sessions: string, yan: st
     skipParts = new Set([...skipParts, ...extra])
     planned = plan()
   }
+  const bulk = planned.filter(entry => !metadata.includes(entry.path))
+  let copiedSessions: Set<string> | undefined = options.piAgent ? new Set() : undefined
   const wantCredentials = typeof options.credentialPassphrase === 'string' && options.credentialPassphrase.length > 0
   if (!planned.length && !wantCredentials) throw new Error('No data to back up')
   const plannedBytes = planned.reduce((sum, item) => sum + item.size, 0)
@@ -334,8 +402,8 @@ export async function createDataBackup(parent: string, sessions: string, yan: st
   }
   emitProgress('copy', 0, planned.length, 0, plannedBytes, true)
   try {
-    for (let i = 0; i < planned.length; i++) {
-      const entry = planned[i]
+    for (let i = 0; i < bulk.length; i++) {
+      const entry = bulk[i]
       checkAborted(options.signal)
       const dest = join(path, ...entry.path.split('/'))
       await mkdir(dirname(dest), { recursive: true })
@@ -345,10 +413,14 @@ export async function createDataBackup(parent: string, sessions: string, yan: st
         changed.push({ path: entry.path, kind: 'removed' })
         continue
       }
+      if (entry.path.startsWith('sessions/')) {
+        if (copied.sessionId) copiedSessions?.add(copied.sessionId)
+        else copiedSessions = undefined // Keep the ID-keyed map intact rather than drop a damaged session's binding.
+      }
       if (copied.changed) changed.push({ path: entry.path, kind: 'modified' })
       files.push({ path: entry.path, size: copied.size, sha256: copied.sha256 })
       copiedBytes += copied.size
-      emitProgress('copy', i + 1, planned.length, copiedBytes, plannedBytes, i + 1 === planned.length)
+      emitProgress('copy', i + 1, planned.length, copiedBytes, plannedBytes, i + 1 === bulk.length)
     }
 
     let hasCredentials = false
@@ -365,24 +437,29 @@ export async function createDataBackup(parent: string, sessions: string, yan: st
       hasCredentials = true
     }
 
-    if (!files.length) throw new Error('No data to back up')
     checkAborted(options.signal)
-    const copiedPaths = new Set(planned.map((entry) => entry.path))
-    const now = await scan(sessions, yan, options)
+    const copiedPaths = new Set(bulk.map((entry) => entry.path))
+    // This scan only reports additions. Mandatory metadata checks run separately below.
+    const now = await scan(sessions, yan, options).catch(() => [])
+    checkAborted(options.signal)
     const added = now.filter((entry) => !copiedPaths.has(entry.path) && !skipParts.has(partOf(entry.path) as BackupPartId) && (!options.coreOnly || isCoreBackupPath(entry.path)))
-    // A profile switch spans several atomic writes. Individually stable copies can still mix two revisions.
-    for (const name of [...PROFILE_FILES, BINDINGS_PATH]) {
-      if (name === BINDINGS_PATH && skipParts.has('sessions')) continue
-      const before = planned.find(entry => entry.path === name)
-      const after = now.find(entry => entry.path === name)
-      if (!before && !after) continue
-      const copy = files.find(entry => entry.path === name)
-      if (!before || !after || !copy || before.mtime !== after.mtime || before.size !== after.size ||
-        (name !== BINDINGS_PATH && await hashBackupFile(after.source) !== copy.sha256)) {
-        throw new Error(`Metadata changed during backup: ${name}`)
-      }
-    }
     for (const entry of added) changed.push({ path: entry.path, kind: 'added' })
+    if (options.piAgent) {
+      const group = await copyMetadataGroup(path, yan, options.piAgent, PROFILE_FILES, options.signal)
+      if (!options.coreOnly && !skipParts.has('sessions')) {
+        group.push(...await copyMetadataGroup(path, yan, options.piAgent, [BINDINGS_PATH], options.signal, {
+          required: planned.some(entry => entry.path === BINDINGS_PATH), sessions: copiedSessions
+        }))
+      }
+      checkAborted(options.signal)
+      files.push(...group)
+      copiedBytes += group.reduce((sum, entry) => sum + entry.size, 0)
+      const count = bulk.length + group.length
+      if (!withinLimits(count, copiedBytes, limits)) throw new Error('Backup limit exceeded')
+      if (group.length || bulk.length !== planned.length) emitProgress('copy', count, count, copiedBytes, copiedBytes, true)
+    }
+    checkAborted(options.signal)
+    if (!files.length) throw new Error('No data to back up')
     const version: 2 | 3 = options.piAgent || hasCredentials ? 3 : 2
     const manifest: BackupManifest = {
       format: 'inkstone-backup',

@@ -5,7 +5,7 @@ export const BINDINGS_PATH = 'yan/codex-bindings.json'
 
 // Never copy the source verbatim: future account fields must not enter a plain backup.
 // Slot order (including removed accounts) also identifies badges and must survive a round trip.
-export function backupBindings(text: string): string {
+export function backupBindings(text: string, copiedSessions?: ReadonlySet<string>): string {
   const index = JSON.parse(text)
   const invalid = new Error('Invalid ChatGPT account bindings')
   if (!Array.isArray(index?.slots) || !index.sessions || typeof index.sessions !== 'object' || Array.isArray(index.sessions)) throw invalid
@@ -17,6 +17,7 @@ export function backupBindings(text: string): string {
   })
   for (const [session, id] of Object.entries(index.sessions)) {
     if (!isSafeSessionId(session) || session === '__proto__' || typeof id !== 'string' || !ids.has(id)) throw invalid
+    if (copiedSessions && !copiedSessions.has(session)) delete index.sessions[session]
   }
   return JSON.stringify({ slots, sessions: index.sessions }) + '\n'
 }
