@@ -43,6 +43,7 @@ import type { NativeTreeNode } from '../../../../shared/native-session'
 import { MessageMenuHost } from './MessageMenu'
 import { SessionFindBar, type VirtualFindSource } from './SessionFindBar'
 import { createTurnFindTexts } from './session-find'
+import { createStreamItems } from './VirtualStreamItem'
 import { createStreamFloorController } from './stream-floor'
 import { attachPageKeys } from './page-keys'
 import { pageHidden } from './smooth-reveal'
@@ -438,7 +439,10 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
     // Keep the first layout small when the typical reply fills several screens.
     const sample = renderTurnsRef.current.slice(-32)
     const large = sample.filter(item => item.kind === 'assistant' && (item.response?.text.length ?? 0) > 8192)
-    return large.length >= 8 ? 1200 : VIRTUAL_ITEM_SIZE_PX
+    if (large.length >= 8) return 1200
+    // 连续短行按 240px 摆放，实测收缩会在快滚时耗尽上方缓冲。
+    const short = sample.filter(item => item.kind === 'assistant' && !item.tools.length && item.response && item.response.text.length <= 100)
+    return short.length >= 12 ? 160 : VIRTUAL_ITEM_SIZE_PX
   }, [identity, virtual, remountKey, switchLoading])
   useLayoutEffect(() => {
     const handle = vlistRef.current
@@ -529,7 +533,11 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
 
   const onScroll = useCallback(() => floor.onDomScroll(), [floor])
   const onVirtualScroll = useCallback(() => floor.onVirtualScroll(), [floor])
-  const onVirtualResize = useCallback(() => floor.onVirtualResize(), [floor])
+  const [streamItems] = useState(createStreamItems)
+  const onVirtualResize = useCallback(() => {
+    const target = streamItems.takeTarget(hostRef.current?.querySelector('.v3-stream') ?? null)
+    floor.onVirtualResize(flightRef.current ? undefined : target)
+  }, [floor, streamItems])
   const setStreamNode = useCallback((node: HTMLDivElement | null) => {
     streamRef.current = node
     floor.attachNonVirtual(node)
@@ -954,6 +962,7 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
             data={renderTurns}
             className="v3-stream"
             bufferSize={wideBuffer && !narrowBuffer ? VIRTUAL_BUFFER_PX : VIRTUAL_BUFFER_NARROW_PX}
+            item={streamItems.Row}
             itemSize={estimatedRowHeight}
             keepMounted={retainedIndices}
             cache={measurementCache}

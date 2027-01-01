@@ -91,7 +91,7 @@ export interface StreamFloorController {
   snapToBottom(): void
   onDomScroll(): void
   onVirtualScroll(): void
-  onVirtualResize(): void
+  onVirtualResize(measuredTop?: number): void
   onTurnsRendered(): () => void
   attachNonVirtual(node: HTMLElement | null): void
   attachVirtual(active: boolean): () => void
@@ -383,7 +383,7 @@ export function createStreamFloorController(host: StreamFloorHost): StreamFloorC
     })
   }
 
-  const onVirtualResize = (): void => {
+  const onVirtualResize = (measuredTop?: number): void => {
     if (settling || isHidden()) return
     const box = host.getScroller()
     if (!box || !box.isConnected || box.clientHeight <= 0) return
@@ -393,6 +393,9 @@ export function createStreamFloorController(host: StreamFloorHost): StreamFloorC
     if (stick) {
       followBottom(resized)
       return
+    }
+    if (!resized && measuredTop !== undefined && userScrollActive(intentAt, now()) && Math.abs(measuredTop - box.scrollTop) > 1) {
+      writeScrollTop(measuredTop)
     }
     const metrics = readMetrics()
     if (metrics) applyFollow(false, distanceFromBottom(metrics) > jumpThreshold(host.isRunning()))

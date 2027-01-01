@@ -604,6 +604,29 @@ check('托底控制器：恢复途中再次切走不锁死贴底，切回后重�
   })
 })
 
+check('托底控制器：首测缩高不吃掉同帧上翻，只修正尚未补足的部分', () => {
+  floorFixture((f) => {
+    const floor = f.controller
+    floor.markUserIntent()
+    f.box.scrollTop = 3800
+    f.writes = 0
+    floor.onVirtualResize(3800.4)
+    assert.equal(f.writes, 0, '已经补偿的亚像素误差不二次写入')
+    floor.onVirtualResize(3720)
+    assert.equal(f.box.scrollTop, 3720, '保留 scroll 事件之后的 80px 输入')
+    f.box.clientWidth -= 100
+    floor.onVirtualResize(3640)
+    assert.equal(f.box.scrollTop, 3720, '改宽重排不套用首测补偿')
+    f.clock += 2000
+    floor.onVirtualResize(3640)
+    assert.equal(f.box.scrollTop, 3720, '没有滚动意图不写入')
+    floor.setStick(true)
+    floor.onVirtualResize(3400)
+    f.frames(120)
+    assert.ok(Math.abs(f.gap()) < 1, '贴底优先')
+  })
+})
+
 check('托底控制器：新尾行量好高度前不按估算值贴底，量好后立即跟上', () => {
   floorFixture((f) => {
     f.tailHidden = true
