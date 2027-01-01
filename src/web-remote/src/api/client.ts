@@ -261,7 +261,7 @@ async function tunnelRequest<T>(
     try {
       json = JSON.parse(res.text) as Record<string, unknown>
     } catch {}
-    if (res.status === 404 && path.startsWith(REMOTE_CALL_PREFIX)) {
+    if (res.status === 404 && path.startsWith(REMOTE_CALL_PREFIX) && json.code !== 'subagent_not_found') {
       throw new RemoteHttpError(404, pick('电脑上的砚版本较旧，请先在电脑上更新砚', 'Desktop Inkstone is outdated; update it first'), 'version_mismatch')
     }
     if (res.status < 200 || res.status >= 300 || json.ok === false) {
@@ -566,6 +566,10 @@ export class RemoteClient {
   async subagents(sessionId: string): Promise<{ runs: SubagentItem[] }> {
     const res = await this.call<{ runs?: Array<Omit<SubagentItem, 'runId'> & { id: string }> }>('session.subagents', { sessionId })
     return { runs: (res.runs ?? []).map(({ id, ...run }) => ({ ...run, runId: id })) }
+  }
+
+  subagentHistory(sessionId: string, runId: string, before?: string): Promise<HistoryPage & { status: string }> {
+    return this.call('subagent.history', { sessionId, runId, limit: 80, before })
   }
 
   subagentPatch(sessionId: string, runId: string): Promise<RemoteSubagentPatch> {

@@ -474,6 +474,7 @@ export interface RemoteActionArgs {
   'session.compact': SessionArgs
   'session.branch': SessionArgs & { branch: string }
   'session.rename': SessionArgs & { name: string }
+  'subagent.history': SubagentArgs & { limit?: number; before?: string }
   'subagent.patch': SubagentArgs
   'subagent.stop': SubagentArgs
   'subagent.review': SubagentArgs & { action: 'merge' | 'discard'; confirm: true }

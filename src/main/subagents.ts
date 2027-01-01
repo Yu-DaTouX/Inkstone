@@ -1,3 +1,4 @@
+import { FORWARDED_MSG_PREFIX } from '../shared/host-notice-text'
 import { pick, toModelText } from '../shared/ui-lang'
 import { ANTIGRAVITY_PROVIDER } from '../shared/antigravity'
 import { AntigravitySubagentRpc } from './antigravity-subagent-rpc'
@@ -3113,8 +3114,6 @@ function modelMismatch(requested: string, actual: string): boolean {
 function finiteCount(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 ? value : undefined
 }
-
-const FORWARDED_MSG_PREFIX = /^【(?:用户|主会话)追加】[^\n]*\n\n/
 
 function stripForwardedPrefix(text: string): string {
   const match = FORWARDED_MSG_PREFIX.exec(text)

@@ -138,9 +138,10 @@ await runSuite(import.meta.url, async (ok, compile) => {
           workflows: async () => ({ workflows: [] })
         }
       })))
+      ok(document.querySelectorAll('button[aria-label^="查看详情："]').length === 3, '三张子 Agent 卡片都有独立的查看详情入口')
       const cardButtons = title => {
         const strong = [...document.querySelectorAll('strong')].find(el => el.textContent === title)
-        return [...(strong?.parentElement?.parentElement?.querySelectorAll('button') ?? [])].map(b => b.textContent)
+        return [...(strong?.parentElement?.parentElement?.querySelectorAll('button:not(.rw-run-link)') ?? [])].map(b => b.textContent)
       }
       ok(cardButtons('冲突无补丁').join() === '放弃', '冲突无补丁子代理仅显示放弃按钮', cardButtons('冲突无补丁').join())
       ok(cardButtons('待审无补丁').join() === '放弃', '待审无补丁子代理不误显示合并按钮', cardButtons('待审无补丁').join())

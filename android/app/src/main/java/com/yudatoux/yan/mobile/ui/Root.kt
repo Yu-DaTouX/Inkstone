@@ -73,7 +73,8 @@ private sealed interface Page {
     data object Settings : Page
     data object HostSettings : Page
     data object Changes : Page
-    data class Bench(val tab: String) : Page
+    data class Bench(val tab: String) : Page { val state = BenchState(tab) }
+    data class Detail(val sid: String, val run: Subagent) : Page
     data class Diff(val run: Subagent) : Page
     data class View(val artifact: Artifact) : Page
 }
@@ -93,7 +94,7 @@ private fun navSaver(model: AppModel) = listSaver<Nav, String>(
     save = { nav ->
         listOf(model.connection?.id.orEmpty(), model.sessionId.orEmpty()) + nav.pages.mapNotNull {
             when (it) {
-                Page.Home, is Page.Diff, is Page.View -> null
+                Page.Home, is Page.Detail, is Page.Diff, is Page.View -> null
                 Page.Chat -> "chat"
                 Page.New -> "new"
                 Page.Settings -> "settings"
@@ -149,6 +150,7 @@ fun Root(model: AppModel) {
         }
         // 新任务发出去、会话建好以后换到会话页
         LaunchedEffect(model.sessionId) {
+            if ((nav.pages.last() as? Page.Detail)?.let { it.sid != model.sessionId } == true) nav.open(Page.Chat)
             if (model.sessionId != null) { if (nav.pages.last() == Page.New) nav.open(Page.Chat) }
             // 双栏里栈上没有 Chat，只查它的话，会话没了以后改动页、成果页会剩一片空白
             else if (nav.pages.last().let { it != Page.Home && it != Page.New && it != Page.Settings && it != Page.HostSettings && it != Page.Bench("quota") }) nav.open()
@@ -290,7 +292,7 @@ private fun Stage(model: AppModel, nav: Nav, wide: Boolean, split: Boolean, crea
         val moving = this.transition.isRunning
         val page = pages.last()
         // 会话是纸，列表、设置、改动这些卡片页是桌面。两页同色时滑动靠左缘一条细线分出层次
-        On(if (page == Page.Chat || page == Page.New) Plane.Paper else Plane.Desk) { Box(Modifier.fillMaxSize().background(c.bg).drawWithContent { drawContent(); if (moving) drawRect(line, Offset.Zero, Size(1.dp.toPx(), size.height)) }) {
+        On(if (page == Page.Chat || page == Page.New || page is Page.Detail) Plane.Paper else Plane.Desk) { Box(Modifier.fillMaxSize().background(c.bg).drawWithContent { drawContent(); if (moving) drawRect(line, Offset.Zero, Size(1.dp.toPx(), size.height)) }) {
             when (page) {
                 Page.Home -> home()
                 Page.New -> NewTask(model, Page.New in nav.pages, if (pages.size > 1) pop else leaveNew, onComputers, sideButton)
@@ -298,7 +300,8 @@ private fun Stage(model: AppModel, nav: Nav, wide: Boolean, split: Boolean, crea
                 Page.Settings -> SettingsScreen(model, pop, { nav.push(Page.HostSettings) }, setReminder)
                 Page.HostSettings -> HostSettingsScreen(model, pop)
                 Page.Changes -> ChangesScreen(model, onBack = pop)
-                is Page.Bench -> Workbench(model, page.tab, pop, { nav.push(Page.Changes) }) { nav.push(Page.Diff(it)) }
+                is Page.Bench -> Workbench(model, page.state, pop, { nav.push(Page.Changes) }, { nav.push(Page.Diff(it)) }) { sid, run -> nav.push(Page.Detail(sid, run)) }
+                is Page.Detail -> if (model.sessionId == page.sid) SubagentScreen(model, page.sid, page.run, pop)
                 is Page.Diff -> PatchScreen(model, page.run, pop)
                 is Page.View -> ArtifactScreen(model, page.artifact, pop)
             }
@@ -399,7 +402,7 @@ private fun Chat(model: AppModel, scroll: ChatScroll, nav: Nav, wide: Boolean, c
             Banner(model, wide || hideExtras) { model.openSession(it); nav.open(Page.Chat) }
         }
     }, messages = {
-        MessageList(model, scroll, Modifier.fillMaxSize().then(if (crease == null) Modifier.backdrop(behind) else Modifier), space, if (crease != null) status.asPaddingValues().calculateTopPadding() else 0.dp, { nav.push(Page.Changes) }) { nav.push(Page.View(it)) }
+        MessageList(model, scroll, Modifier.fillMaxSize().then(if (crease == null) Modifier.backdrop(behind) else Modifier), space, if (crease != null) status.asPaddingValues().calculateTopPadding() else 0.dp, onChanges = { nav.push(Page.Changes) }) { nav.push(Page.View(it)) }
     }, dock = {
         Box(Modifier.fillMaxWidth(), Alignment.TopCenter) { Column(edge) {
             if (!hideExtras && model.keepAlive == null && allowReminder(model.link, model.liveIndex) && model.running && !asking) DoneReminderAsk(onDoneReminder)

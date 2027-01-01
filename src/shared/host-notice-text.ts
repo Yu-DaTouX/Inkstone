@@ -64,6 +64,7 @@ export function buildTerminalNotice(input: TerminalNoticeInput): string {
 const TERMINAL_COMMAND = /^命令：(".*")$/m
 const TERMINAL_STATE = /^状态：(completed|matched|exited|timeout|stopped)/m
 
+export const FORWARDED_MSG_PREFIX = /^【(?:用户|主会话)追加】[^\n]*\n\n/
 const MOVE_HEAD = /^\[砚宿主通知：(?:用户批准的会话移动已完成|会话已移动)\]/
 const WRAP_UP = /^【宿主提示】[\s\S]*不要再调用任何工具，立刻用已有的资料交出结论/
 const GENERIC_HEAD = /^\[砚宿主通知：([^\]\n]{1,40})\]/
