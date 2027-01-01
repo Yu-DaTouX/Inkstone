@@ -28,7 +28,7 @@ let capabilityRequestSeq = 0
 
 let commandRequestSeq = 0
 
-export type ModelSlice = Pick<Store, 'models' | 'thinkingLevels' | 'commands' | 'commandsAt' | 'authProviders' | 'authRevision' | 'commandUse' | 'autoRetryEnabled' | 'loadAuthProviders' | 'reloadModels' | 'reloadCommands' | 'markCommandUsed' | 'setModel' | 'setThinking' | 'setAutoCompaction' | 'setAutoRetry' | 'setSteeringMode' | 'setFollowUpMode' | 'abortRetry' | 'cycleModel' | 'cycleModelBack' | 'cycleThinking'>
+export type ModelSlice = Pick<Store, 'models' | 'modelsLoadedFor' | 'thinkingLevels' | 'commands' | 'commandsAt' | 'authProviders' | 'authRevision' | 'commandUse' | 'autoRetryEnabled' | 'loadAuthProviders' | 'reloadModels' | 'reloadCommands' | 'markCommandUsed' | 'setModel' | 'setThinking' | 'setAutoCompaction' | 'setAutoRetry' | 'setSteeringMode' | 'setFollowUpMode' | 'abortRetry' | 'cycleModel' | 'cycleModelBack' | 'cycleThinking'>
 
 export function createModelSlice({ set, get }: SliceContext): ModelSlice {
   const loadAuthProviders = coalesce(async () => {
@@ -37,6 +37,7 @@ export function createModelSlice({ set, get }: SliceContext): ModelSlice {
   })
   return {
   models: [],
+  modelsLoadedFor: undefined,
   thinkingLevels: [],
   commands: [],
   commandsAt: 0,
@@ -84,6 +85,7 @@ export function createModelSlice({ set, get }: SliceContext): ModelSlice {
         runtimeEntry.runtime.generation === currentRuntime?.generation
       set({
         models: nextModels,
+        modelsLoadedFor: Array.isArray(models) ? sessionId : current.modelsLoadedFor,
         thinkingLevels: nextLevels,
         ...(currentRuntime && !runtimeUnchanged
           ? {

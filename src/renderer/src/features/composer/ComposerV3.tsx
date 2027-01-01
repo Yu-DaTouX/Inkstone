@@ -39,7 +39,7 @@ import { composerSubmitIdentity, type ComposerSubmitIdentity } from '../../state
 import { useComposerSubmitAdapter } from '../../t3/adapters/composer-submit'
 import { useContextCompactAdapter, useContextWindowSnapshot } from '../../t3/adapters/context'
 import { useComposerModelAdapter } from '../../t3/adapters/composer-model'
-import { useNoUsableModel } from '../../t3/adapters/composer-no-model'
+import { useComposerModelEntry } from '../../t3/adapters/composer-no-model'
 import { usePromptStashAdapter } from '../../t3/adapters/composer-stash'
 import { useComposerNotice } from '../../t3/adapters/notice'
 import { ComposerEditor, type ComposerEditorChange, type ComposerEditorHandle } from './ComposerEditor'
@@ -119,7 +119,7 @@ function dirName(path: string): string {
 const ComposerModelControls = memo(function ComposerModelControls(): JSX.Element {
   const t = useT()
   const model = useComposerModelAdapter()
-  const noModel = useNoUsableModel()
+  const entry = useComposerModelEntry()
   const layout = useComposerControlsLayout()
   return (
     <>
@@ -128,7 +128,7 @@ const ComposerModelControls = memo(function ComposerModelControls(): JSX.Element
         modelPicker={(menu) => (
           <ProviderModelPicker
             activeInstanceId={model.activeInstanceId}
-            model={model.model}
+            model={entry === 'current' ? model.model : ''}
             activeModelName={model.activeModelName}
             switching={model.switching}
             instanceEntries={model.instanceEntries}
@@ -153,7 +153,8 @@ const ComposerModelControls = memo(function ComposerModelControls(): JSX.Element
         hidden={!layout.visible}
         measuredHiddenBlockCount={layout.hiddenBlockCount}
         iconOnlyBlockCount={layout.iconOnlyBlockCount}
-        showProviderUnavailable={noModel}
+        showProviderUnavailable={entry === 'connect'}
+        hideTraits={entry !== 'current'}
         providerSetupLabel={t('composer.t3.picker.connectModel')}
         onOpenProviderSetup={model.openProviderSetup}
       />

@@ -37,12 +37,14 @@ export function ComposerControlsBar(props: {
   measuredHiddenBlockCount: number
   iconOnlyBlockCount: number
   showProviderUnavailable?: boolean
+  hideTraits?: boolean
   providerSetupLabel?: string
   onOpenProviderSetup?: () => void
 }) {
   const t = useT()
   const { lang } = useI18n()
-  const traits = useComposerTraits()
+  const modelTraits = useComposerTraits()
+  const traits = props.hideTraits ? null : modelTraits
   const permissions = usePermissionAdapter()
   const iconOnlyBlockCount = props.iconOnlyBlockCount
   const [menuOpen, setMenuOpen] = useState(false)
