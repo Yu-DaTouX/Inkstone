@@ -68,7 +68,7 @@ export interface RemoteServerHandlers {
   models?(sessionId?: string, includeBadges?: boolean): Promise<RemoteOperationResult>
   subagents?(sessionId: string): Promise<RemoteOperationResult>
   insight?(sessionId: string): Promise<RemoteOperationResult>
-  diff?(sessionId: string, webProjectId?: string): Promise<RemoteOperationResult>
+  diff?(sessionId: string): Promise<RemoteOperationResult>
   stopSubagent?(sessionId: string, runId: string): Promise<RemoteOperationResult>
   reviewSubagent?(sessionId: string, runId: string, action: 'merge' | 'discard'): Promise<RemoteOperationResult>
   sendSubagent?(sessionId: string, runId: string, text: string): Promise<RemoteOperationResult>
@@ -87,7 +87,7 @@ export interface RemoteServerHandlers {
   branches?(sessionId: string): Promise<RemoteOperationResult>
   switchBranch?(sessionId: string, branch: string, requireClean?: boolean): Promise<RemoteOperationResult>
   search?(query: string, limit: number): Promise<RemoteOperationResult>
-  sessions?(limit: number, webProjects?: ReadonlySet<string>): Promise<RemoteOperationResult>
+  sessions?(limit: number): Promise<RemoteOperationResult>
   approvals?(sessionId: string): Promise<RemoteOperationResult>
   image?(sessionId: string, messageId: string, index: number): Promise<RemoteArtifactFile | RemoteOperationResult>
   command(command: RemoteCommand): Promise<RemoteOperationResult>

@@ -10,7 +10,6 @@ import {
   type RemoteAccessSettings,
   type RemoteAccessStatus
 } from '../shared/remote-protocol'
-import { WebMcpGateway } from './web-mcp/http'
 import { RemoteDeviceStore } from './remote-devices'
 import { randomBytes } from 'node:crypto'
 import { RelayBridge } from './relay-bridge'
@@ -131,7 +130,6 @@ function directWsUrlFromOrigin(originUrl: string): string | null {
 
 export class RemoteAccess {
   readonly devices: RemoteDeviceStore
-  readonly webMcp: WebMcpGateway
   readonly webPush: RemoteWebPush
   private readonly staticDir?: string
   readonly sshSetup: RemoteSshProvisioner
@@ -161,7 +159,6 @@ export class RemoteAccess {
     opts: { staticDir?: string; ssh?: Partial<RemoteSshProvisionerDeps> } = {}
   ) {
     this.devices = new RemoteDeviceStore(dataDir)
-    this.webMcp = new WebMcpGateway(this.devices.web, handlers)
     this.sshSetup = new RemoteSshProvisioner({ dir: dataDir, log: this.log, ...opts.ssh })
     this.webPush = new RemoteWebPush(dataDir, { log: this.log })
     this.staticDir = opts.staticDir ?? defaultRemoteWebDir()
@@ -452,7 +449,6 @@ export class RemoteAccess {
   async stop(): Promise<void> {
     this.stopped = true
     this.stopPiRemote?.()
-    await this.webMcp.dispose()
     await this.applying.catch(() => undefined)
     this.serverHandlers.stopDesktop?.()
     this.outgoing.dispose()
@@ -499,7 +495,6 @@ export class RemoteAccess {
   }
 
   async revoke(deviceId: string): Promise<boolean> {
-    if (deviceId.startsWith('web-')) return this.devices.revoke(deviceId)
     const tunnelClientId = (await this.devices.list()).find((device) => device.id === deviceId)?.tunnelClientId
     const revoked = await this.devices.revoke(deviceId)
     if (revoked) {
