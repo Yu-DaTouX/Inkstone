@@ -11,6 +11,32 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MobileUiTest {
+    @Test fun subagentPagesKeepPrefixAndStopAtTerminalStatus() = kotlinx.coroutines.runBlocking {
+        var done = false
+        val reader = com.yudatoux.yan.mobile.ui.SubagentReader("starting") { before ->
+            if (before == "a") HistoryPage(messages = listOf(Message("task", "user", "检查")))
+            else HistoryPage(messages = listOf(Message("a", "assistant", if (done) "完成" else "检查中", thinking = "核对")), hasMore = true, nextBefore = "a", status = if (done) "done" else "running")
+        }
+        assertTrue(reader.read() && reader.running)
+        assertTrue(reader.loadEarlier())
+        done = true
+        assertTrue(reader.read())
+        assertFalse(reader.running || reader.page.hasMore)
+        assertEquals(listOf("检查", "完成"), reader.page.messages.map { it.text })
+        assertEquals("核对", reader.page.messages.last().thinking)
+    }
+
+    @Test fun oldDesktopDoesNotLoop() = kotlinx.coroutines.runBlocking {
+        var requests = 0
+        val reader = com.yudatoux.yan.mobile.ui.SubagentReader("running") {
+            requests++
+            throw RemoteException(404, "旧版", "version_mismatch")
+        }
+        repeat(3) { assertFalse(reader.read()) }
+        assertEquals(1, requests)
+        assertEquals("电脑端版本较旧，更新后可查看", reader.error)
+    }
+
     @Test fun `横向矮手机收紧 平板内屏和半折不变`() {
         assertTrue(shortPhone(800, 360, 360, false))
         assertFalse(shortPhone(360, 800, 360, false))

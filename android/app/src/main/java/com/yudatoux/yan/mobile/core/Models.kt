@@ -118,7 +118,7 @@ fun clampLevel(level: String, levels: List<String>): String {
 @Serializable data class HistoryPage(
     val messages: List<Message> = emptyList(), val messageSeq: Long? = null, val state: SessionState? = null, val queue: Queue? = null,
     val hasMore: Boolean = false, val nextBefore: String? = null, val unreadRunIds: List<String> = emptyList(), val plan: Plan? = null,
-    val suggestion: String? = null, val suggestionInk: String? = null, val liveOnly: Boolean = false
+    val suggestion: String? = null, val suggestionInk: String? = null, val liveOnly: Boolean = false, val status: String? = null
 )
 
 @Serializable data class Field(

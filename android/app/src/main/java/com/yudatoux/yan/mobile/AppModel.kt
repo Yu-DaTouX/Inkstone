@@ -3,6 +3,7 @@ package com.yudatoux.yan.mobile
 import android.app.Application
 import android.os.Build
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -205,6 +206,7 @@ class AppModel(private val app: Application) {
     /** 上下文用了多少，跟着改动一起读；刚压缩完电脑端给不出百分比 */
     var context by mutableStateOf<ContextUse?>(null); private set
     /** 正在跑的子 Agent 和后台命令数 */
+    var subagentRevision by mutableIntStateOf(0); private set
     var helpers by mutableStateOf(0 to 0); private set
     private var changesRead: Job? = null
     private var helpersRead: Job? = null
@@ -858,7 +860,13 @@ class AppModel(private val app: Application) {
                     Notifier.done(app, owner, event.sessionId ?: return, sessions.find { it.id == sid }?.label, failed = event.body?.str("outcome") == "failed")
                 }
             }
-            "subagent", "terminal-jobs" -> { val c = client; if (c != null && sid != null && sid == sessionId) loadHelpers(c, sid, 0) }
+            "subagent", "terminal-jobs" -> {
+                val c = client
+                if (c != null && sid != null && sid == sessionId) {
+                    if (event.channel == "subagent") subagentRevision++
+                    loadHelpers(c, sid, 0)
+                }
+            }
             else -> apply(event)
         }
     }

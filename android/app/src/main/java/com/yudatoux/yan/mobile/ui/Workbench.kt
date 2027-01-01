@@ -2,6 +2,7 @@ package com.yudatoux.yan.mobile.ui
 
 import android.annotation.SuppressLint
 import android.webkit.WebView
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -48,7 +49,7 @@ fun <V> Shown(state: Loaded<V>?, content: @Composable (V) -> Unit) = when {
     else -> content(state.value)
 }
 
-private fun statusName(s: String) = when (s) {
+internal fun statusName(s: String) = when (s) {
     "starting" -> "正在启动"; "running" -> "运行中"; "stopping" -> "正在停止"; "done", "completed" -> "已完成"; "error" -> "出错"; "failed" -> "失败"
     "cancelled" -> "已取消"; "stopped" -> "已停止"; "paused" -> "已暂停"; "interrupted" -> "已中断"; "exited" -> "已结束"; else -> s
 }
@@ -56,19 +57,25 @@ private fun statusName(s: String) = when (s) {
 @Composable
 private fun Head(text: String) = Text(text, Modifier.padding(start = 14.dp, top = 8.dp), c.fg2, style = T.small, fontWeight = FontWeight.Medium)
 
+internal class BenchState(start: String) {
+    var tab by mutableStateOf(start)
+    val scroll = ScrollState(0)
+    var activity: Work? = null
+}
+
 @Composable
-fun Workbench(model: AppModel, start: String, onBack: () -> Unit, onChanges: () -> Unit, onPatch: (Subagent) -> Unit) {
-    var tab by remember { mutableStateOf(start) }
+internal fun Workbench(model: AppModel, state: BenchState, onBack: () -> Unit, onChanges: () -> Unit, onPatch: (Subagent) -> Unit, onDetail: (String, Subagent) -> Unit) {
+    val tab = state.tab
     val client = model.client ?: return
     val sid = model.sessionId
     Column(Modifier.fillMaxSize()) {
         TopBar("工作台", model.session?.label, left = { BackBtn(onBack) })
-        Segmented(listOf("overview" to "概览", "activity" to "活动", "branches" to "分支", "quota" to "配额"), tab, Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) { tab = it }
-        val scroll = rememberScrollState()
+        Segmented(listOf("overview" to "概览", "activity" to "活动", "branches" to "分支", "quota" to "配额"), tab, Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) { state.tab = it }
+        val scroll = state.scroll
         Column(Modifier.weight(1f).topFade(c.bg, { scroll.value.toFloat() }).verticalScroll(scroll).padding(horizontal = 14.dp, vertical = 8.dp).windowInsetsPadding(bottomBar()), Arrangement.spacedBy(10.dp)) {
             if (sid == null && tab != "quota") Note("还没有打开会话") else when (tab) {
                 "overview" -> Overview(client, sid!!, onChanges)
-                "activity" -> Activity(model, client, sid!!, onPatch)
+                "activity" -> Activity(model, client, sid!!, state, onPatch, onDetail)
                 "branches" -> Branches(model, client, sid!!)
                 else -> QuotaTab(model, client)
             }
@@ -114,26 +121,32 @@ private fun Foot(state: @Composable RowScope.() -> Unit, actions: @Composable Ro
     actions()
 }
 
-private class Work(val agents: List<Subagent>, val jobs: List<Job>, val flows: List<Workflow>)
+internal class Work(val client: RemoteClient, val sid: String, val agents: List<Subagent>, val jobs: List<Job>, val flows: List<Workflow>)
 
 @Composable
-private fun Activity(model: AppModel, client: RemoteClient, sid: String, onPatch: (Subagent) -> Unit) {
+private fun Activity(model: AppModel, client: RemoteClient, sid: String, state: BenchState, onPatch: (Subagent) -> Unit, onDetail: (String, Subagent) -> Unit) {
     var version by remember { mutableIntStateOf(0) }
     var ask by remember { mutableStateOf<Confirm?>(null) }
     fun act(run: suspend (RemoteClient) -> Unit) = model.act({ version++ }, run)
-    Shown(load(client, sid, version, every = 5_000) {
+    val loaded = load(client, sid, version, every = 5_000) {
         coroutineScope {
             val a = async { client.subagents(sid).runs }; val j = async { client.jobs(sid).jobs }; val w = async { client.workflows(sid).workflows }
-            Work(a.await(), j.await(), w.await())
+            Work(client, sid, a.await(), j.await(), w.await())
         }
-    }) { data ->
+    }
+    // 返回时先用同一会话的卡片撑住滚动范围，避免加载占位把位置压回零。
+    SideEffect { loaded?.value?.let { state.activity = it } }
+    Shown(loaded ?: state.activity?.takeIf { it.client === client && it.sid == sid }?.let { Loaded(it, null) }) { data ->
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (data.agents.isEmpty() && data.jobs.isEmpty() && data.flows.isEmpty()) Note("没有子 Agent、后台命令或工作流", Modifier.padding(16.dp))
             if (data.agents.isNotEmpty()) Head("子 Agent")
             data.agents.forEach { a ->
                 Card {
                     val live = a.status == "running" || a.status == "starting"
-                    Text(a.title ?: a.task.orEmpty(), fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = "查看详情") { onDetail(sid, a) }, verticalAlignment = Alignment.CenterVertically) {
+                        Text(a.title ?: a.task ?: "子 Agent", Modifier.weight(1f), fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Ic(Icons.Right, 16.dp, c.fg3)
+                    }
                     (a.error ?: a.latestActivity ?: a.summary)?.let { Text(it, Modifier.padding(top = 4.dp), if (a.error != null) c.fail else c.fg2, style = T.small, maxLines = 4, overflow = TextOverflow.Ellipsis) }
                     val diff = a.diff?.takeIf { it.files > 0 }
                     Foot({

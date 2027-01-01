@@ -38,6 +38,7 @@ object RemoteProtocol {
         const val SESSION_COMPACT = "session.compact"
         const val SESSION_BRANCH = "session.branch"
         const val SESSION_RENAME = "session.rename"
+        const val SUBAGENT_HISTORY = "subagent.history"
         const val SUBAGENT_PATCH = "subagent.patch"
         const val SUBAGENT_STOP = "subagent.stop"
         const val SUBAGENT_REVIEW = "subagent.review"

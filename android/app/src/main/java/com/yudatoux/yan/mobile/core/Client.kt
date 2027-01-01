@@ -128,6 +128,11 @@ class RemoteClient(val connection: Connection) {
     suspend fun insight(sid: String): Insight = read("session.insight") { put("sessionId", sid) }
     suspend fun diff(sid: String): SessionDiff = read("session.diff") { put("sessionId", sid) }
     suspend fun subagents(sid: String): Subagents = read("session.subagents") { put("sessionId", sid) }
+    suspend fun subagentHistory(sid: String, run: String, before: String? = null): HistoryPage =
+        read("subagent.history") {
+            put("sessionId", sid); put("runId", run); put("limit", 80)
+            if (before != null) put("before", before)
+        }
     suspend fun subagentPatch(sid: String, run: String): Patch = read("subagent.patch") { put("sessionId", sid); put("runId", run) }
     suspend fun jobs(sid: String): Jobs = read("session.jobs") { put("sessionId", sid) }
     suspend fun workflows(sid: String): Workflows = read("session.workflows") { put("sessionId", sid) }
