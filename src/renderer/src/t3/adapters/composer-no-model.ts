@@ -13,7 +13,7 @@ export function hasNoUsableModel(input: {
   return !input.provider || input.provider === 'unknown'
 }
 
-export function useNoUsableModel(): boolean {
+function useModelAvailability() {
   const cwd = useStore((s) => s.session?.cwd ?? s.settings?.cwd)
   const { discovery, discover } = useAntigravityDiscovery(cwd)
   const hasSession = useStore((s) => !!s.session)
@@ -23,5 +23,17 @@ export function useNoUsableModel(): boolean {
   useEffect(() => {
     if (none) discover()
   }, [none, discover])
-  return none
+  return { none, hasSession, provider, discoveryPending: !!cwd && (!discovery || !!discovery.loading) }
+}
+
+export function useNoUsableModel(): boolean {
+  return useModelAvailability().none
+}
+
+export function useComposerModelEntry(): 'current' | 'choose' | 'connect' {
+  const { none, hasSession, provider, discoveryPending } = useModelAvailability()
+  const loaded = useStore((s) => s.modelsLoadedFor === s.session?.sessionId)
+  if (!hasSession || (provider && provider !== 'unknown')) return 'current'
+  // 探测到候选不代表已经选中；保留选择器，尤其是只有 Antigravity 的情况。
+  return none && loaded && !discoveryPending ? 'connect' : 'choose'
 }

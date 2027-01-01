@@ -37,6 +37,10 @@ const pathKey = (value: string): string => value.replaceAll('\\', '/').toLowerCa
 export class RunnerVisibility {
   private sessions: VisibleRunnerSession[] | null = null
 
+  get focusedFile(): string | undefined {
+    return this.sessions?.find((item) => item.focused)?.sessionFile
+  }
+
   reset(): void {
     this.sessions = null
   }
@@ -50,7 +54,7 @@ export class RunnerVisibility {
       if (sessionId !== undefined && (typeof sessionId !== 'string' || !sessionId || sessionId.length > 256)) return false
       if (sessionFile !== undefined && (typeof sessionFile !== 'string' || !sessionFile || sessionFile.length > 4096)) return false
       if (!sessionId && !sessionFile) return false
-      sessions.push({ sessionId, sessionFile })
+      sessions.push({ sessionId, sessionFile, focused: item.focused === true })
     }
     this.sessions = sessions
     return true

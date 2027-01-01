@@ -380,7 +380,7 @@ export default function ShellV3(): ReactElement {
     const layout = collapsedPanes(split, splitParked, splitFit)
     return layout ? sessionTiles(layout.tiles) : displayed ? [displayed] : []
   }, [split, splitParked, splitFit, displayed])
-  useRunnerVisibility(visibleSessions)
+  useRunnerVisibility(visibleSessions, displayed?.path)
   usePruneSubagentSurfaces()
   useSplitPersistence()
   const paneLayout = collapsedPanes(split, splitParked, splitFit)

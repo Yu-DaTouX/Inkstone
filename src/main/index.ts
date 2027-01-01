@@ -1704,7 +1704,7 @@ function requestExit(options: { relaunch?: boolean; source?: string; installUpda
     isQuitting = true
     exitReason = choice === 'save' ? 'user-save-and-exit' : 'user-interrupt-exit'
     const mode = choice === 'save' ? 'save' : 'interrupt'
-    await writeExitSnapshot(mode, runners?.statuses() ?? []).catch((error) => {
+    await writeExitSnapshot(mode, runners?.statuses() ?? [], runnerVisibility.focusedFile).catch((error) => {
       console.error('[exit-snapshot] 写入失败：', error)
     })
     const action: 'save-and-exit' | 'interrupt-exit' = choice === 'save' ? 'save-and-exit' : 'interrupt-exit'

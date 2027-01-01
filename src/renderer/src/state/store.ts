@@ -154,6 +154,7 @@ export interface Store {
   todoHistory: SessionTodoSnapshot[]
 
   models: ModelInfo[]
+  modelsLoadedFor: string | undefined
   thinkingLevels: string[]
   commands: SlashCommand[]
   authProviders: AuthProviderInfo[]
