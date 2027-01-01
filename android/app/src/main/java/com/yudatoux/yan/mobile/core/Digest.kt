@@ -7,8 +7,8 @@ import java.time.temporal.ChronoUnit
 
 enum class Mark { Ask, Running, Unread, None }
 
-/** project 为 true 的组可以折叠，也能直接在里面新建 */
-data class HomeGroup(val key: String, val title: String, val items: List<SessionItem>, val project: Boolean = false)
+/** project 表示可折叠；目录兜底组没有新建目标。 */
+data class HomeGroup(val key: String, val title: String, val items: List<SessionItem>, val project: Boolean = false, val projectId: String? = null)
 
 /** 每个会话只出现一次：等你处理的永远最前，其次是置顶，再按状态或项目分 */
 fun homeGroups(
@@ -20,7 +20,10 @@ fun homeGroups(
     val (ask, calm) = sorted.partition { marks[it.id] == Mark.Ask }
     val (pinned, rest) = calm.partition { it.pinned }
     val head = listOf(HomeGroup("ask", "等你处理", ask), HomeGroup("pinned", "已置顶", pinned))
-    val body = if (byProject) rest.groupBy { it.projectId ?: "cwd:${it.cwdName.orEmpty()}" }.map { (id, items) -> HomeGroup("p:$id", projectName(items.first()).ifEmpty { "其他" }, items, project = true) }
+    val body = if (byProject) rest.groupBy { it.projectId?.let { id -> "p:$id" } ?: "cwd:${it.cwdName.orEmpty()}" }.map { (key, items) ->
+        val first = items.first()
+        HomeGroup(key, projectName(first).ifEmpty { "其他" }, items, project = true, projectId = first.projectId)
+    }
     else {
         val idle = rest.filter { marks[it.id] == Mark.None }.groupBy { bucket(it.at, today, zone) }
         listOf(HomeGroup("running", "运行中", rest.filter { marks[it.id] == Mark.Running }), HomeGroup("unread", "未读", rest.filter { marks[it.id] == Mark.Unread })) +

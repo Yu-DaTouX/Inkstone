@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,7 +77,7 @@ private sealed interface Page {
     data class View(val artifact: Artifact) : Page
 }
 
-private class Nav {
+private class Nav(val restored: Boolean = false) {
     var sideHidden by mutableStateOf(false)
     /** 菜单里点了「会话大纲」，会话页看到数字变了就打开 */
     var outline by mutableIntStateOf(0)
@@ -85,6 +86,38 @@ private class Nav {
     fun pop() { if (pages.size > 1) pages = pages.dropLast(1) }
     fun open(vararg page: Page) { pages = listOf(Page.Home) + page }
 }
+
+// 只保留路由，不保存问题、回答、命令、成果或补丁内容。会话对象仍由 AppModel 提供。
+private fun navSaver(model: AppModel) = listSaver<Nav, String>(
+    save = { nav ->
+        listOf(model.connection?.id.orEmpty(), model.sessionId.orEmpty()) + nav.pages.mapNotNull {
+            when (it) {
+                Page.Home, is Page.Diff, is Page.View -> null
+                Page.Chat -> "chat"
+                Page.New -> "new"
+                Page.Settings -> "settings"
+                Page.HostSettings -> "host"
+                Page.Changes -> "changes"
+                is Page.Bench -> "bench:" + it.tab
+            }
+        }
+    },
+    restore = { saved ->
+        if (saved[0] != model.connection?.id || saved[1] != model.sessionId.orEmpty()) null
+        else Nav(restored = true).apply {
+            saved.drop(2).forEach { route ->
+                when (route) {
+                    "chat" -> push(Page.Chat)
+                    "new" -> if (model.composing) push(Page.New)
+                    "settings" -> push(Page.Settings)
+                    "host" -> push(Page.HostSettings)
+                    "changes" -> push(Page.Changes)
+                    else -> if (route.startsWith("bench:")) push(Page.Bench(route.substringAfter(':')))
+                }
+            }
+        }
+    }
+)
 
 /** 双栏时首页常驻左边，右边那一栏从会话（没有会话就是新任务）起算；看改动时改动自己占一栏，不进这个栈 */
 private fun shown(pages: List<Page>, wide: Boolean, hasSession: Boolean): List<Page> {
@@ -96,20 +129,28 @@ private fun shown(pages: List<Page>, wide: Boolean, hasSession: Boolean): List<P
 @Composable
 fun Root(model: AppModel) {
     Surface(Modifier.fillMaxSize(), color = c.bg, contentColor = c.fg) {
+        val nav = rememberSaveable(model.connection?.id, saver = navSaver(model)) { Nav() }
+        LaunchedEffect(nav) { if (nav.restored) model.loadQuestions(silent = true) }
         if (model.client == null || model.pairing) {
             BackHandler(model.pairing) { model.pairing = false }
             PairScreen(model, if (model.pairing) ({ model.pairing = false }) else null)
             return@Surface
         }
-        val nav = remember(model.connection?.id) { Nav() }
         val home = remember(model.connection?.id) { HomeState() }
-        LaunchedEffect(model.noticeOpened) { if (model.noticeOpened > 0) { if (model.composing) nav.open(Page.New) else if (model.sessionId != null) nav.open(Page.Chat) else nav.open() } }
-        LaunchedEffect(model.quotaOpened) { if (model.quotaOpened > 0) { nav.open(); nav.push(Page.Bench("quota")) } }
+        LaunchedEffect(model.navigation) {
+            val request = model.takeNavigation() ?: return@LaunchedEffect
+            when {
+                request.quota -> nav.open(Page.Bench("quota"))
+                model.composing -> nav.open(Page.New)
+                model.sessionId != null -> nav.open(Page.Chat)
+                else -> nav.open()
+            }
+        }
         // 新任务发出去、会话建好以后换到会话页
         LaunchedEffect(model.sessionId) {
             if (model.sessionId != null) { if (nav.pages.last() == Page.New) nav.open(Page.Chat) }
             // 双栏里栈上没有 Chat，只查它的话，会话没了以后改动页、成果页会剩一片空白
-            else if (nav.pages.last().let { it != Page.Home && it != Page.New && it != Page.Settings && it != Page.HostSettings }) nav.open()
+            else if (nav.pages.last().let { it != Page.Home && it != Page.New && it != Page.Settings && it != Page.HostSettings && it != Page.Bench("quota") }) nav.open()
         }
 
         val screen = LocalConfiguration.current.screenWidthDp

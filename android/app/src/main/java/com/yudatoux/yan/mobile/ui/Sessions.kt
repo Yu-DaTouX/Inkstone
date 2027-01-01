@@ -105,7 +105,12 @@ fun Home(model: AppModel, state: HomeState, wide: Boolean, onOpen: (String) -> U
                 }
                 groups.forEach { g ->
                     val closed = g.project && state.closed[g.key] == true
-                    if (g.title.isNotEmpty() && !(shared && g === first)) item(key = "g:${g.key}", contentType = "group") { GroupHead(g, closed, { state.closed[g.key] = !closed }) { onNew(g.key.removePrefix("p:").takeIf { id -> model.projects.any { it.id == id } }) } }
+                    if (g.title.isNotEmpty() && !(shared && g === first)) item(key = "g:${g.key}", contentType = "group") {
+                        val target = g.projectId?.takeIf { id -> model.projects.any { it.id == id } }
+                        GroupHead(g, closed, { state.closed[g.key] = !closed }, target?.let { id ->
+                            { if (model.projects.any { it.id == id }) onNew(id) }
+                        })
+                    }
                     if (closed) return@forEach
                     val limit = if (g.project && state.full[g.key] != true && g.items.size > PER_PROJECT + 1) PER_PROJECT else g.items.size
                     items(g.items.take(limit), key = { it.id }, contentType = { "row" }) { s ->
@@ -180,15 +185,15 @@ private fun HomeHeader(model: AppModel, onComputers: (Spot) -> Unit, onSettings:
 private fun Head(text: String) = Text(text, Modifier.padding(start = 12.dp, top = 20.dp, bottom = 6.dp), c.fg3, style = T.small)
 
 @Composable
-private fun GroupHead(g: HomeGroup, closed: Boolean, onToggle: () -> Unit, onNew: () -> Unit) {
+private fun GroupHead(g: HomeGroup, closed: Boolean, onToggle: () -> Unit, onNew: (() -> Unit)?) {
     if (!g.project) return Head(g.title)
-    Row(Modifier.padding(top = 10.dp).fillMaxWidth().clip(R.ctl).clickable(role = Role.Button, onClick = onToggle).semantics { stateDescription = if (closed) "已收起" else "已展开" }.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.padding(top = 10.dp).fillMaxWidth().heightIn(min = 48.dp).clip(R.ctl).clickable(role = Role.Button, onClick = onToggle).semantics { stateDescription = if (closed) "已收起" else "已展开" }.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
             Ic(Icons.Folder, 16.dp, c.fg3)
             Text(g.title, Modifier.weight(1f, false).padding(horizontal = 9.dp), c.fg2, style = T.small, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Ic(if (closed) Icons.Right else Icons.Down, 13.dp, c.fg3)
         }
-        IconBtn(Icons.Plus, "在 ${g.title} 里新建", tint = c.fg3, size = 18.dp, onClick = onNew)
+        if (onNew != null) IconBtn(Icons.Plus, "在 ${g.title} 里新建", tint = c.fg3, size = 18.dp, onClick = onNew)
     }
 }
 

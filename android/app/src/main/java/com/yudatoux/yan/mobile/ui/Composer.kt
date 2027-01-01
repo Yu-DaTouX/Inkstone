@@ -218,7 +218,7 @@ fun Composer(model: AppModel, fresh: Boolean = false, asked: Boolean = false, st
                 if (!open) add()
                 Box(Modifier.weight(1f).padding(top = if (open) 14.dp else 12.dp, bottom = if (open) 4.dp else 14.dp)) {
                     Plain(
-                        draft.text, { if (hard.fresh && addsNewline(draft.text, it)) send() else model.drafts[key] = draft.copy(text = it) },
+                        draft.text, { if (hard.fresh && addsNewline(draft.text, it)) send() else model.drafts[key] = (model.drafts[key] ?: draft).edit(it) },
                         answer?.let { it.placeholder?.ifBlank { null } ?: "回答上面的问题" } ?: if (fresh) "交代一件事" else if (running && open) (if (mode == "steer") "插话，读到后接着做" else "排队，本轮结束后发送") else hint ?: "接着说",
                         Modifier.heightIn(max = 160.dp).focusRequester(focus).onFocusChanged { focused = it.isFocused }
                             .onInterceptKeyBeforeSoftKeyboard(hard::note).onPreviewKeyEvent { e -> (hard.isEnter(e) && hard.fresh).also { if (it && e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) send() } }, T.body, singleLine = false, hintLines = if (open) 3 else 1

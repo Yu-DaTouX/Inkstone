@@ -35,7 +35,16 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.put
 
 data class Draft(val text: String = "", val images: List<ImageInput> = emptyList(), val sending: Boolean = false,
-    val unconfirmed: String? = null, val needsImage: Boolean = false)
+    val unconfirmed: String? = null, val needsImage: Boolean = false,
+    // copy(text = …) 保留送出时的版本；不能把用户后来写的字算作原发件的一部分。
+    val submittedText: String? = if (sending || unconfirmed != null) text else null
+) {
+    internal fun afterSend(ok: Boolean, sent: Draft) = if (ok) {
+        Draft(if (text == submittedText) "" else text, images - sent.images.toSet())
+    } else copy(sending = false, submittedText = submittedText.takeIf { unconfirmed != null })
+
+    internal fun edit(value: String) = copy(text = value, unconfirmed = null, submittedText = submittedText.takeIf { sending })
+}
 
 /**
  * 要存到本机的草稿文字，键和传入的一样。
@@ -43,7 +52,7 @@ data class Draft(val text: String = "", val images: List<ImageInput> = emptyList
  * 回答提问的内容可能是密钥，不存。
  */
 fun unsentTexts(drafts: Map<String, Draft>): Map<String, String> = drafts.filter { (key, d) ->
-    key.endsWith("|") && d.text.isNotBlank() && d.unconfirmed == null && (!d.sending || key.endsWith("|null|"))
+    key.endsWith("|") && d.text.isNotBlank() && (d.text != d.submittedText || key.endsWith("|null|"))
 }.mapValues { it.value.text }
 
 /** 只有上一份 runners 里正在忙或等待用户的实例本次变成已退出/失败才标未读；空闲退出或上一份没有时不标 */
@@ -97,6 +106,7 @@ class AppModel(private val app: Application) {
     var livePage by mutableStateOf(false)
         private set
     private var recovery: Job? = null
+    private var draftRead: Job? = null
     var cached by mutableStateOf(false); private set
     var point by mutableStateOf<ReadingPoint?>(null); private set
     var pointReady by mutableStateOf(false); private set
@@ -498,7 +508,7 @@ class AppModel(private val app: Application) {
                 history = HistoryPage(saved.messages)
             }
         }
-        restoreDraft(c, id)
+        draftRead = restoreDraft(c, id)
         recover(c, id)
         loadHistory(id)
     }
@@ -569,26 +579,28 @@ class AppModel(private val app: Application) {
         scope.launch { try { c.select(id) } catch (_: RemoteException) { } }
     }
 
-    /** 每从通知点进来一次加一，界面据此回到聊天页 */
-    var noticeOpened by mutableStateOf(0); private set
+    // 同一目标连续点击也算新请求；离开配对页时不能重新消费旧的入口。
+    internal class Navigation(val owner: String, val quota: Boolean = false)
+    internal var navigation by mutableStateOf<Navigation?>(null); private set
+    internal fun takeNavigation() = navigation.also { navigation = null }?.takeIf { it.owner == connection?.id }
+
     fun openFromNotice(owner: String, id: String?) {
         if (booting) { wanted = { openFromNotice(owner, id) }; return }
         if (connections.none { it.id == owner }) return
         if (connection?.id != owner) switchTo(owner)
         pairing = false
-        noticeOpened++
         if (id != null) setSession(id)
+        navigation = Navigation(owner)
     }
     private var wanted: (() -> Unit)? = null
 
     /** 从额度小组件点进来看配额 */
-    var quotaOpened by mutableStateOf(0); private set
     fun openQuota(owner: String) {
         if (booting) { wanted = { openQuota(owner) }; return }
         if (connections.none { it.id == owner }) return
         if (connection?.id != owner) switchTo(owner)
         pairing = false
-        quotaOpened++
+        navigation = Navigation(owner, quota = true)
     }
 
     /** 从小组件、快捷方式、磁贴点进来写新任务 */
@@ -598,7 +610,7 @@ class AppModel(private val app: Application) {
         if (connection?.id != owner) switchTo(owner)
         pairing = false
         startNew(null)
-        noticeOpened++
+        navigation = Navigation(owner)
     }
 
     /** 分享来的内容接在没写完的新任务后面，不覆盖 */
@@ -980,6 +992,8 @@ class AppModel(private val app: Application) {
         if (recovery?.isActive == true || drafts[key]?.sending == true) return
         recovery = scope.launch {
             try {
+                // 即使历史页先返回，也必须先读完新版草稿，不能让旧回执抢先填入输入框。
+                draftRead?.join()
                 val receipt = journal.recover(c, sid) ?: return@launch
                 val item = receipt.item
                 if (!current(c, sid)) return@launch
@@ -990,13 +1004,18 @@ class AppModel(private val app: Application) {
                         val matchingImages = now.images.isEmpty() || withContext(Dispatchers.Default) { attachmentDigest(now.images) == item.attachments }
                         if (drafts[key] !== now || !current(c, sid)) return@launch
                         if (now.text == item.text && matchingImages) drafts.remove(key)
-                        else drafts[key] = now.copy(unconfirmed = null, needsImage = false)
+                        else drafts[key] = now.copy(unconfirmed = null, submittedText = null)
                     }
                 } else if (receipt.state == "rejected") {
                     if (now.unconfirmed != null && now.unconfirmed != item.key) return@launch
-                    if (now.text.isNotEmpty() && now.text != item.text) return@launch
-                    if (now.images.isNotEmpty() && now.unconfirmed != item.key) return@launch
-                    val restored = now.copy(text = item.text, unconfirmed = null, needsImage = false)
+                    if (now.unconfirmed == null && (now.text.isNotEmpty() || now.images.isNotEmpty())) {
+                        // 新版已取代旧稿，确认它保存成功后才能删掉旧发件记录。
+                        receipt.saveRejected {
+                            now.text.isNotBlank() && cache.saveDraft(c.connection.id, sid, now.text) != null
+                        }
+                        return@launch
+                    }
+                    val restored = now.copy(text = item.text, unconfirmed = null, submittedText = null, needsImage = false)
                     drafts[key] = restored
                     receipt.saveRejected {
                         if (item.text.isBlank() || cache.saveDraft(c.connection.id, sid, item.text) == null) return@saveRejected false
@@ -1029,7 +1048,7 @@ class AppModel(private val app: Application) {
         if (unauthorized || sent.sending || (sent.needsImage && sent.images.isEmpty()) || (sent.text.isBlank() && sent.images.isEmpty())) return
         if (cached) { error = "正在显示缓存，连接电脑并同步后才能发送"; return }
         if (target == null) recovery?.cancel()
-        drafts[key] = sent.copy(sending = true)
+        drafts[key] = sent.copy(sending = true, submittedText = sent.text)
         saveDrafts()
         error = ""
         scope.launch {
@@ -1059,18 +1078,18 @@ class AppModel(private val app: Application) {
                         }
                         // 会话先建好了：草稿（含等待时又写的字）搬过去，这样发送失败时原文和图片还在
                         if (!current(c) || mine != selection) return@launch
-                        val now = drafts.remove(key) ?: sent; key = "${c.connection.id}|$id|"; drafts[key] = now.copy(sending = true)
+                        val now = drafts.remove(key) ?: sent; key = "${c.connection.id}|$id|"; drafts[key] = now.copy(sending = true, submittedText = sent.text)
                         if (current(c) && sessionId == null) setSession(id)
                     } ?: throw RemoteException(409, "没有可用的会话")
                     journal.send(c, sid, sent.text, sent.images, mode, runners.find { it.sessionId == sid && it.busy }?.taskId) { item ->
-                        drafts[key]?.let { drafts[key] = it.copy(unconfirmed = item.key) }
+                        drafts[key]?.takeIf { it.text == sent.text }?.let { drafts[key] = it.copy(unconfirmed = item.key) }
                     }
                     if (current(c)) loadSnapshot()
                 }
                 ok = true
             } catch (cause: Exception) { fail(c, cause) } finally {
                 val now = drafts[key]
-                if (now != null) drafts[key] = if (ok) Draft(if (now.text == sent.text) "" else now.text, now.images - sent.images.toSet()) else now.copy(sending = false)
+                if (now != null) drafts[key] = now.afterSend(ok, sent)
             }
         }
     }
