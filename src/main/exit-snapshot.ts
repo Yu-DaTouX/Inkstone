@@ -19,6 +19,7 @@ export interface ExitSnapshot {
   version: 1
   at: number
   mode: ExitSnapshotMode
+  focusedFile?: string
   runners: Array<Pick<RunnerStatus,
     | 'id'
     | 'runId'
@@ -35,11 +36,12 @@ export interface ExitSnapshot {
     | 'lastActiveAt'>>
 }
 
-export async function writeExitSnapshot(mode: ExitSnapshotMode, statuses: RunnerStatus[]): Promise<ExitSnapshot> {
+export async function writeExitSnapshot(mode: ExitSnapshotMode, statuses: RunnerStatus[], focusedFile?: string): Promise<ExitSnapshot> {
   const snapshot: ExitSnapshot = {
     version: 1,
     at: Date.now(),
     mode,
+    ...(focusedFile ? { focusedFile } : {}),
     runners: statuses.map((status) => ({
       id: status.id,
       runId: status.runId,
@@ -112,12 +114,13 @@ export async function readExitSnapshot(): Promise<ExitSnapshot | null> {
   } catch {
     return null
   }
-  const source = parsed as { version?: unknown; at?: unknown; mode?: unknown; runners?: unknown } | null
+  const source = parsed as { version?: unknown; at?: unknown; mode?: unknown; focusedFile?: unknown; runners?: unknown } | null
   if (!source || typeof source !== 'object' || source.version !== 1) return null
   if (source.mode !== 'save' && source.mode !== 'interrupt') return null
   if (!Array.isArray(source.runners)) return null
   const runners = source.runners.map(restoreRunner).filter((runner): runner is ExitSnapshot['runners'][number] => !!runner)
-  return { version: 1, at: count(source.at, 0), mode: source.mode, runners }
+  const focusedFile = text(source.focusedFile)
+  return { version: 1, at: count(source.at, 0), mode: source.mode, ...(focusedFile ? { focusedFile } : {}), runners }
 }
 
 export async function clearExitSnapshot(): Promise<void> {
@@ -194,11 +197,21 @@ async function usableSessionFile(sessionFile: string | undefined, sessionId?: st
 async function restoreFromExitSnapshot(): Promise<SessionRestore | undefined> {
   const snapshot = await readExitSnapshot().catch(() => null)
   if (!snapshot) return undefined
-  for (const runner of restoreCandidates(snapshot)) {
-    const sessionFile = await usableSessionFile(runner.sessionFile, runner.sessionId)
-    if (!sessionFile) continue
+  const runners = restoreCandidates(snapshot)
+  const layout = await getSessionLayout().catch(() => null)
+  const archived = new Set(layout?.entries.filter((entry) => entry.archivedAt).map((entry) => entry.sessionFile))
+  // 只查看的会话可能没有 runner；文件已移动时让原有 runner / 布局逻辑重新定位。
+  const focused = snapshot.focusedFile
+  const candidates = [
+    ...runners.filter((runner) => runner.running),
+    ...(focused && existsSync(focused) ? [{ sessionFile: focused, sessionId: undefined, running: false }] : []),
+    ...runners.filter((runner) => !runner.running)
+  ]
+  for (const candidate of candidates) {
+    const sessionFile = await usableSessionFile(candidate.sessionFile, candidate.sessionId)
+    if (!sessionFile || (!candidate.running && archived.has(sessionFile))) continue
     await clearExitSnapshot().catch(() => undefined)
-    return { sessionFile, interrupted: runner.running || (await turnsWereInterrupted(sessionFile)) }
+    return { sessionFile, interrupted: candidate.running || (await turnsWereInterrupted(sessionFile)) }
   }
   await clearExitSnapshot().catch(() => undefined)
   return undefined

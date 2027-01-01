@@ -6,7 +6,7 @@ import { runSuite } from './lib/test-suite.mjs'
 await runSuite(import.meta.url, async (ok, compile) => {
   const mod = await compile(null, {
     stdin: {
-      contents: "export * from './src/main/exit-snapshot.ts'\nexport { rememberSession } from './src/main/session-layout.ts'\n",
+      contents: "export * from './src/main/exit-snapshot.ts'\nexport { rememberSession } from './src/main/session-layout.ts'\nexport { RunnerVisibility } from './src/main/runner-reclaim.ts'\n",
       resolveDir: resolve('.'),
       loader: 'ts'
     },
@@ -35,7 +35,28 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(mod.takeRestoreNotice() === undefined, '正常结束的会话不提示')
   ok(!existsSync(mod.EXIT_SNAPSHOT_FILE), '读取后清掉退出快照')
 
-  await mod.writeExitSnapshot('interrupt', [status(done, true)])
+  const old = sessionFile('old', [line('assistant', { stopReason: 'stop' })])
+  const recent = { ...status(done, false), lastActiveAt: 100 }
+  const idle = { ...status(old, false), id: 'old', sessionId: 'old' }
+  const visibility = new mod.RunnerVisibility()
+  visibility.update([{ sessionFile: done }, { sessionFile: old, focused: true }])
+  ok(visibility.focusedFile === old, '分屏按焦点标记而非列表顺序取文件')
+  await mod.writeExitSnapshot('save', [recent], visibility.focusedFile)
+  ok((await mod.restorePreviousSession())?.sessionFile === old, '侧栏只查看未激活的旧会话也能恢复')
+  visibility.update([{ sessionFile: old, focused: true }])
+  await mod.writeExitSnapshot('save', [idle, recent], visibility.focusedFile)
+  ok((await mod.restorePreviousSession())?.sessionFile === old, '关闭最近活动的右格后恢复左格')
+  visibility.update([{ sessionFile: old }, { sessionId: 'blank', focused: true }])
+  ok(visibility.focusedFile === undefined, '空白焦点格不沿用上次文件或借用另一格')
+  writeFileSync(mod.EXIT_SNAPSHOT_FILE, JSON.stringify({ version: 1, mode: 'save', runners: [idle, recent] }))
+  ok((await mod.restorePreviousSession())?.sessionFile === done, '旧格式仍按最后活动时间恢复')
+  await mod.writeExitSnapshot('save', [recent], join(dir, 'gone.jsonl'))
+  ok((await mod.restorePreviousSession())?.sessionFile === done, '显示文件缺失时回退到原顺序')
+  await mod.rememberSession({ sessionId: 'old', sessionFile: old, cwd: 'C:/work', archived: true })
+  await mod.writeExitSnapshot('save', [recent, { ...idle, lastActiveAt: 200 }], old)
+  ok((await mod.restorePreviousSession())?.sessionFile === done, '已归档的焦点会话不从空闲实例重新选中')
+
+  await mod.writeExitSnapshot('interrupt', [status(done, true)], sessionFile('other', [line('user')]))
   const running = await mod.restorePreviousSession()
   ok(running?.sessionFile === done && running.interrupted === true, '退出时仍在运行的会话标为中断')
   const notice = mod.takeRestoreNotice()

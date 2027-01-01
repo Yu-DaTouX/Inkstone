@@ -1549,6 +1549,7 @@ export interface AttachmentPruneResult {
 }
 
 export interface VisibleRunnerSession {
+  focused?: boolean
   sessionId?: string
   sessionFile?: string
 }
