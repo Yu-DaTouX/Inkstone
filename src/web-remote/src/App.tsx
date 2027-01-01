@@ -240,6 +240,16 @@ export function App(): ReactElement {
   const [streamState, setStreamState] = useState<StreamState>('connecting')
   // 连不上超过 20 秒就不再只说「正在重连」，改成列出能自己排查的几项
   const [stalled, setStalled] = useState(false)
+  const offline = streamState !== 'open'
+  const [showOffline, setShowOffline] = useState(false)
+  useEffect(() => {
+    if (!offline) {
+      setShowOffline(false)
+      return undefined
+    }
+    const timer = window.setTimeout(() => setShowOffline(true), LATE_MS)
+    return () => window.clearTimeout(timer)
+  }, [offline])
   useEffect(() => {
     if (streamState === 'open') {
       setStalled(false)
@@ -845,6 +855,7 @@ export function App(): ReactElement {
     void loadSnapshot(client)
     let reconnecting = false
     const stream = new RemoteEventStream(connection, {
+      isActive: () => document.visibilityState === 'visible' && runnersRef.current.some(isRunnerBusy),
       onEvent: applyEvent,
       onResync: () => {
         refresh.reset()
@@ -1441,11 +1452,11 @@ export function App(): ReactElement {
           </div>
           <button type="button" className="v3w-btn sm" onClick={() => client && void loadSnapshot(client)} data-testid="remote-stalled-retry">{pick('重试', 'Retry')}</button>
         </div>
-      ) : streamState !== 'open' ? (
-        <Late><div className="v3w-banner warn">
+      ) : offline && showOffline ? (
+        <div className="v3w-banner warn">
           <span>{streamState === 'reconnecting' ? '正在重连电脑…' : '正在建立端到端加密连接…'}</span>
           <button type="button" className="v3w-btn sm" onClick={() => client && void loadSnapshot(client)}>重试</button>
-        </div></Late>
+        </div>
       ) : errorBanner ? (
         <div className="v3w-banner error" role="alert">
           <span>{errorBanner}</span>
@@ -1469,7 +1480,7 @@ export function App(): ReactElement {
           <span>{cached ? '正在显示本机缓存 · ' : ''}{readError}</span>
           <button type="button" className="v3w-btn sm" onClick={() => void loadHistory(client, activeSessionId)}>重新读取</button>
         </div>
-      ) : cached && !atHome && streamState === 'open' ? <Late><div className="v3w-banner warn" role="status">正在显示本机缓存，等待电脑同步</div></Late> : null}
+      ) : cached && !atHome && !(offline && showOffline) ? <Late><div className="v3w-banner warn" role="status">正在显示本机缓存，等待电脑同步</div></Late> : null}
       {pushPrompt && client && !unauthorized ? <PushPrompt client={client} onDone={closePushPrompt} /> : null}
     </>
   )

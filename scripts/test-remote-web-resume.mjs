@@ -128,6 +128,15 @@ await runSuite(import.meta.url, async (ok, _, { compileInline }) => {
   try {
     await act(async () => root.render(React.createElement(App)))
     await act(async () => sse.onStart(200))
+    questions = [{ id: 'other', sessionId: 'other', method: 'input', title: '其他问题' }]
+    await reconnect()
+    const pending = () => document.body.textContent.includes('其他会话有 1 项等待确认')
+    assert.ok(pending())
+    await act(async () => sse.onEnd())
+    await act(async () => clock.tick(900))
+    assert.ok(pending(), '短断线保留待确认横幅')
+    questions = []
+    await act(async () => { window.dispatchEvent(new window.Event('online')); sse.onStart(200) })
     await type('电脑已接收'); await submit(); await reconnect()
     ok(!box().value && writes === 1 && document.body.textContent.includes('电脑已接收'), '回执丢失重连后只清掉已接收的消息，不重发')
     receipt = 'pending'

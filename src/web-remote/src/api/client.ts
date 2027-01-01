@@ -664,6 +664,7 @@ export class RemoteClient {
 export type StreamState = 'connecting' | 'open' | 'reconnecting'
 
 export interface EventStreamHandlers {
+  isActive?(): boolean
   onEvent(event: RemoteEventEnvelope): void
   onResync(event: RemoteResyncEvent): void
   onState(state: StreamState): void
@@ -684,7 +685,7 @@ export class RemoteEventStream {
   private stopped = false
   private epoch = 0
   private lastActivity = 0
-  private watchdog: ReturnType<typeof setInterval> | null = null
+  private watchdog: ReturnType<typeof setTimeout> | null = null
   private rotating = false
 
   constructor(
@@ -696,7 +697,7 @@ export class RemoteEventStream {
     if (this.watchdog) return
     this.stopped = false
     this.lastActivity = Date.now()
-    this.watchdog = setInterval(() => this.checkIdle(), EVENT_WATCH_MS)
+    this.watchdog = setTimeout(() => this.checkIdle(), EVENT_WATCH_MS)
     this.open()
   }
 
@@ -705,7 +706,7 @@ export class RemoteEventStream {
     this.epoch++
     if (this.retryTimer) clearTimeout(this.retryTimer)
     this.retryTimer = null
-    if (this.watchdog) clearInterval(this.watchdog)
+    if (this.watchdog) clearTimeout(this.watchdog)
     this.watchdog = null
     this.cancelRelay?.()
     this.cancelRelay = null
@@ -721,18 +722,27 @@ export class RemoteEventStream {
       return
     }
     if (Date.now() - this.lastActivity > EVENT_WAKE_STALE_MS) this.reconnectNow()
-    else RelayTunnel.for(this.connection.relay).checkNetwork('wake')
+    else RelayTunnel.for(this.connection.relay).checkNetwork('wake', this.handlers.isActive?.() ? 8000 : undefined)
   }
 
   networkChanged(): void {
     if (this.stopped) return
     if (this.retryTimer) this.wake()
-    else RelayTunnel.for(this.connection.relay).checkNetwork()
+    else RelayTunnel.for(this.connection.relay).checkNetwork('network-change', this.handlers.isActive?.() ? 8000 : undefined)
   }
 
   private checkIdle(): void {
-    if (this.stopped || this.retryTimer) return
-    if (Date.now() - this.lastActivity > EVENT_IDLE_MS) this.reconnectNow()
+    if (this.stopped) return
+    const idle = Date.now() - this.lastActivity
+    let next = EVENT_WATCH_MS
+    if (!this.retryTimer) {
+      if (idle > EVENT_IDLE_MS) this.reconnectNow()
+      else if (this.handlers.isActive?.()) {
+        if (idle >= EVENT_WATCH_MS) RelayTunnel.for(this.connection.relay).checkNetwork('idle', 8000)
+        else next = Math.min(next, EVENT_WATCH_MS - idle)
+      }
+    }
+    if (!this.stopped) this.watchdog = setTimeout(() => this.checkIdle(), next)
   }
 
   private reconnectNow(): void {
@@ -803,7 +813,7 @@ export class RemoteEventStream {
             return
           }
           if (this.stopped || this.rotating) return
-          this.scheduleReconnect()
+          this.scheduleReconnect(openedAt !== undefined && Date.now() - openedAt < EVENT_WATCH_MS)
         }
       }
     )
@@ -867,10 +877,10 @@ export class RemoteEventStream {
     this.handlers.onEvent(envelope)
   }
 
-  private scheduleReconnect(): void {
+  private scheduleReconnect(shortSubscription: boolean): void {
     if (this.stopped || this.retryTimer) return
     this.handlers.onState('reconnecting')
-    const delay = this.retryMs
+    const delay = !shortSubscription && this.handlers.isActive?.() ? Math.min(5000, this.retryMs) : this.retryMs
     this.retryMs = Math.min(this.retryMs * 2, 30_000)
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null
