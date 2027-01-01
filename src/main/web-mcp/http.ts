@@ -166,6 +166,9 @@ export class WebMcpGateway {
       if (requests()) return reply(res, 429)
       const flow = login.begin(new URL(url, origin).searchParams)
       if (!flow) return reply(res, 403, { error: 'access_denied' })
+      // no-referrer 会让浏览器连同源表单 POST 也发送 Origin: null；303 响应仍禁止携带来源。
+      res.setHeader('Referrer-Policy', 'same-origin')
+      res.setHeader('Content-Security-Policy', `${res.getHeader('Content-Security-Policy')}; form-action 'self' ${clients.map(client => client.redirect).join(' ')}`)
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
       return res.end(loginPage(flow.nonce, flow.client))
     }
