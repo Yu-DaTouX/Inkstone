@@ -137,7 +137,7 @@ fun clampLevel(level: String, levels: List<String>): String {
 @Serializable data class Question(
     val id: String, val sessionId: String? = null, val runId: String = "", val method: String = "input", val title: String = "", val message: String = "",
     val options: List<String>? = null, val optionDetails: List<OptionDetail>? = null, val form: List<Field>? = null, val placeholder: String? = null, val sensitive: Boolean = false,
-    val approvalDigest: String? = null, val protectedKind: String? = null, val deadline: Double = 0.0, val silent: Boolean = false
+    val approvalDigest: String? = null, val protectedKind: String? = null, val deadline: Double = 0.0, val silent: Boolean = false, val onTimeout: String? = null
 ) {
     fun optionDetail(index: Int) = optionDetails?.getOrNull(index)?.takeIf { it.label == options?.getOrNull(index) }
     fun optionDescription(index: Int) = optionDetail(index)?.description

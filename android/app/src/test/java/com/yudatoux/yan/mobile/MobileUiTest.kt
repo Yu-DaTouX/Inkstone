@@ -5,10 +5,29 @@ import com.yudatoux.yan.mobile.data.SavedDraft
 import com.yudatoux.yan.mobile.ui.segmentColumns
 import com.yudatoux.yan.mobile.ui.FormState
 import com.yudatoux.yan.mobile.ui.answers
+import com.yudatoux.yan.mobile.ui.countdown
+import com.yudatoux.yan.mobile.ui.shortPhone
 import org.junit.Assert.*
 import org.junit.Test
 
 class MobileUiTest {
+    @Test fun `横向矮手机收紧 平板内屏和半折不变`() {
+        assertTrue(shortPhone(800, 360, 360, false))
+        assertFalse(shortPhone(360, 800, 360, false))
+        assertFalse(shortPhone(823, 707, 707, false))
+        assertFalse(shortPhone(900, 400, 640, false))
+        assertFalse(shortPhone(800, 360, 360, true))
+    }
+
+    @Test fun `只有审批且主机指明策略才说拒绝或转审`() {
+        val q = AppJson.decodeFromString<Question>("""{"id":"a","sensitive":true,"method":"confirm","onTimeout":"deny"}""")
+        assertEquals("8:43 后拒绝", q.countdown(523))
+        assertEquals("8:43 后转审", q.copy(onTimeout = "review").countdown(523))
+        for (other in listOf(q.copy(onTimeout = null), q.copy(onTimeout = "other"), q.copy(sensitive = false))) {
+            assertEquals("8:43 后超时", other.countdown(523))
+        }
+    }
+
     @Test fun `不默认选中推荐项 切题仍按字段提交`() {
         val q = AppJson.decodeFromString<Question>("""{"id":"q","form":[{"name":"a","kind":"choice","options":[{"label":"甲","recommended":true}]},{"name":"b"}]}""")
         val state = FormState(q.form!!)

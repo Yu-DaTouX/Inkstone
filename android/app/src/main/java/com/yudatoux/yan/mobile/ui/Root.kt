@@ -39,6 +39,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
@@ -366,12 +367,18 @@ private fun UsagePanel(model: AppModel, spot: Spot, onClose: () -> Unit) {
     }
 }
 
+internal fun shortPhone(width: Int, height: Int, smallest: Int, tabletop: Boolean) =
+    !tabletop && smallest < 600 && height < SHORT && width > height
+
 @Composable
 private fun Chat(model: AppModel, scroll: ChatScroll, nav: Nav, wide: Boolean, crease: IntRect?, onBack: (() -> Unit)?, onMenu: (SessionItem, Spot) -> Unit, onDoneReminder: (Boolean) -> Unit, sideButton: @Composable () -> Unit) {
     val focus = LocalFocusManager.current
     val where = listOfNotNull(model.projectName(model.session).ifEmpty { null }, model.connection?.computerName?.takeIf { model.connections.size > 1 }).joinToString(" · ")
     val edge = Modifier.widthIn(max = 800.dp).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
     val asking = model.here.isNotEmpty()
+    val screen = LocalConfiguration.current
+    val compact = shortPhone(screen.screenWidthDp, screen.screenHeightDp, screen.smallestScreenWidthDp, crease != null)
+    val hideExtras = compact || WindowInsets.ime.getBottom(LocalDensity.current) > 0
     // 半折时状态栏压在消息流上，顶栏在屏幕中间，不用再让一次
     val status = WindowInsets.safeDrawing.only(WindowInsetsSides.Top)
     val space = remember { DockSpace() }
@@ -384,21 +391,25 @@ private fun Chat(model: AppModel, scroll: ChatScroll, nav: Nav, wide: Boolean, c
                 UsageButton(model)
                 Box(Modifier.spot(more)) { RoundBtn(Icons.More, "更多", model.session != null) { focus.clearFocus(); model.session?.let { onMenu(it, more) } } }
             })
-            Banner(model, wide) { model.openSession(it); nav.open(Page.Chat) }
+            Banner(model, wide || hideExtras) { model.openSession(it); nav.open(Page.Chat) }
         }
     }, messages = {
         MessageList(model, scroll, Modifier.fillMaxSize().then(if (crease == null) Modifier.backdrop(behind) else Modifier), space, if (crease != null) status.asPaddingValues().calculateTopPadding() else 0.dp, { nav.push(Page.Changes) }) { nav.push(Page.View(it)) }
     }, dock = {
         Box(Modifier.fillMaxWidth(), Alignment.TopCenter) { Column(edge) {
-            if (model.keepAlive == null && model.link == Link.Open && model.running && !asking) DoneReminderAsk(onDoneReminder)
+            if (!hideExtras && model.keepAlive == null && model.link == Link.Open && model.running && !asking) DoneReminderAsk(onDoneReminder)
             if (asking) AskDock(model, model.here)
         } }
     }, foot = {
         Box(if (crease == null) Modifier.fillMaxWidth().footFade(c.bg, bottomBar()) else Modifier.fillMaxWidth(), Alignment.TopCenter) { Column(edge.windowInsetsPadding(bottomBar())) {
             val tall = LocalConfiguration.current.screenHeightDp
             // 半折时只有折痕以下能放：大折叠屏横放剩不到 400，竖着折的小折叠屏够放
-            if (model.activeQuestion?.answersInComposer == false) Spacer(Modifier.height(bottomGap() - 8.dp))
-            else if ((if (crease != null) tall / 2 >= 400 else tall >= SHORT) || model.here.none { it.isApproval } || model.answerTarget != null) Composer(model, strip = if (asking) null else ({ StatusStrip(model) { nav.push(Page.Bench("activity")) } }))
+            val canFit = if (crease != null) tall / 2 >= 400 else tall >= SHORT
+            val showComposer = model.activeQuestion?.answersInComposer != false &&
+                (canFit || model.here.none { it.isApproval } || model.answerTarget != null)
+            if (showComposer) Composer(model, compact = compact, strip = if (asking || hideExtras) null else ({
+                StatusStrip(model) { nav.push(Page.Bench("activity")) }
+            }))
             // 审批卡下面自带 8dp，半折时高度紧，不重复留
             else Spacer(Modifier.height(bottomGap() - 8.dp))
         } }

@@ -112,7 +112,7 @@ private val STOP = Squircle(4.dp)
 
 /** 闲着时是一行；点进去或有内容才展开成两行，露出模型等选项。fresh 是新任务页：一直展开，左下角放 tools；asked 是用户自己点进来的，才弹键盘 */
 @Composable
-fun Composer(model: AppModel, fresh: Boolean = false, asked: Boolean = false, strip: (@Composable () -> Unit)? = null, tools: @Composable RowScope.() -> Unit = {}) {
+fun Composer(model: AppModel, fresh: Boolean = false, asked: Boolean = false, compact: Boolean = false, strip: (@Composable () -> Unit)? = null, tools: @Composable RowScope.() -> Unit = {}) {
     val context = LocalContext.current
     val key = model.draftKey()
     val draft = model.drafts[key] ?: Draft()
@@ -137,7 +137,8 @@ fun Composer(model: AppModel, fresh: Boolean = false, asked: Boolean = false, st
         model.addImages(target) { uris.map { shrink(app, it) } }
     }
     val blank = draft.text.isBlank() && draft.images.isEmpty()
-    val open = fresh || focused || !blank || converting
+    val open = !compact && (fresh || focused || !blank || converting)
+    val steering = !fresh && running && !blank && answer == null
     val idle = answer == null && !running && !converting && draft == Draft()
     val hint = if (idle) model.hint else null
     val fill = { text: String -> model.drafts[key] = (model.drafts[key] ?: Draft()).copy(text = text); focus.requestFocus() }
@@ -212,16 +213,16 @@ fun Composer(model: AppModel, fresh: Boolean = false, asked: Boolean = false, st
                     Plain(
                         draft.text, { if (hard.fresh && addsNewline(draft.text, it)) send() else model.drafts[key] = (model.drafts[key] ?: draft).edit(it) },
                         answer?.let { it.placeholder?.ifBlank { null } ?: "回答上面的问题" } ?: if (fresh) "交代一件事" else if (running && open) (if (mode == "steer") "插话，读到后接着做" else "排队，本轮结束后发送") else hint ?: "接着说",
-                        Modifier.heightIn(max = 160.dp).focusRequester(focus).onFocusChanged { focused = it.isFocused }
+                        Modifier.heightIn(max = if (compact) 48.dp else 160.dp).focusRequester(focus).onFocusChanged { focused = it.isFocused }
                             .onInterceptKeyBeforeSoftKeyboard(hard::note).onPreviewKeyEvent { e -> (hard.isEnter(e) && hard.fresh).also { if (it && e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) send() } }, T.body, singleLine = false, hintLines = if (open) 3 else 1
                     )
                 }
-                if (!open && answer == null && model.sessionId != null) ModelChip(model, chip, 120.dp, !model.changing && !draft.sending) { picker = true }
-                if (!open && (running || hint != null)) go()
+                if (compact && steering) Segmented(listOf("steer" to "插话", "followUp" to "排队"), mode, Modifier.width(140.dp), low = true) { mode = it }
+                else if (!open && answer == null && model.sessionId != null) ModelChip(model, chip, 120.dp, !model.changing && !draft.sending) { picker = true }
+                if (!open && (running || hint != null || !blank)) go()
             }
             if (open) Row(Modifier.padding(start = 4.dp, end = 2.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 add()
-                val steering = !fresh && running && !blank && answer == null
                 val choosing = !steering && (fresh || (answer == null && model.sessionId != null))
                 // 只有一个模型按钮时不滚动，名字太长就地省略；后面还有电脑按钮才需要横滑
                 Row(Modifier.weight(1f).then(if (fresh && model.connections.size > 1) Modifier.horizontalScroll(rememberScrollState()) else Modifier), verticalAlignment = Alignment.CenterVertically) {

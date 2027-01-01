@@ -74,6 +74,15 @@ fun AskDock(model: AppModel, list: List<Question>, hasComposer: Boolean = true) 
 fun approvalOf(q: Question): ApprovalInfo? = if (q.isApproval) runCatching { AppJson.decodeFromString<ApprovalInfo>(q.message) }.getOrNull() else null
 fun askTitle(q: Question): String = approvalOf(q)?.headline(q.heading) ?: q.heading
 
+internal fun Question.countdown(seconds: Long): String {
+    val action = when (onTimeout.takeIf { isApproval }) {
+        "deny" -> "拒绝"
+        "review" -> "转审"
+        else -> "超时"
+    }
+    return "%d:%02d 后%s".format(seconds / 60, seconds % 60, action)
+}
+
 @Composable
 private fun AskCard(model: AppModel, q: Question, hasComposer: Boolean, state: FormState, soloForm: Boolean) {
     var busy by remember { mutableStateOf(false) }
@@ -84,7 +93,14 @@ private fun AskCard(model: AppModel, q: Question, hasComposer: Boolean, state: F
         busy = true; error = ""
         scope.launch { try { model.reply(q, block) } catch (cause: CancellationException) { throw cause } catch (cause: Exception) { error = cause.message ?: "没有提交成功"; busy = false } }
     }
-    val left by produceState(0L, q.deadline) { while (q.deadline > 0) { value = ((q.deadline - System.currentTimeMillis()) / 1000).toLong().coerceAtLeast(0); delay(1000) } }
+    val left by produceState(0L, q.deadline) {
+        while (true) {
+            val ms = (q.deadline.toLong() - System.currentTimeMillis()).coerceAtLeast(0)
+            value = (ms + 999) / 1000
+            if (ms == 0L) break
+            delay((ms - 1) % 1000 + 1)
+        }
+    }
     On(Plane.Lift) { Column(Modifier.fillMaxWidth().lifted(R.pill, c.dark, high = true).clip(R.pill).background(c.surface).solid().padding(16.dp), Arrangement.spacedBy(10.dp)) {
         val form = !q.isApproval && !q.form.isNullOrEmpty() && (!q.sensitive || (q.approvalDigest != null && q.protectedKind != null))
         val body = if (soloForm) Modifier.weight(1f, false).verticalScroll(key(state.index) { rememberScrollState() }) else Modifier
@@ -92,7 +108,7 @@ private fun AskCard(model: AppModel, q: Question, hasComposer: Boolean, state: F
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Ic(if (q.isApproval) Icons.Shield else Icons.Ask, 17.dp, c.askText)
                 Text(if (q.isApproval) "等你确认" else "等你回答", Modifier.weight(1f).padding(start = 8.dp), c.askText, style = T.small, fontWeight = FontWeight.Medium)
-                if (left > 0) Note("%d:%02d 后超时".format(left / 60, left % 60))
+                if (left > 0) Note(q.countdown(left))
                 if (!q.isApproval && (q.method != "confirm" || q.sensitive)) Box(Modifier.offset(x = 10.dp).height(18.dp).wrapContentHeight(unbounded = true)) {
                     Text("跳过", Modifier.clip(R.ctl).clickable(enabled = !busy, role = Role.Button) { run { it.answer(q, buildJsonObject { put("cancelled", true) }) } }.padding(horizontal = 10.dp, vertical = 8.dp), c.fg2, style = T.small, fontWeight = FontWeight.Medium)
                 }
