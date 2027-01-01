@@ -9,6 +9,8 @@ import type { BigIntStats } from 'node:fs'
 import { realpath, stat } from 'node:fs/promises'
 import { privateTransferFile } from './inkstone-mcp/file-privacy'
 import { pick } from '../shared/ui-lang'
+import type { UIMessage } from '../shared/ui-message'
+import { briefDisplay, briefPrompt } from '../shared/subagent-brief'
 import { remoteHistoryPage, remoteToolCall } from '../shared/remote-history-page'
 import { PROMPT_SUGGESTION_STATUS_KEY } from '../shared/prompt-suggestion'
 import { normalizeSuggestionInk } from '../shared/suggestion-ink'
@@ -46,7 +48,7 @@ import { searchSessionText } from './session-search'
 import { deleteSessionChain } from './session-delete'
 import { createHash, randomUUID } from 'node:crypto'
 import { isSubagentNotice } from '../shared/subagent-notice'
-import { isHostTextNotice } from '../shared/host-notice-text'
+import { FORWARDED_MSG_PREFIX, isForkDirective, isHostTextNotice } from '../shared/host-notice-text'
 import { buildAgentMessage, isMailedMessage, parseAgentMessage } from '../shared/session-message'
 import { redactPatch } from '../shared/redact-patch'
 import { planQueueEditOp } from './queue-edit'
@@ -807,6 +809,52 @@ function liveSpeed(sessionId: string, settings: Awaited<ReturnType<typeof getSet
   return model ? fastModeSupported(model) ? activeSpeed(sessionSpeed(settings.sessionSpeeds, sessionId), !!model.ultrafastSupported) : null : undefined
 }
 
+function historyMessage(message: UIMessage, running?: Map<string, UIToolCall>) {
+  return {
+    ...message,
+    ...(message.role === 'user' && queueItemHidden(message.text ?? '') ? { hostNotice: true } : {}),
+    ...(message.images ? { images: message.images.map((image) => ({ mimeType: image.mimeType, data: '' })) } : {}),
+    ...(message.toolCalls ? { toolCalls: remoteToolCallsWithImages(message.toolCalls.map((call) => settledCall(call, running?.get(call.id))), message.images?.length ?? 0) } : {}),
+    ...(message.artifacts ? { artifacts: message.artifacts.map(remoteArtifactOf) } : {})
+  }
+}
+
+export function subagentHistory(sessionId: string, runId: string, run: SubagentRun | undefined, limit: number, before?: string): RemoteOperationResult {
+  if (!run || run.id !== runId || run.parentSessionId !== sessionId) return { ok: false, status: 404, code: 'subagent_not_found', error: pick('找不到这个子 Agent', 'Subagent not found') }
+  if (run.transcriptOmitted) return { ok: false, status: 410, error: pick('子 Agent 记录已清理或不可用', 'Subagent history unavailable') }
+  const brief = (run.brief ? briefDisplay(run.brief, run.task) : run.task).trim()
+  const hidden = new Set([brief, run.task.trim(), run.brief ? briefPrompt(run.brief, run.task).trim() : brief])
+  const items = run.transcript.filter(m => m.role !== 'user' || (!hidden.has(m.text.trim()) && !isForkDirective(m.text)))
+  if (brief) items.unshift({ id: 'brief:' + runId, role: 'user', text: brief, timestamp: run.startedAt })
+  const page = remoteHistoryPage(items, limit, before)
+  if (!page) return { ok: false, status: 409, code: 'history_cursor_expired', error: pick('记录已变化，请重新打开', 'History changed. Reopen it') }
+
+  // getFull 不经过会话文件的限长读取。按尾页字节预算回退游标，单条过大也必须能继续翻页。
+  const messages = []
+  let bytes = 0
+  let truncatedBytes = 0
+  for (const item of page.messages.reverse()) {
+    const { sourceCwd: _cwd, ...message } = historyMessage(item)
+    if (message.role === 'user') message.text = message.text.replace(FORWARDED_MSG_PREFIX, '')
+    const encoded = JSON.stringify(message, (key, value) =>
+      typeof value === 'string' && key !== 'id' && key !== 'entryId' ? scrubRemoteError(value) : value)
+    const size = Buffer.byteLength(encoded)
+    if (bytes + size > 1024 * 1024) {
+      if (messages.length) break
+      const clipped = { id: item.id, role: item.role, timestamp: item.timestamp, text: scrubRemoteError(message.text.slice(0, 64000)) + '…', thinking: item.thinking && scrubRemoteError(item.thinking.slice(0, 64000)) }
+      messages.push(clipped)
+      bytes = Buffer.byteLength(JSON.stringify(clipped))
+      truncatedBytes = size - bytes
+      break
+    }
+    messages.push(JSON.parse(encoded) as typeof message)
+    bytes += size
+  }
+  messages.reverse()
+  const hasMore = page.hasMore || messages.length < page.messages.length
+  return { ok: true, data: { status: run.status, messages, total: items.length, returned: messages.length, hasMore, nextBefore: hasMore ? messages[0]?.id : undefined, truncated: truncatedBytes > 0, truncatedBytes, bytes } }
+}
+
 export async function remoteHistory(sessionId: string, limit: number, before?: string, sequence?: () => number, liveOnly = false, planOnly = false): Promise<RemoteOperationResult> {
   if (planOnly) {
     const summary = (await remoteSessionsWith(sessionId)).find(item => item.id === sessionId)
@@ -842,13 +890,7 @@ export async function remoteHistory(sessionId: string, limit: number, before?: s
   if (!page) return { ok: false, status: 409, error: pick('会话历史已变化，请重新打开', 'Session history changed. Reopen it'), code: 'history_cursor_expired' }
   const running = await liveToolCalls(sessionId)
   const tail = live && !page.messages.some((message) => message.id === live.id) ? [live] : []
-  const messages = [...page.messages, ...tail].map((message) => ({
-    ...message,
-    ...(message.role === 'user' && queueItemHidden(message.text ?? '') ? { hostNotice: true } : {}),
-    ...(message.images ? { images: message.images.map((image) => ({ mimeType: image.mimeType, data: '' })) } : {}),
-    ...(message.toolCalls ? { toolCalls: remoteToolCallsWithImages(message.toolCalls.map((call) => settledCall(call, running.get(call.id))), message.images?.length ?? 0) } : {}),
-    ...(message.artifacts ? { artifacts: message.artifacts.map(remoteArtifactOf) } : {})
-  }))
+  const messages = [...page.messages, ...tail].map(message => historyMessage(message, running))
   const plan = before ? undefined : await remotePlan(summary.path, summary.id)
   const queue = before ? undefined : sessionQueue(summary.id)
   const agent = before ? null : sessionAgent(summary.id)

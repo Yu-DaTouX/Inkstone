@@ -454,6 +454,27 @@
 /* =========================================================
    Right Workbench Panel (Resizable + 50% Half-Screen + Full)
    ========================================================= */
+.rw-run-link {
+  width: 100%; min-height: 44px; text-align: start; color: inherit;
+  background: transparent; border: none; padding: 0; cursor: pointer;
+}
+.rw-run-link strong, .rw-run-detail strong { min-width: 0; overflow-wrap: anywhere; }
+.rw-run-link span, .rw-run-detail header span { flex: none; }
+.rw-run-detail[open] {
+  position: fixed; inset: 0; margin: 0; border: 0;
+  width: 100%; height: 100%; max-width: none; max-height: none; box-sizing: border-box;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  display: flex; flex-direction: column; background: var(--surface); color: inherit;
+}
+.rw-run-detail header {
+  display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 4px 16px 4px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.rw-run-detail header strong { flex: 1; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.rw-run-detail header button { min-width: 44px; min-height: 44px; }
+.rw-run-detail > [role="status"] { padding: 12px 20px; text-align: center; }
+.rw-run-detail .rw-stream-host { flex: 1; min-height: 0; --dock-h: 0px; }
+
 .v3w-panel {
   container: workbench / inline-size;
   flex: none;

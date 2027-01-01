@@ -75,6 +75,7 @@ export interface RemoteServerHandlers {
   queue?(sessionId: string, op: RemoteQueueOp): Promise<RemoteOperationResult>
   jobs?(sessionId: string): Promise<RemoteOperationResult>
   stopJob?(sessionId: string, jobId: string): Promise<RemoteOperationResult>
+  subagentHistory?(sessionId: string, runId: string, limit: number, before?: string): Promise<RemoteOperationResult>
   subagentPatch?(sessionId: string, runId: string): Promise<RemoteOperationResult>
   workflows?(sessionId: string): Promise<RemoteOperationResult>
   workflowControl?(sessionId: string, workflowId: string, action: 'pause' | 'resume' | 'stop'): Promise<RemoteOperationResult>

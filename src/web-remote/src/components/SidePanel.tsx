@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent, type ReactElement } fro
 import type { RemoteArtifact, RemoteInsight, RemoteJob, RemoteQuota, RemoteUsage, RemoteWorkflow } from '@shared/remote-protocol'
 import type { Connection, RemoteClient, SubagentItem, RemoteBranch } from '../api/client'
 import { PrivateText } from '@coss/private-mask'
+import { SubagentDetail } from './SubagentDetail'
 import { PatchSheet } from './PatchSheet'
 import { ConfirmSheet } from './ActionSheet'
 import { Settings } from './Settings'
@@ -46,6 +47,10 @@ export type SidePanelTab = 'overview' | 'artifact' | 'activity' | 'branches' | '
 export type PanelSizeMode = 'normal' | 'half' | 'max'
 
 interface SidePanelProps {
+  detail: SubagentItem | null
+  onDetail: (item: SubagentItem | null) => void
+  signal: { current: (() => void) | null }
+  connected: boolean
   tab: SidePanelTab
   onTabChange: (tab: SidePanelTab) => void
   sizeMode: PanelSizeMode
@@ -75,6 +80,7 @@ interface SidePanelProps {
 }
 
 export function SidePanel({
+  detail, onDetail, signal, connected,
   tab,
   onTabChange,
   sizeMode,
@@ -378,10 +384,11 @@ export function SidePanel({
               {activityErr ? <div className="v3w-msg-error" role="alert">{activityErr}</div> : null}
               {subagents.length === 0 ? <div className="v3w-muted">当前会话没有子 Agent</div> : subagents.map((sa) => (
                 <div key={sa.runId} style={{ display: 'flex', flexDirection: 'column', gap: 5, paddingTop: 6, borderTop: '1px solid var(--line)' }}>
-                  <div className="v3w-kv-row">
+                  <button type="button" className="v3w-kv-row rw-run-link" onClick={() => onDetail(sa)}
+                    aria-label={`查看详情：${sa.title || sa.role || '子 Agent'}，${statusLabel(sa.status)}`}>
                     <strong>{sa.title || sa.role || '子 Agent'}</strong>
-                    <span className="v3w-muted" style={{ flexShrink: 0 }}>{statusLabel(sa.status)}</span>
-                  </div>
+                    <span className="v3w-muted">{statusLabel(sa.status)} ›</span>
+                  </button>
                   {sa.task && sa.task !== sa.title ? <div className="v3w-muted">{sa.task}</div> : null}
                   {sa.diff ? <div className="v3w-muted">{sa.diff.files} 文件 · +{sa.diff.additions} / -{sa.diff.deletions}</div> : null}
                   {(() => {
@@ -530,6 +537,14 @@ export function SidePanel({
         ) : null}
       </div>
       {confirm ? <ConfirmSheet {...confirm} danger={false} onClose={() => setConfirm(null)} /> : null}
+      {detail && sessionId && tab === 'activity' ? (
+        <SubagentDetail client={client} sessionId={sessionId} run={detail} connected={connected}
+          signal={signal} label={statusLabel} onBack={() => onDetail(null)}
+          onStatus={status => {
+            setSubagents(list => list.map(sa => sa.runId === detail.runId ? { ...sa, status } : sa))
+            loadActivity()
+          }} />
+      ) : null}
       {patchOf && sessionId ? <PatchSheet client={client} sessionId={sessionId} runId={patchOf.runId} title={patchOf.title} onClose={() => setPatchOf(null)} /> : null}
     </aside>
   )

@@ -178,7 +178,7 @@ import { activeAccountKey, switchToSpareAccount, type SpareAccountOptions } from
 import { botIconDirs, botIconFile, notificationBotMood, type NotificationBotKind } from './bot-icon'
 import type { ModelRef } from '../shared/model-brand'
 import { APPROVAL_DETAIL_MAX, DANGER_CONFIRM_TIMEOUT_MS, type ApprovalDecision, type ApprovalRequest } from '../shared/approval'
-import { configureRemoteHost, remoteSnapshot, remoteHistory, remoteModels, remoteSubagents, remoteInsight, remoteSessionDiff, remoteUnreadSessions, remoteStopSubagent, remoteReviewSubagent, remoteSendSubagent, remoteQueueEdit, remoteSessionKeys, remoteSetSessionFlag, remoteDeleteSession, remoteCompact, remoteBranches, remoteSwitchBranch, remoteSearch, executeRemoteCommand, remoteQuestions, remoteAnswer, remoteHumanApproval, remoteProtectedAnswer, remoteArtifact, remoteMessageImage, remoteSessions, remoteSessionList, remoteApprovals, resolveChainSession, withRemoteSession, filterChainRepresentatives, projectDisplayName } from './remote-host'
+import { configureRemoteHost, remoteSnapshot, remoteHistory, subagentHistory, remoteModels, remoteSubagents, remoteInsight, remoteSessionDiff, remoteUnreadSessions, remoteStopSubagent, remoteReviewSubagent, remoteSendSubagent, remoteQueueEdit, remoteSessionKeys, remoteSetSessionFlag, remoteDeleteSession, remoteCompact, remoteBranches, remoteSwitchBranch, remoteSearch, executeRemoteCommand, remoteQuestions, remoteAnswer, remoteHumanApproval, remoteProtectedAnswer, remoteArtifact, remoteMessageImage, remoteSessions, remoteSessionList, remoteApprovals, resolveChainSession, withRemoteSession, filterChainRepresentatives, projectDisplayName } from './remote-host'
 import { registerVoiceIpc, voiceTranscriber } from './ipc/voice-ipc'
 import { registerAndroidIpc } from './ipc/android-ipc'
 import { registerAppUpdate, registerReadonlyAppUpdate } from './app-update'
@@ -1554,6 +1554,7 @@ async function startRemoteServer(): Promise<void> {
           if (!session.ok) return session
           return remoteStopJob(session.keys, jobId, listTerminalJobs(), stopTerminalJob)
         },
+        subagentHistory: async (sessionId, runId, limit, before) => subagentHistory(sessionId, runId, await (await subagentService.get()).getFull(runId), limit, before),
         subagentPatch: async (sessionId, runId) => remoteSubagentPatch(sessionId, runId, (await subagentService.get()).list(), (path) => readTextHead(path)),
         workflows: async (sessionId) => {
           const session = await remoteSessionKeys(sessionId)

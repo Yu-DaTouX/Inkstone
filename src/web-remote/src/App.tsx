@@ -66,6 +66,7 @@ import { PushPrompt } from './components/PushPrompt'
 import { pick } from '@shared/ui-lang'
 import { Sidebar } from './components/Sidebar'
 import { ImagePreview } from './components/ImagePreview'
+import type { SubagentItem } from './api/client'
 import { SidePanel, type PanelSizeMode, type SidePanelTab } from './components/SidePanel'
 import { StatusStrip } from './components/StatusStrip'
 import { UsageRing } from './components/UsageRing'
@@ -231,6 +232,8 @@ export function App(): ReactElement {
   const [sideWidth, setSideWidth] = useState(() => Math.max(SIDE_MIN_W, loadPaneWidths().side ?? SIDE_DEFAULT_W))
   // 书本姿态下左栏默认对齐折痕；拖离折痕后用拖出来的宽度，双击分隔条回到折痕
   const [bookDetached, setBookDetached] = useState(false)
+  const [detail, setDetail] = useState<{ client: RemoteClient; sid: string | null; run: SubagentItem } | null>(null)
+  const detailSignal = useRef<(() => void) | null>(null)
   const [panelTab, setPanelTab] = useState<SidePanelTab | null>(null)
   const [panelWidth, setPanelWidth] = useState(() => Math.max(PANEL_MIN_W, loadPaneWidths().panel ?? PANEL_DEFAULT_W))
   const [panelSize, setPanelSize] = useState<PanelSizeMode>('normal')
@@ -325,6 +328,7 @@ export function App(): ReactElement {
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null)
   const [compacting, setCompacting] = useState<string | null>(null)
 
+  useEffect(() => { setDetail(null) }, [client, activeSessionId, panelTab])
   const activeSessionRef = useRef<string | null>(activeSessionId)
   activeSessionRef.current = activeSessionId
 
@@ -841,6 +845,7 @@ export function App(): ReactElement {
       }
       case 'subagent':
       case 'terminal-jobs':
+        if (event.channel === 'subagent' && sid === activeSessionRef.current) detailSignal.current?.()
         if (sid && sid === activeSessionRef.current) void loadHelpers()
         break
       default:
@@ -1121,9 +1126,10 @@ export function App(): ReactElement {
   const shellShown = Boolean(connection) && !initialPairing && !addingPair
   useOverlayBack([
     { open: shellShown && lightboxUrl !== null, close: () => setLightboxUrl(null) },
+    { open: shellShown && !!detail, close: () => setDetail(null) },
     { open: shellShown && beside, close: () => setShowChanges(false) },
     { open: shellShown && (panelTab === 'host' || (atHome && panelTab === 'usage')), close: () => setPanelTab('settings') },
-    { open: shellShown && panelTab !== null && (narrow || panelSize === 'max'), close: () => { setPanelTab(null); setPanelSize('normal') } },
+    { open: shellShown && panelTab !== null && (narrow || panelSize === 'max' || panelTab === 'activity'), close: () => { setPanelTab(null); setPanelSize('normal') } },
     { open: shellShown && narrow && !sidebarOpen, close: () => leaveChat() }
   ])
 
@@ -1720,6 +1726,10 @@ export function App(): ReactElement {
       {panelTab && client && !beside ? (
         <SidePanel
           tab={panelTab}
+          detail={detail?.client === client && detail.sid === activeSessionId ? detail.run : null}
+          onDetail={run => setDetail(run ? { client, sid: activeSessionId, run } : null)}
+          signal={detailSignal}
+          connected={!offline}
           onTabChange={setPanelTab}
           sizeMode={atHome ? 'max' : panelSize}
           standalone={atHome}

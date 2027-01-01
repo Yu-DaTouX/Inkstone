@@ -127,6 +127,15 @@ function session(body: Record<string, unknown>): { sessionId: string } | string 
   return validSessionId(body.sessionId) ? { sessionId: body.sessionId } : BAD_SESSION
 }
 
+function historyPaging(body: Record<string, unknown>) {
+  if (body.before !== undefined && (typeof body.before !== 'string' || !body.before || body.before.length > 2000 || /[\r\n]/.test(body.before))) return pick('历史游标无效', 'Invalid history cursor')
+  const limit = Number(body.limit ?? 200)
+  return {
+    limit: Number.isFinite(limit) ? Math.min(500, Math.max(1, Math.floor(limit))) : 200,
+    ...(typeof body.before === 'string' ? { before: body.before } : {})
+  }
+}
+
 function subagent(body: Record<string, unknown>): { sessionId: string; runId: string } | string {
   return validSessionId(body.sessionId) && validSubagentId(body.runId) ? { sessionId: body.sessionId, runId: body.runId } : BAD_SUBAGENT
 }
@@ -185,13 +194,12 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
   'session.history': {
     parse: (body) => {
       if (!validSessionId(body.sessionId)) return BAD_SESSION
-      if (body.before !== undefined && (typeof body.before !== 'string' || !body.before || body.before.length > 2000 || /[\r\n]/.test(body.before))) return pick('历史游标无效', 'Invalid history cursor')
+      const paging = historyPaging(body)
+      if (typeof paging === 'string') return paging
       if (body.planOnly === true) return { sessionId: body.sessionId, planOnly: true }
-      const limit = Number(body.limit ?? 200)
       return {
         sessionId: body.sessionId,
-        limit: Number.isFinite(limit) ? Math.min(500, Math.max(1, Math.floor(limit))) : 200,
-        ...(typeof body.before === 'string' ? { before: body.before } : {}),
+        ...paging,
         ...(body.liveOnly === true && !body.before ? { liveOnly: true } : {}),
         ...(body.outlineOnly === true ? { outlineOnly: true } : {})
       }
@@ -337,6 +345,15 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
   'session.rename': {
     parse: (body) => withSession(body, validText(body.name, MAX_NAME_CHARS) ? { name: body.name.trim() } : pick('名称不能为空且不得超过 200 个字符', 'Name must not be empty or exceed 200 characters')),
     run: (ctx, args) => ctx.handlers.command({ action: 'rename', ...args })
+  },
+  'subagent.history': {
+    parse: (body) => {
+      const base = subagent(body)
+      if (typeof base === 'string') return base
+      const paging = historyPaging(body)
+      return typeof paging === 'string' ? paging : { ...base, ...paging }
+    },
+    run: (ctx, args) => ctx.handlers.subagentHistory?.(args.sessionId, args.runId, args.limit ?? 200, args.before) ?? unsupported()
   },
   'subagent.patch': { parse: subagent, run: (ctx, args) => ctx.handlers.subagentPatch?.(args.sessionId, args.runId) ?? unsupported() },
   'subagent.stop': {
@@ -504,7 +521,7 @@ export const AGENT_ACTIONS: ReadonlySet<string> = new Set<RemoteAction>([
   'info', 'status', 'sessions', 'questions', 'search',
   'session.history', 'session.subagents', 'session.jobs', 'session.workflows', 'session.insight', 'session.diff', 'session.models', 'session.approvals',
   'session.new', 'session.select', 'session.receipt', 'session.send', 'session.model', 'session.thinking', 'session.speed', 'session.queue', 'session.rename', 'session.flags',
-  'session.branches', 'session.branch', 'session.compact', 'subagent.send', 'subagent.stop', 'subagent.patch', 'job.stop', 'workflow.control',
+  'session.branches', 'session.branch', 'session.compact', 'subagent.send', 'subagent.stop', 'subagent.patch', 'subagent.history', 'job.stop', 'workflow.control',
   'question.answer', 'run.abort', 'device.revoke'
 ])
 
