@@ -216,7 +216,10 @@ const pkgBack = (await back.components.readPiPackageSettingsEntry(projectSetting
 assert.deepEqual(pkgBack.skills, [])
 assert.deepEqual(pkgBack.prompts, ['p.md'])
 const newBackup = await backupOf(restarted)
-assert.ok((await back.backup.readDataBackup(newBackup.path)).manifest.files.some(f => f.path === 'yan/memory/candidates.json'))
+const core = (await back.backup.readDataBackup(newBackup.path)).manifest.files
+assert.ok(core.some(f => f.path === 'yan/desktop.json'))
+assert.ok(!core.some(f => f.path === 'yan/memory/candidates.json'))
+assert.ok((await restarted.backup.readDataBackup(newBackup.path)).manifest.files.some(f => f.path === 'yan/memory/candidates.json'))
 assert.equal((await back.restore.listIncompleteRestores(reg)).length, 1)
 assert.equal((await back.queue.loadQueue(sid)).followUp[0], '退回时保留')
 assert.equal((await back.layout.getSessionLayout()).entries.find(e => e.sessionId === sid).archivedAt, upgraded.archivedAt)

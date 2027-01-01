@@ -88,7 +88,10 @@ const YAN_V2_ROOT_FILES = ['session-chains.json', 'session-layout.json', 'manual
 const YAN_V3_ROOT_FILES = ['mcp-servers.json', 'local-models.json', 'usage-stats.json']
 const YAN_V3_DIRS = ['skills', 'plugins', 'checkpoints', 'subagents', 'workflows', 'task-plans', 'sources', 'managed-packages', 'memory', 'remote-projects']
 const PI_V3_ROOT_FILES = ['models.json', 'mcp.json', 'trust.json', 'AGENTS.md']
-const PROFILE_FILES = ['yan/agent-profiles.json', 'yan/agent-profiles-applied.json', 'pi-agent/APPEND_SYSTEM.md', 'pi-agent/settings.json']
+const PROFILE_EXTRAS = ['yan/agent-profiles.json', 'yan/agent-profiles-applied.json', 'pi-agent/APPEND_SYSTEM.md']
+const PROFILE_FILES = [...PROFILE_EXTRAS, 'pi-agent/settings.json']
+const CANDIDATES = 'yan/memory/candidates.json'
+const EXTENSION_FILES = new Set([CANDIDATES, BINDINGS_PATH, ...PROFILE_EXTRAS])
 const PI_V3_DIRS = ['prompts', 'extensions', 'skills']
 
 // 更新前自动备份只留体积小、升级迁移会改写的核心文件；会话及随会话增长的旁路数据动辄数 GiB，整份复制必然超限并打断更新
@@ -106,6 +109,10 @@ function partOf(path: string): BackupPartId | null {
 }
 
 const MANIFEST = 'manifest.json'
+const EXTENSIONS = 'manifest.extensions.json'
+// Released v3 readers require at least one entry. With no legacy data, expose only
+// the extension manifest as an inert attachment, never a fabricated session or setting.
+const EXTENSIONS_ONLY = 'yan/attachments/.inkstone-extensions.json'
 export const AUTO_BACKUP_DIRNAME = 'auto-backups'
 export const AUTO_BACKUP_MARKER = 'auto-backup.json'
 
@@ -123,7 +130,7 @@ function allowed(path: string, version: 1 | 2 | 3): boolean {
     if (/^yan\/(attachments|artifacts|session-quotes)\/.+/.test(path)) return true
   }
   if (version >= 3) {
-    if (PROFILE_FILES.includes(path) || path === BINDINGS_PATH || path === CREDENTIAL_BUNDLE_FILE || /^yan\/memory\/(?:[a-f0-9]{64}|candidates)\.json$/.test(path)) return true
+    if (EXTENSION_FILES.has(path) || path === 'pi-agent/settings.json' || path === CREDENTIAL_BUNDLE_FILE || /^yan\/memory\/[a-f0-9]{64}\.json$/.test(path)) return true
     if (YAN_V3_ROOT_FILES.some((name) => path === `yan/${name}`)) return true
     if (/^yan\/(skills|plugins|checkpoints|subagents|workflows|task-plans|sources|managed-packages)\/.+/.test(path) || /^yan\/remote-projects\/[a-f0-9]{64}\.json$/.test(path)) return true
     if (PI_V3_ROOT_FILES.some((name) => path === `pi-agent/${name}`)) return true
@@ -141,9 +148,9 @@ export async function hashBackupFile(file: string): Promise<string> {
 function metadataFile(path: string): boolean {
   return (
     /^yan\/(desktop\.json|(?:manual-)?titles\.json|session-(?:chains|layout)\.json|mcp-servers\.json|local-models\.json|usage-stats\.json|interaction-state\/[a-f0-9]{64}\.json|antigravity-sessions\/[^/]+\.json|artifacts\/[^/]+\/manifest\.json)$/.test(path) ||
-    /^pi-agent\/(models|mcp|trust)\.json$/.test(path) || path === 'pi-agent/AGENTS.md' || PROFILE_FILES.includes(path) ||
+    /^pi-agent\/(settings|models|mcp|trust)\.json$/.test(path) || path === 'pi-agent/AGENTS.md' || EXTENSION_FILES.has(path) ||
     /^yan\/remote-projects\/[a-f0-9]{64}\.json$/.test(path) ||
-    path === CREDENTIAL_BUNDLE_FILE || path === BINDINGS_PATH
+    path === CREDENTIAL_BUNDLE_FILE
   )
 }
 
@@ -391,7 +398,7 @@ export async function createDataBackup(parent: string, sessions: string, yan: st
       ...(skipped.length ? { skipped } : {}),
       ...(changed.length ? { changed: changed.slice(0, CHANGED_LISTED), changedTotal: changed.length } : {})
     }
-    await writeFile(join(path, MANIFEST), JSON.stringify(manifest, null, 2), { flag: 'wx', mode: 0o600 })
+    await writeBackupManifest(path, manifest)
     return await verifyDataBackup(path, options.onProgress)
   } catch (e) {
     const removed = await rm(path, { recursive: true, force: true }).then(() => true, () => false)
@@ -400,14 +407,69 @@ export async function createDataBackup(parent: string, sessions: string, yan: st
   }
 }
 
-export async function readDataBackup(root: string, onProgress?: BackupProgressCallback): Promise<{ summary: BackupSummary; manifest: BackupManifest }> {
-  const path = await realpath(root)
-  const manifestPath = join(path, MANIFEST)
-  const info = await lstat(manifestPath)
-  if (!info.isFile() || info.isSymbolicLink() || info.size > 16 * 1024 * 1024) throw new Error('Invalid backup manifest')
-  const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as BackupManifest
+async function writeBackupManifest(root: string, manifest: BackupManifest): Promise<void> {
+  const files = manifest.files.filter(entry => EXTENSION_FILES.has(entry.path))
+  const core: BackupManifest & { extensions?: Entry } = { ...manifest }
+  if (files.length) {
+    core.files = manifest.files.filter(entry => !EXTENSION_FILES.has(entry.path))
+    const path = core.files.length ? EXTENSIONS : EXTENSIONS_ONLY
+    const text = JSON.stringify({ format: 'inkstone-backup-extensions', version: 1, files }, null, 2)
+    core.extensions = { path, size: Buffer.byteLength(text), sha256: createHash('sha256').update(text).digest('hex') }
+    if (!core.files.length) core.files.push(core.extensions)
+    const dest = join(root, path)
+    await mkdir(dirname(dest), { recursive: true })
+    await writeFile(dest, text, { flag: 'wx', mode: 0o600 })
+  }
+  await writeFile(join(root, MANIFEST), JSON.stringify(core, null, 2), { flag: 'wx', mode: 0o600 })
+}
+
+async function checkedPath(root: string, name: string): Promise<string> {
+  let file = root
+  for (const part of name.split('/')) {
+    file = join(file, part)
+    if ((await lstat(file)).isSymbolicLink()) throw new Error('Backup contains a link')
+  }
+  return file
+}
+
+async function readManifestFile(root: string, name: string): Promise<Buffer> {
+  const file = await checkedPath(root, name)
+  const info = await stat(file)
+  if (!info.isFile() || info.size > MAX_METADATA_BYTES) throw new Error('Invalid backup manifest')
+  return readFile(file)
+}
+
+async function readBackupManifest(path: string): Promise<BackupManifest> {
+  const manifest = JSON.parse((await readManifestFile(path, MANIFEST)).toString('utf8')) as BackupManifest & { extensions?: Entry }
   if (!manifest || manifest.format !== 'inkstone-backup' || ![1, 2, 3].includes(manifest.version) || typeof manifest.createdAt !== 'string' || !Number.isFinite(Date.parse(manifest.createdAt)) || !Array.isArray(manifest.files) || !manifest.files.length || manifest.files.length > MAX_FILES) throw new Error('Invalid backup manifest')
   if (manifest.version >= 2 && (!manifest.sources || ![manifest.sources.sessions, manifest.sources.yan].every((source) => typeof source === 'string' && source.length > 0 && source.length <= 32768 && !/[\x00-\x1f]/.test(source)))) throw new Error('Invalid backup source paths')
+  const ref = manifest.extensions
+  const carrier = manifest.files.length === 1 && manifest.files[0]?.path === EXTENSIONS_ONLY
+  if (ref === undefined) {
+    // Before the split, only candidates.json had already shipped in the main manifest.
+    if (carrier || manifest.files.some(entry => EXTENSION_FILES.has(entry?.path) && entry.path !== CANDIDATES) ||
+      await lstat(join(path, EXTENSIONS)).catch(missingFile)) throw new Error('Missing backup extensions reference')
+    return manifest
+  }
+  if (!ref || manifest.version !== 3 || ref.path !== (carrier ? EXTENSIONS_ONLY : EXTENSIONS) ||
+    (carrier && (manifest.files[0].size !== ref.size || manifest.files[0].sha256 !== ref.sha256)) ||
+    manifest.files.some(entry => EXTENSION_FILES.has(entry?.path))) throw new Error('Invalid backup extensions reference')
+  const raw = await readManifestFile(path, ref.path)
+  if (raw.length !== ref.size || createHash('sha256').update(raw).digest('hex') !== ref.sha256) throw new Error('Backup extensions checksum mismatch')
+  const extra = JSON.parse(raw.toString('utf8'))
+  if (extra?.format !== 'inkstone-backup-extensions' || extra.version !== 1 || !Array.isArray(extra.files) ||
+    !extra.files.length || extra.files.length > EXTENSION_FILES.size || extra.files.some((entry: Entry) => !EXTENSION_FILES.has(entry?.path))) {
+    throw new Error('Invalid backup extensions manifest')
+  }
+  manifest.files = carrier ? extra.files : manifest.files.concat(extra.files)
+  if (manifest.files.length > MAX_FILES) throw new Error('Invalid backup manifest')
+  delete manifest.extensions
+  return manifest
+}
+
+export async function readDataBackup(root: string, onProgress?: BackupProgressCallback): Promise<{ summary: BackupSummary; manifest: BackupManifest }> {
+  const path = await realpath(root)
+  const manifest = await readBackupManifest(path)
   const totalFiles = manifest.files.length
   const totalBytes = manifest.files.reduce((sum, item) => sum + (typeof item?.size === 'number' && Number.isSafeInteger(item.size) && item.size >= 0 ? item.size : 0), 0)
   let lastReport = 0
@@ -428,11 +490,7 @@ export async function readDataBackup(root: string, onProgress?: BackupProgressCa
     seen.add(entry.path.toLowerCase())
     bytes += entry.size
     if (bytes > MAX_BYTES) throw new Error('Backup is too large')
-    let file = path
-    for (const part of entry.path.split('/')) {
-      file = join(file, part)
-      if ((await lstat(file)).isSymbolicLink()) throw new Error('Backup contains a link')
-    }
+    const file = await checkedPath(path, entry.path)
     const fileInfo = await stat(file)
     if (!fileInfo.isFile() || fileInfo.size !== entry.size || await hashBackupFile(file) !== entry.sha256) throw new Error(`Backup checksum mismatch: ${entry.path}`)
     if (entry.path === BINDINGS_PATH) {
@@ -484,11 +542,8 @@ export async function listAutoBackups(roots: readonly string[]): Promise<AutoBac
     for (const entry of entries) {
       if (!entry.isDirectory()) continue
       const path = join(dir, entry.name)
-      const manifestRaw = await readFile(join(path, MANIFEST), 'utf8').catch(() => null)
-      if (!manifestRaw) continue
       try {
-        const manifest = JSON.parse(manifestRaw) as Partial<BackupManifest>
-        if (manifest.format !== 'inkstone-backup' || !Array.isArray(manifest.files) || typeof manifest.createdAt !== 'string') continue
+        const manifest = await readBackupManifest(path)
         const markerRaw = await readFile(join(path, AUTO_BACKUP_MARKER), 'utf8').catch(() => null)
         const marker = markerRaw ? JSON.parse(markerRaw) as { partial?: unknown; scope?: unknown } : null
         const bytes = manifest.files.reduce((sum, item) => sum + (typeof item?.size === 'number' ? item.size : 0), 0)

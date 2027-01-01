@@ -7,7 +7,7 @@ import { runSuite } from './lib/test-suite.mjs'
 await runSuite(import.meta.url, async (ok, compile) => {
   const { ProjectMemory } = await compile('src/main/memory/project-memory.ts')
   const { MemoryOrganizer, buildOrganizeCorpus, checkQuotaEligible, cleanUtteranceForOrganize } = await compile('src/main/memory/memory-organizer.ts')
-  const { createDataBackup, verifyDataBackup } = await compile('src/main/data-backup.ts')
+  const { createDataBackup, readDataBackup, verifyDataBackup } = await compile('src/main/data-backup.ts')
 
   const base = await mkdtemp(join(tmpdir(), 'memory-org-'))
   const sessions = join(base, 'sessions')
@@ -238,7 +238,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const verified = await verifyDataBackup(backup.path)
     ok(verified.files >= 2, '完整备份包含记忆与待确认文件且校验通过')
     const coreBackup = await createDataBackup(backupOut, sessions, yan, { piAgent, coreOnly: true })
-    const coreManifest = JSON.parse(await (await import('node:fs/promises')).readFile(join(coreBackup.path, 'manifest.json'), 'utf8'))
+    const { manifest: coreManifest } = await readDataBackup(coreBackup.path)
     ok(coreManifest.files.some((f) => f.path === 'yan/memory/candidates.json'), 'candidates.json 已纳入备份名单并进入核心备份')
 
     // 只在某个项目里反复出现的做法，直接采纳后仍只属于那个项目
