@@ -276,6 +276,7 @@ function ApprovalCard({
   const { headline, reasons } = approvalCardText({ kind: approval?.kind, title: q.title, reasons: approval?.reasons ?? [], detail: approval?.detail })
   const title = headline || '确认操作'
   const detail = approval?.detail ?? (approval ? '' : q.message)
+  const timeout = q.onTimeout === 'deny' ? '后拒绝' : q.onTimeout === 'review' ? '后转审' : '后超时'
   const [more, setMore] = useState(false)
   const anchor = useRef<{ button: HTMLButtonElement; top: number } | null>(null)
   useLayoutEffect(() => {
@@ -293,9 +294,9 @@ function ApprovalCard({
         <span className="ui-card__title v3-approval-title">{title}</span>
         {left > 0 ? (
           <span className="ui-card__meta">
-            <span className="v3-approval-wait" title="到时间没处理，这次请求会超时">
+            <span className="v3-approval-wait">
               <Clock size={12} />
-              <span className="ui-num">{clock(left)} 后超时</span>
+              <span className="ui-num">{clock(left).replace(/^0/, '')} {timeout}</span>
             </span>
           </span>
         ) : null}
@@ -488,11 +489,18 @@ export function ApprovalAndQuestion({ questions, composerTargetId, onChoose, onT
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [now, setNow] = useState(() => Date.now())
 
+  const lastDeadline = questions.reduce((last, q) => q.deadline > last ? q.deadline : last, 0)
   useEffect(() => {
-    if (!questions.length) return undefined
-    const id = window.setInterval(() => setNow(Date.now()), 1000)
+    const start = Date.now()
+    setNow(start)
+    if (lastDeadline <= start) return
+    const id = window.setInterval(() => {
+      const time = Date.now()
+      setNow(time)
+      if (time >= lastDeadline) window.clearInterval(id)
+    }, 1000)
     return () => window.clearInterval(id)
-  }, [questions.length])
+  }, [lastDeadline])
 
   if (!questions.length) return null
 
