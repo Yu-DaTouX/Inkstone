@@ -305,6 +305,8 @@ try {
   assert.deepEqual((await mod.remoteInsight('s-sub')).data.changes.files.map((file) => file.path), ['own.txt'], '概览里也只有自己这一块')
   state.authorized = undefined
   assert.ok((await mod.remoteSessionDiff('s-sub')).data.files.some((file) => file.path === '.env'), '仓库根已授权时看整个仓库')
+  assert.deepEqual((await mod.remoteSessionDiff('s-sub', 'p')).data.files.map(file => file.path), ['own.txt'], '网页设备不继承桌面扩大到仓库根的授权')
+  assert.equal((await mod.remoteSessionDiff('s-sub', 'another')).status, 404, '网页设备读取前再次核实项目')
   for (const name of ['pkg', '.env', 'server.pem', 'auth.json.bak', '.env.example', 'blob.bin', 'hex.txt', 'huge.txt']) await rm(join(repo, name), { recursive: true })
 
   fakeHost.validateCwd = async () => ({ ok: false, error: 'gone' })

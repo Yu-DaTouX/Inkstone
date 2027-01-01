@@ -3,6 +3,7 @@ import { sendProjectMessage } from './remote-project'
 import { quotaResumes } from './quota-resume-link'
 import type { BrowserWindow } from 'electron'
 import { nativeImage } from 'electron'
+import { isWithin, pathKey } from './file-path-gate'
 import { join, basename } from 'node:path'
 import type { BigIntStats } from 'node:fs'
 import { realpath, stat } from 'node:fs/promises'
@@ -112,8 +113,24 @@ async function remoteSessionsWith(sessionId: string, fresh = false): Promise<Ses
   return remoteSessions(Number.MAX_SAFE_INTEGER, fresh)
 }
 
-export async function remoteSessionList(limit: number): Promise<RemoteOperationResult> {
-  const summaries = await filterChainRepresentatives(await remoteSessions(Number.MAX_SAFE_INTEGER))
+export async function remoteSessionList(limit: number, web?: true): Promise<RemoteOperationResult> {
+  const all = await remoteSessions(Number.MAX_SAFE_INTEGER, web)
+  if (web) {
+    await host.sessionChains.load()
+    const chains = host.sessionChains.chains()
+    const owners = new Map(all.map(s => [normalizeChainKey(s.path), s.projectId]))
+    const ids = new Set<string>()
+    const duplicate = new Set<string>()
+    for (const s of all) {
+      if (ids.has(s.id)) duplicate.add(s.id)
+      ids.add(s.id)
+    }
+    // 历史按整条链读取；只检查代表段会把其他项目的旧消息带回来。
+    const sessions = all.filter(s => s.projectId && !duplicate.has(s.id) && isRepresentative(chains, s.path) &&
+      !chainForFile(chains, s.path)?.segments.some(part => owners.get(normalizeChainKey(part.sessionFile)) !== s.projectId))
+    return { ok: true, data: { sessions: sessions.slice(0, limit).map(remoteSessionSummary) } }
+  }
+  const summaries = await filterChainRepresentatives(all)
   return { ok: true, data: { sessions: summaries.slice(0, limit).map(remoteSessionSummary), total: summaries.length } }
 }
 
@@ -352,15 +369,28 @@ export async function remoteInsight(sessionId: string): Promise<RemoteOperationR
 const REMOTE_DIFF_MAX_CHARS = 400_000
 const REMOTE_DIFF_FILE_CHARS = 120_000
 
-export async function remoteSessionDiff(sessionId: string): Promise<RemoteOperationResult> {
+export async function remoteSessionDiff(sessionId: string, webProjectId?: string): Promise<RemoteOperationResult> {
   const resolved = await resolveChainSession(sessionId, { allowUnsaved: true })
   if (!resolved.ok) return resolved
   const { cwd } = resolved.summary
+  if (webProjectId !== undefined) {
+    const projects = (await getSettings()).projects
+    const own = projects.find(p => p.id === webProjectId && !p.archived)
+    const unavailable = { ok: false, status: 404, error: 'Session not found' }
+    if (!own || resolved.summary.projectId !== webProjectId || resolved.summary.id !== sessionId) return unavailable
+    const [root, actual] = await Promise.all([realpath(own.cwd), realpath(cwd)]).catch(() => [])
+    if (!root || !actual || !isWithin(root, actual)) return unavailable
+    // 父目录也是一个项目时，不能从它的 Git 补丁带出其他嵌套项目。
+    if (projects.some(p => p.id !== own.id && (isWithin(cwd, p.cwd) ||
+      (isWithin(own.cwd, p.cwd) && isWithin(p.cwd, cwd))))) return unavailable
+  }
   const checked = await host.validateCwd(cwd)
   if (!checked.ok) return { ok: false, status: 409, error: checked.error }
   // 预算按字节算，中文一个字 3 字节，放宽到 3 倍再按字符卡
   const patchBudget = { maxFiles: REMOTE_INSIGHT_MAX_FILES, singleFileBytes: REMOTE_DIFF_FILE_CHARS * 3, totalBytes: REMOTE_DIFF_MAX_CHARS * 3 }
-  const result = await readChanges(cwd, sessionReadCwd(cwd), { scope: { kind: 'working' }, patches: true, patchBudget }).catch(() => null)
+  const authorize: RemoteHost['authorizeReadCwd'] = webProjectId === undefined ? sessionReadCwd(cwd) : async target =>
+    pathKey(target) === pathKey(cwd) ? { ok: true, cwd } : { ok: false, error: 'Out of scope' }
+  const result = await readChanges(cwd, authorize, { scope: { kind: 'working' }, patches: true, patchBudget }).catch(() => null)
   const changes = result ? remoteSessionChanges(result) : null
   if (!result || !changes) return { ok: false, status: 409, error: pick('读不到这个会话的改动', 'Cannot read this session\'s changes') }
   let left = REMOTE_DIFF_MAX_CHARS
@@ -476,8 +506,8 @@ export function remoteUnreadSessions(runs: readonly RunSnapshot[]): string[] {
   return [...latest.values()].flatMap(({ sessionId, phase }) => (phase.kind === 'done' || phase.kind === 'failed') && !phase.seen ? [sessionId] : [])
 }
 
-export async function remoteSnapshot(): Promise<Record<string, unknown>> {
-  const summaries = await filterChainRepresentatives(await remoteSessions(200))
+export async function remoteSnapshot(web?: true): Promise<Record<string, unknown>> {
+  const summaries = web ? [] : await filterChainRepresentatives(await remoteSessions(200))
   const state = host.ac()?.getState() ?? null
   const connection = host.ac()?.getConn() ?? { state: 'exited' as const, detail: pick('pi 未运行', 'pi is not running') }
   const win = host.win()
