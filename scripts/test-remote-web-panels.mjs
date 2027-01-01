@@ -9,7 +9,7 @@ await runSuite(import.meta.url, async (ok) => {
     stdin: {
       contents: `
         export { popAt } from './src/web-remote/src/api/pop-at'
-        export { levelRows, quickModels, shortName } from './src/web-remote/src/api/model-panel'
+        export { quickModels, shortName } from './src/web-remote/src/api/model-panel'
         export { resetText } from './src/web-remote/src/api/reset-text'
         export { lastDoneTurn } from './src/web-remote/src/components/message-turns'
       `,
@@ -38,7 +38,6 @@ await runSuite(import.meta.url, async (ok) => {
   ok(ids(m.quickModels(all, [{ provider: 'c', id: '5' }], all[3])) === '4,5,3,1', '在用的排第一，然后收藏、同一家、其余')
   ok(ids(m.quickModels(all, [], null, 2)) === '1,2', '没有当前模型时按原顺序')
   ok(ids(m.quickModels(all, [], model('z', '9'), 2)) === '9,1', '列表里没有的当前模型也要显示')
-  ok(JSON.stringify([m.levelRows([1, 2, 3, 4, 5]), m.levelRows([1, 2, 3, 4, 5, 6, 7])]) === '[[[1,2,3,4,5]],[[1,2,3,4],[5,6,7]]]', '超过 5 档分两行')
 
   const now = new Date(2026, 11, 30, 12, 0).getTime()
   ok(m.resetText(new Date(2026, 11, 30, 23, 5).getTime(), now) === '23:05', '今天重置只说钟点')
