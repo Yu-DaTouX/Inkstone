@@ -10,12 +10,24 @@ export interface CheckpointRecord {
 export interface CheckpointChange {
   path: string
   status: 'M' | 'A' | 'D'
+  /** 只撤一轮时：不是写文件工具改的，是命令这类改的 */
+  command?: true
 }
 
-/** 存档里没有、回退时留着没动的文件，和留着的原因 */
+/** 回退时留着没动的文件，和留着的原因 */
 export interface CheckpointKept {
   path: string
-  reason: 'changed' | 'later' | 'unsaved' | 'link' | 'failed'
+  reason: 'changed' | 'later' | 'other' | 'unclear' | 'unsaved' | 'link' | 'failed'
+}
+
+/** 从「本轮改动」卡片撤销：只撤这一轮 */
+export interface TurnUndoScope {
+  /** 卡片上列的改动 */
+  files: string[]
+  /** 卡片上列的、回复里提到的文件，不一定是这一轮改的 */
+  mentioned?: string[]
+  /** 下一句话发出的时刻，之后的改动算后面几轮 */
+  until?: number
 }
 
 export interface CheckpointPreview {

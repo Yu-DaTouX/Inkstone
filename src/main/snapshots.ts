@@ -153,6 +153,13 @@ export function isShellTool(name: string): boolean {
   return SHELL_TOOLS.has(name)
 }
 
+const QUIET_TOOLS = new Set(['read', 'grep', 'find', 'ls', 'git_inspect', 'memory', 'question', 'todos', 'web_search', 'web_fetch', 'web_docs'])
+
+/** 肯定不会改项目文件的工具；不认识的一律当成可能会改 */
+export function isQuietTool(name: string): boolean {
+  return QUIET_TOOLS.has(name)
+}
+
 export function writePathOf(args: unknown): string | undefined {
   const a = args as Record<string, unknown> | undefined
   if (!a || typeof a !== 'object') return undefined

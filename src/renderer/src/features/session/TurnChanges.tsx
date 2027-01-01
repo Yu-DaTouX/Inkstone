@@ -63,6 +63,12 @@ function promptBefore(messages: readonly UIMessage[], sourceIds: readonly string
   return null
 }
 
+/** 这一轮之后的下一句话是几时发的：那以后的改动不归这一轮 */
+function nextPromptAt(messages: readonly UIMessage[], sourceIds: readonly string[]): number | undefined {
+  const last = messages.findLastIndex((m) => m.id === sourceIds.at(-1))
+  return last < 0 ? undefined : messages.slice(last + 1).find((m) => m.role === 'user')?.timestamp
+}
+
 const NO_DELIVERABLES: readonly ReplyFileLink[] = []
 
 const NOT_IGNORED: ReadonlySet<string> = new Set()
@@ -159,8 +165,12 @@ export function TurnChanges({ turn, sessionId, changes, deliverables = NO_DELIVE
       </span>
     </>
   )
+  const undoTurn = (recordId: string, preview: string): void => openRewind({
+    recordId, entryId: null, preview, composerText: '',
+    turn: { files: changedPaths, mentioned: deliverables.map((file) => file.path), until: nextPromptAt(scope?.messages ?? useStore.getState().messages, turn.sourceIds) }
+  })
   const undo = checkpoint && prompt ? (
-    <Button size="sm" variant="ghost" className="v3-chg-undo" aria-label={text.undo} title={text.undo} icon={<Undo2 size={13} />} onPress={() => openRewind({ recordId: checkpoint.id, entryId: null, preview: prompt.text, composerText: '', files: [...changedPaths, ...deliverables.map((file) => file.path)] })} data-testid="v3-turn-changes-undo">
+    <Button size="sm" variant="ghost" className="v3-chg-undo" aria-label={text.undo} title={text.undo} icon={<Undo2 size={13} />} onPress={() => undoTurn(checkpoint.id, prompt.text)} data-testid="v3-turn-changes-undo">
       {text.undo}
     </Button>
   ) : null

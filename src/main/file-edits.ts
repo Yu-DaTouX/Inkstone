@@ -8,9 +8,10 @@ import type { CheckpointChange, CheckpointKept } from '../shared/checkpoints'
 // 记录放在检查点旁边，跟着检查点一起过期。
 
 /** 内容的 sha256；null 是当时没有这个文件；UNKNOWN 是读不到或太大 */
-type FileState = string | null
-const UNKNOWN = '?'
-const MAX_BYTES = 2 * 1024 * 1024
+export type FileState = string | null
+export const UNKNOWN = '?'
+/** 和检查点的单文件上限一致 */
+const MAX_BYTES = 20 * 1024 * 1024
 
 export interface FileEdit {
   session: string
@@ -22,6 +23,12 @@ export interface FileEdit {
   group?: string
   /** 这一笔是哪次回退写下的；撤销那次回退时反过来做 */
   restore?: string
+  /** 改之前的内容在存档里的编号，用来和存档里的那一份比 */
+  oid?: string | null
+  /** 跑命令期间变的文件：命令从这时开始，到 at 结束。只知道动过，不知道内容 */
+  from?: number
+  /** 改之前能直接执行，重建时要还原 */
+  exec?: true
 }
 
 export interface FileSide {
@@ -34,6 +41,8 @@ export interface FileSide {
 export interface EditChange extends CheckpointChange {
   from: FileState
   to: FileState
+  /** 重建出来的文件要不要能直接执行 */
+  exec?: boolean
 }
 
 export interface EditPlan {
@@ -55,18 +64,21 @@ function queued<T>(dir: string, task: () => Promise<T>): Promise<T> {
 const ledger = (dir: string): string => join(dir, 'edits.jsonl')
 const blobPath = (dir: string, hash: string): string => join(dir, 'edits', hash)
 const sha256 = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex')
-const pathKey = (path: string): string => process.platform === 'win32' ? path.toLowerCase() : path
+export const gitOid = (bytes: Buffer): string => createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex')
+export const pathKey = (path: string): string => process.platform === 'win32' ? path.toLowerCase() : path
 
 function stateOf(side: FileSide): FileState {
   if (!side.exists) return null
   return side.bytes && !side.late ? sha256(side.bytes) : UNKNOWN
 }
 
-async function saveBlob(dir: string, bytes: Buffer): Promise<void> {
+export async function saveBlob(dir: string, bytes: Buffer): Promise<string> {
+  const hash = sha256(bytes)
   await mkdir(join(dir, 'edits'), { recursive: true })
-  await writeFile(blobPath(dir, sha256(bytes)), bytes, { flag: 'wx', mode: 0o600 }).catch((error: NodeJS.ErrnoException) => {
+  await writeFile(blobPath(dir, hash), bytes, { flag: 'wx', mode: 0o600 }).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== 'EEXIST') throw error
   })
+  return hash
 }
 
 async function readBlob(dir: string, hash: string): Promise<Buffer | null> {
@@ -107,14 +119,20 @@ export function appendFileEdit(dir: string, edit: Omit<FileEdit, 'before' | 'aft
   if (from === to && from !== UNKNOWN) return Promise.resolve()
   return queued(dir, async () => {
     if (before.bytes && from !== UNKNOWN && (await unarchived())) await saveBlob(dir, before.bytes)
-    await append(dir, [{ ...edit, before: from, after: to }])
+    const oid = !before.exists ? null : before.bytes && from !== UNKNOWN ? gitOid(before.bytes) : undefined
+    await append(dir, [{ ...edit, before: from, after: to, oid }])
   })
 }
 
-interface DiskFile {
+export function appendCommandEdits(dir: string, edit: Pick<FileEdit, 'session' | 'at' | 'from'>, paths: readonly string[]): Promise<void> {
+  return queued(dir, () => append(dir, paths.map((path) => ({ ...edit, path, before: UNKNOWN, after: UNKNOWN }))))
+}
+
+export interface DiskFile {
   state: FileState
   bytes?: Buffer
   link?: boolean
+  exec?: boolean
 }
 
 function lstatIfPresent(path: string) {
@@ -125,9 +143,10 @@ function lstatIfPresent(path: string) {
 }
 
 /** 逐级看，遇到链接就停：不能顺着链接写到项目外面 */
-async function onDisk(cwd: string, path: string): Promise<DiskFile> {
+export async function onDisk(cwd: string, path: string): Promise<DiskFile> {
   const parts = path.split('/')
   let target = cwd
+  let exec = false
   for (const [i, part] of parts.entries()) {
     target = join(target, part)
     const info = await lstatIfPresent(target)
@@ -135,9 +154,10 @@ async function onDisk(cwd: string, path: string): Promise<DiskFile> {
     if (info.isSymbolicLink()) return { state: UNKNOWN, link: true }
     if (i < parts.length - 1) continue
     if (!info.isFile() || info.size > MAX_BYTES) return { state: UNKNOWN }
+    exec = (info.mode & 0o100) !== 0
   }
   const bytes = await readFile(target)
-  return { state: sha256(bytes), bytes }
+  return { state: sha256(bytes), bytes, exec }
 }
 
 interface EditSpan {
@@ -146,7 +166,7 @@ interface EditSpan {
 }
 
 /** 把同一个文件的几次写接起来；中间有别人动过就接不上 */
-function joinEdits(edits: readonly FileEdit[]): EditSpan | 'changed' | 'unsaved' {
+export function joinEdits(edits: readonly FileEdit[]): EditSpan | 'changed' | 'unsaved' {
   if (!edits.length) return 'unsaved'
   const spans: EditSpan[] = []
   for (let i = 0; i < edits.length;) {
@@ -177,9 +197,11 @@ export interface EditPlanInput {
   archived: (path: string) => boolean
   /** 界面上列给用户看的文件；没有记录的也要说清楚 */
   shown?: readonly string[]
+  /** 别的会话也写过的文件 */
+  others?: (path: string) => boolean
 }
 
-export async function planFileEdits({ dir, cwd, edits, until = Infinity, archived, shown = [] }: EditPlanInput): Promise<EditPlan> {
+export async function planFileEdits({ dir, cwd, edits, until = Infinity, archived, shown = [], others = () => false }: EditPlanInput): Promise<EditPlan> {
   const byPath = new Map<string, { path: string; edits: FileEdit[] }>()
   for (const path of shown) if (!archived(path)) byPath.set(pathKey(path), { path, edits: [] })
   for (const edit of edits) {
@@ -203,7 +225,7 @@ export async function planFileEdits({ dir, cwd, edits, until = Infinity, archive
       if (!mine.length) return 'later'
       if (span === 'unsaved') return span
       if (span !== 'changed' && now.state === span.after) return null
-      return mine.length < steps.length ? 'later' : 'changed'
+      return mine.length < steps.length ? 'later' : others(path) ? 'other' : 'changed'
     })()
     if (reason) {
       kept.push({ path, reason })
@@ -214,7 +236,7 @@ export async function planFileEdits({ dir, cwd, edits, until = Infinity, archive
       kept.push({ path, reason: 'unsaved' })
       continue
     }
-    changes.push({ path, status: to === null ? 'A' : from === null ? 'D' : 'M', from, to })
+    changes.push({ path, status: to === null ? 'A' : from === null ? 'D' : 'M', from, to, ...(mine[0].exec ? { exec: true } : {}) })
   }
   const byName = (a: { path: string }, b: { path: string }): number => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)
   return { changes: changes.sort(byName), kept: kept.sort(byName) }
@@ -249,10 +271,10 @@ async function applyChange(dir: string, cwd: string, change: EditChange): Promis
     const bytes = await readBlob(dir, change.to)
     if (!bytes) return 'unsaved'
     if (change.from === null) await mkdir(dirname(target), { recursive: true })
-    await writeFile(target, bytes, change.from === null ? { flag: 'wx' } : undefined)
+    await writeFile(target, bytes, change.from === null ? { flag: 'wx', mode: change.exec ? 0o777 : 0o666 } : undefined)
     return null
   } catch (error) {
-    console.warn('[checkpoints] could not roll back an ignored file: ', error instanceof Error ? error.message : error)
+    console.warn('[checkpoints] could not roll back a file: ', error instanceof Error ? error.message : error)
     return 'failed'
   }
 }
@@ -261,7 +283,9 @@ export async function applyFileEdits(dir: string, cwd: string, changes: readonly
   if (!changes.length) return { applied: 0, kept: [] }
   // 先记下再动手：中途出错也能撤销已经动过的，没动成的撤销时看现状就会跳过
   const at = Date.now()
-  await queued(dir, () => append(dir, changes.map(({ path, from, to }) => ({ ...owner, at, path, before: from, after: to }))))
+  const runnable = new Set<string>()
+  for (const { path } of changes) if (process.platform !== 'win32' && (await onDisk(cwd, path).catch(() => null))?.exec) runnable.add(path)
+  await queued(dir, () => append(dir, changes.map(({ path, from, to }) => ({ ...owner, at, path, before: from, after: to, ...(runnable.has(path) ? { exec: true as const } : {}) }))))
   const kept: CheckpointKept[] = []
   for (const change of changes) {
     const reason = await applyChange(dir, cwd, change)

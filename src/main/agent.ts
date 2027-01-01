@@ -137,8 +137,9 @@ import type { ApprovalOwner } from '../shared/approval'
 import { closingTask, endsWithQuestion, skippedTasks, taskPlanLogEntry, type TaskAction, type TaskPlanRequest } from '../shared/task-plan'
 import { titleSampleImages, titleSamples, titleSampleText, type TitleSampleMessage } from '../shared/title-samples'
 import { diskFlush, writesSession } from './disk-flush'
-import { noteFileWritten } from './checkpoints'
-import { beginTreeSnapshot, endTreeSnapshot, isShellTool, isWriteTool, snapshotAfter, snapshotBefore, writePathOf } from './snapshots'
+import { noteCommandChanged, noteFileWritten, noteTurnEnd } from './checkpoints'
+import { beginWork, type WorkspaceWork } from './workspace-activity'
+import { beginTreeSnapshot, endTreeSnapshot, isQuietTool, isShellTool, isWriteTool, snapshotAfter, snapshotBefore, writePathOf } from './snapshots'
 import type { QueueEditOp } from '../shared/ipc'
 import type { BrowserActionOptions, BrowserActionReceipt, BrowserObserveOptions } from './browser/receipt'
 import { ArtifactStore } from './artifacts'
@@ -768,6 +769,7 @@ export class AgentController extends EventEmitter {
     }
   }
   private agentRunning = false
+  private work: WorkspaceWork | null = null
   private settledTaskId?: string
   private runFromUser = false
   private liveItemEdits = 0
@@ -1320,6 +1322,7 @@ export class AgentController extends EventEmitter {
       this.backgroundBash.dispose()
       this.agentRunning = false
       this.retryRun = null
+      this.endWork()
       this.releaseExecutionAdmission()
       this.compactionState = EMPTY_COMPACTION_STATE
       this.contextFrom = undefined
@@ -2365,6 +2368,8 @@ export class AgentController extends EventEmitter {
         if (started.created) this.push({ ch: 'msg-add', payload: started.created })
         const call = started.call
         this.turn.tools.start(call.id, call.name)
+        if (isWriteTool(call.name)) this.work?.noteWrite()
+        else if (!isQuietTool(call.name)) this.work?.noteCommand()
         if (isWriteTool(call.name)) {
           const path = writePathOf(call.args)
           if (path) snapshotBefore(`${this.turn.taskId}:${call.id}`, path, isAbsolute(path) ? path : resolve(this.cwd, path), this.replyAt)
@@ -2391,7 +2396,7 @@ export class AgentController extends EventEmitter {
         }, Date.now())
         if (!call) break
         const diff = isWriteTool(call.name)
-          ? snapshotAfter(`${this.turn.taskId}:${call.id}`, (sides) => void noteFileWritten(this.cwd, this.state?.conversationId ?? this.state?.sessionId, sides).catch(() => undefined))
+          ? snapshotAfter(`${this.turn.taskId}:${call.id}`, (sides) => void noteFileWritten(this.cwd, this.checkpointKey(), sides).catch(() => undefined))
           : null
         if (isWriteTool(call.name)) {
           const path = writePathOf(call.args)
@@ -2745,12 +2750,16 @@ export class AgentController extends EventEmitter {
     const rpc = this.rpc
     const generation = this.capabilityOpts?.runnerGeneration
     const sessionId = this.state?.sessionId
+    const key = this.checkpointKey()
+    const cwd = this.cwd
+    const ran = { from: call.startedAt ?? Date.now(), to: call.endedAt ?? Date.now() }
     const ownsCall = (): boolean =>
       !this.stopping && this.rpc === rpc && this.capabilityOpts?.runnerGeneration === generation && this.state?.sessionId === sessionId
     void endTreeSnapshot(call.id)
       .then((changes) => {
         if (!changes || (!changes.files.length && !changes.unknown)) return
         for (const file of changes.files) if (file.status !== 'deleted') diskFlush.touch(resolve(changes.root, file.path))
+        if (!changes.unknown) void noteCommandChanged(cwd, key, ran, changes.files.map((file) => resolve(changes.root, file.path))).catch(() => undefined)
         if (!ownsCall()) return
         mergeToolDetails(call, { workspaceChanges: changes })
         const owner = this.stream.ownerOf(call) ?? msgId
@@ -2797,9 +2806,24 @@ export class AgentController extends EventEmitter {
     await this.turn.persist(final, this.state?.sessionFile, messages)
   }
 
+  private checkpointKey(): string | undefined {
+    return this.state?.conversationId ?? this.state?.sessionId
+  }
+
+  private endWork(): void {
+    const work = this.work
+    this.work = null
+    const key = this.checkpointKey()
+    if (!work?.end(key) || this.stopping) return
+    const cwd = this.cwd
+    void getSettings().then((settings) => settings.checkpointsEnabled !== false && noteTurnEnd(cwd, key)).catch(() => undefined)
+  }
+
   private setAgentRunning(v: boolean): void {
     if (this.agentRunning === v) return
     this.agentRunning = v
+    if (v) this.work = beginWork(this.checkpointKey() ?? '', this.cwd, !!this.acp.turn)
+    else this.endWork()
     if (!v) this.runFromUser = false
     if (v) this.executionRunObserved = true
     if (!this.state) return
@@ -3699,7 +3723,11 @@ export class AgentController extends EventEmitter {
   async runBash(command: string, options?: { excludeFromContext?: boolean }): Promise<{ ok: boolean; error?: string }> {
     if (isRestoredReadonly()) return { ok: false, error: restoredReadonlyMessage() }
     if (this.acp.connection) return { ok: false, error: pick('请先切回 Pi 再使用输入框的终端模式。', 'Switch back to Pi to use the composer terminal mode.') }
-    return this.withExecutionAdmission(() => this.runBashAdmitted(command, options))
+    return this.withExecutionAdmission(async () => {
+      // 用户自己敲的命令，不算哪一轮改的
+      const work = beginWork(`typed:${this.checkpointKey() ?? ''}`, this.cwd, true)
+      return this.runBashAdmitted(command, options).finally(() => work.end())
+    })
   }
 
   private async runBashAdmitted(command: string, options?: { excludeFromContext?: boolean }): Promise<{ ok: boolean; error?: string }> {

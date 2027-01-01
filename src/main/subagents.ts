@@ -37,7 +37,9 @@ import { isTransientModelError, modelErrorNotice, modelErrorText } from '../shar
 import { AUTH_BLIP_RETRY_MS, isAuthBlip, isAuthBlipRecoverable, providerOfModelLabel, providerUsesOAuth, waitAuthBlip } from './auth-blip'
 import { logModelEvent, modelErrorLogFields } from './main-log'
 import { diskFlush, writesSession } from './disk-flush'
-import { isWriteTool, writePathOf } from './snapshots'
+import { isWriteTool, snapshotAfter, snapshotBefore, writePathOf } from './snapshots'
+import { noteFileWritten } from './checkpoints'
+import { beginWork, type WorkspaceWork } from './workspace-activity'
 import { redactCredentialShapes, redactDiagnosticText } from '../shared/redact-diagnostic'
 import { subagentPiArgs } from '../shared/subagent-pi-launch'
 import { fastModeEnv, fastModeFromEnv, fastModeSupported, type FastMode } from '../shared/fast-mode'
@@ -370,6 +372,8 @@ export interface SubagentOptions {
   onPatch?: (payload: SubagentPatch) => void
   onRemove?: (id: string) => void
   onFinished?: (run: SubagentRun, activation: number) => void
+  /** 派它的会话和同时派出去的都停了，项目文件不会再动 */
+  onWorkEnd?: (cwd: string, sessionId: string) => void
   onRecovered?: (run: SubagentRun) => void
   onOvertime?: (run: SubagentRun, minutes: number) => void
   onEvent?: (runId: string, evt: Record<string, unknown>, run: SubagentRun) => void
@@ -467,6 +471,7 @@ async function applyPatchExclusive(cwd: string, patchPath: string): ReturnType<t
 
 export class SubagentController {
   private runs = new Map<string, Run>()
+  private readonly working = new Map<string, WorkspaceWork>()
   private authBlipRuns = new Set<number>()
   private pushedTranscript = new Map<string, { length: number; firstId: string; lastId: string; lastText: string; lastThinking: string }>()
   private watched = new Set<string>()
@@ -785,10 +790,21 @@ export class SubagentController {
     }
   }
 
+  /** 直接在项目里改文件的子代理，改的算派它出去的那个会话的 */
+  private trackWork(run: Run): void {
+    const working = run.isolation === 'shared-cwd' && (run.status === 'running' || run.status === 'starting')
+    const work = this.working.get(run.id)
+    if (working && !work) this.working.set(run.id, beginWork(run.parentSessionId ?? run.id, run.cwd, true))
+    if (working || !work) return
+    this.working.delete(run.id)
+    if (work.end(run.parentSessionId) && run.parentSessionId) this.opts.onWorkEnd?.(run.cwd, run.parentSessionId)
+  }
+
   private emit(run: Run): void {
     clearTimeout(run.pushTimer)
     run.pushTimer = undefined
     if (this.runs.get(run.id) !== run) return
+    this.trackWork(run)
     try {
       const snapshot = this.snapshot(run)
       const live = run.status === 'running' || run.status === 'starting'
@@ -2542,9 +2558,14 @@ export class SubagentController {
     const callId = typeof evt.toolCallId === 'string' ? evt.toolCallId : undefined
     if (callId && type === 'tool_execution_start' && isWriteTool(String(evt.toolName ?? ''))) {
       const path = writePathOf(evt.args)
-      if (path) (run.writeTargets ??= new Map()).set(callId, resolve(run.workspace.cwd, path))
+      if (path) {
+        const target = resolve(run.workspace.cwd, path)
+        ;(run.writeTargets ??= new Map()).set(callId, target)
+        if (run.isolation === 'shared-cwd') snapshotBefore(`${run.id}:${callId}`, path, target)
+      }
     } else if (callId && type === 'tool_execution_end') {
       diskFlush.touch(run.writeTargets?.get(callId))
+      if (run.isolation === 'shared-cwd') snapshotAfter(`${run.id}:${callId}`, (sides) => void noteFileWritten(run.cwd, run.parentSessionId, sides).catch(() => undefined))
       run.writeTargets?.delete(callId)
     }
     if (writesSession(type)) void latestSessionFile(this.sessionDir(run.id)).then((file) => diskFlush.touch(file))

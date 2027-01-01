@@ -39,7 +39,7 @@ import type {
   LocalModelServer,
   ModelsShrink
 } from './custom-provider'
-import type { CheckpointPreview, CheckpointRecord, CheckpointRestoreResult, SessionChanges, SessionFileDiff, SessionFileRevert, WorkspaceFit } from './checkpoints'
+import type { CheckpointPreview, CheckpointRecord, CheckpointRestoreResult, SessionChanges, SessionFileDiff, SessionFileRevert, TurnUndoScope, WorkspaceFit } from './checkpoints'
 import type { GitChangesOptions, GitChangesResult, GitDiffRequest, GitDiffResult, GitPathScreen, GitRefOption, GitRemoteIdentity, GitRepoState } from './git'
 import type { GithubBridge } from './github'
 export type {
@@ -1734,9 +1734,9 @@ export interface YanBridge {
   listAllSessionRefs(): Promise<Array<Pick<SessionSummary, 'id' | 'path' | 'cwd' | 'projectId' | 'archivedAt'>>>
   checkpoints: {
     list(): Promise<CheckpointRecord[]>
-    /** shown：卡片上列着的文件，给了就只撤那一轮 */
-    preview(recordId: string, shown?: string[]): Promise<CheckpointPreview>
-    restore(recordId: string, shown?: string[]): Promise<CheckpointRestoreResult>
+    /** 给了 turn 就只撤那一轮，不动别的文件 */
+    preview(recordId: string, turn?: TurnUndoScope): Promise<CheckpointPreview>
+    restore(recordId: string, turn?: TurnUndoScope): Promise<CheckpointRestoreResult>
     undo(undoId: string): Promise<CheckpointRestoreResult>
     assess(cwd: string): Promise<WorkspaceFit | null>
     sessionChanges(): Promise<SessionChanges>

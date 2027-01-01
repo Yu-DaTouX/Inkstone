@@ -7,7 +7,8 @@ import { YAN_DIR } from './paths'
 import { atomicWriteFile } from './atomic-write'
 import { gitRun } from './git-service'
 import { createGitDeadline, type GitDeadline } from './git-run-policy'
-import { NO_EDITS, appendFileEdit, applyFileEdits, planFileEdits, pruneFileEdits, readFileEdits, saveForUndo, type EditPlan } from './file-edits'
+import { NO_EDITS, appendCommandEdits, appendFileEdit, applyFileEdits, pathKey, planFileEdits, pruneFileEdits, readFileEdits, saveForUndo, type EditPlan } from './file-edits'
+import { workSince } from './workspace-activity'
 import type { FileSides } from './snapshots'
 import {
   textFingerprint,
@@ -35,10 +36,21 @@ const STALE_TEMP_MS = 10 * 60 * 1000
 const LOCK_EVIDENCE_SLACK_MS = 1_000
 const ATTRIBUTE_OVERRIDES = '* -text -filter -ident -working-tree-encoding\n'
 const STAT_BATCH = 64
+const MAX_ENDS = 4
 const ASSESS_TIMEOUT_MS = 8_000
 const EXTRA_EXCLUDES = ['node_modules/', '.venv/', 'venv/', '__pycache__/', '.gradle/', '.next/', '.cache/', '.turbo/']
 
-interface StoredRecord extends CheckpointRecord {
+/** 一轮结束时的样子。和开头那份比，就知道这一轮动了哪些文件 */
+interface TurnEnd {
+  at: number
+  sha: string
+  /** 这一轮期间别的会话也在同一个文件夹里跑过，差别不一定都是这一轮的 */
+  shared?: true
+  /** 跑过命令：没有写文件记录的改动也可能是这一轮的 */
+  commands?: true
+}
+
+export interface StoredRecord extends CheckpointRecord {
   sha: string
   /** 存档时项目里有 .git：之后 .git 没了要告诉用户，存档里没有它 */
   gitDir?: boolean
@@ -49,6 +61,10 @@ interface StoredRecord extends CheckpointRecord {
   /** 忽略目录中经回退预检确认可写入的具体路径，撤销时不能放行整个目录。 */
   restorePaths?: string[]
   partial?: boolean
+  /** 自动继续、子代理后来才跑完，都会再存一份 */
+  ends?: TurnEnd[]
+  /** 只撤一轮的那次回退：没有存整个项目，撤回来时只把动过的文件放回去 */
+  turnOnly?: true
 }
 
 interface SnapshotTree {
@@ -60,7 +76,7 @@ interface SnapshotTree {
   ignored?: { ok: boolean; stdout: string }
 }
 
-interface Index {
+export interface Index {
   version: 1
   cwd: string
   records: StoredRecord[]
@@ -77,7 +93,7 @@ function normalizeCwd(cwd: string): string {
   return resolve(cwd).replace(/[\\/]+$/, '').toLowerCase()
 }
 
-function projectDir(cwd: string): string {
+export function projectDir(cwd: string): string {
   const hash = createHash('sha1').update(normalizeCwd(cwd)).digest('hex').slice(0, 16)
   return join(ROOT, hash)
 }
@@ -97,7 +113,7 @@ const locks = new Map<string, Promise<unknown>>()
 const maintenance = new Map<string, string>()
 const skippedCaptures = new Map<string, { at: number; reason: 'maintenance' | 'busy'; count: number }>()
 const GC_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000
-function serialized<T>(key: string, task: () => Promise<T>): Promise<T> {
+export function serialized<T>(key: string, task: () => Promise<T>): Promise<T> {
   const previous = locks.get(key) ?? Promise.resolve()
   const next = previous.catch(() => undefined).then(task)
   locks.set(key, next)
@@ -130,7 +146,7 @@ async function dropRefs(cwd: string, dir: string, shas: Iterable<string>): Promi
   })
 }
 
-async function readIndex(dir: string, cwd: string, onCorrupt: 'reset' | 'throw' = 'reset'): Promise<Index> {
+export async function readIndex(dir: string, cwd: string, onCorrupt: 'reset' | 'throw' = 'reset'): Promise<Index> {
   const file = join(dir, 'index.json')
   let text: string
   try {
@@ -166,7 +182,7 @@ async function writeIndex(dir: string, index: Index): Promise<void> {
   await atomicWriteFile(join(dir, 'index.json'), JSON.stringify(index), { durable: true, strictReplace: true })
 }
 
-function shadowGit(cwd: string, dir: string, args: string[], opts: { timeout?: number; allowFailure?: boolean; stdin?: string; deadline?: GitDeadline } = {}) {
+export function shadowGit(cwd: string, dir: string, args: string[], opts: { timeout?: number; allowFailure?: boolean; stdin?: string; deadline?: GitDeadline } = {}) {
   return gitRun(
     cwd,
     [
@@ -476,13 +492,8 @@ async function takeSnapshot(cwd: string, sessionKey: string, text: string, kind:
   const excluded = ignored.stdout.split('\0').filter(Boolean)
   const complete = ignored.ok && !ignored.stdout.includes('\uFFFD') && excluded.length <= MAX_FILES
   if (deadline?.expired()) return null
-  const sha = index.lastTree === tree && index.lastSha && /^[0-9a-f]{40}$/.test(index.lastSha)
-    ? index.lastSha
-    : await commitTree(cwd, dir, tree, `${kind} ${new Date().toISOString()}`, deadline)
-  if (!sha || deadline?.expired()) return null
-  // 复用提交也要确认引用：外部 Git 可能已删除它，或正持有引用锁。
-  const ref = await shadowGit(cwd, dir, ['update-ref', '--no-deref', `refs/cp/${sha}`, sha], { allowFailure: true, deadline })
-  if (!ref.ok) return null
+  const sha = await commitOnce(cwd, dir, index, tree, kind, deadline)
+  if (!sha) return null
   // 和界面上那条消息的文字对得上，回到这里时才找得到
   const shown = agentText(text).text
   const record: StoredRecord = {
@@ -499,32 +510,78 @@ async function takeSnapshot(cwd: string, sessionKey: string, text: string, kind:
     ...(complete ? { unarchived: [...snapshot.oversized, ...excluded] } : {})
   }
   if (deadline?.expired()) return null
-  index.records.push(record)
-  index.lastTree = tree
-  index.lastSha = sha
-  const idxStat = await stat(join(dir, 'repo.git', 'index')).catch(() => null)
-  if (idxStat?.isFile()) {
-    index.lastIndexSize = idxStat.size
-    index.lastIndexMtimeMs = idxStat.mtimeMs
-    index.lastFileCount = snapshot.fileCount
-    index.lastTotalBytes = snapshot.totalBytes
-  }
-  const discarded = index.records.length > MAX_RECORDS ? index.records.splice(0, index.records.length - MAX_RECORDS) : []
-  await writeIndex(dir, index)
-  if (discarded.length) {
-    const alive = new Set(index.records.map((r) => shaOf(r)).filter((x): x is string => !!x))
-    await dropRefs(cwd, dir, discarded.map((r) => shaOf(r)).filter((x): x is string => !!x && !alive.has(x))).catch(() => undefined)
-  }
+  await rememberSnapshot(dir, index, snapshot, sha)
+  await addRecord(cwd, dir, index, record)
   return viewOf(record)
 }
 
-function viewOf({ id, sessionKey, at, textHash, preview, kind }: StoredRecord): CheckpointRecord {
+async function commitOnce(cwd: string, dir: string, index: Index, tree: string, label: string, deadline?: GitDeadline): Promise<string | null> {
+  const sha = index.lastTree === tree && isSha(index.lastSha)
+    ? index.lastSha
+    : await commitTree(cwd, dir, tree, `${label} ${new Date().toISOString()}`, deadline)
+  if (!sha || deadline?.expired()) return null
+  // 复用提交也要确认引用：外部 Git 可能已删除它，或正持有引用锁。
+  const ref = await shadowGit(cwd, dir, ['update-ref', '--no-deref', `refs/cp/${sha}`, sha], { allowFailure: true, deadline })
+  return ref.ok ? sha : null
+}
+
+async function rememberSnapshot(dir: string, index: Index, snapshot: SnapshotTree, sha: string): Promise<void> {
+  index.lastTree = snapshot.tree
+  index.lastSha = sha
+  const idxStat = await stat(join(dir, 'repo.git', 'index')).catch(() => null)
+  if (!idxStat?.isFile()) return
+  index.lastIndexSize = idxStat.size
+  index.lastIndexMtimeMs = idxStat.mtimeMs
+  index.lastFileCount = snapshot.fileCount
+  index.lastTotalBytes = snapshot.totalBytes
+}
+
+export async function addRecord(cwd: string, dir: string, index: Index, record: StoredRecord): Promise<void> {
+  index.records.push(record)
+  const discarded = index.records.length > MAX_RECORDS ? index.records.splice(0, index.records.length - MAX_RECORDS) : []
+  await writeIndex(dir, index)
+  if (!discarded.length) return
+  const alive = new Set(index.records.flatMap(shasOf))
+  await dropRefs(cwd, dir, discarded.flatMap(shasOf).filter((sha) => !alive.has(sha))).catch(() => undefined)
+}
+
+/** 会话停下来以后再存一份，挂在这一轮开头那份上 */
+export function noteTurnEnd(cwd: string, sessionKey: string | undefined, budgetMs = 10_000): Promise<boolean> {
+  if (!isCheckpointableDir(cwd) || !sessionKey) return Promise.resolve(false)
+  const at = Date.now()
+  const deadline = createGitDeadline(budgetMs, () => performance.now())
+  return serialized(projectDir(cwd), async () => {
+    const dir = projectDir(cwd)
+    const index = await readIndex(dir, cwd, 'throw')
+    const record = index.records.findLast((r) => r.kind === 'turn' && r.sessionKey === sessionKey)
+    if (!record || deadline.expired()) return false
+    const snapshot = (await tryFastSnapshot(cwd, dir, index, deadline)) ?? (await snapshotWithLockRecovery(cwd, dir, deadline))
+    if (!snapshot || snapshot.partial || deadline.expired()) return false
+    // 存的这一会儿里又接着跑起来了，存到的可能已经是后面的样子
+    const since = workSince(cwd, sessionKey, at + 1)
+    if (since.wrote || since.commands) return false
+    const sha = await commitOnce(cwd, dir, index, snapshot.tree, 'end', deadline)
+    if (!sha) return false
+    const { shared, commands } = workSince(cwd, sessionKey, record.at)
+    record.ends = [...(record.ends ?? []), { at, sha, ...(shared ? { shared } : {}), ...(commands ? { commands } : {}) }].slice(-MAX_ENDS)
+    await rememberSnapshot(dir, index, snapshot, sha)
+    await writeIndex(dir, index)
+    return true
+  }).catch(() => false)
+}
+
+export function viewOf({ id, sessionKey, at, textHash, preview, kind }: StoredRecord): CheckpointRecord {
   return { id, sessionKey, at, textHash, preview, kind }
 }
 
-function shaOf(record: StoredRecord | undefined): string | null {
-  const sha = record?.sha
-  return typeof sha === 'string' && /^[0-9a-f]{40}$/.test(sha) ? sha : null
+const isSha = (sha: unknown): sha is string => typeof sha === 'string' && /^[0-9a-f]{40}$/.test(sha)
+
+export function shaOf(record: StoredRecord | undefined): string | null {
+  return isSha(record?.sha) ? record.sha : null
+}
+
+function shasOf(record: StoredRecord): string[] {
+  return [record.sha, ...(record.ends ?? []).map((end) => end.sha)].filter(isSha)
 }
 
 export async function listCheckpoints(cwd: string, sessionKey: string): Promise<CheckpointRecord[]> {
@@ -570,13 +627,12 @@ async function inspectMissing(cwd: string, target: string, saved: Set<string>, d
   }
 }
 
-function unarchivedPaths(record: StoredRecord): (path: string) => boolean {
-  const key = (path: string): string => process.platform === 'win32' ? path.toLowerCase() : path
-  const paths = new Set(record.unarchived?.map(key))
+export function unarchivedPaths(record: StoredRecord): (path: string) => boolean {
+  const paths = new Set(record.unarchived?.map(pathKey))
   const restored = new Set(record.kind === 'restore' ? record.restorePaths : undefined)
   return (path) => {
     if (!record.unarchived) return true
-    const name = key(path)
+    const name = pathKey(path)
     if (paths.has(name)) return true
     if (restored.has(path)) return false
     for (let i = name.indexOf('/'); i >= 0; i = name.indexOf('/', i + 1)) {
@@ -634,13 +690,13 @@ async function savedPaths(dir: string, sha: string): Promise<string[] | null> {
 }
 
 /** 存档找不回的东西：项目的 .git 已被删掉、当时没存的大文件已经不见 */
-function previewLosses(cwd: string, record: StoredRecord): Pick<CheckpointPreview, 'gitDirLost' | 'unsavedLost'> {
+export function previewLosses(cwd: string, record: StoredRecord): Pick<CheckpointPreview, 'gitDirLost' | 'unsavedLost'> {
   const gitDirLost = record.gitDir === true && !existsSync(join(cwd, '.git'))
   const unsavedLost = (record.oversized ?? []).filter((path) => !existsSync(join(cwd, path)))
   return { ...(gitDirLost ? { gitDirLost } : {}), ...(unsavedLost.length ? { unsavedLost } : {}) }
 }
 
-function projectPath(cwd: string, path: string): string | null {
+export function projectPath(cwd: string, path: string): string | null {
   return safeSessionPath(cwd, relative(resolve(cwd), resolve(cwd, path)).split(sep).join('/'))
 }
 
@@ -654,34 +710,33 @@ export async function noteFileWritten(cwd: string, sessionKey: string | undefine
   )
 }
 
-/** 存档管不到的那部分；shown 是卡片上列着的文件，给了就只撤这一轮 */
-async function editPlan(cwd: string, dir: string, index: Index, record: StoredRecord, plan: { changes: CheckpointChange[]; oversized: string[] }, shown?: readonly string[]): Promise<EditPlan | null> {
-  const all = await readFileEdits(dir).catch(() => null)
-  if (!all) return null
-  const edits = all.filter((edit) => record.kind === 'restore' ? edit.restore === record.id : edit.session === record.sessionKey && edit.at >= record.at)
-  if (!edits.length && !shown?.length) return NO_EDITS
-  const saved = await savedPaths(dir, record.sha)
-  if (!saved) return null
-  const key = (path: string): string => process.platform === 'win32' ? path.toLowerCase() : path
-  const archived = new Set([...saved, ...plan.changes.map((change) => change.path), ...plan.oversized].map(key))
-  const next = shown && index.records.find((r) => r.kind === 'turn' && r.sessionKey === record.sessionKey && r.at > record.at)
-  return planFileEdits({
-    dir,
-    cwd,
-    edits,
-    until: next?.at,
-    archived: (path) => archived.has(key(path)),
-    shown: shown?.flatMap((path) => projectPath(cwd, path) ?? [])
-  })
+/** 跑命令期间变了的文件。只在分不清是谁改的时候用来佐证，所以拿不准的一律不记 */
+export async function noteCommandChanged(cwd: string, sessionKey: string | undefined, span: { from: number; to: number }, changed: readonly string[]): Promise<void> {
+  const dir = projectDir(cwd)
+  if (!sessionKey || !isCheckpointablePath(cwd) || !existsSync(join(dir, 'index.json'))) return
+  const paths = changed.flatMap((path) => projectPath(cwd, path) ?? [])
+  if (paths.length) await appendCommandEdits(dir, { session: sessionKey, from: span.from, at: span.to }, paths)
 }
 
-export function previewCheckpoint(cwd: string, recordId: string, sessionKey?: string, shown?: readonly string[]): Promise<CheckpointPreview> {
+/** 存档管不到的那部分 */
+async function editPlan(cwd: string, dir: string, record: StoredRecord, plan: { changes: CheckpointChange[]; oversized: string[] }): Promise<EditPlan | null> {
+  const all = await readFileEdits(dir).catch(() => null)
+  if (!all) return null
+  const edits = all.filter((edit) => edit.from === undefined && (record.kind === 'restore' ? edit.restore === record.id : edit.session === record.sessionKey && edit.at >= record.at))
+  if (!edits.length) return NO_EDITS
+  const saved = await savedPaths(dir, record.sha)
+  if (!saved) return null
+  const archived = new Set([...saved, ...plan.changes.map((change) => change.path), ...plan.oversized].map(pathKey))
+  return planFileEdits({ dir, cwd, edits, archived: (path) => archived.has(pathKey(path)) })
+}
+
+export function previewCheckpoint(cwd: string, recordId: string, sessionKey?: string): Promise<CheckpointPreview> {
   return serialized(projectDir(cwd), async () => {
     const dir = projectDir(cwd)
     const index = await readIndex(dir, cwd)
     const record = index.records.find((r) => r.id === recordId && (sessionKey === undefined || r.sessionKey === sessionKey))
     const sha = shaOf(record)
-    if (!record || !sha) return { ok: false, error: pick('找不到这个检查点（可能已过期被清理）', 'Checkpoint not found (it may have expired)'), changes: [], total: 0 }
+    if (!record || !sha || record.turnOnly) return { ok: false, error: checkpointGone(), changes: [], total: 0 }
     const losses = previewLosses(cwd, record)
     if (!existsSync(cwd)) {
       // 整个文件夹没了：存档里的文件全部要恢复
@@ -694,14 +749,18 @@ export function previewCheckpoint(cwd: string, recordId: string, sessionKey?: st
     if (!snapshot) return { ok: false, error: pick('没能读取项目文件当前的状态', 'Cannot read the current state of the project files'), changes: [], total: 0 }
     const plan = await restorePlan(cwd, dir, record)
     if ('error' in plan) return { ok: false, error: plan.error, changes: [], total: 0 }
-    const edits = await editPlan(cwd, dir, index, record, plan, shown)
+    const edits = await editPlan(cwd, dir, record, plan)
     if (!edits) return { ok: false, error: editsUnreadable(), changes: [], total: 0 }
     const changes = [...edits.changes.map(({ path, status }) => ({ path, status })), ...plan.changes]
     return { ok: true, ...losses, changes: changes.slice(0, MAX_LISTED_CHANGES), total: changes.length, ...(edits.kept.length ? { kept: edits.kept } : {}) }
   })
 }
 
-function editsUnreadable(): string {
+export function checkpointGone(): string {
+  return pick('找不到这个检查点（可能已过期被清理）', 'Checkpoint not found (it may have expired)')
+}
+
+export function editsUnreadable(): string {
   return pick('没能读取这一轮写文件的记录，已取消，文件没有改动', 'Could not read the file write log; canceled, files unchanged')
 }
 
@@ -716,13 +775,13 @@ async function treeWithout(cwd: string, dir: string, sha: string, current: strin
   return tree.ok && back.ok && /^[0-9a-f]{40}$/.test(out) ? out : null
 }
 
-export function restoreCheckpoint(cwd: string, recordId: string, sessionKey: string, shown?: readonly string[]): Promise<CheckpointRestoreResult> {
+export function restoreCheckpoint(cwd: string, recordId: string, sessionKey: string): Promise<CheckpointRestoreResult> {
   return serialized(projectDir(cwd), async () => {
     const dir = projectDir(cwd)
     const index = await readIndex(dir, cwd)
     const target = index.records.find((r) => r.id === recordId && r.sessionKey === sessionKey)
     const sha = shaOf(target)
-    if (!target || !sha) return { ok: false, error: pick('找不到这个检查点（可能已过期被清理）', 'Checkpoint not found (it may have expired)'), restored: 0 }
+    if (!target || !sha || target.turnOnly) return { ok: false, error: checkpointGone(), restored: 0 }
     if (!existsSync(cwd)) {
       // 项目文件夹整个被删：先按原路径建回空文件夹，后面照常存一份「回退前」再恢复
       try {
@@ -739,7 +798,7 @@ export function restoreCheckpoint(cwd: string, recordId: string, sessionKey: str
     if (!undo || !beforeSha || !undo.unarchived) return { ok: false, error: pick('无法确认撤销存档，已取消回退', 'Cannot verify the undo checkpoint. Rollback canceled.'), restored: 0 }
     const plan = await restorePlan(cwd, dir, target)
     if ('error' in plan) return { ok: false, error: plan.error, restored: 0 }
-    const edits = await editPlan(cwd, dir, saved, target, plan, shown)
+    const edits = await editPlan(cwd, dir, target, plan)
     if (!edits) return { ok: false, error: editsUnreadable(), restored: 0 }
     const stored = await saveForUndo(dir, cwd, edits.changes).then(() => true, () => false)
     if (!stored) return { ok: false, error: pick('回退前没能存下被忽略的文件，已取消，文件没有改动', 'Could not save the ignored files before rollback; canceled, files unchanged'), restored: 0 }
@@ -975,8 +1034,8 @@ export async function pruneCheckpoints(now = Date.now()): Promise<void> {
         return
       }
       await pruneFileEdits(dir, Math.min(...kept.map((r) => r.at))).catch(() => undefined)
-      const alive = new Set(kept.map((r) => shaOf(r)).filter((s): s is string => !!s))
-      const dropped = new Set(index.records.map((r) => shaOf(r)).filter((s): s is string => !!s && !alive.has(s)))
+      const alive = new Set(kept.flatMap(shasOf))
+      const dropped = new Set(index.records.flatMap(shasOf).filter((sha) => !alive.has(sha)))
       const cwd = index.cwd
       const orphans = cwd && existsSync(cwd) && !(await hasCorruptBackup(dir)) ? await orphanRefs(cwd, dir, alive) : []
       if (kept.length === index.records.length && !orphans.length) return

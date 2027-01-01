@@ -7,7 +7,9 @@ import { withRestoredReadonlyGuard } from './restored-guard'
 import type { IpcChannel } from '../../shared/ipc-channels'
 import type { SessionHost } from '../session-host'
 import { assessCheckpointFit, listCheckpoints, listSessionChanges, previewCheckpoint, restoreCheckpoint, revertSessionFile, sessionFileDiff } from '../checkpoints'
-import type { CheckpointPreview, CheckpointRecord, CheckpointRestoreResult, SessionChanges, SessionFileDiff, SessionFileRevert, WorkspaceFit } from '../../shared/checkpoints'
+import { previewTurnUndo, undoRestore, undoTurn } from '../turn-undo'
+import { beginWork } from '../workspace-activity'
+import type { CheckpointPreview, CheckpointRecord, CheckpointRestoreResult, SessionChanges, SessionFileDiff, SessionFileRevert, TurnUndoScope, WorkspaceFit } from '../../shared/checkpoints'
 
 const READ_ONLY_CHECKPOINT_CHANNELS = new Set<IpcChannel>([
   'yan:checkpoints:list',
@@ -50,9 +52,13 @@ export function registerCheckpointIpc(
     const statuses = registry.statuses()
     return statuses.some((status) => (status.running || status.waiting) && workspacePathsOverlap(status.cwd, cwd))
   }
-  const shownFiles = (value: unknown): string[] | undefined =>
-    Array.isArray(value) ? value.filter((path): path is string => typeof path === 'string') : undefined
-  const restore = async (id: unknown, shown?: unknown): Promise<CheckpointRestoreResult> => {
+  const turnScope = (value: unknown): TurnUndoScope | undefined => {
+    if (!value || typeof value !== 'object') return undefined
+    const { files, mentioned, until } = value as Record<string, unknown>
+    const paths = (list: unknown): string[] => Array.isArray(list) ? list.filter((path): path is string => typeof path === 'string') : []
+    return { files: paths(files), mentioned: paths(mentioned), ...(typeof until === 'number' && Number.isFinite(until) ? { until } : {}) }
+  }
+  const restore = async (id: unknown, run: (cwd: string, id: string, key: string) => Promise<CheckpointRestoreResult>): Promise<CheckpointRestoreResult> => {
     const t = target()
     if (!t || typeof id !== 'string') return { ok: false, error: pick('没有活动会话', 'No active session'), restored: 0 }
     const release = reserveWorkspaceMutation(t.cwd)
@@ -66,23 +72,27 @@ export function registerCheckpointIpc(
       if (writer) return { ok: false, error: pick('有子 Agent 正在这个文件夹里写文件，请等它结束或先停止再回退代码', 'A subagent is writing in this folder. Wait for it or stop it before rolling back.'), restored: 0 }
       const overlapBusy = overlappingRunnerBusy(t.cwd) || busyWorkspaceOverlap(t.cwd, options.busyRoots?.() ?? [])
       if (busy || overlapBusy) return { ok: false, error: pick('同一项目的会话仍在运行，请先停止再回退代码', 'A session in this project is still running. Stop it before rolling back code'), restored: 0 }
-      return await restoreCheckpoint(t.cwd, id, t.key, shownFiles(shown))
+      // 回退也会动文件，别算到哪一轮头上
+      const work = beginWork(`rollback:${id}`, t.cwd, true)
+      return await run(t.cwd, id, t.key).finally(() => work.end())
     } finally { release() }
   }
   handle('yan:checkpoints:list', async (): Promise<CheckpointRecord[]> => {
     const t = target()
     return t ? listCheckpoints(t.cwd, t.key) : []
   })
-  handle('yan:checkpoints:preview', async (recordId: unknown, shown?: unknown): Promise<CheckpointPreview> => {
+  handle('yan:checkpoints:preview', async (recordId: unknown, turn?: unknown): Promise<CheckpointPreview> => {
     const t = target()
     if (!t || typeof recordId !== 'string') return { ok: false, error: pick('没有活动会话', 'No active session'), changes: [], total: 0 }
-    return previewCheckpoint(t.cwd, recordId, t.key, shownFiles(shown))
+    const scope = turnScope(turn)
+    return scope ? previewTurnUndo(t.cwd, recordId, t.key, scope) : previewCheckpoint(t.cwd, recordId, t.key)
   })
-  handle('yan:checkpoints:restore', async (recordId: unknown, shown?: unknown): Promise<CheckpointRestoreResult> => {
-    return restore(recordId, shown)
+  handle('yan:checkpoints:restore', async (recordId: unknown, turn?: unknown): Promise<CheckpointRestoreResult> => {
+    const scope = turnScope(turn)
+    return restore(recordId, scope ? (cwd, id, key) => undoTurn(cwd, id, key, scope) : restoreCheckpoint)
   })
   handle('yan:checkpoints:undo', async (undoId: unknown): Promise<CheckpointRestoreResult> => {
-    return restore(undoId)
+    return restore(undoId, undoRestore)
   })
   handle('yan:checkpoints:sessionChanges', async (): Promise<SessionChanges> => {
     const t = target()
@@ -106,10 +116,11 @@ export function registerCheckpointIpc(
         overlappingRunnerBusy(t.cwd) || busyWorkspaceOverlap(t.cwd, options.busyRoots?.() ?? [])
       if (hasSubagentWriter(t.cwd) || busyWorkspaceOverlap(t.cwd, options.activeWriterRoots?.() ?? [])) return { ok: false, error: pick('有子 Agent 正在这个文件夹里写文件，请等它结束再撤销', 'A subagent is writing in this folder. Wait for it before undoing.') }
       if (busy) return { ok: false, error: pick('同一项目的会话仍在运行，请先停止再撤销', 'A session in this project is still running. Stop it before undoing.') }
+      const work = beginWork(`revert:${path}`, t.cwd, true)
       return await revertSessionFile(t.cwd, t.key, path, version, () => {
         const current = target()
         return current?.cwd === t.cwd && current.key === t.key
-      })
+      }).finally(() => work.end())
     } finally { release() }
   })
   handle('yan:checkpoints:assess', async (cwd: unknown): Promise<WorkspaceFit | null> => {

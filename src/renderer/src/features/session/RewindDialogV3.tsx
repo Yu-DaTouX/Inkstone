@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type JSX } from 'react'
-import type { CheckpointKept, CheckpointPreview, CheckpointRestoreResult } from '../../../../shared/checkpoints'
+import type { CheckpointKept, CheckpointPreview, CheckpointRestoreResult, TurnUndoScope } from '../../../../shared/checkpoints'
 import { useI18n } from '../../i18n'
 import { defineLabels } from '../../i18n/define-labels'
 import { useStore } from '../../state/store'
@@ -17,6 +17,8 @@ const CHANGE_TONE: Record<'A' | 'D' | 'M', BadgeTone> = { A: 'fail', D: 'ok', M:
 const KEPT_REASON = {
   changed: 'rewind.keptChanged',
   later: 'rewind.keptLater',
+  other: 'rewind.keptOther',
+  unclear: 'rewind.keptUnclear',
   unsaved: 'rewind.keptUnsaved',
   link: 'rewind.keptLink',
   failed: 'rewind.keptFailed'
@@ -42,11 +44,12 @@ function failure(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-async function restoreFiles(recordId: string, shown: string[] | undefined): Promise<CheckpointRestoreResult> {
-  return window.yan.checkpoints.restore(recordId, shown).catch((error: unknown) => ({ ok: false, error: failure(error), restored: 0 }))
+async function restoreFiles(recordId: string, turn: TurnUndoScope | undefined): Promise<CheckpointRestoreResult> {
+  return window.yan.checkpoints.restore(recordId, turn).catch((error: unknown) => ({ ok: false, error: failure(error), restored: 0 }))
 }
 
-// 「回到这里」：以前的编辑、回退代码、分支三个按钮合成一个，在这里选对话和文件怎么回去
+// 「回到这里」：以前的编辑、回退代码、分支三个按钮合成一个，在这里选对话和文件怎么回去。
+// 「本轮改动」卡片上的「撤销」也走这里，只撤那一轮的文件
 export function RewindDialogV3({ ownerKey, active }: { ownerKey: string; active: boolean }): JSX.Element | null {
   const { t, lang } = useI18n()
   const labels = lang === 'en-US' ? EN : ZH
@@ -98,7 +101,7 @@ export function RewindDialogV3({ ownerKey, active }: { ownerKey: string; active:
       setMode((selected) => selected === 'fork' ? selected : null)
       setPhase(rewind.entryId ? 'ready' : 'failed')
     }
-    void window.yan.checkpoints.preview(rewind.recordId, rewind.files).then((result) => {
+    void window.yan.checkpoints.preview(rewind.recordId, rewind.turn).then((result) => {
       if (generation.current !== gen) return
       if (!result.ok || !Number.isSafeInteger(result.total) || result.total < 0 || !Array.isArray(result.changes)) return unreadable(result.error ?? '')
       setPreview(result)
@@ -144,7 +147,7 @@ export function RewindDialogV3({ ownerKey, active }: { ownerKey: string; active:
     let undoId: string | undefined
     let restored = 0
     if ((mode === 'files' || mode === 'both') && filesToRestore && recordId) {
-      const result = await restoreFiles(recordId, rewind.files)
+      const result = await restoreFiles(recordId, rewind.turn)
       if (generation.current !== gen) return
       // 安全检查可能在存档之后、改文件之前拒绝
       undoId = result.ok || result.mayHaveChanged === true ? result.undoId : undefined
@@ -159,7 +162,7 @@ export function RewindDialogV3({ ownerKey, active }: { ownerKey: string; active:
     }
     if (!conversation) {
       setOutcome({ undoId })
-      setMessage(t('rewind.done', { n: restored }))
+      setMessage(t(rewind.turn ? 'rewind.turnDone' : 'rewind.done', { n: restored }))
       setPhase('done')
       return
     }
@@ -205,7 +208,7 @@ export function RewindDialogV3({ ownerKey, active }: { ownerKey: string; active:
     }
     setKept(left)
     setOutcome(filesOnly ? { conversation: outcome.conversation } : {})
-    setMessage(filesOnly || outcome.navigationFailed ? labels.filesRecovered : t('rewind.undone'))
+    setMessage(filesOnly || outcome.navigationFailed ? labels.filesRecovered : t(rewind.turn ? 'rewind.turnUndone' : 'rewind.undone'))
     setPhase(filesOnly ? 'failed' : 'undone')
   }
 
@@ -223,7 +226,8 @@ export function RewindDialogV3({ ownerKey, active }: { ownerKey: string; active:
     ...(entryId ? [{ mode: 'fork' as const, icon: 'branch' as const, title: t('rewind.optFork'), desc: t('rewind.optForkDesc'), enabled: true }] : [])
   ]
   const showFiles = choosing && mode !== 'fork' && !!recordId
-  const confirmLabel = mode === 'files' ? t('rewind.confirmFiles') : mode === 'fork' ? t('rewind.confirmFork') : t('rewind.confirm')
+  const onlyTurn = !!rewind.turn && !preview?.folderMissing
+  const confirmLabel = onlyTurn ? t('rewind.turnConfirm') : mode === 'files' ? t('rewind.confirmFiles') : mode === 'fork' ? t('rewind.confirmFork') : t('rewind.confirm')
   const canUndo = (phase === 'done' || phase === 'failed') && (!!outcome.undoId || !!outcome.conversation)
   const recoverFiles = phase === 'failed' && !!outcome.undoId && (outcome.navigationFailed || !!outcome.conversation)
   const previewError = previewFailed && (choosing || !entryId)
@@ -234,7 +238,7 @@ export function RewindDialogV3({ ownerKey, active }: { ownerKey: string; active:
       dismissible
       busy={phase === 'working'}
       className="rewind-dialog"
-      title={t('rewind.title')}
+      title={t(rewind.turn ? 'rewind.turnTitle' : 'rewind.title')}
       description={`「${rewind.preview.replace(/\s+/g, ' ').slice(0, 60)}」`}
       onClose={close}
       testId="rewind-dialog"
@@ -268,7 +272,7 @@ export function RewindDialogV3({ ownerKey, active }: { ownerKey: string; active:
             {preview.folderMissing ? <Notice tone="info" compact>{t('rewind.folderMissing')}</Notice> : null}
             {preview.gitDirLost ? <Notice tone="stall" compact data-testid="rewind-git-lost">{t('rewind.gitLost')}</Notice> : null}
             {preview.unsavedLost?.length ? <Notice tone="stall" compact data-testid="rewind-large-lost">{t('rewind.largeLost', { files: preview.unsavedLost.join('、') })}</Notice> : null}
-            {preview.total === 0 ? kept.length ? null : <div className="rewind-dim">{t('rewind.nothing')}</div> : counts ? (
+            {preview.total === 0 ? kept.length ? null : <div className="rewind-dim">{t(onlyTurn ? 'rewind.turnNothing' : 'rewind.nothing')}</div> : counts ? (
               <>
                 <div className="rewind-counts">{t('rewind.counts', { m: counts.m, a: counts.a, d: counts.d })}</div>
                 <ul className="rewind-files" data-testid="rewind-files">
@@ -276,24 +280,25 @@ export function RewindDialogV3({ ownerKey, active }: { ownerKey: string; active:
                     <li key={change.path}>
                       <Badge tone={CHANGE_TONE[change.status]} className="rewind-tag">{label[change.status]}</Badge>
                       <span className="rewind-path" title={change.path}>{change.path}</span>
+                      {change.command ? <span className="rewind-why">{t('rewind.byCommand')}</span> : null}
                     </li>
                   ))}
                   {preview.total > preview.changes.length ? <li className="rewind-dim">{t('rewind.more', { n: preview.total - preview.changes.length })}</li> : null}
                 </ul>
               </>
             ) : null}
-            <KeptFiles title={t('rewind.willKeep', { n: kept.length })} files={kept} />
-            <div className="rewind-dim">{t('rewind.note')}</div>
+            <KeptFiles title={t(onlyTurn ? 'rewind.turnWillKeep' : 'rewind.willKeep', { n: kept.length })} files={kept} />
+            <div className="rewind-dim">{t(onlyTurn ? 'rewind.turnNote' : 'rewind.note')}</div>
           </div>
         ) : null}
         {status ? (phase === 'failed' || previewError ? <Notice tone="fail" compact>{status}</Notice> : <div className="rewind-dim" role="status">{status}</div>) : null}
-        {phase === 'done' || phase === 'undone' ? <KeptFiles title={t('rewind.wasKept', { n: kept.length })} files={kept} /> : null}
+        {phase === 'done' || phase === 'undone' ? <KeptFiles title={t(onlyTurn ? 'rewind.turnWasKept' : 'rewind.wasKept', { n: kept.length })} files={kept} /> : null}
         {recoverFiles ? <Notice tone="stall" compact>{labels.recoverFiles}</Notice> : null}
       </FormDialogBody>
       <FormDialogFooter>
         <Button variant="ghost" onClick={close} disabled={phase === 'working'} data-testid="rewind-done">{phase === 'failed' ? t('rewind.dismiss') : phase === 'done' || phase === 'undone' ? t('rewind.close') : t('rewind.cancel')}</Button>
         {recoverFiles && outcome.conversation ? <Button variant="outline" onClick={() => void undo(true)} data-testid="rewind-undo-files">{t('rewind.optFiles')}</Button> : null}
-        {canUndo ? <Button variant="outline" onClick={() => void undo()} data-testid="rewind-undo">{outcome.navigationFailed ? t('rewind.optFiles') : t('rewind.undo')}</Button> : null}
+        {canUndo ? <Button variant="outline" onClick={() => void undo()} data-testid="rewind-undo">{outcome.navigationFailed ? t('rewind.optFiles') : t(onlyTurn ? 'rewind.turnUndo' : 'rewind.undo')}</Button> : null}
         {choosing ? <Button onClick={() => void run()} disabled={!canRun} data-testid="rewind-confirm">{confirmLabel}</Button> : null}
       </FormDialogFooter>
     </FormDialog>
