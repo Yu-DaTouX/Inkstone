@@ -351,6 +351,9 @@
   flex-shrink: 0;
   transition: background 0.1s linear, color 0.1s linear;
 }
+.v3w-section-head .v3w-icon-btn { width: 44px; height: 44px; }
+.v3w-panel .rw-branch:disabled { opacity: 1; }
+.v3w-panel .rw-branch:disabled:not([aria-current]) > span + span { color: var(--fg3); }
 .v3w-icon-btn:hover:not(:disabled) {
   background: var(--hover);
   color: var(--fg);
@@ -578,12 +581,12 @@
 
 /* 设置：小标题 + 一张卡，行高、内边距、圆角同安卓端 Row2 / Card / Segmented */
 .rw-settings { display: flex; flex-direction: column; gap: 20px; padding-bottom: 12px; }
-.rw-set > h3 { padding: 0 18px 8px; color: var(--fg2); font-size: 13px; line-height: 18px; font-weight: 500; }
-.rw-set > p { padding: 8px 18px 0; color: var(--fg3); font-size: 13px; line-height: 18px; }
+.rw-set > h3 { padding: 0 18px 8px; color: var(--fg2); font-size: 13px; line-height: 1.4; font-weight: 500; }
+.rw-set > p { padding: 8px 18px 0; color: var(--fg3); font-size: 13px; line-height: 1.4; }
 .rw-card { display: flex; flex-direction: column; padding: 6px; border-radius: var(--rr-card); background: var(--surface); }
-.rw-set-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 8px 12px; border-radius: var(--rr-in); font-size: 15px; line-height: 21px; text-align: left; transition: background 0.1s linear; }
+.rw-set-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 8px 12px; border-radius: var(--rr-in); font-size: 15px; line-height: 1.4; text-align: left; transition: background 0.1s linear; }
 .rw-set-row > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.rw-set-row small { display: block; margin-top: 1px; color: var(--fg3); font-size: 13px; line-height: 18px; white-space: pre-line; }
+.rw-set-row small { display: block; margin-top: 1px; color: var(--fg3); font-size: 13px; line-height: 1.4; white-space: pre-line; }
 .rw-set-row > svg { flex: none; color: var(--fg2); }
 .rw-set-row > span + svg { color: var(--fg3); }
 .rw-set-row[data-danger], .rw-set-row[data-danger] > svg { color: var(--fail-t); }
@@ -593,7 +596,7 @@ label.rw-set-row[data-disabled] { color: var(--fg3); cursor: default; }
 @media (hover: hover) { :is(button, label:not([data-disabled])).rw-set-row:hover { background: var(--hover); } }
 button.rw-set-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .rw-set-choice { padding: 6px; }
-.rw-set-choice > small { display: block; padding: 2px 6px 6px; color: var(--fg3); font-size: 13px; line-height: 18px; }
+.rw-set-choice > small { display: block; padding: 2px 6px 6px; color: var(--fg3); font-size: 13px; line-height: 1.4; }
 .rw-card .rw-segment { margin: 0; }
 .rw-set-text { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 8px 12px; }
 .rw-set input[role='switch'] { appearance: none; position: relative; flex: none; width: 46px; height: 28px; margin: 0; border: 2px solid var(--line-ctl); border-radius: 14px; background: var(--muted); cursor: inherit; transition: background 0.16s linear, border-color 0.16s linear; }
@@ -691,6 +694,15 @@ button.rw-set-row:focus-visible { outline: 2px solid var(--accent); outline-offs
 
 .v3w-lightbox {
   position: fixed;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  border: 0;
   inset: 0;
   z-index: 60;
   background: rgba(0, 0, 0, 0.85);
@@ -699,6 +711,9 @@ button.rw-set-row:focus-visible { outline: 2px solid var(--accent); outline-offs
   justify-content: center;
   padding: 20px;
 }
+.v3w-lightbox::backdrop { background: transparent; }
+.v3w-lightbox .rw-round::before { background: var(--surface); }
+.v3w-lightbox .rw-round { position: absolute; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); }
 .v3w-lightbox img {
   max-width: 100%;
   max-height: 100%;
@@ -1098,12 +1113,22 @@ button.rw-set-row:focus-visible { outline: 2px solid var(--accent); outline-offs
 .rw-ask-list .v3-approval-kbd { display: none; }
 .rw-ask-list .v3-qbody > .v3-qmsg { min-height: 0; }
 .rw-ask-list .v3-qfield { scroll-margin-block: 10px; }
-.rw-composer .rw-queue { max-height: max(60px, 15dvh); overflow-y: auto; }
-.rw-composer .rw-composer-thumbs { flex-wrap: nowrap; padding: 6px 6px 0 0; gap: 12px; }
-.rw-composer-thumbs .rw-thumb-wrap { flex: 0 1 60px; min-width: 0; }
+.rw-composer .rw-queue {
+  --queue-rows: 3;
+  --queue-row: max(44px, var(--size-btn));
+  max-height: calc(var(--queue-rows) * var(--queue-row));
+  padding-block: 0;
+  overflow-y: auto;
+  scroll-snap-type: y mandatory;
+}
+.rw-queue-row { flex: none; height: var(--queue-row); scroll-snap-align: start; }
+@media (max-height: 699px) { .rw-composer .rw-queue { --queue-rows: 2; } }
+@media (max-height: 499px) { .rw-composer .rw-queue { --queue-rows: 1; } }
+.rw-composer .rw-composer-thumbs { flex-wrap: nowrap; padding: 6px 6px 0 0; gap: 12px; overflow-x: auto; scrollbar-width: none; }
+.rw-composer-thumbs .rw-thumb-wrap { flex: 0 1 60px; min-width: 38px; }
 .rw-composer-thumbs .rw-thumb { width: 100%; height: auto; aspect-ratio: 1; cursor: default; }
 .rw-composer-thumbs .rw-thumb-remove { width: 26px; height: 26px; }
-.rw-composer-thumbs .rw-thumb-remove::after { content: ''; position: absolute; inset: -7px; }
+.rw-composer-thumbs .rw-thumb-remove::after { content: ''; position: absolute; inset: 0 0 -18px -18px; }
 .rw-composer:has(.rw-queue, .rw-composer-thumbs) .rw-ask-list { max-height: 34dvh; }
 .rw-composer:has(.rw-queue, .rw-composer-thumbs) { --rw-editor-limit: 14dvh; }
 .rw-composer:has(.rw-queue):has(.rw-composer-thumbs) .rw-ask-list { max-height: 28dvh; }
@@ -1343,9 +1368,8 @@ div.rw-group > button[aria-expanded='false'] > svg:last-child { transform: rotat
 .rw-skeleton > span::after { width: 34%; height: 10px; }
 .rw-skeleton > span:nth-child(even)::before { width: 56%; }
 
-.rw-segment { display: flex; flex: none; margin-bottom: 8px; padding: 4px; border-radius: var(--rr-in); background: var(--muted); }
-.rw-segment button { position: relative; flex: 1 1 0; display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 42px; padding: 4px; border-radius: var(--rr-ctl); color: var(--fg2); font-size: 14px; line-height: 18px; text-align: center; transition: background 0.1s linear, color 0.1s linear; }
-.rw-segment button::after { content: ''; position: absolute; inset: -4px 0; }
+.rw-segment { display: flex; flex-wrap: wrap; flex: none; margin-bottom: 8px; padding: 4px; border-radius: var(--rr-in); background: var(--muted); }
+.rw-segment button { position: relative; flex: 1 0 max-content; display: flex; align-items: center; justify-content: center; white-space: nowrap; min-width: 44px; min-height: 44px; padding: 4px; border-radius: var(--rr-ctl); color: var(--fg2); font-size: 14px; line-height: 1.3; text-align: center; transition: background 0.1s linear, color 0.1s linear; }
 .rw-segment button[aria-pressed='true'] { background: var(--thumb); box-shadow: var(--lift-low); color: var(--fg); font-weight: 600; }
 .rw-segment button:disabled { opacity: 0.6; }
 .rw-segment button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -1356,14 +1380,14 @@ div.rw-group > button[aria-expanded='false'] > svg:last-child { transform: rotat
 /* 待办是输入框卡片里凹进去的一格 */
 .rw-plan { overflow: hidden; margin: 5px 5px 0; border-radius: var(--rr-row); background: var(--muted); }
 .rw-composer:has(.rw-ask-list) .rw-plan { display: none; }
-.rw-plan-row { display: flex; align-items: stretch; height: 42px; padding-right: 4px; font-size: 13px; }
-.rw-plan-row > button { display: flex; flex: none; align-items: center; gap: 5px; padding-inline: 8px; color: var(--fg2); font-variant-numeric: tabular-nums; }
+.rw-plan-row { display: flex; align-items: stretch; min-height: 44px; padding-right: 4px; font-size: 13px; }
+.rw-plan-row > button { min-width: 44px; display: flex; flex: none; align-items: center; gap: 5px; padding-inline: 8px; color: var(--fg2); font-variant-numeric: tabular-nums; }
 .rw-plan-row > button:active { background: var(--hover); }
 .rw-plan-row > button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
 .rw-plan-row > .rw-plan-now { flex: 1; min-width: 0; gap: 10px; padding-left: 12px; text-align: left; }
 .rw-plan-now > strong { flex: none; color: var(--fg); font-weight: 600; }
 .rw-plan-now > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rw-plan-row > .rw-plan-fold { justify-content: center; width: 40px; padding: 0; color: var(--fg3); }
+.rw-plan-row > .rw-plan-fold { justify-content: center; width: 44px; padding: 0; color: var(--fg3); }
 .rw-plan-fold > svg { transform: rotate(180deg); transition: transform 0.16s linear; }
 .rw-plan-fold[data-open] > svg { transform: none; }
 .rw-strip-row { display: flex; flex-direction: row; gap: 8px; min-width: 0; }
@@ -1388,9 +1412,9 @@ div.rw-group > button[aria-expanded='false'] > svg:last-child { transform: rotat
 /* 全局圆角是 squircle，圆点、圆环和开关要真圆 */
 .v3w-dot, .rw-row-dot, .rw-ring, .rw-steps li > span:first-child, .rw-set input[role='switch'], .rw-set input[role='switch']::after, .suggestion-ink-picker input { corner-shape: round; }
 
-/* 审批：手机上「允许这一次」和展开键拼成一个分体按钮，点开才露出「在此会话中允许」；宽屏三个按钮排得下，不需要展开键 */
-.v3w-shell[data-layout='wide'] .rw-allow-more { display: none; }
-.v3w-shell[data-layout='phone'] {
+/* 只有纯鼠标宽屏才直接列出整会话授权。 */
+.v3w-shell[data-layout='wide']:not([data-touch]) .rw-allow-more { display: none; }
+.v3w-shell:is([data-layout='phone'], [data-touch]) {
   /* 列宽固定：展开时「在此会话中允许」单独占上面一行，下面「拒绝 / 允许这一次」一点都不动 */
   & .v3-approval-foot { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) 48px; gap: 8px; }
   & .v3-approval-foot > div { display: contents; }
@@ -1447,7 +1471,7 @@ div.rw-group > button[aria-expanded='false'] > svg:last-child { transform: rotat
   & .rw-ask-list > .ui-card { padding: 14px 16px 16px; border-radius: var(--rr-lift); background: var(--surface); box-shadow: var(--lift-high); }
   & .rw-ask-list .ui-card__head { gap: 4px 8px; min-height: 0; margin: 0; padding: 0; }
   & .rw-ask-list :is(.ui-card__status, .ui-card__meta) { min-height: 24px; font-size: 13px; }
-  & .rw-ask-list :is(.v3-approval-title, .v3-qtitle) { font-size: 16px; line-height: 24px; font-weight: 600; }
+  & .rw-ask-list :is(.v3-approval-title, .v3-qtitle) { font-size: 16px; line-height: 1.5; font-weight: 600; }
   & .v3-approval-body { gap: 8px; margin: 6px 0 0; padding: 0; }
   & .v3-approval-reasons { font-size: 14px; line-height: 20px; }
   & .v3-approval-cwd { font-size: 13px; line-height: 18px; }
@@ -1459,13 +1483,14 @@ div.rw-group > button[aria-expanded='false'] > svg:last-child { transform: rotat
   & .rw-ask-list .v3-qbody:has(.v3-qfoot) :is(.v3-qmsg, .v3-qfield) { margin-inline: 0; }
   & .rw-ask-list .v3-qfoot { margin: 0; padding: 8px 0 0; }
   & .rw-ask-list .v3-qoptions-list { gap: 6px; margin-block: 6px 0; }
-  & .rw-ask-list :is(.v3-qoption-row, .v3-qoption) { min-height: 48px; padding: 10px 14px; border: 0; border-radius: var(--rr-ctl); background: var(--muted); font-size: 15px; line-height: 21px; }
+  & .rw-ask-list :is(.v3-qoption-row, .v3-qoption) { min-height: 48px; padding: 10px 14px; border: 0; border-radius: var(--rr-ctl); background: var(--muted); font-size: 15px; line-height: 1.4; }
   & .rw-ask-list .v3-qoption.on { background: color-mix(in srgb, var(--accent) 12%, var(--muted)); }
-  & .rw-ask-list .v3-qoption-desc { font-size: 13px; line-height: 18px; }
+  & .rw-ask-list .v3-qoption-desc { font-size: 13px; line-height: 1.4; }
+  & .rw-ask-list :is(.v3-qfield, .v3-qoption-label, .v3-qmsg) { line-height: 1.4; }
   /* 无底色的字和图标按钮，字形贴着卡片内缘 */
-  & .v3-qhead .ui-btn { min-height: 24px; height: 24px; font-size: 13px; background: none; box-shadow: none; }
-  & .v3-qhead .ui-card__control .ui-btn { min-width: 32px; width: 32px; margin-right: -9px; }
-  & .v3-qhead .ui-btn::after { content: ''; position: absolute; inset: -10px -6px; }
+  & .v3-qhead .ui-btn { min-width: 44px; min-height: 44px; font-size: 13px; background: none; box-shadow: none; }
+  & .v3-qhead .ui-card__control .ui-btn { margin-right: -14px; }
+  & .rw-steps-balance { width: 44px; }
 
   & .v3-msg.user :is(.v3-bubble, .v3-qa) { padding: 10px 16px 11px; border-radius: 24px; background: var(--muted); box-shadow: none; }
   & .rw-jump { border-radius: var(--rr-ctl); }
@@ -1582,7 +1607,7 @@ div.rw-group > button[aria-expanded='false'] > svg:last-child { transform: rotat
 .rw-model-panel section:not(section ~ section) { margin-top: 10px; }
 .rw-model-panel h4 { margin: 6px; color: var(--fg2); font-size: 13px; line-height: 18px; font-weight: 400; }
 .rw-model-panel .rw-segment { margin-bottom: 6px; }
-.rw-model-panel .rw-segment button { width: auto; min-height: 42px; padding: 4px 2px; font-size: 13px; border-radius: var(--rr-ctl); }
+.rw-model-panel .rw-segment button { width: auto; padding: 4px 0.35em; font-size: 13px; border-radius: var(--rr-ctl); }
 
 /* 顶栏用量圆环 */
 .rw-usage-ring { position: relative; display: grid; flex: none; place-items: center; width: 44px; height: 44px; border-radius: 50%; corner-shape: round; color: var(--fg); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }

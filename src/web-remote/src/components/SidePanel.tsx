@@ -3,6 +3,7 @@ import type { RemoteArtifact, RemoteInsight, RemoteJob, RemoteQuota, RemoteUsage
 import type { Connection, RemoteClient, SubagentItem, RemoteBranch } from '../api/client'
 import { PrivateText } from '@coss/private-mask'
 import { PatchSheet } from './PatchSheet'
+import { ConfirmSheet } from './ActionSheet'
 import { Settings } from './Settings'
 import type { SidebarLayoutPref, ThemePref } from '../api/storage'
 import { ArrowLeft } from '@icons'
@@ -41,7 +42,7 @@ const RUN_STATUS: Record<string, string> = {
 }
 const statusLabel = (status: string): string => RUN_STATUS[status] ?? status
 
-export type SidePanelTab = 'overview' | 'artifact' | 'activity' | 'branches' | 'usage' | 'settings'
+export type SidePanelTab = 'overview' | 'artifact' | 'activity' | 'branches' | 'usage' | 'settings' | 'host'
 export type PanelSizeMode = 'normal' | 'half' | 'max'
 
 interface SidePanelProps {
@@ -148,6 +149,7 @@ export function SidePanel({
   }
 
   const [activityErr, setActivityErr] = useState('')
+  const [confirm, setConfirm] = useState<{ title: string; text: string; action: string; onConfirm: () => void } | null>(null)
   const [patchOf, setPatchOf] = useState<{ runId: string; title: string } | null>(null)
   const runActivity = (action: Promise<unknown>): void => {
     const sid = sessionId
@@ -160,6 +162,7 @@ export function SidePanel({
   useEffect(() => {
     setActivityErr('')
     setPatchOf(null)
+    setConfirm(null)
   }, [client, sessionId])
 
   useEffect(() => {
@@ -223,8 +226,8 @@ export function SidePanel({
 
       {standalone ? (
         <header className="rw-bar">
-          <button type="button" className="rw-round" aria-label="返回" onClick={() => (tab === 'usage' ? onTabChange('settings') : onClose())} data-testid="remote-panel-close"><ArrowLeft size={20} /></button>
-          <h1>{tab === 'usage' ? '配额' : '设置'}</h1>
+          <button type="button" className="rw-round" aria-label="返回" onClick={() => (tab === 'usage' || tab === 'host' ? onTabChange('settings') : onClose())} data-testid="remote-panel-close"><ArrowLeft size={20} /></button>
+          <h1>{tab === 'usage' ? '配额' : tab === 'host' ? '电脑端全局设置' : '设置'}</h1>
         </header>
       ) : (
         <div className="v3w-panel-head">
@@ -236,7 +239,7 @@ export function SidePanel({
             <button type="button" className={`v3w-tab${tab === 'activity' ? ' active' : ''}`} onClick={() => onTabChange('activity')}>活动</button>
             <button type="button" className={`v3w-tab${tab === 'branches' ? ' active' : ''}`} onClick={() => onTabChange('branches')}>分支</button>
             <button type="button" className={`v3w-tab${tab === 'usage' ? ' active' : ''}`} onClick={() => onTabChange('usage')}>配额</button>
-            <button type="button" className={`v3w-tab${tab === 'settings' ? ' active' : ''}`} onClick={() => onTabChange('settings')}>设置</button>
+            <button type="button" className={`v3w-tab${tab === 'settings' || tab === 'host' ? ' active' : ''}`} onClick={() => onTabChange('settings')}>设置</button>
           </div>
           <div className="v3w-panel-controls">
             {narrow ? null : (
@@ -272,7 +275,7 @@ export function SidePanel({
             <div className="v3w-section">
               <div className="v3w-section-head">
                 <span>环境</span>
-                <button type="button" className="v3w-icon-btn" style={{ width: 22, height: 22 }} onClick={() => sessionId && void client.insight(sessionId).then(setInsight, () => undefined)}>
+                <button type="button" className="v3w-icon-btn" aria-label="刷新概览" onClick={() => sessionId && void client.insight(sessionId).then(setInsight, () => undefined)}>
                   <RefreshIcon size={13} />
                 </button>
               </div>
@@ -370,7 +373,7 @@ export function SidePanel({
             <div className="v3w-section">
               <div className="v3w-section-head">
                 <span>子 Agent（{subagents.length}）</span>
-                <button type="button" className="v3w-icon-btn" style={{ width: 22, height: 22 }} onClick={loadActivity}><RefreshIcon size={13} /></button>
+                <button type="button" className="v3w-icon-btn" aria-label="刷新活动" onClick={loadActivity}><RefreshIcon size={13} /></button>
               </div>
               {activityErr ? <div className="v3w-msg-error" role="alert">{activityErr}</div> : null}
               {subagents.length === 0 ? <div className="v3w-muted">当前会话没有子 Agent</div> : subagents.map((sa) => (
@@ -396,7 +399,11 @@ export function SidePanel({
                           <button type="button" className="v3w-btn danger sm" onClick={() => runActivity(client.stopSubagent(sessionId, sa.runId))}>停止</button>
                         ) : null}
                         {canMerge && sessionId ? (
-                          <button type="button" className="v3w-btn primary sm" onClick={() => runActivity(client.reviewSubagent(sessionId, sa.runId, 'merge'))}>合并改动</button>
+                          <button type="button" className="v3w-btn primary sm" onClick={() => setConfirm({
+                            title: '合并改动', action: '合并',
+                            text: `把「${sa.title || sa.runId}」的改动合并到当前工作区？`,
+                            onConfirm: () => runActivity(client.reviewSubagent(sessionId, sa.runId, 'merge'))
+                          })}>合并改动</button>
                         ) : null}
                         {canDiscard && sessionId ? (
                           <button type="button" className="v3w-btn danger sm" onClick={() => { if (window.confirm('确定放弃这个子 Agent 的改动吗？放弃后无法找回。')) runActivity(client.reviewSubagent(sessionId, sa.runId, 'discard')) }}>放弃</button>
@@ -459,17 +466,23 @@ export function SidePanel({
                     <button
                       key={b.name}
                       type="button"
-                      className={`v3w-btn sm${isCurrent ? ' primary' : ''}`}
+                      className={`v3w-btn sm rw-branch${isCurrent ? ' primary' : ''}`}
                       style={{ justifyContent: 'space-between' }}
+                      aria-current={isCurrent || undefined}
                       disabled={isCurrent || b.busy === true || !sessionId}
                       title={b.busy ? '这个分支已在别的工作树检出' : undefined}
                       onClick={() => {
                         if (!sessionId) return
-                        setBranchErr('')
-                        void client.switchBranch(sessionId, b.name).then(
-                          () => setBranches((prev) => ({ ...prev, current: b.name })),
-                          (err) => setBranchErr(err instanceof Error ? err.message : String(err))
-                        )
+                        setConfirm({
+                          title: '切换分支', action: '切换', text: `把电脑上的工作区切换到「${b.name}」？`,
+                          onConfirm: () => {
+                            setBranchErr('')
+                            void client.switchBranch(sessionId, b.name).then(
+                              () => { if (isLive(client, sessionId)) setBranches(prev => ({ ...prev, current: b.name })) },
+                              err => { if (isLive(client, sessionId)) setBranchErr(err instanceof Error ? err.message : String(err)) }
+                            )
+                          }
+                        })
                       }}
                     >
                       <span>{b.name}</span>
@@ -510,12 +523,13 @@ export function SidePanel({
           </>
         ) : null}
 
-        {tab === 'settings' ? (
-          <Settings client={client} connection={connection} connections={connections} theme={theme} onThemeChange={onThemeChange}
+        {tab === 'settings' || tab === 'host' ? (
+          <Settings host={tab === 'host'} onHost={open => onTabChange(open ? 'host' : 'settings')} client={client} connection={connection} connections={connections} theme={theme} onThemeChange={onThemeChange}
             sidebarLayout={narrow ? undefined : sidebarLayout} onSidebarLayoutChange={onSidebarLayoutChange}
             onSwitchConnection={onSwitchConnection} onAddDevice={onAddDevice} onUnpair={onUnpair} onUsage={standalone ? () => onTabChange('usage') : undefined} />
         ) : null}
       </div>
+      {confirm ? <ConfirmSheet {...confirm} danger={false} onClose={() => setConfirm(null)} /> : null}
       {patchOf && sessionId ? <PatchSheet client={client} sessionId={sessionId} runId={patchOf.runId} title={patchOf.title} onClose={() => setPatchOf(null)} /> : null}
     </aside>
   )

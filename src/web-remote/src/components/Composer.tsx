@@ -143,6 +143,38 @@ function TextSelect({ className, title, onChange, value, children, options, disa
   )
 }
 
+// textarea 不暴露光标坐标。只在收缩时镜像排版，保留光标后的文字以还原软换行。
+function keepCaretVisible(input: HTMLTextAreaElement, oldWidth: number, oldHeight: number): void {
+  if (document.activeElement !== input || !input.value || !oldWidth) return
+  const style = getComputedStyle(input)
+  const line = parseFloat(style.lineHeight)
+  const index = input.selectionDirection === 'backward' ? input.selectionStart : input.selectionEnd
+  const mirror = document.createElement('div')
+  Object.assign(mirror.style, {
+    position: 'fixed', visibility: 'hidden', top: '0', left: '0', boxSizing: 'border-box',
+    font: style.font, lineHeight: style.lineHeight, letterSpacing: style.letterSpacing,
+    padding: style.padding, whiteSpace: style.whiteSpace, overflowWrap: style.overflowWrap,
+    wordBreak: style.wordBreak, tabSize: style.tabSize
+  })
+  const text = document.createTextNode(input.value + '\u200b')
+  mirror.append(text)
+  document.body.append(mirror)
+  const caret = document.createRange()
+  caret.setStart(text, index)
+  caret.setEnd(text, index + 1)
+  const row = (width: number): number => {
+    mirror.style.width = `${width}px`
+    return Math.round((caret.getBoundingClientRect().top - mirror.getBoundingClientRect().top) / line) * line
+  }
+  const previous = row(oldWidth)
+  const top = oldWidth === input.clientWidth ? previous : row(input.clientWidth)
+  mirror.remove()
+  const scroll = input.scrollTop
+  if (previous < scroll - 1 || previous + line > scroll + oldHeight + 1) return
+  if (top < scroll) input.scrollTop = top
+  else if (top + line > scroll + input.clientHeight) input.scrollTop = top + line - input.clientHeight
+}
+
 export function Composer({
   recoverSend,
   confirmSend,
@@ -315,12 +347,13 @@ export function Composer({
   useEffect(() => {
     const input = textareaRef.current
     if (!input) return
-    // 横竖屏切换和拖动分栏时，软换行数会变。只响应宽度变化，避免高度回写触发循环。
     let width = input.clientWidth
+    let height = input.clientHeight
     const observer = new ResizeObserver(() => {
-      if (input.clientWidth === width) return
+      if (input.clientWidth !== width && input.dataset.expanded) fitInput()
+      if (input.clientHeight < height) keepCaretVisible(input, width, height)
       width = input.clientWidth
-      if (input.dataset.expanded) fitInput()
+      height = input.clientHeight
     })
     observer.observe(input)
     return () => observer.disconnect()

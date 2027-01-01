@@ -40,7 +40,9 @@ function RemoteImageThumb({
 
   if (failed) return <span className="v3-step-note">图片加载失败</span>
   if (!src) return <span className="rw-thumb" data-loading="" />
-  return <img className="rw-thumb" src={src} alt="" onClick={() => onOpen(src)} />
+  return <button type="button" aria-label={`打开图片 ${index + 1}`} onClick={() => onOpen(src)}>
+    <img className="rw-thumb" src={src} alt="" />
+  </button>
 }
 
 // ---------- 步骤：分类、动词、目标，文案照桌面端 features/session/text.ts ----------
@@ -602,6 +604,7 @@ interface MessageListProps {
   loadingMore: boolean
   /** 第一页还没读到 */
   loading: boolean
+  readFailed: boolean
   running: boolean
   /** 工作区的改动，挂在最后一轮做完的回复下面 */
   changes: RemoteSessionChanges | null
@@ -635,6 +638,7 @@ export function MessageList({
   hasMore,
   loadingMore,
   loading,
+  readFailed,
   running,
   changes,
   onOpenChanges,
@@ -753,7 +757,7 @@ export function MessageList({
   const scrollToBottom = (smooth = false): void => {
     const el = scrollRef.current
     if (!el) return
-    el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' })
+    el.scrollTo({ top: el.scrollHeight, behavior: smooth && !window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' })
     topRef.current = el.scrollTop
     pinnedRef.current = true
     setShowJump(false)
@@ -887,7 +891,7 @@ export function MessageList({
           ) : null}
 
           {messages.length === 0 && loading ? <div className="rw-skeleton" role="status" aria-label="正在读取会话">{Array.from({ length: 4 }, (_, i) => <span key={i} />)}</div>
-            : !running && messages.length === 0 ? <div className="rw-hero"><BrandMark size={40} /><p>还没有内容</p></div> : null}
+            : !readFailed && !running && messages.length === 0 ? <div className="rw-hero"><BrandMark size={40} /><p>还没有内容</p></div> : null}
 
           {visible.map((msg, offset) => {
             const i = start + offset

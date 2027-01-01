@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { QUESTION_PLAIN_KEY, type QuestionField, type QuestionFieldOption } from '@shared/question-form'
 import { initialFormValues, isBlankAnswer, isMaskedField, keepTyped, stepForm, typedAnswer, type FormAnswers } from '@shared/question-answers'
@@ -276,7 +276,17 @@ function ApprovalCard({
   const { headline, reasons } = approvalCardText({ kind: approval?.kind, title: q.title, reasons: approval?.reasons ?? [], detail: approval?.detail })
   const title = headline || '确认操作'
   const detail = approval?.detail ?? (approval ? '' : q.message)
+  const timeout = q.onTimeout === 'deny' ? '后拒绝' : q.onTimeout === 'review' ? '后转审' : '后超时'
   const [more, setMore] = useState(false)
+  const anchor = useRef<{ button: HTMLButtonElement; top: number } | null>(null)
+  useLayoutEffect(() => {
+    if (!anchor.current) return
+    const { button, top } = anchor.current
+    anchor.current = null
+    // 只补偿用户展开的这一行，不在卡片出现时把长命令滚走。
+    const list = button.closest('.rw-ask-list')
+    if (list) list.scrollTop += button.getBoundingClientRect().top - top
+  }, [more])
   return (
     <div role="alertdialog" aria-label={title} className="ui-card ui-card--pad-md v3-approval" data-kind={approval?.kind ?? 'command'} data-testid="remote-approval-card">
       <div className="ui-card__head v3-approval-head">
@@ -284,9 +294,9 @@ function ApprovalCard({
         <span className="ui-card__title v3-approval-title">{title}</span>
         {left > 0 ? (
           <span className="ui-card__meta">
-            <span className="v3-approval-wait" title="到时间没处理，这次请求会超时">
+            <span className="v3-approval-wait">
               <Clock size={12} />
-              <span className="ui-num">{clock(left)} 后超时</span>
+              <span className="ui-num">{clock(left).replace(/^0/, '')} {timeout}</span>
             </span>
           </span>
         ) : null}
@@ -321,7 +331,10 @@ function ApprovalCard({
             <kbd className="ui-kbd v3-approval-kbd">Ctrl ↵</kbd>
           </Btn>
           {approval?.sessionGrant ? (
-            <Btn variant="primary" icon className="rw-allow-more" disabled={busy} aria-label="其他允许方式" aria-expanded={more} onClick={() => setMore((v) => !v)}><ChevronDown size={16} /></Btn>
+            <Btn variant="primary" icon className="rw-allow-more" disabled={busy} aria-label="其他允许方式" aria-expanded={more} onClick={({ currentTarget }) => {
+              anchor.current = { button: currentTarget, top: currentTarget.getBoundingClientRect().top }
+              setMore(v => !v)
+            }}><ChevronDown size={16} /></Btn>
           ) : null}
         </div>
       </div>
@@ -476,11 +489,18 @@ export function ApprovalAndQuestion({ questions, composerTargetId, onChoose, onT
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [now, setNow] = useState(() => Date.now())
 
+  const lastDeadline = questions.reduce((last, q) => q.deadline > last ? q.deadline : last, 0)
   useEffect(() => {
-    if (!questions.length) return undefined
-    const id = window.setInterval(() => setNow(Date.now()), 1000)
+    const start = Date.now()
+    setNow(start)
+    if (lastDeadline <= start) return
+    const id = window.setInterval(() => {
+      const time = Date.now()
+      setNow(time)
+      if (time >= lastDeadline) window.clearInterval(id)
+    }, 1000)
     return () => window.clearInterval(id)
-  }, [questions.length])
+  }, [lastDeadline])
 
   if (!questions.length) return null
 
