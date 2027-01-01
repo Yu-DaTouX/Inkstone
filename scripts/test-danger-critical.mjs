@@ -36,6 +36,28 @@ await runSuite(import.meta.url, async (ok) => {
     ok(limited(guard.credentialAccess('bash', deep, project)), '凭据扫描报告嵌套超限')
     ok(guard.shellWrites(deep.command, project).some(({ raw, target }) => !target && raw.includes('砚无法检查')), '写入扫描保留无法判断的目标')
 
+    const first64 = Array.from({ length: 64 }, (_, i) => `a${i}`).join(',')
+    for (const target of ['/e/other', '/']) {
+      const command = `rm -rf {${first64},${target}}`
+      const result = inspect(command)
+      ok(limited(result.reasons) && limited(result.critical) && limited(check('bash', command)), `第 65 项不能静默截断：${target}`, result)
+    }
+    for (const command of ['mkdir -p src/{a,b}', 'cp x.{js,ts}', `mkdir {${first64}}`, `ls {${first64},more}`, `cat {${first64},more}`, `echo {${first64},more}`]) {
+      const result = inspect(command)
+      ok(!result.reasons.length && !result.critical.length, `正常命令不询问：${command.slice(0, 24)}`, result)
+    }
+    const hugeRead = { command: `cat {${first64},~/.pi/agent/auth.json}` }
+    ok(limited(guard.credentialAccess('bash', hugeRead, project)), '读取路径超限不能漏掉末项凭据')
+    const many = `mkdir ${Array.from({ length: 5 }, (_, i) => `d${i}/{${first64}}`).join(' ')}`
+    for (const command of [many, 'mkdir src/{1..1000000000}', 'mkdir {a,b}{c,d}{1..17}']) {
+      ok(limited(inspect(command).reasons) && limited(inspect(command, 'all').critical), '写入展开按命令累计且不受审批档位过滤')
+    }
+    const huge = 'rm -rf ' + '{a,b}'.repeat(4096)
+    const start = performance.now()
+    const result = inspect(huge)
+    const elapsed = performance.now() - start
+    ok(limited(result.critical) && limited(result.reasons) && elapsed < 5000, '4096 组花括号在 5 秒内停止展开并询问', elapsed)
+
     const hits = [
       ['bash', 'rm -rf /', '文件系统根'],
       ['bash', 'rm -rf C:\\', 'C:\\'],
