@@ -1604,11 +1604,16 @@ function scanCritical(command, reasons, depth, cwd, start, dialect = 'posix', ou
   const table = new Map([...(outer ?? []), ...assignmentTable(dialect === 'posix' ? reduceSubstitutions(live) : live, dialect)])
   const settled = new Set(outer?.keys() ?? [])
   const sweep = (raw, options) => {
-    const plain = dialect === 'posix' ? reduceSubstitutions(String(raw)) : raw
-    if (dialect === 'posix' && !expandBraces(plain, budget)) return BRACE_LIMIT
-    for (const scope of valueScopes(plain, table, options.base, vars, settled)) {
-      const hit = criticalTarget(plain, { ...options, vars: scope })
-      if (hit) return hit
+    const paths = dialect === 'posix' ? expandBraces(String(raw), budget) : [raw]
+    if (!paths) return BRACE_LIMIT
+    // 同时保留原文检查，避免放过不执行花括号展开的 shell。
+    if (paths[0] !== raw) paths.push(raw)
+    for (const path of paths) {
+      const plain = dialect === 'posix' ? reduceSubstitutions(path) : path
+      for (const scope of valueScopes(plain, table, options.base, vars, settled)) {
+        const hit = criticalTarget(plain, { ...options, vars: scope })
+        if (hit) return hit
+      }
     }
     return null
   }
@@ -3249,8 +3254,9 @@ function outsideTargets(toolName, input, cwd, prefs) {
   const roots = allowedRoots(cwd || process.cwd(), prefs)
   return writeTargets(toolName, input, cwd, prefs.base)
     .filter(({ raw, target }) => !/^(?:\/dev\/(?:null|stdout|stderr)|(?:\\\\[.?]\\)?nul|\$null|&\d|-)$/i.test(unquote(raw)) && (!target || !isInside(target, roots)))
-    .map(({ raw, target, removal }) => ({
-      target: target === null ? `${shownTarget(raw)}${UNKNOWN_BASE_NOTE}` : target === undefined ? `${shownTarget(raw)}${UNKNOWN_VARIABLE_NOTE}` : target,
+    .map(({ raw, target, removal, limit }) => ({
+      limit,
+      target: limit ?? (target === null ? `${shownTarget(raw)}${UNKNOWN_BASE_NOTE}` : target === undefined ? `${shownTarget(raw)}${UNKNOWN_VARIABLE_NOTE}` : target),
       known: !!target,
       removal
     }))
@@ -3268,7 +3274,7 @@ export function dangerReasons(toolName, input, cwd, prefs = {}) {
   const targets = outsideTargets(toolName, input, cwd, prefs)
   // 算出真实路径后再看一遍递归删除：cd 到别处再删、目标写成变量时，只看原文认不出在项目外
   const wiped = targets.filter(({ known, removal }) => known && removal === 'tree').map(({ target }) => target)
-  const writes = prefs.outsideWrites && !certainOnly ? targets : []
+  const writes = prefs.outsideWrites && !certainOnly ? targets.filter(({ limit }) => !limit) : []
   const found = [
     ...detectDanger(toolName, input, cwd, options),
     ...wiped.map((target) => `${OUTSIDE_WIPE_REASON}${target}`),

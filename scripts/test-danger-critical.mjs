@@ -40,7 +40,7 @@ await runSuite(import.meta.url, async (ok) => {
     for (const target of ['/e/other', '/']) {
       const command = `rm -rf {${first64},${target}}`
       const result = inspect(command)
-      ok(limited(result.reasons) && limited(result.critical) && limited(check('bash', command)), `第 65 项不能静默截断：${target}`, result)
+      ok(limited(result.reasons) && limited(result.critical) && limited(check('bash', command)) && !result.outside.length, `第 65 项不能静默截断：${target}`, result)
     }
     for (const command of ['mkdir -p src/{a,b}', 'cp x.{js,ts}', `mkdir {${first64}}`, `ls {${first64},more}`, `cat {${first64},more}`, `echo {${first64},more}`]) {
       const result = inspect(command)
@@ -57,6 +57,28 @@ await runSuite(import.meta.url, async (ok) => {
     const result = inspect(huge)
     const elapsed = performance.now() - start
     ok(limited(result.critical) && limited(result.reasons) && elapsed < 5000, '4096 组花括号在 5 秒内停止展开并询问', elapsed)
+
+    const fixture = 'E:/fixture/project'
+    const critical = (command) => guard.criticalDanger('bash', { command }, fixture)
+    for (const target of ['.', '/e/fixture/project', '~', '$HOME', '${HOME}', '/', '..']) {
+      const command = `rm -rf {a,${target}}`
+      const found = guard.dangerReasons('bash', { command }, fixture, { mode: 'all' })
+      ok(found.critical.some((reason) => reason.includes('关键位置')), `展开后识别关键目标：${target}`, found)
+    }
+    for (const command of ['rm -rf {a,}{b,.}', 'find {a,.} -delete', 'rm -rf {a,"."}', 'rm -rf {a,b}{,}/..']) {
+      ok(critical(command).some((reason) => reason.includes('关键位置')), `展开后检查完整路径：${command}`)
+    }
+    for (const word of ["'{a,.}'", '"{a,.}"', '{a\\,.}', '{a,b}', '{1..16}', '{b..a}']) {
+      const result = inspect(`rm -rf ${word}`)
+      ok(!result.critical.length && !result.reasons.length, `字面量或普通范围不误报：${word}`, result)
+    }
+    const escaped = '\\{a,.\\}'
+    const literal = guard.shellWrites('rm -rf ' + escaped, project)
+    ok(literal.length === 1 && literal[0].raw === escaped && !critical('rm -rf ' + escaped).length, '转义花括号保留原文，不拆成多个目标', literal)
+    const complex = critical('rm -rf {a,{b,.}}')
+    ok(limited(complex) && !complex.some((reason) => reason.includes('关键位置')), '嵌套花括号不猜展开结果，也不静默放过', complex)
+    const expanded = guard.shellWrites('mkdir d{03..01} f{a..e..2}', project).map(({ raw }) => raw)
+    ok(expanded.join() === 'd03,d02,d01,fa,fc,fe', '范围支持逆序、补零及步长', expanded)
 
     const hits = [
       ['bash', 'rm -rf /', '文件系统根'],
