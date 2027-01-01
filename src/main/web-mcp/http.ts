@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { pick } from '../../shared/ui-lang'
 import type { RemoteServerHandlers } from '../remote-server'
 import type { WebDevices } from './devices'
 import { clients, WebLogin } from './login'
@@ -34,10 +35,10 @@ async function bodyOf(req: IncomingMessage, res: ServerResponse, type: string) {
 
 function loginPage(nonce: string, client: typeof clients[number]) {
   // 只插入本地常量和随机 base64url 值，不回显查询参数、验证码或错误详情。
-  return `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>连接砚 · ${client.name}</title><style>body{font:17px/1.6 system-ui;max-width:30rem;margin:10vh auto;padding:1.4rem;color:#213531}h1{font-size:1.5em}p{overflow-wrap:anywhere}input,button{display:block;font:inherit;border:1px solid #778;margin:.6em 0;padding:.6em;border-radius:.4em}input{letter-spacing:.25em;width:10em}button{background:#165448;color:white;cursor:pointer}</style>
-<main><h1>允许 ${client.name} 只读访问砚？</h1><p>仅可查看你勾选的项目、会话、进度和改动。登录后将返回：<br>${client.redirect}</p>
-<form method="post" action="/login"><input type="hidden" name="nonce" value="${nonce}"><label>输入砚中显示的 6 位登录码<input name="code" type="password" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label><button>允许只读访问并返回</button></form></main></html>`
+  return `<!doctype html><html lang="${pick('zh-CN', 'en')}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${pick('连接砚', 'Connect to Inkstone')} · ${client.name}</title><style>body{font:17px/1.6 system-ui;max-width:30rem;margin:10vh auto;padding:1.4rem;color:#213531}h1{font-size:1.5em}p{overflow-wrap:anywhere}input,button{display:block;font:inherit;border:1px solid #778;margin:.6em 0;padding:.6em;border-radius:.4em}input{letter-spacing:.25em;width:10em}button{background:#165448;color:white;cursor:pointer}</style>
+<main><h1>${pick(`允许 ${client.name} 只读访问砚？`, `Allow ${client.name} read-only access to Inkstone?`)}</h1><p>${pick('仅可查看你勾选的项目、会话、进度和改动。登录后将返回：', 'It can only view the projects you selected, with their sessions, progress and changes. After sign-in you return to:')}<br>${client.redirect}</p>
+<form method="post" action="/login"><input type="hidden" name="nonce" value="${nonce}"><label>${pick('输入砚中显示的 6 位登录码', 'Enter the 6-digit code shown in Inkstone')}<input name="code" type="password" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label><button>${pick('允许只读访问并返回', 'Allow read-only access and return')}</button></form></main></html>`
 }
 
 function throttle(max: number) {
