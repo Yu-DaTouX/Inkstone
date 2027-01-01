@@ -1383,7 +1383,7 @@ export async function remoteBranches(sessionId: string): Promise<RemoteOperation
   }
 }
 
-export async function remoteSwitchBranch(sessionId: string, branch: string): Promise<RemoteOperationResult> {
+export async function remoteSwitchBranch(sessionId: string, branch: string, requireClean = false): Promise<RemoteOperationResult> {
   const resolved = await gitContextOf(sessionId)
   if (!resolved.ok) return resolved
   const summary = resolved.summary
@@ -1396,6 +1396,7 @@ export async function remoteSwitchBranch(sessionId: string, branch: string): Pro
     const listing = await listRefs(repo.root)
     if (!listing.refs.some((ref) => ref.kind === 'local' && ref.ref === branch)) return { ok: false, status: 404, error: pick('找不到这个本地分支', 'Local branch not found') }
     const snapshot = await readRepoSnapshot(repo)
+    if (requireClean && snapshot.repo.changedCount) return { ok: false, status: 409, code: 'dirty_worktree', error: pick('有未提交改动，未切换分支', 'Uncommitted changes; branch not switched') }
     const result = await runGitAction({ requestId: randomUUID(), cwd: summary.cwd, kind: 'switch-branch', branch, expected: snapshot.expected })
     if (!result.ok) return { ok: false, status: 409, error: (result as { failure?: { message?: string } }).failure?.message ?? pick('切换分支失败', 'Switch branch failed') }
     return { ok: true, data: { branch } }

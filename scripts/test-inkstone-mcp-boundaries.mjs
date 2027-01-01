@@ -9,7 +9,8 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline, tempDir })
   const S = await compileInline(`
     export { prepareFiles } from './src/main/inkstone-mcp/files'
     export { remoteHistoryPage } from './src/shared/remote-history-page'
-    export { createTools, chooseModel } from './src/main/inkstone-mcp/tools'
+    export { AGENT_ACTIONS, remoteAction } from './src/main/remote-actions'
+    export { createTools, chooseModel, TOOLS } from './src/main/inkstone-mcp/tools'
     export { InkstoneError } from './src/main/inkstone-mcp/connection'
     export { RemoteSendReceipts } from './src/main/remote-send-receipts'
   `)
@@ -112,6 +113,44 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline, tempDir })
   }
   assert.ok(!invoked.includes('sent'))
   ok(true, '首发先设模型、思考和速度；切速失败、旧宿主、忙碌或不支持时都不发送')
+
+  const targets = [
+    ['branches', {}, 'session.branches', { branches: [] }],
+    ['session_action', { action: 'compact' }, 'session.compact', { sessionId: 's' }],
+    ['session_action', { action: 'switch_branch', branch: 'topic' }, 'session.branch', { branch: 'topic' }],
+    ['subagent_send', { subagent_id: 'sub-1', text: 'hi' }, 'subagent.send', { delivery: 'steer' }],
+    ['changes', { subagent_id: 'sub-1' }, 'subagent.patch', { patch: 'redacted', files: 1 }],
+    ['stop', { subagent_id: 'sub-1' }, 'subagent.stop', { status: 'cancelled' }],
+    ['stop', { job_id: 'term-job-abc-1' }, 'job.stop', { state: 'stopping' }],
+    ...['pause', 'resume', 'stop'].map(action => ['workflow', { action, workflow_id: 'wf-1234abcd' }, 'workflow.control', { action }])
+  ]
+  for (const [name, args, action, reply] of targets) {
+    assert.ok(S.AGENT_ACTIONS.has(action), action)
+    const definition = S.TOOLS.find(t => t.name === 'inkstone_' + name)
+    assert.equal(definition.annotations.readOnlyHint, ['branches', 'changes'].includes(name))
+    const client = useClient({ [action]: body => {
+      const parsed = S.remoteAction(action).parse(body)
+      assert.equal(parsed.sessionId, 's')
+      if (args.subagent_id) assert.equal(parsed.runId, args.subagent_id)
+      if (args.workflow_id) assert.equal(parsed.workflowId, args.workflow_id)
+      return reply
+    } })
+    assert.deepEqual(await client(name, args), reply)
+    assert.equal((await client(name, { ...args, session_id: '' })).code, 'bad_arguments')
+    for (const code of ['unknown_action', 'human_only', 'session_busy', 'not_found', 'refused']) {
+      const failing = useClient({ [action]: () => { throw new S.InkstoneError('host', code) } })
+      const result = await failing(name, args)
+      assert.equal(result.code, code)
+      if (['unknown_action', 'human_only'].includes(code)) assert.match(result.error, /更新砚|update Inkstone/i)
+    }
+  }
+  for (const [name, args] of [['session_action', { action: 'switch_branch' }], ['stop', { job_id: 'bad' }], ['stop', { subagent_id: 'sub-1', job_id: 'term-job-abc-1' }], ['changes', { subagent_id: 'bad' }], ['workflow', { action: 'delete' }], ['subagent_send', { subagent_id: 'sub-1' }]]) {
+    assert.equal((await useClient({})(name, args)).code, 'bad_arguments')
+  }
+  const work = await useClient({ ...setup, 'session.workflows': () => ({ runs: [{ id: 'wf-1234abcd', status: 'paused' }] }) })('progress')
+  assert.equal(work.workflows[0].workflow_id, 'wf-1234abcd')
+  assert.equal((await useClient({ ...setup, 'session.workflows': () => { throw new S.InkstoneError('old', 'human_only') } })('progress')).speed, 'fast')
+  ok(true, '会话、子代理、后台任务和工作流按 ID 路由，宿主拒绝、参数无效与旧版不误报成功')
 
   const messages = Array.from({ length: 10_037 }, (_, i) => ({ id: 'm' + i, role: 'assistant', text: '消息' + i }))
   const history = useClient({

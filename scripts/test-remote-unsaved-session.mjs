@@ -1,6 +1,7 @@
 import './lib/test-isolate.mjs'
 import { importTestOutput } from './lib/test-bundle.mjs'
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { mkdtemp, mkdir, rm, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -227,6 +228,22 @@ try {
   {
     const { remoteAction, AGENT_ACTIONS } = await importTestOutput({ entryPoints: ['src/main/remote-actions.ts'], outfile: join(root, 'actions.mjs'), plugins: [remoteHostElectronStub()] })
     const { AgentController } = await importTestOutput({ entryPoints: ['src/main/agent.ts'], outfile: join(root, 'agent.mjs'), plugins: [remoteHostElectronStub()] })
+    const cwd = unsaved.cwd
+    const repo = join(root, 'repo')
+    await mkdir(repo)
+    const git = (...args) => execFileSync('git', args, { cwd: repo, windowsHide: true, encoding: 'utf8' }).trim()
+    git('init', '-q', '-b', 'base')
+    git('-c', 'user.name=Fixture', '-c', 'user.email=test@example.invalid', 'commit', '--allow-empty', '--no-gpg-sign', '-qm', 'fixture')
+    git('branch', 'topic')
+    await writeFile(join(repo, 'untracked.txt'), 'fixture')
+    unsaved.cwd = repo
+    const branch = () => remoteAction('session.branch').run({ device: { agent: true }, handlers: { switchBranch: host.remoteSwitchBranch } }, { sessionId: 'pending-2', branch: 'topic' })
+    unsaved.running = true
+    assert.equal((await branch()).status, 409)
+    unsaved.running = false
+    assert.equal((await branch()).code, 'dirty_worktree')
+    assert.equal(git('branch', '--show-current'), 'base')
+    unsaved.cwd = cwd
     const spec = remoteAction('session.speed')
     assert.ok(AGENT_ACTIONS.has('session.speed'))
     const rpcCalls = []

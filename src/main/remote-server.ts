@@ -84,7 +84,7 @@ export interface RemoteServerHandlers {
   deleteSession?(sessionId: string): Promise<RemoteOperationResult>
   compact?(sessionId: string): Promise<RemoteOperationResult>
   branches?(sessionId: string): Promise<RemoteOperationResult>
-  switchBranch?(sessionId: string, branch: string): Promise<RemoteOperationResult>
+  switchBranch?(sessionId: string, branch: string, requireClean?: boolean): Promise<RemoteOperationResult>
   search?(query: string, limit: number): Promise<RemoteOperationResult>
   sessions?(limit: number): Promise<RemoteOperationResult>
   approvals?(sessionId: string): Promise<RemoteOperationResult>

@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { pick } from '../shared/ui-lang'
 import {
   REMOTE_IDEMPOTENCY_KEY_RE,
@@ -12,7 +12,7 @@ import {
   type RemoteQueueOp
 } from '../shared/remote-protocol'
 import type { RemoteOperationResult, RemoteServerHandlers } from './remote-server'
-import { agentLabel } from '../shared/session-message'
+import { agentLabel, buildAgentMessage } from '../shared/session-message'
 import { isPreferenceChange } from '../shared/remote-preferences'
 import { validatePushSubscription } from './remote-web-push'
 
@@ -332,7 +332,7 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
   'session.branch': {
     idempotency: { required: false, fingerprint: (args) => `branch:${args.sessionId}:${args.branch}` },
     parse: (body) => withSession(body, validText(body.branch, 250) ? { branch: body.branch } : pick('分支名无效', 'Invalid branch name')),
-    run: (ctx, args) => ctx.handlers.switchBranch?.(args.sessionId, args.branch) ?? unsupported()
+    run: (ctx, args) => ctx.handlers.switchBranch?.(args.sessionId, args.branch, ctx.device?.agent) ?? unsupported()
   },
   'session.rename': {
     parse: (body) => withSession(body, validText(body.name, MAX_NAME_CHARS) ? { name: body.name.trim() } : pick('名称不能为空且不得超过 200 个字符', 'Name must not be empty or exceed 200 characters')),
@@ -363,7 +363,7 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
       if (typeof base === 'string') return base
       return validText(body.text, MAX_MESSAGE_CHARS) ? { ...base, text: body.text } : BAD_MESSAGE
     },
-    run: (ctx, args) => ctx.handlers.sendSubagent?.(args.sessionId, args.runId, args.text) ?? unsupported()
+    run: (ctx, args) => ctx.handlers.sendSubagent?.(args.sessionId, args.runId, ctx.device?.agent ? buildAgentMessage(agentLabel(ctx.device.name.split(' · ')[0]), args.text, randomUUID()) : args.text) ?? unsupported()
   },
   'job.stop': {
     idempotency: { required: true, fingerprint: (args) => `job-stop:${args.sessionId}:${args.jobId}` },
@@ -504,6 +504,7 @@ export const AGENT_ACTIONS: ReadonlySet<string> = new Set<RemoteAction>([
   'info', 'status', 'sessions', 'questions', 'search',
   'session.history', 'session.subagents', 'session.jobs', 'session.workflows', 'session.insight', 'session.diff', 'session.models', 'session.approvals',
   'session.new', 'session.select', 'session.receipt', 'session.send', 'session.model', 'session.thinking', 'session.speed', 'session.queue', 'session.rename', 'session.flags',
+  'session.branches', 'session.branch', 'session.compact', 'subagent.send', 'subagent.stop', 'subagent.patch', 'job.stop', 'workflow.control',
   'question.answer', 'run.abort', 'device.revoke'
 ])
 
