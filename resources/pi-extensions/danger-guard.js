@@ -12,6 +12,7 @@ const PREFS_TIMEOUT_MS = 5000
 const APPROVAL_DETAIL_MAX = 20000
 const CHANGE_PREVIEW_MAX = 12000
 const MAX_SHELL_DEPTH = 6
+const SHELL_TOO_DEEP = '命令嵌套层数过多，砚无法检查最内层的操作'
 const FILE_TOOLS = new Set(['write', 'edit', 'multi_edit', 'apply_patch'])
 const CHANGED_AFTER_APPROVAL = 'Not run: the operation changed while it was waiting for approval. Start it again.'
 const CHANGE_CLIPPED = (rest) => `…（其余 ${rest} 字未显示，以哈希为准）`
@@ -1070,6 +1071,7 @@ function mkdirArgs(segment, cmd, binding) {
 
 // 跟随 cd 判断：递归删除或移动的对象是项目目录本身或它的上级时，整个项目会从原处消失
 function projectRootRemovals(command, cwd, depth = 0, scope, dialect = 'posix') {
+  if (depth > MAX_SHELL_DEPTH) return [SHELL_TOO_DEEP]
   const root = canonicalRoot(String(cwd || process.cwd()))
   const out = []
   let base = scope ? scope.base : root
@@ -1086,7 +1088,7 @@ function projectRootRemovals(command, cwd, depth = 0, scope, dialect = 'posix') 
       const target = resolveFrom(raw, base, vars, part.temp)
       if (typeof target === 'string' && target && (target === root || root.startsWith(target.endsWith('/') ? target : `${target}/`))) out.push(ROOT_REMOVAL(target))
     }
-    const inner = depth < MAX_SHELL_DEPTH ? nestedScript(segment, cmd) : ''
+    const inner = nestedScript(segment, cmd)
     if (inner) out.push(...projectRootRemovals(inner, cwd, depth + 1, { base, vars: new Map(vars) }, encodedPowerShell(cmd) ? 'powershell' : dialectOf(cmd.head)))
     if (LOCATION_COMMANDS.has(cmd.head)) base = nextLocation(cmd, base)
   }
@@ -1098,30 +1100,32 @@ function heredocSubstitutions(live, bodies) {
   return [...substitutions(live), ...bodies.flatMap((item) => item.subs)]
 }
 
-function scanCommand(command, reasons, depth = 0, cwd = '', base = cwd, dialect = 'posix') {
+function scanCommand(command, reasons, depth = 0, cwd = '', base = cwd, dialect = 'posix', budget = braceBudget()) {
+  if (depth > MAX_SHELL_DEPTH) { reasons.push(SHELL_TOO_DEEP); return }
   const { live, bodies } = splitHeredocs(command, dialect)
-  if (depth < MAX_SHELL_DEPTH) {
-    for (const inner of heredocSubstitutions(live, bodies)) scanCommand(inner, reasons, depth + 1, cwd, base, dialect)
-    for (const { run, file, body, dialect: inside } of bodies) {
-      if (!run) continue
-      const found = []
-      scanCommand(body, found, depth + 1, cwd, base, inside)
-      reasons.push(...(file ? found.filter((reason) => !/^命令名来自变量|^PowerShell 动态执行代码/.test(reason)) : found))
-    }
+  for (const inner of heredocSubstitutions(live, bodies)) scanCommand(inner, reasons, depth + 1, cwd, base, dialect, budget)
+  for (const { run, file, body, dialect: inside } of bodies) {
+    if (!run) continue
+    const found = []
+    scanCommand(body, found, depth + 1, cwd, base, inside, budget)
+    reasons.push(...(file ? found.filter((reason) => !/^命令名来自变量|^PowerShell 动态执行代码/.test(reason)) : found))
   }
-  const table = assignmentTable(dialect === 'posix' ? reduceSubstitutions(live) : live, dialect)
+  const table = assignmentTable(dialect === 'posix' ? reduceSubstitutions(live) : live, dialect, budget)
   inlineCodeReasons(command, reasons, dialect, (segment) => {
     const heads = headVariants(segment, table, base, dialect)
+    if (heads.limit) reasons.push(BRACE_LIMIT)
     const found = []
-    if (depth < MAX_SHELL_DEPTH) for (const text of heads.texts) if (text !== segment) scanCommand(text, found, depth + 1, cwd, base, dialect)
+    for (const text of heads.texts) if (text !== segment) scanCommand(text, found, depth + 1, cwd, base, dialect, budget)
     reasons.push(...found)
     if (heads.known && heads.texts.length) return false
     const rest = heads.rest ?? segment.slice(segment.indexOf(heads.raw) + heads.raw.length)
     const guess = []
-    if (depth < MAX_SHELL_DEPTH) for (const name of ['git', 'bash', 'powershell', 'cmd', 'reg', 'schtasks', 'npm', ...(RM_FLAGS.test(rest) ? ['rm'] : [])]) scanCommand(`${name}${rest}`, guess, depth + 1, cwd, base, dialect)
-    return depth >= MAX_SHELL_DEPTH || guess.length > 0
+    if (depth >= MAX_SHELL_DEPTH) { reasons.push(SHELL_TOO_DEEP); return true }
+    for (const name of ['git', 'bash', 'powershell', 'cmd', 'reg', 'schtasks', 'npm', ...(RM_FLAGS.test(rest) ? ['rm'] : [])]) scanCommand(`${name}${rest}`, guess, depth + 1, cwd, base, dialect, budget)
+    return guess.length > 0
   })
-  for (const { text: segment, upstream } of pipedSegments(live, dialect)) {
+  for (const { text: segment, upstream, expanded } of commandForms(pipedSegments(live, dialect), dialect, budget, reasons)) {
+    if (expanded) commandRuleReasons(segment, dialect, reasons)
     const cmd = commandOf(segment, dialect)
     const hit = recursiveDeleteTarget(cmd, cwd, base)
     if (hit) reasons.push(isBroadTarget(hit) ? `递归删除大范围目录：${hit}` : `${OUTSIDE_WIPE_REASON}${hit}`)
@@ -1133,31 +1137,31 @@ function scanCommand(command, reasons, depth = 0, cwd = '', base = cwd, dialect 
     if (encoded === '') reasons.push('PowerShell 编码命令无法解读，砚无法检查其中的操作')
     else if (encoded !== null) {
       const inner = []
-      if (depth < MAX_SHELL_DEPTH) scanCommand(encoded, inner, depth + 1, cwd, base, 'powershell')
-      else inner.push('命令嵌套层数过多，砚无法检查最内层的操作')
+      scanCommand(encoded, inner, depth + 1, cwd, base, 'powershell', budget)
       if (inner.length) reasons.push(...inner, `PowerShell 编码命令，解码后为：${encoded.slice(0, 300)}`)
     }
     const wrapped = shellBody(segment)
-    if (wrapped && depth < MAX_SHELL_DEPTH) scanCommand(unwrapShellBody(wrapped), reasons, depth + 1, cwd, base, dialectOf(cmd.head))
-    else if (wrapped) reasons.push('命令嵌套层数过多，砚无法检查最内层的操作')
-    if (depth < MAX_SHELL_DEPTH) {
-      if (dialect === 'cmd') {
-        const ctrl = cmdControlBody(segment)
-        if (ctrl) scanCommand(ctrl, reasons, depth + 1, cwd, base, 'cmd')
-      }
-      if (dialect === 'powershell') {
-        for (const block of psScriptBlocks(segment)) scanCommand(block, reasons, depth + 1, cwd, base, 'powershell')
-      }
-      for (const sub of findExecCommands(cmd)) scanCommand(sub.command, reasons, depth + 1, cwd, base, sub.dialect)
+    if (wrapped) scanCommand(unwrapShellBody(wrapped), reasons, depth + 1, cwd, base, dialectOf(cmd.head), budget)
+    if (dialect === 'cmd') {
+      const ctrl = cmdControlBody(segment)
+      if (ctrl) scanCommand(ctrl, reasons, depth + 1, cwd, base, 'cmd', budget)
     }
+    if (dialect === 'powershell') {
+      for (const block of psScriptBlocks(segment)) scanCommand(block, reasons, depth + 1, cwd, base, 'powershell', budget)
+    }
+    for (const sub of findExecCommands(cmd)) scanCommand(sub.command, reasons, depth + 1, cwd, base, sub.dialect, budget)
   }
+  commandRuleReasons(command, dialect, reasons)
+  downloadRunReasons(command, reasons, dialect)
+}
+
+function commandRuleReasons(command, dialect, reasons) {
   const ruleSource = ruleText(command, dialect)
   for (const rule of COMMAND_RULES) {
     if (!rule.re.test(ruleSource)) continue
     if (rule === FORCE_PUSH && dialect === 'posix' && !rule.re.test(withoutApprovalExample(ruleSource))) continue
     reasons.push(rule.label)
   }
-  downloadRunReasons(command, reasons, dialect)
 }
 
 const DELETE_HEADS = new Set(['rm', 'rmdir', 'rd', 'del', 'erase', 'remove-item', 'ri', 'robocopy'])
@@ -1168,7 +1172,6 @@ const COMMON_TOP_DIRS = new Set(['bin', 'boot', 'data', 'dev', 'etc', 'home', 'l
 const DISK_WIPE = /\b(?:mkfs(?:\.\w+)?|diskpart|format-volume|clear-disk|initialize-disk|remove-partition)\b|\bdd\s+[^;&|\n]*\bof=\/dev\/|\bformat(?:\.com)?\s+[a-z]:/i
 const TARGET_TOKEN = /\$\((?:[^()]|\([^()]*\))*\)|`[^`]*`|\$\{([^}]*)\}|\$env:([A-Za-z_]\w*)|\$([A-Za-z_]\w*|\d|[@*?#])|%([A-Za-z_]\w*)%|!([A-Za-z_]\w*)!/gi
 const DIRECTORY_PRINTERS = /^\s*(?:pwd|git\s+rev-parse\s+--show-toplevel|get-location|\(get-location\)\.path)\s*$/i
-const CRITICAL_TOO_DEEP = '命令嵌套层数过多，无法排除删除关键位置'
 const BASE_VALUE = Symbol('base')
 
 function shellWords(segment, escapes = true) {
@@ -1304,7 +1307,24 @@ function clobbered(segment, dialect) {
   return ['unset', 'read', 'mapfile', 'readarray'].includes(head) ? args.map(unquote).filter((arg) => /^\w+$/.test(arg)) : []
 }
 
-function assignmentTable(command, dialect) {
+// 列表声明本身不读写文件。第一次在检查位置取值时才展开，同一轮扫描复用结果。
+function braceLoop(words, budget) {
+  let cached
+  return () => {
+    if (cached !== undefined) return cached
+    const items = []
+    for (const word of words) {
+      let values = expandBraces(word, budget)
+      // 超长纯数字范围仍是一个普通路径段。保留外侧路径，不能把 /$i 或 $i/../.. 当成安全目标。
+      if (!values && /^\{-?\d+\.\.-?\d+(?:\.\.-?\d+)?\}$/.test(word)) values = [word]
+      if (!values || items.length + values.length > LOOP_VALUES_MAX) return (cached = null)
+      items.push(...values)
+    }
+    return (cached = items)
+  }
+}
+
+function assignmentTable(command, dialect, budget) {
   const table = new Map()
   const add = (name, value) => { const key = variableKey(name, dialect); table.set(key, [...(table.get(key) ?? []), DYNAMIC_VARIABLE.test(name) ? '$(' : value]) }
   if (dialect === 'cmd') return table
@@ -1316,7 +1336,10 @@ function assignmentTable(command, dialect) {
     const words = tokens(segment, dialect)
     const loop = words.indexOf('for')
     if (loop >= 0 && loop < 2 && words[loop + 2] === 'in') {
-      for (const word of words.slice(loop + 3)) add(words[loop + 1], word)
+      const list = words.slice(loop + 3)
+      const name = words[loop + 1]
+      if (dialect === 'posix' && budget && list.some((word) => word.includes('{'))) add(name, braceLoop(list, budget))
+      else for (const word of list) add(name, word)
       continue
     }
     for (const word of words) {
@@ -1331,18 +1354,37 @@ function assignmentTable(command, dialect) {
 
 const VALUE_REFERENCE = /\$env:([A-Za-z_]\w*)|\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/i
 const VALUES_MAX = 12
+const LOOP_VALUES_MAX = 256
 
-function valuesOf(name, table, base, depth = 0) {
+function valuesOf(name, table, base, depth = 0, state = {}) {
   const key = name.toLowerCase()
   if (key === 'pwd') return [base ?? undefined]
   const list = table.get(name) ?? table.get(`ps:${key}`)
-  if (list) return depth > 4 ? [undefined] : [...new Set(list.flatMap((value) => expandValues(value, table, base, depth + 1)))].slice(0, VALUES_MAX)
+  if (list) {
+    if (depth > 4) return [undefined]
+    const values = new Set()
+    for (const entry of list) {
+      const loop = typeof entry === 'function'
+      if (loop) state.loop = true
+      const items = loop ? entry() : [entry]
+      if (loop && items) state.visits = (state.visits ?? 0) + items.length
+      if (!items || state.visits > LOOP_VALUES_MAX) {
+        state.limit = true
+        return [undefined]
+      }
+      for (const item of items) {
+        for (const value of expandValues(item, table, base, depth + 1, state)) values.add(value)
+        if (state.limit || (state.loop && values.size > LOOP_VALUES_MAX)) { state.limit = true; return [undefined] }
+      }
+    }
+    return [...values].slice(0, state.loop ? LOOP_VALUES_MAX : VALUES_MAX)
+  }
   if (key === 'home' || key === 'userprofile') return [homedir()]
   const env = Object.keys(process.env).find((k) => k.toLowerCase() === key)
   return [env ? process.env[env] : undefined]
 }
 
-function expandValues(raw, table, base, depth = 0) {
+function expandValues(raw, table, base, depth = 0, state = {}) {
   const text = String(raw)
   if (/^'[^']*'$/.test(text)) return [text.slice(1, -1)]
   let open = [text.replace(/^~(?=[\\/]|$)/, () => homedir()).replace(/"/g, '')]
@@ -1350,8 +1392,18 @@ function expandValues(raw, table, base, depth = 0) {
     open = [...new Set(open.flatMap((item) => {
       const match = item === undefined ? null : VALUE_REFERENCE.exec(item)
       if (!match) return [item]
-      return valuesOf(match[1] ?? match[2] ?? match[3], table, base, depth).map((value) => (value === undefined ? undefined : item.slice(0, match.index) + value + item.slice(match.index + match[0].length)))
-    }))].slice(0, VALUES_MAX)
+      const name = match[1] ?? match[2] ?? match[3]
+      const values = valuesOf(name, table, base, depth, state)
+      const loop = table.get(name)?.some((entry) => typeof entry === 'function')
+      return values.map((value) => {
+        if (value === undefined) return undefined
+        // 同一次迭代里的 $i/$i 只有 N 种取值，不是 N² 种。
+        if (loop) return item.replace(new RegExp(VALUE_REFERENCE.source, 'gi'), (ref, ps, braced, plain) => (ps ?? braced ?? plain) === name ? value : ref)
+        return item.slice(0, match.index) + value + item.slice(match.index + match[0].length)
+      })
+    }))]
+    if (state.loop && open.length > LOOP_VALUES_MAX) { state.limit = true; return [undefined] }
+    if (!state.loop) open = open.slice(0, VALUES_MAX)
   }
   return open.map((item) => {
     const text = item === undefined ? undefined : expandEnv(item)
@@ -1359,14 +1411,20 @@ function expandValues(raw, table, base, depth = 0) {
   })
 }
 
-// 目标里引用到的变量逐个代入可能的值；多个变量时只取前几种组合
-function valueScopes(raw, table, base, vars, settled) {
+// 一般变量仍按原上限推演；含花括号循环的目标不能截去后面的组合。
+function valueScopes(raw, table, base, vars, settled, writing = false) {
+  const state = {}
   const names = [...new Set([...String(raw).matchAll(new RegExp(VALUE_REFERENCE.source, 'gi'))].map((m) => m[1] ?? m[2] ?? m[3]))].filter((name) => table.has(name) || table.has(`ps:${name.toLowerCase()}`))
   let scopes = [vars]
   for (const name of names) {
     // 还没赋值、被 unset 或改写过的变量可能是空的，连同已知的值一起检查
-    const values = [...valuesOf(name, table, base), ...(settled.has(name) || table.has(`ps:${name.toLowerCase()}`) ? [] : [undefined])]
-    scopes = scopes.flatMap((scope) => values.flatMap((value) => (value === undefined ? [scope, new Map(scope).set(name.toLowerCase(), UNKNOWN_VALUE)] : [new Map(scope).set(name.toLowerCase(), value)]))).slice(0, VALUES_MAX * 2)
+    const values = [...valuesOf(name, table, base, 0, state), ...(settled.has(name) || table.has(`ps:${name.toLowerCase()}`) ? [] : [undefined])]
+    if (state.limit || (state.loop && scopes.length * values.length > LOOP_VALUES_MAX)) return null
+    const key = writing ? name : name.toLowerCase()
+    scopes = scopes.flatMap((scope) => values.flatMap((value) => {
+      if (writing) return [new Map(scope).set(key, value ?? null)]
+      return value === undefined ? [scope, new Map(scope).set(key, UNKNOWN_VALUE)] : [new Map(scope).set(key, value)]
+    })).slice(0, state.loop ? LOOP_VALUES_MAX : VALUES_MAX * 2)
   }
   return [...new Set(scopes)]
 }
@@ -1377,10 +1435,11 @@ function headVariants(segment, table, base, dialect) {
   const { raw } = headWord(segment, dialect)
   const name = /^"?\$\{?([A-Za-z_]\w*)\}?"?$/.exec(raw)?.[1]
   if (!name) return { texts: [segment], raw, known: !/^["']?\$/.test(raw) }
-  const values = valuesOf(name, table, base)
+  const state = {}
+  const values = valuesOf(name, table, base, 0, state)
   const at = segment.indexOf(raw)
   const texts = values.filter((value) => value !== undefined).map((value) => segment.slice(0, at) + (raw.startsWith('"') ? `"${value}"` : value) + segment.slice(at + raw.length))
-  return { texts, raw, known: values.every((value) => value !== undefined), rest: segment.slice(at + raw.length) }
+  return { texts, raw, limit: state.limit, known: values.every((value) => value !== undefined), rest: segment.slice(at + raw.length) }
 }
 
 const RM_FLAGS = /(?:^|\s)(?:-(?=[a-zA-Z]*[rR])[rRfdvIi]+|--recursive)(?=\s|$)/
@@ -1598,30 +1657,39 @@ function skillInstall({ head, args }) {
   return ''
 }
 
-function scanCritical(command, reasons, depth, cwd, start, dialect = 'posix', outer) {
+function scanCritical(command, reasons, depth, cwd, start, dialect = 'posix', outer, budget = braceBudget()) {
+  if (depth > MAX_SHELL_DEPTH) { reasons.push(SHELL_TOO_DEEP); return }
   const { live, bodies } = splitHeredocs(command, dialect)
-  if (depth < MAX_SHELL_DEPTH) {
-    for (const inner of heredocSubstitutions(live, bodies)) scanCritical(inner, reasons, depth + 1, cwd, start, dialect, outer)
-    for (const { run, body, dialect: inside } of bodies) if (run) scanCritical(body, reasons, depth + 1, cwd, start, inside)
-  }
+  for (const inner of heredocSubstitutions(live, bodies)) scanCritical(inner, reasons, depth + 1, cwd, start, dialect, outer, budget)
+  for (const { run, body, dialect: inside } of bodies) if (run) scanCritical(body, reasons, depth + 1, cwd, start, inside, undefined, budget)
   const vars = assignedVariables(live)
-  const table = new Map([...(outer ?? []), ...assignmentTable(dialect === 'posix' ? reduceSubstitutions(live) : live, dialect)])
+  const table = new Map([...(outer ?? []), ...assignmentTable(dialect === 'posix' ? reduceSubstitutions(live) : live, dialect, budget)])
   const settled = new Set(outer?.keys() ?? [])
   const sweep = (raw, options) => {
-    const plain = dialect === 'posix' ? reduceSubstitutions(String(raw)) : raw
-    for (const scope of valueScopes(plain, table, options.base, vars, settled)) {
-      const hit = criticalTarget(plain, { ...options, vars: scope })
-      if (hit) return hit
+    const paths = dialect === 'posix' ? expandBraces(String(raw), budget) : [raw]
+    if (!paths) return BRACE_LIMIT
+    // 同时保留原文检查，避免放过不执行花括号展开的 shell。
+    if (paths[0] !== raw) paths.push(raw)
+    for (const path of paths) {
+      const plain = dialect === 'posix' ? reduceSubstitutions(path) : path
+      const scopes = valueScopes(plain, table, options.base, vars, settled)
+      if (!scopes) return BRACE_LIMIT
+      for (const scope of scopes) {
+        const hit = criticalTarget(plain, { ...options, vars: scope })
+        if (hit) return hit
+      }
     }
     return null
   }
   let base = start
-  for (const { text: written, sep, upstream, temp } of pathSegments(pipedSegments(live, dialect), depth, dialect)) {
+  const parts = pathSegments(pipedSegments(live, dialect), depth, dialect)
+  for (const { text: written, sep, upstream, temp, expanded } of commandForms(parts, dialect, budget, reasons)) {
     const heads = headVariants(written, table, base, dialect)
-    if (heads.texts[0] !== written && depth < MAX_SHELL_DEPTH) for (const text of heads.texts) scanCritical(text, reasons, depth + 1, cwd, base, dialect, table)
-    if (!heads.known && heads.rest && RM_FLAGS.test(heads.rest) && depth < MAX_SHELL_DEPTH) {
+    if (heads.limit) reasons.push(BRACE_LIMIT)
+    if (heads.texts[0] !== written) for (const text of heads.texts) scanCritical(text, reasons, depth + 1, cwd, base, dialect, table, budget)
+    if (!heads.known && heads.rest && RM_FLAGS.test(heads.rest)) {
       const worst = []
-      scanCritical(`rm${heads.rest}`, worst, depth + 1, cwd, base, dialect, table)
+      scanCritical(`rm${heads.rest}`, worst, depth + 1, cwd, base, dialect, table, budget)
       if (worst.length) reasons.push(`命令名来自变量（${heads.raw}），如果是删除命令就会${worst[0]}`)
     }
     const segment = written
@@ -1653,22 +1721,19 @@ function scanCritical(command, reasons, depth, cwd, start, dialect = 'posix', ou
     const encoded = encodedPowerShell(plain)
     if (encoded === '') reasons.push('PowerShell 编码命令无法解读，无法排除删除关键位置')
     else if (encoded !== null) {
-      if (depth < MAX_SHELL_DEPTH) scanCritical(encoded, reasons, depth + 1, cwd, base, 'powershell')
-      else reasons.push(CRITICAL_TOO_DEEP)
+      scanCritical(encoded, reasons, depth + 1, cwd, base, 'powershell', undefined, budget)
     }
     const wrapped = shellBody(segment)
-    if (wrapped && depth < MAX_SHELL_DEPTH) scanCritical(unwrapShellBody(wrapped), reasons, depth + 1, cwd, base, dialectOf(plain.head), table)
-    else if (wrapped) reasons.push(CRITICAL_TOO_DEEP)
-    if (depth < MAX_SHELL_DEPTH) {
-      if (dialect === 'cmd') {
-        const ctrl = cmdControlBody(segment)
-        if (ctrl) scanCritical(ctrl, reasons, depth + 1, cwd, base, 'cmd')
-      }
-      if (dialect === 'powershell') {
-        for (const block of psScriptBlocks(segment)) scanCritical(block, reasons, depth + 1, cwd, base, 'powershell')
-      }
-      for (const sub of findExecCommands(cmd)) scanCritical(sub.command, reasons, depth + 1, cwd, base, sub.dialect, table)
+    if (wrapped) scanCritical(unwrapShellBody(wrapped), reasons, depth + 1, cwd, base, dialectOf(plain.head), table, budget)
+    if (dialect === 'cmd') {
+      const ctrl = cmdControlBody(segment)
+      if (ctrl) scanCritical(ctrl, reasons, depth + 1, cwd, base, 'cmd', undefined, budget)
     }
+    if (dialect === 'powershell') {
+      for (const block of psScriptBlocks(segment)) scanCritical(block, reasons, depth + 1, cwd, base, 'powershell', undefined, budget)
+    }
+    for (const sub of findExecCommands(cmd)) scanCritical(sub.command, reasons, depth + 1, cwd, base, sub.dialect, table, budget)
+    if (expanded) continue
     if (LOCATION_COMMANDS.has(plain.head)) base = nextLocation(plain, base)
     if (sep !== '&' && sep !== '|') for (const name of assignmentTable(written, dialect).keys()) settled.add(name)
     const lost = clobbered(written, dialect)
@@ -1693,9 +1758,112 @@ function grepReaches(input, cwd, files, dirs = []) {
 
 const SEARCH_COMMANDS = new Set(['rg', 'grep', 'egrep', 'fgrep', 'ag', 'ack', 'findstr', 'select-string', 'sls'])
 
-function expandBraces(text) {
-  const match = /\{([^{}]*,[^{}]*)\}/.exec(text)
-  return match ? match[1].split(',').flatMap((item) => expandBraces(text.slice(0, match.index) + item + text.slice(match.index + match[0].length))).slice(0, 64) : [text]
+const BRACE_LIMIT = '花括号展开过多或嵌套复杂，砚无法检查全部目标'
+const BRACE_ITEMS = 64
+const braceBudget = () => ({ items: LOOP_VALUES_MAX, chars: 65536 })
+
+function braceRange(body) {
+  const match = /^(-?\d+|[a-zA-Z])\.\.(-?\d+|[a-zA-Z])(?:\.\.(-?\d+))?$/.exec(body)
+  if (!match) return []
+  const [, left, right, stride] = match
+  const letters = /^[a-zA-Z]$/.test(left)
+  if (letters !== /^[a-zA-Z]$/.test(right)) return []
+  const from = letters ? left.charCodeAt(0) : Number(left)
+  const to = letters ? right.charCodeAt(0) : Number(right)
+  const step = Math.abs(Number(stride ?? 1)) || 1
+  if (![from, to, step].every(Number.isSafeInteger)) return null
+  const count = Math.floor(Math.abs(to - from) / step) + 1
+  if (count > BRACE_ITEMS) return null
+  const width = /^-?0\d/.test(left) || /^-?0\d/.test(right) ? Math.max(left.length, right.length) : 0
+  return Array.from({ length: count }, (_, i) => {
+    const n = from + i * (from > to ? -step : step)
+    if (letters) return String.fromCharCode(n)
+    return n < 0 ? '-' + String(-n).padStart(width - 1, '0') : String(n).padStart(width, '0')
+  })
+}
+
+// null 表示不能完整检查，绝不把部分展开当作全部目标。每轮扫描的递归分支共用预算。
+function expandBraces(text, budget) {
+  if (!text.includes('{') || (!text.includes(',') && !text.includes('..'))) return [text]
+  let prefixes = ['']
+  let start = 0
+  let open = -1
+  let quote = ''
+  let items = []
+  let item = 0
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (ch === '\\' && quote !== "'") { i++; continue }
+    if (quote) { if (ch === quote) quote = ''; continue }
+    if (ch === '"' || ch === "'") { quote = ch; continue }
+    if (ch === '$' && text[i + 1] === '{') {
+      const end = text.indexOf('}', i + 2)
+      if (end < 0) break
+      i = end
+      continue
+    }
+    if (ch === '{') {
+      if (open !== -1) return null
+      open = i
+      item = i + 1
+    } else if (open !== -1 && ch === ',') {
+      if (items.length >= BRACE_ITEMS - 1) return null
+      items.push(text.slice(item, i))
+      item = i + 1
+    } else if (open !== -1 && ch === '}') {
+      if (items.length) items.push(text.slice(item, i))
+      else items = braceRange(text.slice(item, i))
+      if (!items) return null
+      if (items.length) {
+        const count = prefixes.length * items.length
+        if (count > BRACE_ITEMS || count > budget.items || text.length > budget.chars) return null
+        const before = text.slice(start, open)
+        prefixes = prefixes.flatMap((prefix) => items.map((part) => prefix + before + part))
+        start = i + 1
+      }
+      open = -1
+      items = []
+    }
+  }
+  if (!start) return [text]
+  const suffix = text.slice(start)
+  budget.items -= prefixes.length
+  for (const prefix of prefixes) budget.chars -= prefix.length + suffix.length
+  return budget.chars < 0 ? null : prefixes.map((prefix) => prefix + suffix)
+}
+
+// Bash 先把每个词展开成一串相邻的 argv，再决定命令名、选项和目标。
+// 保留原文的检查；只为命令或选项变化增加一个视图，不把各个词做笛卡尔积。
+function braceCommand(segment, budget) {
+  if (!segment.includes('{')) return segment
+  const words = tokens(segment.replace(/^\s*(?:\(+\s*|\{\s+)+/, ''), 'posix')
+  const { start } = commandStart(words)
+  if (start >= words.length || words[start] === 'for') return segment
+  const result = words.slice(0, start)
+  let changed = false
+  for (let i = start; i < words.length; i++) {
+    const word = words[i]
+    // 普通路径由目标扫描展开；替换内的命令由递归扫描处理。
+    if (!word.includes('{') || (i !== start && !/^-|[,{]-/.test(word)) || /\$\(|\x60/.test(word)) {
+      result.push(word)
+      continue
+    }
+    const items = expandBraces(word, budget)
+    if (!items) return null
+    if (items[0] !== word) changed = true
+    result.push(...items)
+  }
+  return changed ? result.join(' ') : segment
+}
+
+function* commandForms(parts, dialect, budget, reasons) {
+  for (const part of parts) {
+    yield part
+    if (dialect !== 'posix') continue
+    const text = braceCommand(part.text, budget)
+    if (text === null) reasons.push(BRACE_LIMIT)
+    else if (text !== part.text) yield { ...part, text, expanded: true }
+  }
 }
 
 function globRegex(glob) {
@@ -1711,15 +1879,18 @@ function globRegex(glob) {
 }
 
 // 目录后面跟的通配写法够不够得到受保护的文件；sessions/*、yan/logs/* 这类够不到
-function wildcardReaches(text, markers, names) {
-  return markers.some((marker) => {
+function wildcardReason(text, markers, names, reason) {
+  const budget = braceBudget()
+  for (const marker of markers) {
     for (let at = text.indexOf(`${marker}/`); at >= 0; at = text.indexOf(`${marker}/`, at + 1)) {
       const tail = /^[^\s'"`;|&)<>]*/.exec(text.slice(at + marker.length + 1))[0]
       if (!/[*?[{]/.test(tail)) continue
-      if (tail.split('/').includes('..') || expandBraces(tail).some((glob) => names.some((name) => globRegex(glob).test(name)))) return true
+      const globs = expandBraces(tail, budget)
+      if (!globs) return BRACE_LIMIT
+      if (tail.split('/').includes('..') || globs.some((glob) => names.some((name) => globRegex(glob).test(name)))) return reason
     }
-    return false
-  })
+  }
+  return null
 }
 
 const FACT_HEADS = new Set(['stat', 'du', 'test', '[', '[[', 'touch', 'mkdir', 'md', 'test-path', 'cd', 'pushd'])
@@ -1749,16 +1920,32 @@ function searchParts(args) {
  * 命令里真正会把受保护文件的内容读出来、带走或交给代码的部分。
  * text：仍需按文字匹配的片段；reached：能算出确切路径并且确实够得到的文件
  */
-function contentReads(command, cwd, spec, dialect, depth = 0, fed = false, start = canonicalRoot(cwd || process.cwd()), outer) {
-  const out = { text: [], reached: null }
+function contentReads(command, cwd, spec, dialect, depth = 0, fed = false, start = canonicalRoot(cwd || process.cwd()), outer, budget = braceBudget()) {
+  const out = { text: [], reached: null, limit: null }
+  if (depth > MAX_SHELL_DEPTH) return { ...out, limit: SHELL_TOO_DEEP }
   const { live, bodies } = splitHeredocs(command, dialect)
   const source = dialect === 'posix' ? reduceSubstitutions(live) : live
-  const table = new Map([...(outer ?? []), ...assignmentTable(source, dialect)])
-  const merge = (inner) => { out.text.push(...inner.text); out.reached ??= inner.reached }
+  const table = new Map([...(outer ?? []), ...assignmentTable(source, dialect, budget)])
+  const merge = (inner) => { out.text.push(...inner.text); out.reached ??= inner.reached; out.limit ??= inner.limit }
   const files = spec.dirs.flatMap((dir) => spec.names.map((name) => `${dir}/${name}`))
   const parts = joinFdCopies(splitSegments(source, dialect))
   let base = start
-  const pathsOf = (word) => (/\n/.test(word) || word.length > 1024 ? [undefined] : expandBraces(String(word).replace(/^\d?<+/, '')).flatMap((item) => expandValues(item, table, base))).map((value) => {
+  const readValues = (word, checked) => {
+    const raw = String(word).replace(/^\d?<+/, '')
+    const paths = expandBraces(raw, budget)
+    if (!paths) {
+      // 只读的普通相对文件名够不到其他目录的凭据，不因数量多而打断。
+      const local = /^(?:[\w-]+\/)*[\w{},.-]+$/.test(raw)
+      if (!base || spec.dirs.some((dir) => ancestorOrEqual(base, dir)) || !local) out.limit ??= BRACE_LIMIT
+      return [undefined]
+    }
+    if (/\n/.test(word) || word.length > 1024) return [undefined]
+    const state = {}
+    const values = paths.flatMap((item) => expandValues(item, table, base, 0, state))
+    if (state.limit && checked) out.limit ??= BRACE_LIMIT
+    return values
+  }
+  const pathsOf = (word, checked = true) => readValues(word, checked).map((value) => {
     if (value === undefined || !value.trim()) return undefined
     const full = isAbsolutePath(value) ? value : base === null ? undefined : `${base}/${value}`
     if (full === undefined) return undefined
@@ -1776,7 +1963,7 @@ function contentReads(command, cwd, spec, dialect, depth = 0, fed = false, start
     const comment = all.findIndex((arg) => arg.startsWith('#'))
     const args = comment < 0 ? all : all.slice(0, comment)
     const wrapped = shellBody(raw)
-    if (wrapped && depth < MAX_SHELL_DEPTH) { merge(contentReads(unwrapShellBody(wrapped), cwd, spec, dialectOf(head), depth + 1, fed, base, table)); return }
+    if (wrapped) { merge(contentReads(unwrapShellBody(wrapped), cwd, spec, dialectOf(head), depth + 1, fed, base, table, budget)); return }
     let next = index
     while (parts[next]?.sep === '|' && NAME_FILTERS.has(commandOf(parts[next + 1]?.text ?? '', dialect).head)) next += 1
     const feeds = fed || parts[next]?.sep === '|'
@@ -1809,9 +1996,12 @@ function contentReads(command, cwd, spec, dialect, depth = 0, fed = false, start
     }
     // 能算出确切位置、又不是受保护文件的路径（测试夹具里的 auth.json）不参与文字匹配
     const code = LANGUAGE_HEADS.test(head)
+    const plainCurl = head === 'curl' && args.every((arg) => !/[@<]/.test(arg) && (!arg.startsWith('-') || /^-[sSfLkI]+$/.test(arg)))
     const kept = words.filter((word) => {
       if (code && /[\s(]/.test(word)) return true
-      const paths = pathsOf(word)
+      // 循环头只声明候选值；实际读取从循环体里的参数和重定向判断。
+      if (dialect === 'posix' && head === 'for' && args[1] === 'in' && word.includes('{')) return true
+      const paths = pathsOf(word, !plainCurl && (head !== 'sleep' || raw.includes('<')))
       for (const path of paths) if (path) out.reached ??= hits(path)
       if (!/^["']?(?:[a-z]:|~|\$\{?\w+\}?)?["']?[\\/][\w .~\\/${}+"-]*$/i.test(word)) return true
       return paths.some((path) => path === undefined || !isAbsolutePath(expandValues(word, table, null)[0] ?? ''))
@@ -1820,12 +2010,10 @@ function contentReads(command, cwd, spec, dialect, depth = 0, fed = false, start
     out.text.push(inner.reduce((text, body) => text.split(body).join(' '), `${/[\\/]/.test(head) ? '' : head} ${kept.join(' ')}`))
     if (LOCATION_COMMANDS.has(head)) base = nextLocation({ head, args }, base)
   })
-  if (depth < MAX_SHELL_DEPTH) {
-    for (const inner of heredocSubstitutions(live, bodies)) merge(contentReads(inner, cwd, spec, dialect, depth + 1, true, base, table))
-    for (const { run, code, body, dialect: inside } of bodies) {
-      if (run) merge(contentReads(body, cwd, spec, inside, depth + 1, false, base, table))
-      else if (code) out.text.push(body)
-    }
+  for (const inner of heredocSubstitutions(live, bodies)) merge(contentReads(inner, cwd, spec, dialect, depth + 1, true, base, table, budget))
+  for (const { run, code, body, dialect: inside } of bodies) {
+    if (run) merge(contentReads(body, cwd, spec, inside, depth + 1, false, base, table, budget))
+    else if (code) out.text.push(body)
   }
   return out
 }
@@ -1846,8 +2034,10 @@ export function credentialAccess(toolName, input, cwd) {
     const markers = [...dirs, '.pi/agent', '.inkstone/pi-agent', 'pi_coding_agent_dir']
     const reads = contentReads(command, cwd, { dirs, names: ['auth.json'] }, toolDialect(name))
     if (reads.reached) return [`${CREDENTIAL_REASON}${reads.reached}`]
+    if (reads.limit) return [reads.limit]
     const shown = slashed(reads.text.join('\n'))
-    if (wildcardReaches(shown, markers, ['auth.json'])) return [`${CREDENTIAL_REASON}${file}`]
+    const wildcard = wildcardReason(shown, markers, ['auth.json'], `${CREDENTIAL_REASON}${file}`)
+    if (wildcard) return [wildcard]
     if (!/(?:^|[^\w.-])auth\.json(?![\w.-])/.test(shown)) return []
     const near = text.includes('.pi/agent') || text.includes('.inkstone') || text.includes('pi_coding_agent_dir') || dirs.some((d) => text.includes(d)) || isInside(canonicalRoot(cwd || process.cwd()), dirs)
     return near ? [`${CREDENTIAL_REASON}${file}`] : []
@@ -1882,8 +2072,10 @@ export function vaultCredentialAccess(toolName, input, cwd) {
     const markers = [...dirs, '.inkstone/yan', '.pi/agent/yan', 'yan_data_dir']
     const reads = contentReads(command, cwd, { dirs, names: VAULT_SAMPLES, pattern: VAULT_FILE }, toolDialect(name))
     if (reads.reached) return [`${VAULT_REASON}${reads.reached}`]
+    if (reads.limit) return [reads.limit]
     const shown = slashed(reads.text.join('\n'))
-    if (wildcardReaches(shown, markers, VAULT_SAMPLES)) return [`${VAULT_REASON}${dir}`]
+    const wildcard = wildcardReason(shown, markers, VAULT_SAMPLES, `${VAULT_REASON}${dir}`)
+    if (wildcard) return [wildcard]
     const hit = VAULT_IN_COMMAND.exec(shown)
     if (!hit) return []
     const near = text.includes('.pi/agent') || text.includes('.inkstone') || dirs.some((d) => text.includes(d)) || text.includes('yan_data_dir') || isInside(canonicalRoot(cwd || process.cwd()), [...dirs, canonicalRoot(agentDir)])
@@ -2393,7 +2585,8 @@ export function detectDanger(toolName, input, cwd, options = {}) {
     }
     const writeScope = () => (options.base === undefined ? undefined : { base: options.base, vars: new Map() })
     let intoFolders
-    for (const { target } of shellWrites(command, cwd, 0, writeScope(), dialect)) {
+    for (const { target, limit } of shellWrites(command, cwd, 0, writeScope(), dialect)) {
+      if (limit) reasons.push(limit)
       const hook = target ? projectHookTarget(target) : null
       if (hook === 'folder') intoFolders ??= new Set(shellWrites(withoutFolderCreation(command, dialect), cwd, 0, writeScope(), dialect).map((write) => write.target))
       if (touchesHostConfig(target, cwd)) reasons.push(`${HOST_CONFIG_REASON}${target}`)
@@ -2495,11 +2688,11 @@ export function sshRemoteDanger(toolName, input, allowed = [], hosts = []) {
     }
   }
   const scan = (command, dialect, depth) => {
+    if (depth > MAX_SHELL_DEPTH) { out.reasons.push(SHELL_TOO_DEEP); out.critical.push(SHELL_TOO_DEEP); return }
     const segments = splitSegments(command, dialect)
     segments.forEach(({ text }, index) => {
       const { head, args } = commandOf(text)
       if (head === 'ssh') inspect(sshInvocation(args), index > 0 && segments[index - 1].sep === '|')
-      if (depth >= MAX_SHELL_DEPTH) return
       for (const inner of substitutions(text)) scan(inner, dialect, depth + 1)
       const wrapped = shellBody(text)
       if (wrapped) scan(unwrapShellBody(wrapped), dialectOf(head), depth + 1)
@@ -2988,12 +3181,19 @@ function loopValue(list) {
   return /(?:^|\s|["'(])(?:[a-z]:|[\\/]|~)/i.test(list) ? null : LOOP_ITEM
 }
 
-function rememberVariables(segment, vars, upstream = null) {
+function rememberVariables(segment, vars, upstream = null, budget) {
   const text = segment.trim()
   let match = /^\$([A-Za-z_]\w*)\s*=\s*([\s\S]+)$/.exec(text)
   if (match) { vars.set(match[1].toLowerCase(), variableValue(match[2])); return }
   match = /\bfor\s+([A-Za-z_]\w*)\s+in\b([\s\S]*)$/.exec(text)
-  if (match) { vars.set(match[1], loopValue(match[2])); return }
+  if (match) {
+    let value = loopValue(match[2])
+    if (budget && match[2].includes('{') && /^(?:(?:do|then|else)\s+)?for\s/.test(text)) {
+      value = braceLoop(tokens(match[2], 'posix'), budget)
+    }
+    vars.set(match[1], value)
+    return
+  }
   match = /\bforeach\s*\(\s*\$([A-Za-z_]\w*)\s+in\b([^)]*)\)/i.exec(text)
   if (match) vars.set(match[1].toLowerCase(), loopValue(match[2]))
   match = /\bread\s+(?:-\w+\s+)*([A-Za-z_]\w*)\s*$/.exec(text)
@@ -3109,7 +3309,15 @@ function bothStreamsTarget(part, next) {
   return word && !/^(?:\d+|-)$/.test(word) ? word : null
 }
 
-export function shellWrites(command, cwd, depth = 0, scope, dialect = 'posix') {
+function writeScopes(raw, vars, base) {
+  if (!raw.includes('$')) return [vars]
+  const loops = new Map()
+  for (const [name, value] of vars) if (typeof value === 'function') loops.set(name, [value])
+  return loops.size ? valueScopes(raw, loops, base, vars, new Set(loops.keys()), true) : [vars]
+}
+
+export function shellWrites(command, cwd, depth = 0, scope, dialect = 'posix', budget = braceBudget()) {
+  if (depth > MAX_SHELL_DEPTH) return [{ raw: SHELL_TOO_DEEP, target: undefined, limit: SHELL_TOO_DEEP }]
   const out = []
   let base = scope ? scope.base : canonicalRoot(String(cwd || process.cwd()))
   const vars = scope?.vars ?? new Map()
@@ -3119,25 +3327,39 @@ export function shellWrites(command, cwd, depth = 0, scope, dialect = 'posix') {
     const segment = part.text.replace(/^\s*[({]+/, '')
     const prev = parts[index - 1]
     const upstream = prev?.sep === '|' ? prev.text : null
-    rememberVariables(segment, vars, upstream)
+    rememberVariables(segment, vars, upstream, dialect === 'posix' ? budget : undefined)
     const cmd = mkdirArgs(segment, commandOf(segment), part.temp)
     const both = bothStreamsTarget(part, parts[index + 1])
-    const removes = DELETE_HEADS.has(cmd.head)
-    const redirected = removes ? redirectTargets(segment, dialect) : []
-    for (const raw of [...segmentWriteTargets(segment, cmd, dialect), ...(both ? [both] : [])].flatMap((raw) => (dialect === 'posix' ? expandBraces(raw) : [raw]))) out.push({ raw, target: resolveFrom(raw, base, vars, tempTarget(raw, part.temp) === undefined ? undefined : part.temp, dialect), ...(removes && !redirected.includes(raw) ? { removal: isRecursiveDelete(cmd) ? 'tree' : 'file' } : {}) })
-    const inner = depth < MAX_SHELL_DEPTH ? nestedScript(segment, cmd) : ''
-    if (inner) out.push(...shellWrites(inner, cwd, depth + 1, { base, vars: new Map(vars) }, encodedPowerShell(cmd) ? 'powershell' : dialectOf(cmd.head)))
-    if (depth < MAX_SHELL_DEPTH) {
-      if (dialect === 'cmd') {
-        const ctrl = cmdControlBody(segment)
-        if (ctrl) out.push(...shellWrites(ctrl, cwd, depth + 1, { base, vars: new Map(vars) }, 'cmd'))
+    const collect = (segment, cmd, both) => {
+      const removes = DELETE_HEADS.has(cmd.head)
+      const redirected = removes ? redirectTargets(segment, dialect) : []
+      for (const word of [...segmentWriteTargets(segment, cmd, dialect), ...(both ? [both] : [])]) {
+        const paths = dialect === 'posix' ? expandBraces(word, budget) : [word]
+        if (!paths) { out.push({ raw: BRACE_LIMIT, target: undefined, limit: BRACE_LIMIT }); continue }
+        for (const raw of paths) {
+          const scopes = writeScopes(raw, vars, base)
+          if (!scopes) { out.push({ raw: BRACE_LIMIT, target: undefined, limit: BRACE_LIMIT }); continue }
+          for (const scope of scopes) out.push({ raw, target: resolveFrom(raw, base, scope, tempTarget(raw, part.temp) === undefined ? undefined : part.temp, dialect), ...(removes && !redirected.includes(raw) ? { removal: isRecursiveDelete(cmd) ? 'tree' : 'file' } : {}) })
+        }
       }
-      if (dialect === 'powershell') {
-        for (const block of psScriptBlocks(segment)) out.push(...shellWrites(block, cwd, depth + 1, { base, vars: new Map(vars) }, 'powershell'))
-      }
-      for (const sub of findExecCommands(cmd)) out.push(...shellWrites(sub.command, cwd, depth + 1, { base, vars: new Map(vars) }, sub.dialect))
-      for (const sub of substitutions(withoutHeredocBodies(part.text, true))) out.push(...shellWrites(sub, cwd, depth + 1, { base, vars: new Map(vars) }, dialect))
     }
+    collect(segment, cmd, both)
+    if (dialect === 'posix') {
+      const expanded = braceCommand(part.text, budget)
+      if (expanded === null) out.push({ raw: BRACE_LIMIT, target: undefined, limit: BRACE_LIMIT })
+      else if (expanded !== part.text) collect(expanded, commandOf(expanded, dialect), null)
+    }
+    const inner = nestedScript(segment, cmd)
+    if (inner) out.push(...shellWrites(inner, cwd, depth + 1, { base, vars: new Map(vars) }, encodedPowerShell(cmd) ? 'powershell' : dialectOf(cmd.head), budget))
+    if (dialect === 'cmd') {
+      const ctrl = cmdControlBody(segment)
+      if (ctrl) out.push(...shellWrites(ctrl, cwd, depth + 1, { base, vars: new Map(vars) }, 'cmd', budget))
+    }
+    if (dialect === 'powershell') {
+      for (const block of psScriptBlocks(segment)) out.push(...shellWrites(block, cwd, depth + 1, { base, vars: new Map(vars) }, 'powershell', budget))
+    }
+    for (const sub of findExecCommands(cmd)) out.push(...shellWrites(sub.command, cwd, depth + 1, { base, vars: new Map(vars) }, sub.dialect, budget))
+    for (const sub of substitutions(withoutHeredocBodies(part.text, true))) out.push(...shellWrites(sub, cwd, depth + 1, { base, vars: new Map(vars) }, dialect, budget))
     if (LOCATION_COMMANDS.has(cmd.head)) base = nextLocation(cmd, base)
   })
   return out
@@ -3166,8 +3388,9 @@ function outsideTargets(toolName, input, cwd, prefs) {
   const roots = allowedRoots(cwd || process.cwd(), prefs)
   return writeTargets(toolName, input, cwd, prefs.base)
     .filter(({ raw, target }) => !/^(?:\/dev\/(?:null|stdout|stderr)|(?:\\\\[.?]\\)?nul|\$null|&\d|-)$/i.test(unquote(raw)) && (!target || !isInside(target, roots)))
-    .map(({ raw, target, removal }) => ({
-      target: target === null ? `${shownTarget(raw)}${UNKNOWN_BASE_NOTE}` : target === undefined ? `${shownTarget(raw)}${UNKNOWN_VARIABLE_NOTE}` : target,
+    .map(({ raw, target, removal, limit }) => ({
+      limit,
+      target: limit ?? (target === null ? `${shownTarget(raw)}${UNKNOWN_BASE_NOTE}` : target === undefined ? `${shownTarget(raw)}${UNKNOWN_VARIABLE_NOTE}` : target),
       known: !!target,
       removal
     }))
@@ -3185,14 +3408,16 @@ export function dangerReasons(toolName, input, cwd, prefs = {}) {
   const targets = outsideTargets(toolName, input, cwd, prefs)
   // 算出真实路径后再看一遍递归删除：cd 到别处再删、目标写成变量时，只看原文认不出在项目外
   const wiped = targets.filter(({ known, removal }) => known && removal === 'tree').map(({ target }) => target)
-  const writes = prefs.outsideWrites && !certainOnly ? targets : []
+  const writes = prefs.outsideWrites && !certainOnly ? targets.filter(({ limit }) => !limit) : []
   const found = [
     ...detectDanger(toolName, input, cwd, options),
     ...wiped.map((target) => `${OUTSIDE_WIPE_REASON}${target}`),
     ...writes.filter(({ target }) => !wiped.includes(target)).map(({ target, removal }) => `${OUTSIDE_WRITE_REASON}${target}${removal ? REMOVAL_NOTE : ''}`)
   ]
+  // 两个档位都要询问检查不完整的命令，不能被 all 对 unclear 的过滤吞掉。
+  const limits = found.filter((reason) => reason === BRACE_LIMIT || reason === SHELL_TOO_DEEP)
   return {
-    critical: criticalDanger(toolName, input, cwd, options),
+    critical: [...new Set([...criticalDanger(toolName, input, cwd, options), ...limits])],
     reasons: [...new Set(certainOnly ? found.filter((reason) => reasonLevel(reason) === 'certain') : found)],
     outside: [...new Set(writes.map(({ target }) => target))]
   }

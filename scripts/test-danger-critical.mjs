@@ -17,6 +17,149 @@ await runSuite(import.meta.url, async (ok) => {
     const encode = (text) => Buffer.from(text, 'utf16le').toString('base64')
     const home = homedir()
 
+    const nested = (n, body) => 'echo $('.repeat(n) + body + ')'.repeat(n)
+    const inspect = (command, mode = 'danger') => guard.dangerReasons('bash', { command }, project, { mode, outsideWrites: true })
+    const limited = (reasons) => reasons.some((reason) => reason.includes('砚无法检查'))
+    for (const depth of [3, 4, 6]) {
+      const safe = inspect(nested(depth, 'pwd'))
+      ok(!safe.reasons.length && !safe.critical.length, `第 ${depth} 层没有下一层，不询问`, safe)
+    }
+    ok(check('bash', nested(6, 'rm -rf ~')).some((reason) => reason.includes('关键位置')), '第六层照常判断目标')
+    for (const body of ['echo $(rm -rf ~)', 'bash -c "pwd"', 'find . -exec echo {} +', '$CMD -rf .']) {
+      const command = nested(6, body)
+      const result = inspect(command)
+      ok(limited(result.reasons) && limited(result.critical) && limited(inspect(command, 'all').critical), `第七层必须询问：${body}`, result)
+    }
+    const deep = { command: nested(7, 'ssh inkstone-pc pwd') }
+    const ssh = guard.sshRemoteDanger('bash', deep)
+    ok(limited(ssh.critical) && limited(ssh.reasons), 'SSH 扫描不能静默跳过第七层', ssh)
+    ok(limited(guard.credentialAccess('bash', deep, project)), '凭据扫描报告嵌套超限')
+    ok(guard.shellWrites(deep.command, project).some(({ raw, target }) => !target && raw.includes('砚无法检查')), '写入扫描保留无法判断的目标')
+
+    const first64 = Array.from({ length: 64 }, (_, i) => `a${i}`).join(',')
+    for (const target of ['/e/other', '/']) {
+      const command = `rm -rf {${first64},${target}}`
+      const result = inspect(command)
+      ok(limited(result.reasons) && limited(result.critical) && limited(check('bash', command)) && !result.outside.length, `第 65 项不能静默截断：${target}`, result)
+    }
+    for (const command of ['mkdir -p src/{a,b}', 'cp x.{js,ts}', `mkdir {${first64}}`, `ls {${first64},more}`, `cat {${first64},more}`, `echo {${first64},more}`]) {
+      const result = inspect(command)
+      ok(!result.reasons.length && !result.critical.length, `正常命令不询问：${command.slice(0, 24)}`, result)
+    }
+    const hugeRead = { command: `cat {${first64},~/.pi/agent/auth.json}` }
+    ok(limited(guard.credentialAccess('bash', hugeRead, project)), '读取路径超限不能漏掉末项凭据')
+    const many = `mkdir ${Array.from({ length: 5 }, (_, i) => `d${i}/{${first64}}`).join(' ')}`
+    for (const command of [many, 'mkdir src/{1..1000000000}', 'mkdir {a,b}{c,d}{1..17}']) {
+      ok(limited(inspect(command).reasons) && limited(inspect(command, 'all').critical), '写入展开按命令累计且不受审批档位过滤')
+    }
+    const huge = 'rm -rf ' + '{a,b}'.repeat(4096)
+    const start = performance.now()
+    const result = inspect(huge)
+    const elapsed = performance.now() - start
+    ok(limited(result.critical) && limited(result.reasons) && elapsed < 5000, '4096 组花括号在 5 秒内停止展开并询问', elapsed)
+
+    const fixture = 'E:/fixture/project'
+    const critical = (command) => guard.criticalDanger('bash', { command }, fixture)
+    for (const target of ['.', '/e/fixture/project', '~', '$HOME', '${HOME}', '/', '..']) {
+      const command = `rm -rf {a,${target}}`
+      const found = guard.dangerReasons('bash', { command }, fixture, { mode: 'all' })
+      ok(found.critical.some((reason) => reason.includes('关键位置')), `展开后识别关键目标：${target}`, found)
+    }
+    for (const command of ['rm -rf {a,}{b,.}', 'find {a,.} -delete', 'rm -rf {a,"."}', 'rm -rf {a,b}{,}/..']) {
+      ok(critical(command).some((reason) => reason.includes('关键位置')), `展开后检查完整路径：${command}`)
+    }
+    for (const word of ["'{a,.}'", '"{a,.}"', '{a\\,.}', '{a,b}', '{1..16}', '{b..a}']) {
+      const result = inspect(`rm -rf ${word}`)
+      ok(!result.critical.length && !result.reasons.length, `字面量或普通范围不误报：${word}`, result)
+    }
+    const escaped = '\\{a,.\\}'
+    const literal = guard.shellWrites('rm -rf ' + escaped, project)
+    ok(literal.length === 1 && literal[0].raw === escaped && !critical('rm -rf ' + escaped).length, '转义花括号保留原文，不拆成多个目标', literal)
+    const complex = critical('rm -rf {a,{b,.}}')
+    ok(limited(complex) && !complex.some((reason) => reason.includes('关键位置')), '嵌套花括号不猜展开结果，也不静默放过', complex)
+    const expanded = guard.shellWrites('mkdir d{03..01} f{a..e..2}', project).map(({ raw }) => raw)
+    ok(expanded.join() === 'd03,d02,d01,fa,fc,fe', '范围支持逆序、补零及步长', expanded)
+
+    ok(inspect('git {push,--force}').reasons.some((reason) => reason.includes('强制推送')), '还原非删除命令的选项')
+    ok(inspect('{mkdir,/e/other}').outside.length > 0, '还原命令名后仍检查项目外写入')
+    const braceCommands = ['{rm,-rf,~}', '{rm,-rf} ~', 'rm -r{f,} ~', 'rm -{r,f} /', 'rm {-r,-f} ~',
+      'X=1 {rm,-rf,~}', 'env {rm,-rf} ~', 'echo $({rm,-rf,~})', 'rm --{recursive,force} .']
+    for (const command of braceCommands) {
+      const found = guard.dangerReasons('bash', { command }, fixture)
+      ok(found.critical.some((reason) => reason.includes('关键位置')) && found.reasons.length > 0 && inspect(command, 'all').critical.length > 0, `命令或选项按展开顺序检查：${command}`, found)
+    }
+    for (const command of ['mkdir -p src/{a,b}', 'cp x.{js,ts} dist/', 'rm -rf dist/{a,b}', 'git add {a,b}.ts',
+      "'{rm,-rf,~}'", '"{rm,-rf,~}"', '\\{rm,-rf,~\\}', '{rm} -rf ~', 'D={a,~}; rm -rf "$D"', 'echo {rm,-rf,~}']) {
+      const found = inspect(command)
+      ok(!found.critical.length && !found.reasons.length && !found.outside.length, `普通命令与字面量不新增询问：${command}`, found)
+    }
+    for (const command of ['rm "-{r,f}" ~', 'rm -\\{r,f\\} ~', 'rm -{r} ~']) {
+      ok(!critical(command).length, `字面量不能变成递归选项：${command}`)
+    }
+    for (const command of [`{${first64},rm} -rf ~`, 'rm -' + '{r,f}'.repeat(4096) + ' ~']) {
+      ok(limited(critical(command)) && limited(inspect(command).reasons), '命令与选项展开超限走已有询问')
+    }
+
+    for (const list of ['{a,~}', '{a,.}', '{a,$HOME}', '{a,/e/fixture/project}']) {
+      const command = `for d in ${list}; do rm -rf $d; done`
+      ok(critical(command).some((reason) => reason.includes('关键位置')), `循环变量逐项检查：${list}`)
+    }
+    const mixed = 'for d in {a,~}; do {rm,-rf} "$d"; done'
+    ok(inspect(mixed, 'all').critical.some((reason) => reason.includes('关键位置')), '循环变量与命令展开可组合')
+    for (const command of ['for f in {1..3}; do echo $f; done', 'for d in {a,~}; do echo "$d"; done',
+      'for d in {a,b}; do rm -rf "$d"; done', 'for d in "{a,~}"; do rm -rf "$d"; done', "for d in '{a,~}'; do rm -rf $d; done"]) {
+      const found = inspect(command)
+      ok(!found.critical.length && !found.reasons.length && !found.outside.length, `普通循环保持放行：${command}`, found)
+    }
+    const late = 'for d in {a,b,c,d,e,f,g,h,i,j,k,l,~}; do rm -rf "$d"; done'
+    ok(critical(late).length > 0, '不得因变量候选上限漏过第 13 个循环值')
+    const longLoop = `for d in {${first64},~}; do rm -rf "$d"; done`
+    ok(limited(critical(longLoop)) && limited(inspect(longLoop).reasons), '循环列表超限时询问')
+    ok(inspect('for d in {a,~}; do rm -rf $d; done').reasons.length > 0, '循环里的家目录也进入普通写入检查')
+    ok(inspect('for d in {a,/e/other}; do rm -rf "$d"; done').outside.length > 0, '项目外循环值不再被视为普通相对路径')
+
+    const loop = (list, body) => `for i in ${list}; do ${body}; done`
+    const items = (n) => Array.from({ length: n }, (_, i) => 'x' + i).join(',')
+    const inspectLoop = (command) => guard.dangerReasons('bash', { command }, fixture, { outsideWrites: true })
+    for (const command of [
+      ...['{1..13}', '{1..24}', '{1..40}', '{1..45}', '{1..50}', '{1..500}', '{a..z}', '{Z..A..2}', '{001..999..3}'].map((list) => loop(list, 'echo $i')),
+      loop('{1..30}', 'curl -s localhost:3000 && break; sleep 1'), loop('{01..20}', 'npm test'),
+      loop(`{${items(30)}}`, 'mkdir -p src/$i'), loop(`{${items(30)}}`, 'rm -rf out/$i'),
+      loop('{1..30}', 'rm -rf out/$i'), loop('{1..500}', 'rm -rf out/$i'), loop('{1..500}', 'echo $i > out/$i'),
+      loop(`{${items(30)},~}`, 'echo $i'), loop(`{${items(64)},~}`, 'echo $i'), loop(`{${items(64)},~}`, 'sleep $i'),
+      loop(`{${items(64)},~}`, 'curl -s localhost/$i'), loop(`{${items(64)},~}`, 'echo ok && rm -rf out/test')
+    ]) {
+      const found = inspectLoop(command)
+      ok(!found.critical.length && !found.reasons.length && !found.outside.length, `不因普通循环的项数询问：${command.slice(-58)}`, found)
+    }
+    for (const command of [
+      loop('/{1..30}', 'rm -rf $i'), loop('{1..30}/../..', 'rm -rf $i'),
+      ...['{1..30}', '{1..500}'].flatMap((range) => [loop(range, 'rm -rf /$i'), loop(range, 'rm -rf $i/../..')]),
+      ...[12, 29, 63].map((n) => loop(`{${items(n)},~}`, 'rm -rf "$i"')),
+      loop(`{${items(30)},rm}`, '$i -rf ~'), loop(`{${items(30)},.}`, 'rm -rf $i')
+    ]) {
+      const found = inspectLoop(command)
+      ok(found.critical.some((reason) => reason.includes('关键位置')) && !limited(found.critical), `实际识别拼接或靠后的关键目标：${command.slice(-58)}`, found)
+    }
+    for (const command of [
+      loop('~/{1..30}', 'rm -rf $i'), loop('../{1..30}', 'rm -rf $i'), loop('{1..30}', 'rm -rf ~/$i'),
+      loop('{1..30}', 'rm -rf ../$i'), loop(`{${items(30)},../other}`, 'mkdir "$i"')
+    ]) {
+      const found = inspectLoop(command)
+      ok(found.outside.length && found.reasons.length && !limited(found.critical), `逐项检查项目外路径：${command.slice(-58)}`, found)
+    }
+    for (const body of ['mkdir "$i"', 'rm -rf "$i"', '$i -rf ~', 'cat "$i"']) {
+      const found = inspectLoop(loop(`{${items(64)},~}`, body))
+      ok(limited(found.critical), `确实无法穷举的敏感用法保留审批：${body}`, found)
+    }
+
+    const repeated = inspectLoop(loop('{1..30}', 'rm -rf out/$i/$i'))
+    ok(!repeated.critical.length && !repeated.reasons.length, '同一循环变量的两次引用必须取同一项', repeated)
+    const fileOption = inspectLoop(loop(`{${items(64)},~}`, 'curl -K "$i"'))
+    ok(limited(fileOption.critical), 'curl 的配置文件参数不同于普通 URL，超限不能放过', fileOption)
+    const symbolic = inspectLoop(loop('{1..500}', 'mkdir /$i'))
+    ok(symbolic.outside.length && !symbolic.outside.includes('/0'), '超长数字范围不虚构第 0 项作为授权路径', symbolic)
+
     const hits = [
       ['bash', 'rm -rf /', '文件系统根'],
       ['bash', 'rm -rf C:\\', 'C:\\'],
