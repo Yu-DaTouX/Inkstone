@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
@@ -284,25 +286,49 @@ private fun ModelPanel(model: AppModel, spot: Spot, onClose: () -> Unit) {
     val current = info.current ?: model.sessionState?.model
     // 打开后顺序不再变：选中的那个不会一点就跳到最上面
     val quick = remember(info.models, info.favorites) { quickModels(info, current) }
-    Panel(spot, null, onClose, 340.dp) {
-        quick.forEach { m ->
-            Row2(m.label, listOfNotNull(providerDisplayName(m.provider, info.accountBadges), m.contextWindow?.let(::count)).joinToString(" · "), enabled = !model.changing, lines = 1, trailing = { if (m.key == current?.key) Ic(Icons.Check, 18.dp, c.accentText, "正在用") }) {
-                if (m.key != current?.key) model.chooseModel(m)
+    val level = levelOf(model)
+    var thinking by remember(level != null) { mutableStateOf(false) }
+    val back = { thinking = false }
+    Panel(spot, null, onClose, 340.dp, scroll = false, onBack = if (thinking) back else null) {
+        val scroll = key(thinking) { rememberScrollState() }
+        Column(Modifier.fillMaxWidth().animateContentSize(Motion.mid()).verticalScroll(scroll)) {
+            if (thinking && level != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    BackBtn(back)
+                    Text("思考强度", Modifier.padding(start = 6.dp), style = T.title)
+                }
+                level.levels.forEach { value ->
+                    val active = level.level == value
+                    Row(
+                        Modifier.fillMaxWidth().clip(R.row).selectable(active, enabled = !model.changing, role = Role.RadioButton) {
+                            if (!active) model.chooseLevel(value)
+                            back()
+                        }.heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(levelName(value), Modifier.weight(1f), if (active) c.accentText else c.fg, style = T.item)
+                        if (active) Ic(Icons.Check, 18.dp, c.accentText)
+                    }
+                }
+                return@Column
             }
-        }
-        if (info.models.size > quick.size) Row2("更多模型", trailing = { Ic(Icons.Right, 16.dp, c.fg3) }) { all = true }
-        val speed = info.speed?.takeIf { current != null }
-        val level = levelOf(model)
-        if (speed != null || level != null) PanelLine()
-        if (speed != null) {
-            Note("速度", Modifier.padding(start = 14.dp, top = 6.dp, bottom = 6.dp))
-            Segmented(listOfNotNull("standard" to "标准", "fast" to "快速", ("ultrafast" to "极速").takeIf { speed.ultrafastSupported }), speed.value, Modifier.fillMaxWidth().padding(horizontal = 8.dp), !model.changing) { model.chooseSpeed(current!!, it) }
-        }
-        if (level != null) {
-            Note("思考强度", Modifier.padding(start = 14.dp, top = 10.dp, bottom = 6.dp))
-            Segmented(level.levels.map { it to levelName(it) }, level.level, Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp), !model.changing) {
-                model.chooseLevel(it)
+            quick.forEach { m ->
+                Row2(m.label, listOfNotNull(providerDisplayName(m.provider, info.accountBadges), m.contextWindow?.let(::count)).joinToString(" · "), enabled = !model.changing, lines = 1, trailing = { if (m.key == current?.key) Ic(Icons.Check, 18.dp, c.accentText, "正在用") }) {
+                    if (m.key != current?.key) model.chooseModel(m)
+                }
             }
+            if (info.models.size > quick.size) Row2("更多模型", trailing = { Ic(Icons.Right, 16.dp, c.fg3) }) { all = true }
+            val speed = info.speed?.takeIf { current != null }
+            if (speed != null || level != null) PanelLine()
+            if (speed != null) {
+                Note("速度", Modifier.padding(start = 14.dp, top = 6.dp, bottom = 6.dp))
+                Segmented(listOfNotNull("standard" to "标准", "fast" to "快速", ("ultrafast" to "极速").takeIf { speed.ultrafastSupported }), speed.value, Modifier.fillMaxWidth().padding(horizontal = 8.dp), !model.changing) { model.chooseSpeed(current!!, it) }
+            }
+            if (level != null) Row2("思考强度", enabled = !model.changing, trailing = {
+                Text(levelName(level.level), color = c.fg3, style = T.item)
+                Spacer(Modifier.width(6.dp))
+                Ic(Icons.Right, 16.dp, c.fg3)
+            }) { thinking = true }
         }
     }
 }
