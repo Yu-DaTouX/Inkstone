@@ -1100,30 +1100,31 @@ function heredocSubstitutions(live, bodies) {
   return [...substitutions(live), ...bodies.flatMap((item) => item.subs)]
 }
 
-function scanCommand(command, reasons, depth = 0, cwd = '', base = cwd, dialect = 'posix') {
+function scanCommand(command, reasons, depth = 0, cwd = '', base = cwd, dialect = 'posix', budget = braceBudget()) {
   if (depth > MAX_SHELL_DEPTH) { reasons.push(SHELL_TOO_DEEP); return }
   const { live, bodies } = splitHeredocs(command, dialect)
-  for (const inner of heredocSubstitutions(live, bodies)) scanCommand(inner, reasons, depth + 1, cwd, base, dialect)
+  for (const inner of heredocSubstitutions(live, bodies)) scanCommand(inner, reasons, depth + 1, cwd, base, dialect, budget)
   for (const { run, file, body, dialect: inside } of bodies) {
     if (!run) continue
     const found = []
-    scanCommand(body, found, depth + 1, cwd, base, inside)
+    scanCommand(body, found, depth + 1, cwd, base, inside, budget)
     reasons.push(...(file ? found.filter((reason) => !/^命令名来自变量|^PowerShell 动态执行代码/.test(reason)) : found))
   }
   const table = assignmentTable(dialect === 'posix' ? reduceSubstitutions(live) : live, dialect)
   inlineCodeReasons(command, reasons, dialect, (segment) => {
     const heads = headVariants(segment, table, base, dialect)
     const found = []
-    for (const text of heads.texts) if (text !== segment) scanCommand(text, found, depth + 1, cwd, base, dialect)
+    for (const text of heads.texts) if (text !== segment) scanCommand(text, found, depth + 1, cwd, base, dialect, budget)
     reasons.push(...found)
     if (heads.known && heads.texts.length) return false
     const rest = heads.rest ?? segment.slice(segment.indexOf(heads.raw) + heads.raw.length)
     const guess = []
     if (depth >= MAX_SHELL_DEPTH) { reasons.push(SHELL_TOO_DEEP); return true }
-    for (const name of ['git', 'bash', 'powershell', 'cmd', 'reg', 'schtasks', 'npm', ...(RM_FLAGS.test(rest) ? ['rm'] : [])]) scanCommand(`${name}${rest}`, guess, depth + 1, cwd, base, dialect)
+    for (const name of ['git', 'bash', 'powershell', 'cmd', 'reg', 'schtasks', 'npm', ...(RM_FLAGS.test(rest) ? ['rm'] : [])]) scanCommand(`${name}${rest}`, guess, depth + 1, cwd, base, dialect, budget)
     return guess.length > 0
   })
-  for (const { text: segment, upstream } of pipedSegments(live, dialect)) {
+  for (const { text: segment, upstream, expanded } of commandForms(pipedSegments(live, dialect), dialect, budget, reasons)) {
+    if (expanded) commandRuleReasons(segment, dialect, reasons)
     const cmd = commandOf(segment, dialect)
     const hit = recursiveDeleteTarget(cmd, cwd, base)
     if (hit) reasons.push(isBroadTarget(hit) ? `递归删除大范围目录：${hit}` : `${OUTSIDE_WIPE_REASON}${hit}`)
@@ -1135,27 +1136,31 @@ function scanCommand(command, reasons, depth = 0, cwd = '', base = cwd, dialect 
     if (encoded === '') reasons.push('PowerShell 编码命令无法解读，砚无法检查其中的操作')
     else if (encoded !== null) {
       const inner = []
-      scanCommand(encoded, inner, depth + 1, cwd, base, 'powershell')
+      scanCommand(encoded, inner, depth + 1, cwd, base, 'powershell', budget)
       if (inner.length) reasons.push(...inner, `PowerShell 编码命令，解码后为：${encoded.slice(0, 300)}`)
     }
     const wrapped = shellBody(segment)
-    if (wrapped) scanCommand(unwrapShellBody(wrapped), reasons, depth + 1, cwd, base, dialectOf(cmd.head))
+    if (wrapped) scanCommand(unwrapShellBody(wrapped), reasons, depth + 1, cwd, base, dialectOf(cmd.head), budget)
     if (dialect === 'cmd') {
       const ctrl = cmdControlBody(segment)
-      if (ctrl) scanCommand(ctrl, reasons, depth + 1, cwd, base, 'cmd')
+      if (ctrl) scanCommand(ctrl, reasons, depth + 1, cwd, base, 'cmd', budget)
     }
     if (dialect === 'powershell') {
-      for (const block of psScriptBlocks(segment)) scanCommand(block, reasons, depth + 1, cwd, base, 'powershell')
+      for (const block of psScriptBlocks(segment)) scanCommand(block, reasons, depth + 1, cwd, base, 'powershell', budget)
     }
-    for (const sub of findExecCommands(cmd)) scanCommand(sub.command, reasons, depth + 1, cwd, base, sub.dialect)
+    for (const sub of findExecCommands(cmd)) scanCommand(sub.command, reasons, depth + 1, cwd, base, sub.dialect, budget)
   }
+  commandRuleReasons(command, dialect, reasons)
+  downloadRunReasons(command, reasons, dialect)
+}
+
+function commandRuleReasons(command, dialect, reasons) {
   const ruleSource = ruleText(command, dialect)
   for (const rule of COMMAND_RULES) {
     if (!rule.re.test(ruleSource)) continue
     if (rule === FORCE_PUSH && dialect === 'posix' && !rule.re.test(withoutApprovalExample(ruleSource))) continue
     reasons.push(rule.label)
   }
-  downloadRunReasons(command, reasons, dialect)
 }
 
 const DELETE_HEADS = new Set(['rm', 'rmdir', 'rd', 'del', 'erase', 'remove-item', 'ri', 'robocopy'])
@@ -1618,7 +1623,8 @@ function scanCritical(command, reasons, depth, cwd, start, dialect = 'posix', ou
     return null
   }
   let base = start
-  for (const { text: written, sep, upstream, temp } of pathSegments(pipedSegments(live, dialect), depth, dialect)) {
+  const parts = pathSegments(pipedSegments(live, dialect), depth, dialect)
+  for (const { text: written, sep, upstream, temp, expanded } of commandForms(parts, dialect, budget, reasons)) {
     const heads = headVariants(written, table, base, dialect)
     if (heads.texts[0] !== written) for (const text of heads.texts) scanCritical(text, reasons, depth + 1, cwd, base, dialect, table, budget)
     if (!heads.known && heads.rest && RM_FLAGS.test(heads.rest)) {
@@ -1667,6 +1673,7 @@ function scanCritical(command, reasons, depth, cwd, start, dialect = 'posix', ou
       for (const block of psScriptBlocks(segment)) scanCritical(block, reasons, depth + 1, cwd, base, 'powershell', undefined, budget)
     }
     for (const sub of findExecCommands(cmd)) scanCritical(sub.command, reasons, depth + 1, cwd, base, sub.dialect, table, budget)
+    if (expanded) continue
     if (LOCATION_COMMANDS.has(plain.head)) base = nextLocation(plain, base)
     if (sep !== '&' && sep !== '|') for (const name of assignmentTable(written, dialect).keys()) settled.add(name)
     const lost = clobbered(written, dialect)
@@ -1763,6 +1770,40 @@ function expandBraces(text, budget) {
   budget.items -= prefixes.length
   for (const prefix of prefixes) budget.chars -= prefix.length + suffix.length
   return budget.chars < 0 ? null : prefixes.map((prefix) => prefix + suffix)
+}
+
+// Bash 先把每个词展开成一串相邻的 argv，再决定命令名、选项和目标。
+// 保留原文的检查；只为命令或选项变化增加一个视图，不把各个词做笛卡尔积。
+function braceCommand(segment, budget) {
+  if (!segment.includes('{')) return segment
+  const words = tokens(segment.replace(/^\s*(?:\(+\s*|\{\s+)+/, ''), 'posix')
+  const { start } = commandStart(words)
+  if (start >= words.length || words[start] === 'for') return segment
+  const result = words.slice(0, start)
+  let changed = false
+  for (let i = start; i < words.length; i++) {
+    const word = words[i]
+    // 普通路径由目标扫描展开；替换内的命令由递归扫描处理。
+    if (!word.includes('{') || (i !== start && !/^-|[,{]-/.test(word)) || /\$\(|\x60/.test(word)) {
+      result.push(word)
+      continue
+    }
+    const items = expandBraces(word, budget)
+    if (!items) return null
+    if (items[0] !== word) changed = true
+    result.push(...items)
+  }
+  return changed ? result.join(' ') : segment
+}
+
+function* commandForms(parts, dialect, budget, reasons) {
+  for (const part of parts) {
+    yield part
+    if (dialect !== 'posix') continue
+    const text = braceCommand(part.text, budget)
+    if (text === null) reasons.push(BRACE_LIMIT)
+    else if (text !== part.text) yield { ...part, text, expanded: true }
+  }
 }
 
 function globRegex(glob) {
@@ -3208,12 +3249,20 @@ export function shellWrites(command, cwd, depth = 0, scope, dialect = 'posix', b
     rememberVariables(segment, vars, upstream)
     const cmd = mkdirArgs(segment, commandOf(segment), part.temp)
     const both = bothStreamsTarget(part, parts[index + 1])
-    const removes = DELETE_HEADS.has(cmd.head)
-    const redirected = removes ? redirectTargets(segment, dialect) : []
-    for (const word of [...segmentWriteTargets(segment, cmd, dialect), ...(both ? [both] : [])]) {
-      const paths = dialect === 'posix' ? expandBraces(word, budget) : [word]
-      if (!paths) { out.push({ raw: BRACE_LIMIT, target: undefined, limit: BRACE_LIMIT }); continue }
-      for (const raw of paths) out.push({ raw, target: resolveFrom(raw, base, vars, tempTarget(raw, part.temp) === undefined ? undefined : part.temp, dialect), ...(removes && !redirected.includes(raw) ? { removal: isRecursiveDelete(cmd) ? 'tree' : 'file' } : {}) })
+    const collect = (segment, cmd, both) => {
+      const removes = DELETE_HEADS.has(cmd.head)
+      const redirected = removes ? redirectTargets(segment, dialect) : []
+      for (const word of [...segmentWriteTargets(segment, cmd, dialect), ...(both ? [both] : [])]) {
+        const paths = dialect === 'posix' ? expandBraces(word, budget) : [word]
+        if (!paths) { out.push({ raw: BRACE_LIMIT, target: undefined, limit: BRACE_LIMIT }); continue }
+        for (const raw of paths) out.push({ raw, target: resolveFrom(raw, base, vars, tempTarget(raw, part.temp) === undefined ? undefined : part.temp, dialect), ...(removes && !redirected.includes(raw) ? { removal: isRecursiveDelete(cmd) ? 'tree' : 'file' } : {}) })
+      }
+    }
+    collect(segment, cmd, both)
+    if (dialect === 'posix') {
+      const expanded = braceCommand(part.text, budget)
+      if (expanded === null) out.push({ raw: BRACE_LIMIT, target: undefined, limit: BRACE_LIMIT })
+      else if (expanded !== part.text) collect(expanded, commandOf(expanded, dialect), null)
     }
     const inner = nestedScript(segment, cmd)
     if (inner) out.push(...shellWrites(inner, cwd, depth + 1, { base, vars: new Map(vars) }, encodedPowerShell(cmd) ? 'powershell' : dialectOf(cmd.head), budget))

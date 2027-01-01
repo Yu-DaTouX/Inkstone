@@ -80,6 +80,26 @@ await runSuite(import.meta.url, async (ok) => {
     const expanded = guard.shellWrites('mkdir d{03..01} f{a..e..2}', project).map(({ raw }) => raw)
     ok(expanded.join() === 'd03,d02,d01,fa,fc,fe', '范围支持逆序、补零及步长', expanded)
 
+    ok(inspect('git {push,--force}').reasons.some((reason) => reason.includes('强制推送')), '还原非删除命令的选项')
+    ok(inspect('{mkdir,/e/other}').outside.length > 0, '还原命令名后仍检查项目外写入')
+    const braceCommands = ['{rm,-rf,~}', '{rm,-rf} ~', 'rm -r{f,} ~', 'rm -{r,f} /', 'rm {-r,-f} ~',
+      'X=1 {rm,-rf,~}', 'env {rm,-rf} ~', 'echo $({rm,-rf,~})', 'rm --{recursive,force} .']
+    for (const command of braceCommands) {
+      const found = guard.dangerReasons('bash', { command }, fixture)
+      ok(found.critical.some((reason) => reason.includes('关键位置')) && found.reasons.length > 0 && inspect(command, 'all').critical.length > 0, `命令或选项按展开顺序检查：${command}`, found)
+    }
+    for (const command of ['mkdir -p src/{a,b}', 'cp x.{js,ts} dist/', 'rm -rf dist/{a,b}', 'git add {a,b}.ts',
+      "'{rm,-rf,~}'", '"{rm,-rf,~}"', '\\{rm,-rf,~\\}', '{rm} -rf ~', 'D={a,~}; rm -rf "$D"', 'echo {rm,-rf,~}']) {
+      const found = inspect(command)
+      ok(!found.critical.length && !found.reasons.length && !found.outside.length, `普通命令与字面量不新增询问：${command}`, found)
+    }
+    for (const command of ['rm "-{r,f}" ~', 'rm -\\{r,f\\} ~', 'rm -{r} ~']) {
+      ok(!critical(command).length, `字面量不能变成递归选项：${command}`)
+    }
+    for (const command of [`{${first64},rm} -rf ~`, 'rm -' + '{r,f}'.repeat(4096) + ' ~']) {
+      ok(limited(critical(command)) && limited(inspect(command).reasons), '命令与选项展开超限走已有询问')
+    }
+
     const hits = [
       ['bash', 'rm -rf /', '文件系统根'],
       ['bash', 'rm -rf C:\\', 'C:\\'],
