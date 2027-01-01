@@ -267,6 +267,18 @@ try {
 
   await writeFile(join(repo, 'new.txt'), 'token=ghp_abcdefghijklmnopqrstuvwxyz0123456789\nhello\n')
   await writeFile(join(repo, 'huge.txt'), 'x'.repeat(100).concat('\n').repeat(3000))
+  assert.deepEqual((await mod.remoteSessionList(100, new Set(['other']))).data.sessions, [])
+  assert.ok((await mod.remoteSessionList(100, new Set(['p']))).data.sessions.some(s => s.id === 's-running'))
+  {
+    const previous = chainStore.chains
+    const hidden = mk('secret-part', { projectId: 'another' })
+    sessions.push(hidden)
+    chainStore.chains = () => [{ segments: [{ sessionFile: hidden.path }, { sessionFile: mk('s-running').path }] }]
+    const webList = await mod.remoteSessionList(100, new Set(['p']))
+    assert.ok(!webList.data.sessions.some(s => s.id === 's-running'), '网页不能经代表段读取跨项目历史')
+    chainStore.chains = previous
+    sessions.pop()
+  }
   const diff = await mod.remoteSessionDiff('s-running')
   assert.equal(diff.ok, true, JSON.stringify(diff))
   const byPath = Object.fromEntries(diff.data.files.map((file) => [file.path, file]))
@@ -305,6 +317,8 @@ try {
   assert.deepEqual((await mod.remoteInsight('s-sub')).data.changes.files.map((file) => file.path), ['own.txt'], '概览里也只有自己这一块')
   state.authorized = undefined
   assert.ok((await mod.remoteSessionDiff('s-sub')).data.files.some((file) => file.path === '.env'), '仓库根已授权时看整个仓库')
+  assert.deepEqual((await mod.remoteSessionDiff('s-sub', 'p')).data.files.map(file => file.path), ['own.txt'], '网页设备不继承桌面扩大到仓库根的授权')
+  assert.equal((await mod.remoteSessionDiff('s-sub', 'another')).status, 404, '网页设备读取前再次核实项目')
   for (const name of ['pkg', '.env', 'server.pem', 'auth.json.bak', '.env.example', 'blob.bin', 'hex.txt', 'huge.txt']) await rm(join(repo, name), { recursive: true })
 
   fakeHost.validateCwd = async () => ({ ok: false, error: 'gone' })
