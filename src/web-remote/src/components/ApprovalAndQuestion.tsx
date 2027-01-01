@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { QUESTION_PLAIN_KEY, type QuestionField, type QuestionFieldOption } from '@shared/question-form'
 import { initialFormValues, isBlankAnswer, isMaskedField, keepTyped, stepForm, typedAnswer, type FormAnswers } from '@shared/question-answers'
@@ -277,6 +277,15 @@ function ApprovalCard({
   const title = headline || '确认操作'
   const detail = approval?.detail ?? (approval ? '' : q.message)
   const [more, setMore] = useState(false)
+  const anchor = useRef<{ button: HTMLButtonElement; top: number } | null>(null)
+  useLayoutEffect(() => {
+    if (!anchor.current) return
+    const { button, top } = anchor.current
+    anchor.current = null
+    // 只补偿用户展开的这一行，不在卡片出现时把长命令滚走。
+    const list = button.closest('.rw-ask-list')
+    if (list) list.scrollTop += button.getBoundingClientRect().top - top
+  }, [more])
   return (
     <div role="alertdialog" aria-label={title} className="ui-card ui-card--pad-md v3-approval" data-kind={approval?.kind ?? 'command'} data-testid="remote-approval-card">
       <div className="ui-card__head v3-approval-head">
@@ -321,7 +330,10 @@ function ApprovalCard({
             <kbd className="ui-kbd v3-approval-kbd">Ctrl ↵</kbd>
           </Btn>
           {approval?.sessionGrant ? (
-            <Btn variant="primary" icon className="rw-allow-more" disabled={busy} aria-label="其他允许方式" aria-expanded={more} onClick={() => setMore((v) => !v)}><ChevronDown size={16} /></Btn>
+            <Btn variant="primary" icon className="rw-allow-more" disabled={busy} aria-label="其他允许方式" aria-expanded={more} onClick={({ currentTarget }) => {
+              anchor.current = { button: currentTarget, top: currentTarget.getBoundingClientRect().top }
+              setMore(v => !v)
+            }}><ChevronDown size={16} /></Btn>
           ) : null}
         </div>
       </div>

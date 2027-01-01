@@ -602,6 +602,7 @@ interface MessageListProps {
   loadingMore: boolean
   /** 第一页还没读到 */
   loading: boolean
+  readFailed: boolean
   running: boolean
   /** 工作区的改动，挂在最后一轮做完的回复下面 */
   changes: RemoteSessionChanges | null
@@ -635,6 +636,7 @@ export function MessageList({
   hasMore,
   loadingMore,
   loading,
+  readFailed,
   running,
   changes,
   onOpenChanges,
@@ -887,7 +889,7 @@ export function MessageList({
           ) : null}
 
           {messages.length === 0 && loading ? <div className="rw-skeleton" role="status" aria-label="正在读取会话">{Array.from({ length: 4 }, (_, i) => <span key={i} />)}</div>
-            : !running && messages.length === 0 ? <div className="rw-hero"><BrandMark size={40} /><p>还没有内容</p></div> : null}
+            : !readFailed && !running && messages.length === 0 ? <div className="rw-hero"><BrandMark size={40} /><p>还没有内容</p></div> : null}
 
           {visible.map((msg, offset) => {
             const i = start + offset

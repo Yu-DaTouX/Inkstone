@@ -1388,9 +1388,9 @@ div.rw-group > button[aria-expanded='false'] > svg:last-child { transform: rotat
 /* 全局圆角是 squircle，圆点、圆环和开关要真圆 */
 .v3w-dot, .rw-row-dot, .rw-ring, .rw-steps li > span:first-child, .rw-set input[role='switch'], .rw-set input[role='switch']::after, .suggestion-ink-picker input { corner-shape: round; }
 
-/* 审批：手机上「允许这一次」和展开键拼成一个分体按钮，点开才露出「在此会话中允许」；宽屏三个按钮排得下，不需要展开键 */
-.v3w-shell[data-layout='wide'] .rw-allow-more { display: none; }
-.v3w-shell[data-layout='phone'] {
+/* 只有纯鼠标宽屏才直接列出整会话授权。 */
+.v3w-shell[data-layout='wide']:not([data-touch]) .rw-allow-more { display: none; }
+.v3w-shell:is([data-layout='phone'], [data-touch]) {
   /* 列宽固定：展开时「在此会话中允许」单独占上面一行，下面「拒绝 / 允许这一次」一点都不动 */
   & .v3-approval-foot { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) 48px; gap: 8px; }
   & .v3-approval-foot > div { display: contents; }
@@ -1463,9 +1463,9 @@ div.rw-group > button[aria-expanded='false'] > svg:last-child { transform: rotat
   & .rw-ask-list .v3-qoption.on { background: color-mix(in srgb, var(--accent) 12%, var(--muted)); }
   & .rw-ask-list .v3-qoption-desc { font-size: 13px; line-height: 18px; }
   /* 无底色的字和图标按钮，字形贴着卡片内缘 */
-  & .v3-qhead .ui-btn { min-height: 24px; height: 24px; font-size: 13px; background: none; box-shadow: none; }
-  & .v3-qhead .ui-card__control .ui-btn { min-width: 32px; width: 32px; margin-right: -9px; }
-  & .v3-qhead .ui-btn::after { content: ''; position: absolute; inset: -10px -6px; }
+  & .v3-qhead .ui-btn { min-width: 44px; min-height: 44px; font-size: 13px; background: none; box-shadow: none; }
+  & .v3-qhead .ui-card__control .ui-btn { margin-right: -14px; }
+  & .rw-steps-balance { width: 44px; }
 
   & .v3-msg.user :is(.v3-bubble, .v3-qa) { padding: 10px 16px 11px; border-radius: 24px; background: var(--muted); box-shadow: none; }
   & .rw-jump { border-radius: var(--rr-ctl); }

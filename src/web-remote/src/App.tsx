@@ -277,7 +277,7 @@ export function App(): ReactElement {
     bridge.notify(title, body)
   }, [questions])
   const [activeSessionId, setActiveSessionId] = useState<string | null>(() => initialSessionFromQuery(connection) ?? client?.reading.last() ?? null)
-  const [{ messages, hasMore = false, nextBefore, cached, loaded, unreadRunIds, owner }, setHistory] = useState<LoadedHistory & { cached?: boolean; loaded?: boolean; unreadRunIds?: string[]; owner?: string }>({ messages: [] })
+  const [{ messages, hasMore = false, nextBefore, cached, loaded, readError, unreadRunIds, owner }, setHistory] = useState<LoadedHistory & { cached?: boolean; loaded?: boolean; readError?: string; unreadRunIds?: string[]; owner?: string }>({ messages: [] })
   // 新任务页：发出第一句才在电脑上建会话。before 是点新任务之前开着的会话，取消时回到它
   const [composing, setComposing] = useState<{ projectId?: string; before: string | null } | null>(null)
   const [showOutline, setShowOutline] = useState(false)
@@ -620,6 +620,7 @@ export function App(): ReactElement {
 
   const loadHistory = useCallback(async (c: RemoteClient, sid: string, signalOnly = false): Promise<void> => {
     const finish = refresh.beginHistory(sid)
+    if (!signalOnly) setHistory(prev => prev.readError ? { ...prev, readError: undefined } : prev)
     try {
       const page = await readForSync(() => c.history(sid, signalOnly ? 8 : 150), () => activeClient.current === c && activeSessionRef.current === sid)
       const events = finish(page.messageSeq)
@@ -627,7 +628,7 @@ export function App(): ReactElement {
       refresh.recordRead(true)
       setHistory(previous => ({
         ...mergeHistoryTail(previous.cached && !signalOnly ? { messages: [] } : previous, page, refresh.ledger),
-        loaded: true, unreadRunIds: page.unreadRunIds, owner: JSON.stringify([c.connection.id, sid])
+        loaded: true, readError: undefined, unreadRunIds: page.unreadRunIds, owner: JSON.stringify([c.connection.id, sid])
       }))
       if (!signalOnly) c.reading.save(sid, page.messages)
       setSessionState(page.state ?? null)
@@ -645,8 +646,8 @@ export function App(): ReactElement {
     } catch (err) {
       if (finish() && activeClient.current === c && activeSessionRef.current === sid) {
         if (signalOnly) refresh.recordRead(false)
-        setHistory(previous => ({ ...previous, loaded: true }))
-        setErrorBanner(err instanceof Error ? err.message : String(err))
+        const readError = (err instanceof Error ? err.message : String(err)) || '读取会话失败'
+        setHistory(previous => ({ ...previous, readError }))
       }
     }
   }, [loadModels, loadChanges, loadHelpers, refresh, applyDataEvent])
@@ -1462,16 +1463,23 @@ export function App(): ReactElement {
         </div>
       ) : null}
 
-      {cached && !atHome && streamState === 'open' ? <Late><div className="v3w-banner warn" role="status">正在显示本机缓存，等待电脑同步</div></Late> : null}
+      {readError && !atHome && client && activeSessionId && !unauthorized ? (
+        <div className="v3w-banner error" role="alert">
+          <span>{cached ? '正在显示本机缓存 · ' : ''}{readError}</span>
+          <button type="button" className="v3w-btn sm" onClick={() => void loadHistory(client, activeSessionId)}>重新读取</button>
+        </div>
+      ) : cached && !atHome && streamState === 'open' ? <Late><div className="v3w-banner warn" role="status">正在显示本机缓存，等待电脑同步</div></Late> : null}
       {pushPrompt && client && !unauthorized ? <PushPrompt client={client} onDone={closePushPrompt} /> : null}
     </>
   )
 
   const splitPanel = narrow && !atHome && !panelSlide && halfFold === null && panelTab !== null && panelSize !== 'max'
-  const headStatus = visibleQuestions.length ? visibleQuestions.some(isApprovalQuestion) ? '等你确认' : '等你回答' : isRunning ? '运行中' : ''
+  const retry = activeRunner?.retry
+  const headStatus = visibleQuestions.length ? (visibleQuestions.some(isApprovalQuestion) ? '等你确认' : '等你回答')
+    : retry ? `重试 ${retry.attempt}/${retry.maxAttempts}` : isRunning ? '运行中' : ''
 
   return (
-    <div data-split={splitPanel ? '' : undefined} className={`v3w-shell${dragging ? ' dragging' : ''}`} data-testid="remote-shell" data-layout={narrow ? 'phone' : 'wide'} data-screen={narrow ? (atHome ? 'home' : 'chat') : undefined} data-book={bookPosture && !bookDetached ? '' : undefined} data-halffold={halfFold ?? undefined} data-rail={railMode ? '' : undefined}>
+    <div data-split={splitPanel ? '' : undefined} className={`v3w-shell${dragging ? ' dragging' : ''}`} data-testid="remote-shell" data-layout={narrow ? 'phone' : 'wide'} data-touch={coarse || navigator.maxTouchPoints > 0 || undefined} data-screen={narrow ? (atHome ? 'home' : 'chat') : undefined} data-book={bookPosture && !bookDetached ? '' : undefined} data-halffold={halfFold ?? undefined} data-rail={railMode ? '' : undefined}>
       {narrow || touchSide ? <Home
         key={connection.id}
         side={touchSide ? { width: effectiveSideW, active: activeSessionId } : undefined}
@@ -1588,7 +1596,8 @@ export function App(): ReactElement {
             models={models}
             hasMore={hasMore}
             loadingMore={loadingMore}
-            loading={!loaded}
+            loading={!loaded && !readError}
+            readFailed={!!readError}
             running={isRunning}
             changes={changes}
             onOpenChanges={() => setShowChanges(true)}
