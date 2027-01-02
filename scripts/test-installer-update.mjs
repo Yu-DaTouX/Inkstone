@@ -55,12 +55,12 @@ function buildVersion(version, fakeApp) {
   put(`resources/only-${version}.txt`, version)
   put('locales/zh-CN.pak', randomBytes(4096))
   const out = join(base, `out-${version}`)
-  const config = { extends: join(root, 'electron-builder.yml'), appId: 'com.yudatoux.yan.installer-test', productName: PRODUCT, directories: { output: out, buildResources: join(root, 'build') }, extraMetadata: { version, name: 'yan-installer-test' }, nsis: { createDesktopShortcut: false, createStartMenuShortcut: false, artifactName: 'setup.exe' } }
+  const config = { extends: join(root, 'electron-builder.yml'), appId: 'com.yudatoux.yan.installer-test', productName: PRODUCT, directories: { output: out, buildResources: join(root, 'build') }, extraMetadata: { version, name: 'yan-installer-test' }, nsis: { createDesktopShortcut: false, createStartMenuShortcut: false, artifactName: 'yan-installer-test.exe' } }
   const configFile = join(base, `config-${version}.json`)
   writeFileSync(configFile, JSON.stringify(config))
   const result = spawnSync(process.execPath, [join(root, 'node_modules', 'electron-builder', 'cli.js'), '--win', 'nsis', '--x64', '--prepackaged', app, '--publish', 'never', '--config', configFile], { cwd: root, encoding: 'utf8', windowsHide: true, maxBuffer: 64 << 20 })
   assert.equal(result.status, 0, `打包失败\n${result.stdout}\n${result.stderr}`)
-  return { setup: join(out, 'setup.exe'), want: content(app) }
+  return { setup: join(out, 'yan-installer-test.exe'), want: content(app) }
 }
 
 const run = (exe, args) => new Promise((done) => {
