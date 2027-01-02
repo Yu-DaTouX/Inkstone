@@ -3,9 +3,9 @@ import { installReactDom } from './lib/react-dom-fixture.mjs'
 import { RENDERER_DEFINES } from './lib/session-test-fixtures.mjs'
 import { runSuite } from './lib/test-suite.mjs'
 
-// 首次启动引导：语言和主题用方向键能选
+// 首次启动引导：语言和主题用方向键能选，换一步从头看起
 await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
-  const { h, mount, fire, testid } = await installReactDom({ toolchainStatus: async () => ({ git: { ok: true } }), apiKeys: async () => ({}), codexAccounts: async () => [], oauthAccounts: async () => ({}) })
+  const { h, mount, click, fire, testid } = await installReactDom({ toolchainStatus: async () => ({ git: { ok: true } }), apiKeys: async () => ({}), codexAccounts: async () => [], oauthAccounts: async () => ({}) })
   // 左侧插画一直在请求下一帧，测试里不画
   globalThis.requestAnimationFrame = () => 0
   let focused = document.body
@@ -30,5 +30,10 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
   testid('v3-ob-lang-zh').focus()
   ok(await press('ArrowRight') === 'v3-ob-lang-en' && testid('v3-ob-lang-en').getAttribute('aria-checked') === 'true', '语言：方向键也能换')
   await press('ArrowLeft')
+
+  const body = document.querySelector('.v3-ob-body')
+  body.scrollTop = 240
+  await click(testid('v3-ob-step-auth'))
+  ok(body.scrollTop === 0, '换一步回到顶上，标题看得见')
   await view.unmount()
 })

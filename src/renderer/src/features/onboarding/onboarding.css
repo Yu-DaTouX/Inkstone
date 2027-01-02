@@ -178,6 +178,9 @@
   }
 
   .v3-ob-stage[data-active='0'] {
+    height: 0;
+    padding-bottom: 0;
+    overflow: hidden;
     visibility: hidden;
   }
 

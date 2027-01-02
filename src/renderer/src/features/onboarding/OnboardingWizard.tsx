@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
 import { ArrowRight, BarChart3, Check, FileText, FolderOpen, Globe, Play } from '../../ui/icons'
 import { useI18n, useT } from '../../i18n'
 import { isLang } from '../../i18n/lang'
@@ -70,6 +70,9 @@ export function OnboardingWizard({ onClose, initialStep }: OnboardingWizardProps
   const progress = stepProgress(index)
   const authStep = step.id === 'auth'
   const popupRef = useRef<HTMLDivElement>(null)
+  const bodyRef = useRef<HTMLDivElement>(null)
+  // 四步共用一个滚动框：换一步要从头看起
+  useLayoutEffect(() => { if (bodyRef.current) bodyRef.current.scrollTop = 0 }, [index])
 
   const renderStage = (id: OnboardingStepId): ReactElement | null => {
     if (id === 'auth') {
@@ -182,7 +185,7 @@ export function OnboardingWizard({ onClose, initialStep }: OnboardingWizardProps
               <div className="v3-ob-top">
                 <CloseButton size="sm" aria-label={text.close} tooltip={text.close} data-testid="v3-ob-skip" onPress={() => onClose('skip')} />
               </div>
-              <div className="v3-ob-body">
+              <div ref={bodyRef} className="v3-ob-body">
                 {ONBOARDING_STEPS.map((entry, i) => (
                   <div
                     key={entry.id}
