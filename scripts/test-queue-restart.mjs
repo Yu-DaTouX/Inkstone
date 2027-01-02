@@ -1,8 +1,8 @@
 import './lib/test-isolate.mjs'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { agentTestBuildOptions } from './lib/agent-test-bundle.mjs'
-import { runSuite, waitFor } from './lib/test-suite.mjs'
+import { runSuite, sleep, waitFor } from './lib/test-suite.mjs'
 
 // 够用的 pi：第一条 prompt 开始跑且不结束，后面的进排队；收到的命令都记下来
 const FAKE_PI = `
@@ -112,6 +112,9 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline, tempDir })
     ok(back.ok && back.via === 'reuse' && host.active() !== crashed, '再点开崩溃的会话，换新进程载入', back.error)
     const drafts = delivered.filter((message) => message.ch === 'queue-reclaimed')
     ok(drafts.length === 1 && drafts[0].payload.followUp.join() === '崩溃前排着队的', '排队消息退回输入框，没有丢', JSON.stringify(drafts))
+    await sleep(50)
+    const stored = await readdir(join(process.env.YAN_DATA_DIR, 'queue-recovery'))
+    ok(!stored.includes('s1.json'), '退回后存盘的那份已收走；砚这时被强杀，下次不会再退回一遍', stored.join())
     await host.stopAll()
   }
 })

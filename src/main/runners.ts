@@ -686,6 +686,8 @@ export class RunnerRegistry {
       await previous.stop({ keepDescendants: true })
     } catch {
     }
+    // 崩溃的那个关闭时会把退回过的排队消息又存一遍，按新进程的队列重写
+    await replacement.flushQueue?.().catch(() => undefined)
     this.opts.onChanged?.()
     return this.result(idle, 'reuse')
   }
