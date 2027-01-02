@@ -1,0 +1,54 @@
+name: Lab build
+on:
+  push:
+    branches: [lab/installer-e2e]
+    paths: ['lab/build-id']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm, cache-dependency-path: package-lock.json }
+      - run: npm ci
+      - id: pi
+        uses: actions/cache@v5
+        with:
+          path: |
+            resources/pi-runtime
+            resources/search-tools
+          key: lab-pi-${{ hashFiles('scripts/vendor-pi.mjs', 'scripts/vendor-search-tools.mjs', 'lab/pi-commit') }}
+      - if: steps.pi.outputs.cache-hit != 'true'
+        env: { HUSKY: '0' }
+        run: |
+          git -c core.longpaths=true submodule update --init --depth 1 vendor/pi
+          npm --prefix vendor/pi ci
+          (cd vendor/pi && npm run build)
+          npm run vendor:pi
+          npm run vendor:search-tools
+      - name: Build versions
+        env: { YAN_RELEASE_SKIP_APK: '1' }
+        run: |
+          for v in $(cat lab/versions); do
+            echo "::group::$v"
+            npm version $v --no-git-tag-version --allow-same-version --ignore-scripts
+            npm run build
+            rm -rf release
+            npx electron-builder --win --publish never
+            node scripts/release-assets.mjs out-lab/$v
+            echo "::endgroup::"
+          done
+          ls -laR out-lab
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lab-installers
+          path: out-lab
+          retention-days: 3
+          compression-level: 0
