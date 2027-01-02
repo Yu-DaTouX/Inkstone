@@ -3,6 +3,7 @@ import { lstat, readdir, readFile, rename } from 'node:fs/promises'
 import { adoptLegacyDir, legacySessionKey } from './artifacts'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileUrl } from '../shared/file-url'
+import { normalizeSubagentId } from '../shared/subagent-id'
 import { pick } from '../shared/ui-lang'
 import { atomicWriteFile } from './atomic-write'
 
@@ -356,6 +357,17 @@ export async function rebaseDataRoot(input: RebaseDataRootInput): Promise<{ upda
 
   for (const file of await walkFiles(join(input.newRoots.yan, 'interaction-state'), (p) => p.endsWith('.json'))) {
     if (await rewriteJsonFile(file, pairs)) updatedFiles++
+  }
+
+  // 子代理记录存着补丁和另存产物的绝对路径，不改就再也合并不了。只动记录本身，不进产物目录
+  const subagents = join(input.newRoots.yan, 'subagents')
+  const names = await readdir(subagents).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error
+    return []
+  })
+  for (const name of names) {
+    if (!name.endsWith('.json') || !normalizeSubagentId(name.slice(0, -5))) continue
+    if (await rewriteJsonFile(join(subagents, name), pairs)) updatedFiles++
   }
 
   const sessions = await walkFiles(input.newRoots.sessions, (p) => p.endsWith('.jsonl'))
