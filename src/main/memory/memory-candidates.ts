@@ -87,6 +87,11 @@ function dedupeEvidence(list: readonly MemoryEvidenceRef[]): MemoryEvidenceRef[]
   return out
 }
 
+/** 别的项目的候选采纳后管不到这个项目，措辞相同也不能并进去 */
+function covers(saved: StoredCandidate, next: CandidateProposal): boolean {
+  return saved.scope === 'global' || (next.scope === 'project' && saved.home === next.home)
+}
+
 export class CandidateStore {
   private chain = Promise.resolve()
   private readonly file: string
@@ -184,7 +189,7 @@ export class CandidateStore {
         if (state.dismissed.some((d) => similarText(d.text, text))) continue
 
         // 对同一条目的多次修改只留最后一次；它与普通候选即使文字相近也不合并，否则会丢掉要替换谁
-        const dup = state.candidates.find((c) => (raw.replaces ? c.replaces?.id === raw.replaces.id : !c.replaces && similarText(c.text, text)))
+        const dup = state.candidates.find((c) => (raw.replaces ? c.replaces?.id === raw.replaces.id : !c.replaces && covers(c, raw) && similarText(c.text, text)))
         if (dup && !raw.replaces) {
           dup.evidence = dedupeEvidence([...dup.evidence, ...evidence])
           dup.expiresAt = now + CANDIDATE_TTL_MS

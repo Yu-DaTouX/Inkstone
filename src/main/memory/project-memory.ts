@@ -693,7 +693,7 @@ export class ProjectMemory {
 
     // 若本轮已经读过网页或外部工具内容，新增和修改都降级进「待确认」，不直接生效
     if (ctx.tainted) {
-      const existing = this.visible(saved).filter((item) => item !== target).map((item) => item.text)
+      const existing = saved.items.filter((item) => reachable(item, key) && item !== target).map((item) => item.text)
       const proposal: CandidateProposal = {
         text: fields.text,
         category,
