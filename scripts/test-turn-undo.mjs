@@ -334,6 +334,26 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir, compileInline }) 
   }
 
   {
+    const cwd = await project({ conf: 'conf1\n', lib: 'lib1\n', 'dir/a.ts': 'a\n' })
+    const mine = session(cwd, 's')
+    const record = await mine.send('文件换成文件夹')
+    await mine.run(async () => {
+      for (const path of ['conf', 'lib', 'dir']) await rm(join(cwd, path), { recursive: true })
+      await put(cwd, 'conf/deep/x.ts', 'x\n')
+      await put(cwd, 'lib/y.ts', 'y\n')
+      await put(cwd, 'dir', '现在是文件\n')
+    })
+    await mine.stop()
+    await put(cwd, 'lib/mine.ts', '用户后来放进去的\n')
+    const seen = await preview(cwd, record, [])
+    ok(listed(seen.changes) === 'D:conf* A:conf/deep/x.ts* A:dir* D:dir/a.ts* A:lib/y.ts*' && listed(seen.kept) === 'changed:lib', '文件和同名文件夹互换：列得出来，文件夹里有别的东西就不动', `${listed(seen.changes)} | ${listed(seen.kept)}`)
+    const done = await undo(cwd, record, [])
+    ok(done.restored === 5 && await text(join(cwd, 'conf')) === 'conf1\n' && await text(join(cwd, 'dir/a.ts')) === 'a\n' && await text(join(cwd, 'lib/mine.ts')) === '用户后来放进去的\n', '换回原来的文件，不会两头都没了', JSON.stringify(done))
+    const back = await cp.undoRestore(cwd, done.undoId, 's')
+    ok(back.restored === 5 && !back.kept && await text(join(cwd, 'conf/deep/x.ts')) === 'x\n' && await text(join(cwd, 'dir')) === '现在是文件\n', '放回来也一样', JSON.stringify(back))
+  }
+
+  {
     const cwd = await project()
     const mine = session(cwd, 's')
     const record = await mine.send('建一个子项目')

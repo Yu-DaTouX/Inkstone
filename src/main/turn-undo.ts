@@ -6,7 +6,7 @@ import {
   readIndex, restoreCheckpoint, serialized, shaOf, unarchivedPaths, type Index, type StoredRecord
 } from './checkpoints'
 import {
-  UNKNOWN, USER_SESSION, applyFileEdits, gitOid, joinEdits, onDisk, pathKey, planFileEdits, readFileEdits, saveBlob, saveForUndo,
+  UNKNOWN, USER_SESSION, applyFileEdits, gitOid, joinEdits, onDisk, pathKey, planFileEdits, readFileEdits, saveBlob, saveForUndo, willBeEmpty,
   type DiskFile, type EditChange, type FileEdit
 } from './file-edits'
 import { gitReadLimited, gitRun } from './git-service'
@@ -139,6 +139,7 @@ async function planTurn(cwd: string, dir: string, index: Index, record: StoredRe
   // 开头那份没存全时，里面没有不等于当时没有：不能当成新建的去删
   const inArchive = (path: string): boolean => start.has(pathKey(path)) || (!record.partial && !unarchived(path) && !outsideArchive(path, start, final))
   const plan: TurnPlan = { archived: [], ignored: [], kept: [] }
+  const blocked: ArchivedChange[] = []
   for (const [key, path] of candidates) {
     if (!inArchive(path)) continue
     const target = start.get(key)
@@ -162,17 +163,24 @@ async function planTurn(cwd: string, dir: string, index: Index, record: StoredRe
         return end?.shared ? 'unclear' : 'changed'
       }
       if (!final && unmeasured && !others.length && (!later || sameAs(now, later.get(key)))) return 'undo'
+      if (now.dir && target && final && !final.has(key) && (ownsAll || commands.length)) return 'undo'
       if (!listed && !commands.length && !ownsAll) return 'skip'
       if (laterTurn) return 'later'
       return byOthers(others)
     })()
     if (verdict === 'skip') continue
     if (verdict !== 'undo') plan.kept.push({ path, reason: verdict })
-    else plan.archived.push({
-      path, now, target: target ?? null,
-      status: !target ? 'A' : now.state === null ? 'D' : 'M',
+    else (now.dir ? blocked : plan.archived).push({
+      path, now: now.dir ? { state: null } : now, target: target ?? null,
+      status: !target ? 'A' : now.state === null || now.dir ? 'D' : 'M',
       ...(listed ? {} : { command: true as const })
     })
+  }
+  // 文件被换成了同名的文件夹：里面都是这一轮新建的，删完才能放回原来的文件
+  const removed = new Set(plan.archived.filter((change) => change.status === 'A').map((change) => pathKey(change.path)))
+  for (const change of blocked) {
+    if (await willBeEmpty(cwd, change.path, removed).catch(() => false)) plan.archived.push(change)
+    else plan.kept.push({ path: change.path, reason: 'changed' })
   }
 
   // 回复里提到、却没进过存档的文件，多半是命令生成又被忽略的：说一声没有动它

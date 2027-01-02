@@ -143,6 +143,8 @@ export interface DiskFile {
   bytes?: Buffer
   link?: boolean
   exec?: boolean
+  /** 这个名字现在是个文件夹 */
+  dir?: boolean
 }
 
 function lstatIfPresent(path: string) {
@@ -163,11 +165,21 @@ export async function onDisk(cwd: string, path: string): Promise<DiskFile> {
     if (!info) return { state: null }
     if (info.isSymbolicLink()) return { state: UNKNOWN, link: true }
     if (i < parts.length - 1) continue
+    if (info.isDirectory()) return { state: UNKNOWN, dir: true }
     if (!info.isFile() || info.size > MAX_BYTES) return { state: UNKNOWN }
     exec = (info.mode & 0o100) !== 0
   }
   const bytes = await readFile(target)
   return { state: sha256(bytes), bytes, exec }
+}
+
+/** 文件夹里剩下的是不是都在要删的里面：删完它就空出来了，能放回同名的文件 */
+export async function willBeEmpty(cwd: string, path: string, removed: ReadonlySet<string>): Promise<boolean> {
+  for (const entry of await readdir(join(cwd, path), { withFileTypes: true })) {
+    const child = `${path}/${entry.name}`
+    if (entry.isDirectory() ? !(await willBeEmpty(cwd, child, removed)) : !removed.has(pathKey(child))) return false
+  }
+  return true
 }
 
 interface EditSpan {
@@ -223,6 +235,7 @@ export async function planFileEdits({ dir, cwd, edits, until = Infinity, archive
   }
   const changes: EditChange[] = []
   const kept: CheckpointKept[] = []
+  const blocked: EditChange[] = []
   for (const { path, edits: steps } of byPath.values()) {
     const now = await onDisk(cwd, path).catch((): DiskFile => ({ state: UNKNOWN }))
     const mine = steps.filter((edit) => edit.at < until)
@@ -234,7 +247,7 @@ export async function planFileEdits({ dir, cwd, edits, until = Infinity, archive
       if (!steps.length) return 'unsaved'
       if (!mine.length) return 'later'
       if (span === 'unsaved') return span
-      if (span !== 'changed' && now.state === span.after) return null
+      if (span !== 'changed' && (now.state === span.after || (now.dir && span.after === null && span.before !== null))) return null
       return mine.length < steps.length ? 'later' : others(path) ? 'other' : 'changed'
     })()
     if (reason) {
@@ -246,7 +259,12 @@ export async function planFileEdits({ dir, cwd, edits, until = Infinity, archive
       kept.push({ path, reason: 'unsaved' })
       continue
     }
-    changes.push({ path, status: to === null ? 'A' : from === null ? 'D' : 'M', from, to, ...(mine[0].exec ? { exec: true } : {}) })
+    ;(now.dir ? blocked : changes).push({ path, status: to === null ? 'A' : from === null ? 'D' : 'M', from, to, ...(mine[0].exec ? { exec: true } : {}) })
+  }
+  const removed = new Set(changes.filter((change) => change.to === null).map((change) => pathKey(change.path)))
+  for (const change of blocked) {
+    if (await willBeEmpty(cwd, change.path, removed).catch(() => false)) changes.push(change)
+    else kept.push({ path: change.path, reason: 'changed' })
   }
   const byName = (a: { path: string }, b: { path: string }): number => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)
   return { changes: changes.sort(byName), kept: kept.sort(byName) }
@@ -304,7 +322,8 @@ export async function applyFileEdits(dir: string, cwd: string, changes: readonly
   for (const { path } of changes) if (process.platform !== 'win32' && (await onDisk(cwd, path).catch(() => null))?.exec) runnable.add(path)
   await queued(dir, () => append(dir, changes.map(({ path, from, to }) => ({ ...owner, at, path, before: from, after: to, ...(runnable.has(path) ? { exec: true as const } : {}) }))))
   const kept: CheckpointKept[] = []
-  for (const change of changes) {
+  // 先删后写：文件和文件夹同名互换时，要等位置空出来
+  for (const change of [...changes].sort((a, b) => Number(a.to !== null) - Number(b.to !== null))) {
     const reason = await applyChange(dir, cwd, change)
     if (reason) kept.push({ path: change.path, reason })
   }
