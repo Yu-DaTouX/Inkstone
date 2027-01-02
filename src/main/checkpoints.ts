@@ -79,6 +79,8 @@ interface SnapshotTree {
   oversized: string[]
   /** 大文件以外没存进去的：还没有任何提交的嵌套仓库、当时读不了的文件 */
   missed?: string[]
+  /** 存成一个提交号的嵌套仓库 */
+  nested: string[]
   partial: boolean
   fileCount: number
   totalBytes: number
@@ -96,6 +98,7 @@ export interface Index {
   lastIndexMtimeMs?: number
   lastFileCount?: number
   lastTotalBytes?: number
+  lastNested?: string[]
 }
 
 function normalizeCwd(cwd: string): string {
@@ -177,7 +180,8 @@ export async function readIndex(dir: string, cwd: string, onCorrupt: 'reset' | '
         lastIndexSize: typeof parsed.lastIndexSize === 'number' ? parsed.lastIndexSize : undefined,
         lastIndexMtimeMs: typeof parsed.lastIndexMtimeMs === 'number' ? parsed.lastIndexMtimeMs : undefined,
         lastFileCount: typeof parsed.lastFileCount === 'number' ? parsed.lastFileCount : undefined,
-        lastTotalBytes: typeof parsed.lastTotalBytes === 'number' ? parsed.lastTotalBytes : undefined
+        lastTotalBytes: typeof parsed.lastTotalBytes === 'number' ? parsed.lastTotalBytes : undefined,
+        lastNested: Array.isArray(parsed.lastNested) ? parsed.lastNested : undefined
       }
     }
   } catch {
@@ -313,21 +317,26 @@ async function reclaimKilledGitLock(dir: string): Promise<boolean> {
   return rm(lock, { force: true }).then(() => true, () => false)
 }
 
-async function measureFiles(cwd: string, paths: string[], deadline?: GitDeadline): Promise<{ oversized: string[]; total: number; largest: { path: string; bytes: number } | null } | null> {
+async function measureFiles(cwd: string, paths: string[], deadline?: GitDeadline): Promise<{ oversized: string[]; folders: string[]; total: number; largest: { path: string; bytes: number } | null } | null> {
   const oversized: string[] = []
+  const folders: string[] = []
   let total = 0
   let largest: { path: string; bytes: number } | null = null
   for (let i = 0; i < paths.length; i += STAT_BATCH) {
     if (deadline?.expired()) return null
     const batch = paths.slice(i, i + STAT_BATCH)
-    const sizes = await Promise.all(batch.map((p) => lstat(join(cwd, p)).then((st) => (st.isFile() ? st.size : 0), () => 0)))
+    const sizes = await Promise.all(batch.map((p) => lstat(join(cwd, p)).then((st) => (st.isFile() ? st.size : st.isDirectory() ? -1 : 0), () => 0)))
     sizes.forEach((size, j) => {
+      if (size < 0) {
+        folders.push(batch[j].replace(/\/$/, ''))
+        return
+      }
       if (size > MAX_FILE_BYTES) oversized.push(batch[j])
       else total += size
       if (!largest || size > largest.bytes) largest = { path: batch[j], bytes: size }
     })
   }
-  return deadline?.expired() ? null : { oversized, total, largest }
+  return deadline?.expired() ? null : { oversized, folders, total, largest }
 }
 
 export function assessCheckpointFit(cwd: string): Promise<WorkspaceFit | null> {
@@ -382,8 +391,12 @@ async function snapshotTree(cwd: string, dir: string, deadline?: GitDeadline, st
   const unborn = await unbornRepos(cwd, listed, deadline)
   // Git 读不了的文件夹只提醒一声就跳过，里面的不算没有
   const closed = unreadableFolders(estimate.stderr)
-  if (oversized.length) {
-    const drop = await shadowGit(cwd, dir, ['update-index', '--force-remove', '-z', '--stdin'], { allowFailure: true, stdin: `${oversized.join('\0')}\0`, deadline })
+  // 去掉了 .git 的嵌套仓库：索引里还当它是仓库，里面的文件就一直存不进去
+  const flattened = measured.folders.filter((path) => !existsSync(join(cwd, path, '.git')))
+  const nested = measured.folders.filter((path) => !flattened.includes(path) && !unborn.includes(`${path}/`))
+  const stray = [...oversized, ...flattened]
+  if (stray.length) {
+    const drop = await shadowGit(cwd, dir, ['update-index', '--force-remove', '-z', '--stdin'], { allowFailure: true, stdin: `${stray.join('\0')}\0`, deadline })
     if (!drop.ok) return null
   }
   const addFlags = strict ? ['add', '-A'] : ['add', '-A', '--ignore-errors']
@@ -416,7 +429,7 @@ async function snapshotTree(cwd: string, dir: string, deadline?: GitDeadline, st
   const stagedCount = count.value.stdout.split('\0').filter(Boolean).length
   const ignoredRes = ignored.status === 'fulfilled' ? { ok: ignored.value.ok, stdout: ignored.value.stdout } : undefined
   return tree.ok && /^[0-9a-f]{40}$/.test(sha)
-    ? { tree: sha, oversized, missed: [...unborn, ...closed, ...unreadable], partial: !add.ok, fileCount: stagedCount, totalBytes: measured.total, ignored: ignoredRes }
+    ? { tree: sha, oversized, missed: [...unborn, ...closed, ...unreadable], nested, partial: !add.ok, fileCount: stagedCount, totalBytes: measured.total, ignored: ignoredRes }
     : null
 }
 
@@ -483,7 +496,9 @@ async function tryFastSnapshot(cwd: string, dir: string, index: Index, deadline?
     index.lastFileCount === undefined ||
     index.lastTotalBytes === undefined ||
     last?.partial ||
-    last?.oversized?.length
+    last?.oversized?.length ||
+    !index.lastNested ||
+    index.lastNested.some((path) => !existsSync(join(cwd, path, '.git')))
   ) {
     return null
   }
@@ -502,6 +517,7 @@ async function tryFastSnapshot(cwd: string, dir: string, index: Index, deadline?
     return {
       tree: index.lastTree,
       oversized: [],
+      nested: index.lastNested,
       partial: false,
       fileCount: index.lastFileCount,
       totalBytes: index.lastTotalBytes,
@@ -530,6 +546,7 @@ async function tryFastSnapshot(cwd: string, dir: string, index: Index, deadline?
   return {
     tree,
     oversized: [],
+    nested: [...new Set([...index.lastNested, ...measured.folders])],
     partial: false,
     fileCount: index.lastFileCount + changed.length,
     totalBytes: index.lastTotalBytes + measured.total,
@@ -595,6 +612,7 @@ async function rememberSnapshot(dir: string, index: Index, snapshot: SnapshotTre
   index.lastIndexMtimeMs = idxStat.mtimeMs
   index.lastFileCount = snapshot.fileCount
   index.lastTotalBytes = snapshot.totalBytes
+  index.lastNested = snapshot.nested
 }
 
 export async function addRecord(cwd: string, dir: string, index: Index, record: StoredRecord): Promise<void> {
@@ -704,7 +722,7 @@ export function unarchivedPaths(record: StoredRecord): (path: string) => boolean
   }
 }
 
-async function restorePlan(cwd: string, dir: string, record: StoredRecord): Promise<{ error: string } | { changes: CheckpointChange[]; oversized: string[]; nested: CheckpointKept[] }> {
+async function restorePlan(cwd: string, dir: string, record: StoredRecord): Promise<{ error: string } | { changes: CheckpointChange[]; oversized: string[]; nested: CheckpointKept[]; untouched: string[] }> {
   const failed = { error: pick('没能核对将被覆盖的文件，已取消，文件没有改动', 'Could not verify files to replace; canceled, files unchanged') }
   if (record.partial) return failed
   const unarchived = unarchivedPaths(record)
@@ -715,12 +733,20 @@ async function restorePlan(cwd: string, dir: string, record: StoredRecord): Prom
   const changes: CheckpointChange[] = []
   // 嵌套仓库里的内容从来没存过，Git 只会建个空文件夹：不能说成恢复了
   const nested: CheckpointKept[] = []
+  const wasNested: string[] = []
+  const untouched: string[] = []
   const saved = new Set<string>()
   const missing: string[] = []
   for (let i = 0; i < parts.length; i += 2) {
     const path = parts[i + 1]
     const [, then, now, status] = /^:(\d{6}) (\d{6}) \S+ \S+ ([MADT])$/.exec(parts[i]) ?? []
     if (!path || !status) return failed
+    if (then === NESTED_REPO) wasNested.push(path)
+    // 那时还是嵌套仓库，里面有什么没存过：留着不动
+    if (status === 'A' && wasNested.some((repo) => path.startsWith(`${repo}/`))) {
+      untouched.push(path)
+      continue
+    }
     if (status !== 'T' && (then === NESTED_REPO || now === NESTED_REPO)) {
       // 上次恢复时建的空文件夹不算
       if (status !== 'A' || existsSync(join(cwd, path, '.git'))) nested.push({ path, reason: 'unsaved' })
@@ -739,7 +765,10 @@ async function restorePlan(cwd: string, dir: string, record: StoredRecord): Prom
   const directories = new Set<string>()
   for (let i = 0; i < missing.length; i += STAT_BATCH) {
     const batch = missing.slice(i, i + STAT_BATCH)
-    const inspected = await Promise.all(batch.map(path => inspectMissing(cwd, path, saved, directories))).catch(() => null)
+    // 嵌套仓库只会建文件夹，文件夹还在就什么都不盖
+    const inspected = await Promise.all(batch.map(async (path): ReturnType<typeof inspectMissing> =>
+      wasNested.includes(path) && (await lstatIfPresent(join(cwd, path)))?.isDirectory() ? {} : inspectMissing(cwd, path, saved, directories)
+    )).catch(() => null)
     if (!inspected) return failed
     for (const { conflict, oversized: skip } of inspected) {
       if (conflict) return { error: pick(
@@ -749,7 +778,7 @@ async function restorePlan(cwd: string, dir: string, record: StoredRecord): Prom
       if (skip) oversized.add(skip)
     }
   }
-  return { changes: changes.filter(change => !oversized.has(change.path)), oversized: [...oversized], nested }
+  return { changes: changes.filter(change => !oversized.has(change.path)), oversized: [...oversized], nested, untouched }
 }
 
 async function savedPaths(dir: string, sha: string): Promise<string[] | null> {
@@ -791,14 +820,14 @@ export async function noteCommandChanged(cwd: string, sessionKey: string | undef
 }
 
 /** 存档管不到的那部分 */
-async function editPlan(cwd: string, dir: string, record: StoredRecord, plan: { changes: CheckpointChange[]; oversized: string[] }): Promise<EditPlan | null> {
+async function editPlan(cwd: string, dir: string, record: StoredRecord, plan: { changes: CheckpointChange[]; oversized: string[]; untouched: string[] }): Promise<EditPlan | null> {
   const all = await readFileEdits(dir).catch(() => null)
   if (!all) return null
   const edits = all.filter((edit) => edit.from === undefined && (record.kind === 'restore' ? edit.restore === record.id : edit.session === record.sessionKey && edit.at >= record.at))
   if (!edits.length) return NO_EDITS
   const saved = await savedPaths(dir, record.sha)
   if (!saved) return null
-  const archived = new Set([...saved, ...plan.changes.map((change) => change.path), ...plan.oversized].map(pathKey))
+  const archived = new Set([...saved, ...plan.changes.map((change) => change.path), ...plan.oversized, ...plan.untouched].map(pathKey))
   return planFileEdits({ dir, cwd, edits, archived: (path) => archived.has(pathKey(path)) })
 }
 
@@ -889,6 +918,11 @@ export function restoreCheckpoint(cwd: string, recordId: string, sessionKey: str
       if (!narrowed) return { ok: false, error: pick('没能避开超大文件，已取消，文件没有改动', 'Could not skip oversized files; canceled, files unchanged'), undoId: before.id, restored: 0 }
       restoreTree = narrowed
     }
+    if (plan.untouched.length) {
+      // 索引里没有的，Git 不会去删
+      const hidden = await shadowGit(cwd, dir, ['update-index', '--force-remove', '-z', '--stdin'], { allowFailure: true, stdin: `${plan.untouched.join('\0')}\0` })
+      if (!hidden.ok) return { ok: false, error: pick('没能避开嵌套仓库，已取消，文件没有改动', 'Could not skip a nested repository; canceled, files unchanged'), undoId: before.id, restored: 0 }
+    }
     const reset = await shadowGit(cwd, dir, ['read-tree', '-u', '--reset', restoreTree], { allowFailure: true })
     if (!reset.ok) return {
       ok: false,
@@ -951,14 +985,16 @@ async function sessionEntries(cwd: string, dir: string, base: StoredRecord, only
   if (parts.pop() !== '' || parts.length % 2) return null
   const unarchived = unarchivedPaths(base)
   const entries: SessionEntry[] = []
+  const wasNested: string[] = []
   for (let i = 0; i < parts.length; i += 2) {
     const raw = parts[i], path = parts[i + 1]
     const match = /^:(\d{6}) (\d{6}) [0-9a-f]{40} ([0-9a-f]{40}) ([MADT])$/.exec(raw)
     if (!match || !safeSessionPath(cwd, path)) return null
     const [, before, after, blob, status] = match
+    if (before === NESTED_REPO) wasNested.push(path)
     if (only && path !== only) continue
     if (!/^(000000|100644|100755)$/.test(before) || !/^(000000|100644|100755)$/.test(after)) continue
-    if (status === 'T' || (status === 'A' && unarchived(path))) continue
+    if (status === 'T' || (status === 'A' && (unarchived(path) || wasNested.some((repo) => path.startsWith(`${repo}/`))))) continue
     const version = createHash('sha256').update(JSON.stringify([resolve(cwd), base.sessionKey, base.id, base.sha, path, raw])).digest('hex')
     entries.push({ path, status: status as SessionEntry['status'], version, blob })
   }

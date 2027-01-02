@@ -399,6 +399,33 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir, withEnv, compileI
 
   {
     const cwd = await project()
+    await initGitRepo(join(cwd, 'lib'), { 'x.ts': 'x1\n', 'y.ts': 'y1\n' })
+    const mine = session(cwd, 's')
+    const nested = await mine.send('把嵌套仓库并进来')
+    await mine.run(() => rm(join(cwd, 'lib/.git'), { recursive: true }))
+    await mine.stop()
+    ok((await preview(cwd, nested, [])).total === 0, '只去掉 .git：里面的文件不当成新建的删掉', listed((await preview(cwd, nested, [])).changes))
+    const record = await mine.send('删一个')
+    await mine.run(async () => {
+      await rm(join(cwd, 'lib/x.ts'))
+      await writeFile(join(cwd, 'lib/y.ts'), 'y2\n')
+    })
+    await mine.stop()
+    const seen = await preview(cwd, record, [])
+    ok(listed(seen.changes) === 'D:lib/x.ts* M:lib/y.ts*', '并进来以后里面的文件照常存档、能撤', listed(seen.changes))
+    await undo(cwd, record, [])
+    ok(await text(join(cwd, 'lib/x.ts')) === 'x1\n' && await text(join(cwd, 'lib/y.ts')) === 'y1\n', '撤得回来')
+    await writeFile(join(cwd, 'src/a.ts'), 'a2\n')
+    await writeFile(join(cwd, 'lib/y.ts'), 'y3\n')
+    ok((await cp.listSessionChanges(cwd, 's')).files.map((file) => file.path).join() === 'src/a.ts', '会话改动里也不把它们列成新建的')
+    const back = await cp.restoreCheckpoint(cwd, nested.id, 's')
+    ok(back.ok && back.restored === 1 && listed(back.kept) === 'unsaved:lib' && await text(join(cwd, 'src/a.ts')) === 'a1\n' && await text(join(cwd, 'lib/x.ts')) === 'x1\n' && await text(join(cwd, 'lib/y.ts')) === 'y3\n', '回到它还是仓库的那一句：别的恢复，里面的没存过、不动', JSON.stringify(back))
+    const again = await cp.undoRestore(cwd, back.undoId, 's')
+    ok(again.restored === 1 && !again.kept && await text(join(cwd, 'src/a.ts')) === 'a2\n' && await text(join(cwd, 'lib/y.ts')) === 'y3\n', '放回来', JSON.stringify(again))
+  }
+
+  {
+    const cwd = await project()
     for (const name of ['lib', 'kept']) await initGitRepo(join(cwd, name), { 'x.ts': 'x1\n' })
     const mine = session(cwd, 's')
     const record = await mine.send('删掉嵌套仓库')
