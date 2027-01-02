@@ -115,6 +115,8 @@ export interface RemoteServerOptions {
   onLog?: (text: string, level?: 'info' | 'error') => void
   relayToken?: string
   staticDir?: string
+  /** 安装包里手机网页版不再自带字体，同名文件从桌面端的字体目录取 */
+  staticFontDir?: string
   tunnel?: RemoteTunnelHooks
   relayClientPaired?: (clientId: string) => void | Promise<void>
   relayClientRevoked?: (clientId: string) => void | Promise<void>
@@ -726,6 +728,10 @@ export class RemoteServer {
     let info = await stat(candidate).catch(() => null)
     if (info?.isDirectory()) {
       candidate = resolve(candidate, 'index.html')
+      info = await stat(candidate).catch(() => null)
+    }
+    if (!info && this.options.staticFontDir && /^\/assets\/[\w.-]+\.woff2$/.test(pathname)) {
+      candidate = resolve(this.options.staticFontDir, pathname.slice('/assets/'.length))
       info = await stat(candidate).catch(() => null)
     }
     if (!info?.isFile()) {

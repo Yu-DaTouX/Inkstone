@@ -70,9 +70,10 @@ extraResources:
   - from: out/main/artifact-libs
     to: yan-skills/artifact/vendor
     filter: ['three.min.js']
+  # 字体和桌面端界面的是同一批文件，由 remote-server 从 app.asar.unpacked 里取，不重复装一份
   - from: out/remote-web
     to: remote-web
-    filter: ['**/*']
+    filter: ['**/*', '!assets/*.woff2']
   - from: out/mcp
     to: mcp
     filter: ['inkstone-mcp.mjs']

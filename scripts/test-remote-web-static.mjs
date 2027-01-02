@@ -20,11 +20,18 @@ await runSuite(import.meta.url, async (ok) => {
     await writeFile(join(staticDir, 'sw.js'), 'self.addEventListener("push", () => {})', 'utf8')
     await writeFile(join(staticDir, 'manifest.webmanifest'), '{"name":"Inkstone"}', 'utf8')
     await writeFile(join(staticDir, 'assets', 'app.deadbeef.js'), 'console.log(1)', 'utf8')
+    await writeFile(join(staticDir, 'assets', 'own-AAAAAAAA.woff2'), 'web copy', 'utf8')
+    const staticFontDir = join(root, 'desktop')
+    await mkdir(staticFontDir)
+    await writeFile(join(staticFontDir, 'own-AAAAAAAA.woff2'), 'desktop copy', 'utf8')
+    await writeFile(join(staticFontDir, 'noto-BBBBBBBB.woff2'), 'desktop font', 'utf8')
+    await writeFile(join(staticFontDir, 'index-CCCCCCCC.js'), 'DESKTOP_CODE', 'utf8')
 
     const server = new RemoteServer({
       host: '127.0.0.1',
       port: 0,
       staticDir,
+      staticFontDir,
       handlers: {
         async snapshot() { return { sessions: [] } },
         async history() { return { ok: true, data: { messages: [] } } },
@@ -55,6 +62,12 @@ await runSuite(import.meta.url, async (ok) => {
 
       const missingAsset = await fetch(`${base}/assets/missing.js`)
       ok(missingAsset.status === 404, '不存在的静态文件返回 404')
+
+      const font = await fetch(`${base}/assets/noto-BBBBBBBB.woff2`)
+      ok(font.status === 200 && font.headers.get('content-type') === 'font/woff2' && (await font.text()) === 'desktop font', '网页版没带的字体从桌面端字体目录取')
+      ok((await (await fetch(`${base}/assets/own-AAAAAAAA.woff2`)).text()) === 'web copy', '网页版自己有的文件优先')
+      const shared = await Promise.all(['assets/index-CCCCCCCC.js', 'noto-BBBBBBBB.woff2', 'assets/%2e%2e/secret.woff2', 'assets/none-DDDDDDDD.woff2'].map((path) => fetch(`${base}/${path}`)))
+      ok(shared.every((res) => res.status === 404), '桌面端目录只给字体文件，别的名字、别的路径和不存在的都是 404')
 
       const traversal1 = await fetch(`${base}/../secret.txt`)
       const traversal2 = await fetch(`${base}/%2e%2e/secret.txt`)

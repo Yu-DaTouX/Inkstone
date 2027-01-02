@@ -117,6 +117,11 @@ export function defaultRemoteWebDir(): string | undefined {
   return candidates.find((dir) => existsSync(join(dir, 'index.html')))
 }
 
+function desktopFontDir(): string | undefined {
+  const dir = process.resourcesPath ? join(process.resourcesPath, 'app.asar.unpacked', 'out', 'renderer', 'assets') : ''
+  return dir && existsSync(dir) ? dir : undefined
+}
+
 function directWsUrlFromOrigin(originUrl: string): string | null {
   try {
     const parsed = new URL(originUrl)
@@ -235,6 +240,7 @@ export class RemoteAccess {
       devices: this.devices,
       handlers: this.serverHandlers,
       staticDir: this.staticDir,
+      staticFontDir: desktopFontDir(),
       tunnel: {
         upgrade: (req, socket, head) => this.direct.upgrade(req, socket, head),
         invite: () => this.relay.invite(),
