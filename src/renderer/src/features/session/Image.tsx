@@ -123,23 +123,30 @@ async function pngDataUrlFromBytes(bytes: Uint8Array, mime: string): Promise<str
   }
 }
 
+// 只写了 viewBox 的 SVG，浏览器报的是 300×150 里能放下的缺省尺寸，当成宽度用会把图缩小
+const SVG_IMAGE = /^data:image\/svg\+xml|\.svg(?:[?#]|$)/i
+const SVG_DEFAULT_WIDTH = 300
+const SVG_DEFAULT_HEIGHT = 150
+
 const IMAGE_SIZE_LIMIT = 500
-const imageSizes = new Map<string, { width: number; height: number }>()
+/** fluid：没有自己的宽度，按正文宽铺开，只有比例可信 */
+interface ImageSize { width: number; height: number; fluid: boolean }
+const imageSizes = new Map<string, ImageSize>()
 
 function imageSizeKey(src: string): string {
   return src.length > 256 ? `${src.length}:${src.slice(0, 96)}:${src.slice(-96)}` : src
 }
 
-function rememberImageSize(src: string, width: number, height: number): void {
-  if (!(width > 0 && height > 0)) return
+function rememberImageSize(src: string, width: number, height: number): ImageSize | undefined {
+  if (!(width > 0 && height > 0)) return undefined
   const key = imageSizeKey(src)
+  const size = { width, height, fluid: SVG_IMAGE.test(src) && (width === SVG_DEFAULT_WIDTH || height === SVG_DEFAULT_HEIGHT) }
   imageSizes.delete(key)
-  imageSizes.set(key, { width, height })
+  imageSizes.set(key, size)
   if (imageSizes.size > IMAGE_SIZE_LIMIT) imageSizes.delete(imageSizes.keys().next().value as string)
+  return size
 }
 
-// 只写了 viewBox 的 SVG，浏览器报的原始尺寸是缺省值，刚加载时不能当宽度用
-const SVG_IMAGE = /^data:image\/svg\+xml|\.svg(?:[?#]|$)/i
 
 const failedImages = createFailedImageCache()
 
@@ -160,10 +167,11 @@ export function MessageImage({
   const notify = useStore((s) => s.notify)
   const imageRef = useRef<HTMLImageElement | null>(null)
   const [viewerOpen, setViewerOpen] = useState(false)
-  const [loaded, setLoaded] = useState<{ src: string; size?: { width: number; height: number } } | null>(null)
+  const [loaded, setLoaded] = useState<{ src: string; size?: ImageSize } | null>(null)
   const [failed, setFailed] = useState(() => failedImages.has(src))
   const open = (): void => setViewerOpen(true)
-  const knownSize = loaded?.src === src ? loaded.size : imageSizes.get(imageSizeKey(src))
+  const measured = loaded?.src === src ? loaded.size : imageSizes.get(imageSizeKey(src))
+  const knownSize = measured?.fluid ? undefined : measured
 
   const transfer = async (kind: 'copy' | 'save'): Promise<void> => {
     const dataUrl = await imageTransferDataUrl(
@@ -233,13 +241,13 @@ export function MessageImage({
         decoding="async"
         data-sized={knownSize && !failed ? '' : undefined}
         data-pending={!knownSize && !loaded && !failed ? '' : undefined}
-        style={knownSize ? ({ '--img-ratio': `${knownSize.width} / ${knownSize.height}`, '--img-w': `${knownSize.width}px` } as CSSProperties) : undefined}
+        style={measured ? ({ '--img-ratio': `${measured.width} / ${measured.height}`, ...(measured.fluid ? {} : { '--img-w': `${measured.width}px` }) } as CSSProperties) : undefined}
         onLoad={(event) => {
           const { naturalWidth: width, naturalHeight: height } = event.currentTarget
-          rememberImageSize(src, width, height)
+          const size = rememberImageSize(src, width, height)
           failedImages.delete(src)
           setFailed(false)
-          setLoaded({ src, size: width > 0 && height > 0 && !SVG_IMAGE.test(src) ? { width, height } : undefined })
+          setLoaded({ src, size })
         }}
         onError={() => { failedImages.add(src); setFailed(true) }}
         title={t('chat.imageOpen')}

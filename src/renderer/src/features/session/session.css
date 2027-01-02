@@ -197,10 +197,10 @@
   .v3-user-images { display: flex; flex-wrap: wrap; gap: var(--s-6); justify-content: flex-end; }
   .v3-user-image { position: relative; }
   .v3-img-thumb[data-sized] { aspect-ratio: var(--img-ratio); width: min(var(--img-w), calc(220px * var(--img-ratio))); height: auto; }
-  .v3-md-image[data-pending] { aspect-ratio: 16 / 10; width: 100%; height: auto; }
+  .v3-md-image[data-pending] { aspect-ratio: var(--img-ratio, 16 / 10); width: 100%; height: auto; }
   .v3-md-image[data-sized] { aspect-ratio: var(--img-ratio); width: var(--img-w); height: auto; }
   .v3-msg .v3-md-image.v3-img-open { max-height: 360px; object-fit: contain; }
-  .v3-msg .v3-md-image[data-pending] { width: min(100%, calc(360px * 16 / 10)); }
+  .v3-msg .v3-md-image[data-pending] { width: min(100%, calc(360px * var(--img-ratio, 16 / 10))); }
   :is(.v3-msg, .v3-step-images) .v3-md-image[data-sized] { width: min(var(--img-w), calc(360px * var(--img-ratio))); }
   .v3-msg .v3-md-sized:has(> .v3-md-image[data-sized]) { width: fit-content; max-width: min(100%, var(--md-w)); }
   .v3-msg .v3-md-sized .v3-md-image[data-sized] { width: calc(360px * var(--img-ratio)); }
