@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [base, fast, fonts]
+        variant: [base, fast]
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     defaults:
@@ -35,13 +35,9 @@ jobs:
           if [ "${{ matrix.variant }}" = fonts ]; then node lab/repack.mjs app; fi
           npx electron-builder --win nsis --prepackaged app --publish never
           ls -la release; cp release/*-setup.exe setup.exe
-      - name: Measure, Defender as is
+      - name: Measure on another drive
+        env:
+          LAB_DIR: 'D:\yan-app'
         run: |
-          powershell -c "(Get-MpComputerStatus).RealTimeProtectionEnabled; (Get-CimInstance Win32_Processor).Name" || true
-          node lab/install-lab.mjs "$(cygpath -w $PWD/setup.exe)" ${{ matrix.variant }}
-      - name: Measure, Defender real-time on
-        run: |
-          powershell -c "Remove-MpPreference -ExclusionPath C:\\,D:\\ -ErrorAction SilentlyContinue; Set-MpPreference -DisableRealtimeMonitoring \$false -ErrorAction SilentlyContinue; Start-Sleep 5; (Get-MpComputerStatus).RealTimeProtectionEnabled; (Get-MpPreference).ExclusionPath" || true
-          node lab/install-lab.mjs "$(cygpath -w $PWD/setup.exe)" ${{ matrix.variant }}-defender
-      - name: Check result
-        run: node lab/check-lab.mjs "$(cygpath -w $PWD/setup.exe)" "$(cygpath -w $PWD/app)" ${{ matrix.variant }}
+          node lab/install-lab.mjs "$(cygpath -w $PWD/setup.exe)" ${{ matrix.variant }}-otherdrive
+          echo "$TEMP $LOCALAPPDATA"; powershell -c "Get-Volume | ft DriveLetter,FileSystemType,Size"

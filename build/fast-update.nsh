@@ -25,7 +25,7 @@ Var pid
     StrCpy $R8 0
     !insertmacro yanExeBusy "LICENSE.electron.txt"
     StrCpy $R6 $R8
-    ; 最多等 5 秒让砚自己退完
+    ; 最多等 3 秒让砚自己退完
     ${do}
       StrCpy $R8 0
       !insertmacro yanExeBusy "${APP_EXECUTABLE_FILENAME}"
@@ -35,7 +35,7 @@ Var pid
       !insertmacro yanExeBusy "resources\app.asar.unpacked\node_modules\node-pty\prebuilds\win32-x64\conpty\OpenConsole.exe"
       !insertmacro yanExeBusy "resources\app.asar.unpacked\node_modules\node-pty\prebuilds\win32-x64\winpty-agent.exe"
       ${if} $R8 == 0
-      ${orIf} $R9 >= 50
+      ${orIf} $R9 >= 30
       ${orIf} $R6 != 0
         ${exitDo}
       ${endIf}

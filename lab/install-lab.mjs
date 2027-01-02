@@ -6,10 +6,10 @@ import { tmpdir } from 'node:os'
 const [, , setup, label, other] = process.argv
 const local = process.env.LOCALAPPDATA
 const wait = ms => new Promise(r => setTimeout(r, ms))
-const instDir = () => { for (const d of readdirSync(join(local, 'Programs'))) { const p = join(local, 'Programs', d); if (existsSync(join(p, '砚.exe'))) return p } }
+const instDir = () => { if (process.env.LAB_DIR) return existsSync(join(process.env.LAB_DIR, '砚.exe')) ? process.env.LAB_DIR : undefined; for (const d of readdirSync(join(local, 'Programs'))) { const p = join(local, 'Programs', d); if (existsSync(join(p, '砚.exe'))) return p } }
 const run = (exe, args) => new Promise((res, rej) => { const t = Date.now(); const c = spawn(exe, args, { stdio: 'ignore', windowsVerbatimArguments: true }); c.on('error', rej); c.on('exit', code => res({ code, ms: Date.now() - t })) })
 const temps = () => { try { return readdirSync(tmpdir()).filter(n => /^ns.*\.tmp$/i.test(n)).map(n => join(tmpdir(), n)) } catch { return [] } }
-if (!instDirSafe()) { const r = await run(other || setup, ['/S']); console.log(label, 'fresh install', r.code, r.ms) }
+if (!instDirSafe()) { const r = await run(other || setup, ['/S', ...(process.env.LAB_DIR ? [`/D=${process.env.LAB_DIR}`] : [])]); console.log(label, 'fresh install', r.code, r.ms) }
 function instDirSafe() { try { return instDir() } catch { return undefined } }
 const dir = instDir()
 const count = d => { let n = 0; try { for (const e of readdirSync(d, { recursive: true, withFileTypes: true })) if (e.isFile()) n++ } catch {} return n }
