@@ -122,10 +122,16 @@ export async function readAuth(): Promise<Record<string, unknown>> {
   let raw: string
   try {
     raw = await readFile(AUTH_FILE, 'utf8')
+    // pi 写这个文件是先清空再写：可能只是刚好读到中间；重读仍为空就是它没写成（磁盘满），没有内容可保护。
+    if (!raw.trim()) {
+      await new Promise(resolve => setTimeout(resolve, 200))
+      raw = await readFile(AUTH_FILE, 'utf8')
+    }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {}
     throw error
   }
+  if (!raw.trim()) return {}
   let value: unknown
   try { value = JSON.parse(raw) } catch { /* SyntaxError may quote credentials. */ }
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(pick('auth.json 格式无效；为保护现有凭证，已拒绝写入', 'auth.json is invalid; write refused to protect existing credentials'))
