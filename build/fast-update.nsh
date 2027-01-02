@@ -85,6 +85,7 @@ FunctionEnd
 !else
 !insertmacro yanMoveFunction ""
 Var yanStage
+Var yanRound
 !define /math YAN_UNPACKED_MB ${APP_64_UNPACKED_SIZE} / 1024
 !define /math YAN_NEED_MB ${YAN_UNPACKED_MB} + 20
 !define /math YAN_SPACE_MB ${YAN_UNPACKED_MB} + 100
@@ -120,11 +121,26 @@ Var yanStage
   Quit
 !macroend
 
-; electron-builder 在这里弹「卸载旧版失败」的系统框，静默安装时也弹。旧卸载程序失败时会把挪走的文件放回去，所以旧版还能用
+; electron-builder 在这里弹「卸载旧版失败」的系统框，静默安装时也弹。旧卸载程序失败时会把挪走的文件放回去，所以旧版还能用。
+; 它自己只试五次、六七秒；杀毒扫描占用文件常常不止这么久，没人看着的更新再多试两轮
 !macro customUnInstallCheck
   ${ifNot} ${Errors}
   ${andIf} $R0 != 0
-    !insertmacro yanKeepOld busy
+    ${if} ${Silent}
+      StrCpy $yanRound 0
+      ${do}
+        IntOp $yanRound $yanRound + 1
+        Push SHELL_CONTEXT
+        Call uninstallOldVersion
+        ${if} $R0 == 0
+        ${orIf} $yanRound >= 2
+          ${exitDo}
+        ${endIf}
+      ${loop}
+    ${endIf}
+    ${if} $R0 != 0
+      !insertmacro yanKeepOld busy
+    ${endIf}
   ${endIf}
 !macroend
 !endif
