@@ -8,6 +8,7 @@ import tailwindcss from '@tailwindcss/vite'
 import { normalizeRepositoryUrl } from './src/shared/build-info'
 import { buildArtifactThree } from './scripts/vendor-three.mjs'
 import { ensureTokensCss } from './scripts/design/build-tokens.mjs'
+import { commonFontSlices } from './scripts/design/common-font-slices.mjs'
 import { woff2OnlyFonts } from './scripts/design/woff2-only-fonts.mjs'
 import { xtermBlockGlyphs } from './scripts/xterm-block-glyphs.mjs'
 
@@ -173,6 +174,6 @@ export default defineConfig({
       }
     },
     optimizeDeps: { exclude: ['virtua', '@xterm/addon-webgl'] },
-    plugins: [woff2OnlyFonts(), xtermBlockGlyphs(), react({ compiler: true }), tailwindcss(), deferVirtuaMeasurements]
+    plugins: [woff2OnlyFonts(), commonFontSlices(), xtermBlockGlyphs(), react({ compiler: true }), tailwindcss(), deferVirtuaMeasurements]
   }
 })

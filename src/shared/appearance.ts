@@ -1,7 +1,8 @@
 export type FontUiPreset = 'maple' | 'sans' | 'serif' | 'custom'
 export type FontCodePreset = 'maple' | 'mono' | 'custom'
 
-const MAPLE = "'Maple Mono CN', ui-monospace, Consolas, monospace"
+// 随包的 Maple 只带 GB2312 汉字，文楷只带规范字和常用繁体字；缺的字先落到字形相近的字体，再落到系统默认
+const MAPLE = "'Maple Mono CN', ui-monospace, Consolas, 'Noto Sans SC Variable', 'Microsoft YaHei UI', monospace"
 const SANS = "'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Segoe UI', system-ui, sans-serif"
 const SERIF = "'OpenSI Serif', 'LXGW WenKai', KaiTi, 'Kaiti SC', 'DFKai-SB', 'Source Han Serif SC', 'Noto Serif CJK SC', 'Noto Serif SC', 'Songti SC', SimSun, Georgia, 'Times New Roman', serif"
 const MONO = "ui-monospace, 'Cascadia Mono', Consolas, 'SF Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace"
