@@ -459,12 +459,15 @@ function workspaceBusy(): { ok: false; error: string } {
   return { ok: false, error: pick('这个文件夹正在回退代码，稍后再合并', 'This folder is restoring a checkpoint; merge again shortly') }
 }
 
-async function applyPatchExclusive(cwd: string, patchPath: string): ReturnType<typeof applyPatch> {
+async function applyPatchExclusive(cwd: string, patchPath: string, owner: string): ReturnType<typeof applyPatch> {
   const release = reserveWorkspaceMutation(cwd)
   if (!release) return workspaceBusy()
+  // 合进来的改动算派它出去的那个会话的，别算到正在跑的别的会话头上
+  const work = beginWork(owner, cwd, true)
   try {
     return await applyPatch(cwd, patchPath)
   } finally {
+    work.end()
     release()
   }
 }
@@ -2316,7 +2319,7 @@ export class SubagentController {
 
     try {
       if (workspaceMutationInProgress(run.workspace.rootCwd)) return workspaceBusy()
-      const res = await applyPatchExclusive(run.workspace.rootCwd, patchPath)
+      const res = await applyPatchExclusive(run.workspace.rootCwd, patchPath, run.parentSessionId ?? run.id)
       if (!res.ok) {
         run.review = 'conflict'
         run.error = res.error
@@ -2381,7 +2384,7 @@ export class SubagentController {
       if (!['pending', 'conflict', 'archived'].includes(run.review ?? '') || !run.diff?.files || !run.diff.patchPath) {
         return { ok: false, error: pick('历史任务没有可合并的补丁', 'This past task has no patch to merge') }
       }
-      const result = await applyPatchExclusive(record.rootCwd, run.diff.patchPath)
+      const result = await applyPatchExclusive(record.rootCwd, run.diff.patchPath, run.parentSessionId ?? run.id)
       if (!result.ok) return result
       run.review = 'merged'
       run.error = undefined
