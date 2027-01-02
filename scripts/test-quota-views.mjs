@@ -288,6 +288,8 @@ async function runQuotaCardTests() {
       ok(folded.includes('wb-quota-switch-slot') && folded.includes('v3-wb-quota-switch'), '切换按钮仍在（桌面悬停显示，键盘可达，触屏常显）')
       const active = render(team)
       ok(active.includes('data-testid="v3-wb-quota-plan">Team</span>') && (active.match(/"ui-badge /g) ?? []).length === 1 && active.includes('使用中'), '使用中的号只留一个状态徽章')
+      const busy = render({ ...team, instance: 'openai-codex-1-aaaaaaaaaaaaaaaaaaaaaaaa', sessionIds: ['0f8e7d6c-session'] })
+      ok(!busy.includes('0f8e7d6c') && busy.includes('account-mark') && busy.includes('>Team</span>') && busy.includes('使用中'), '标题只有角标、账号、套餐和状态，不列出正在用它的会话')
       ok(active.includes('工作空间额度') && active.includes('data-missing="1">未提供<') && !active.includes('余额未提供'), '余额缺数据时照常显示一行，值用灰色「未提供」')
       ok(active.includes('v3-wb-quota-win-reset') && !active.includes('ui-meter__trailing'), '重置倒计时移出进度条')
       const twin = { ...plus, key: 'o', email: 'daniel.lyu63@outlook.com' }

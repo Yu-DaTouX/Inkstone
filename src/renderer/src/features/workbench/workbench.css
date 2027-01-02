@@ -1009,8 +1009,18 @@
     font-weight: 600;
   }
 
+  /* 卡片标题放不下时先收名字或邮箱，再收套餐名；角标和右边的状态始终完整 */
+  .wb-quota-name-main,
+  .wb-quota-name-email {
+    flex: 0 9999 auto;
+    min-width: 2em;
+  }
+
+  .wb-quota-name-email {
+    display: flex;
+  }
+
   .wb-quota-name-main {
-    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
   }
@@ -1034,17 +1044,19 @@
   }
 
   .wb-quota-name-plan {
-    flex: none;
-    display: inline-flex;
-    align-items: baseline;
-    gap: 0.35em;
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     color: var(--fg2);
     font-weight: var(--w-regular);
   }
 
   .wb-quota-name-plan::before {
     content: '';
-    align-self: center;
+    display: inline-block;
+    vertical-align: middle;
+    margin-inline-end: 0.35em;
     width: 0.14em;
     height: 0.14em;
     border-radius: var(--r-full);
