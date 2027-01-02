@@ -695,6 +695,7 @@ export class AgentController extends EventEmitter {
   private suppressPush = false
   private afterScope: Array<() => void> = []
   private scopeDepth = 0
+  private queueFollows = false
   private scopeChanged = false
   private extUi = new Map<string, ExtUiPush>()
   private extUiPending: Map<string, ExtUiPush> | null = null
@@ -1129,9 +1130,11 @@ export class AgentController extends EventEmitter {
 
   private startingTask: Promise<{ ok: boolean; error?: string; openedSessionFile?: string }> | null = null
 
-  async start(opts?: { sessionFile?: string }): Promise<{ ok: boolean; error?: string; openedSessionFile?: string }> {
+  // queueFollows：调用方随后用 restoreQueueSnapshot 放回排队消息，载入会话时就不再把存盘的那份退回输入框
+  async start(opts?: { sessionFile?: string; queueFollows?: boolean }): Promise<{ ok: boolean; error?: string; openedSessionFile?: string }> {
     if (this.rpc?.running) return { ok: true }
     if (this.startingTask) return this.startingTask
+    this.queueFollows = opts?.queueFollows === true
     const task = this.startImpl(opts).finally(() => {
       if (this.startingTask === task) this.startingTask = null
     })
@@ -1497,7 +1500,7 @@ export class AgentController extends EventEmitter {
         if (!result.ok) throw new Error(result.error || pick('切换速度失败', 'Speed change failed'))
       }
     }
-    if (this.state?.sessionId && this.state.sessionId !== scopeBefore.sessionId) await this.reclaimSavedQueue().catch(() => undefined)
+    if (this.state?.sessionId && this.state.sessionId !== scopeBefore.sessionId && !this.queueFollows) await this.reclaimSavedQueue().catch(() => undefined)
     const sessionFile = this.state?.sessionFile
     if (!stillOwned()) return superseded()
 
@@ -3551,6 +3554,7 @@ export class AgentController extends EventEmitter {
   }
 
   async restoreQueueSnapshot(snapshot: QueueSnapshot): Promise<{ ok: boolean; error?: string }> {
+    this.queueFollows = false
     if (isRestoredReadonly()) return { ok: false, error: restoredReadonlyMessage() }
     if (this.acp.connection) return this.acp.restoreSnapshot(snapshot)
     return this.queue.restoreSnapshot(snapshot)

@@ -623,10 +623,10 @@ export class RunnerRegistry {
   private async bootAgentSession(
     agent: AgentController,
     sessionFile: string | undefined,
-    opts: { createNew?: boolean; prepareNew?: boolean; startError: string; switchError: string; prepareError?: string }
+    opts: { createNew?: boolean; prepareNew?: boolean; queueFollows?: boolean; startError: string; switchError: string; prepareError?: string }
   ): Promise<string | undefined> {
     try {
-      const started = await agent.start(sessionFile ? { sessionFile } : undefined)
+      const started = await agent.start(sessionFile ? { sessionFile, ...(opts.queueFollows ? { queueFollows: true } : {}) } : undefined)
       if (!started.ok) return started.error ?? opts.startError
       const alreadyOpened = !!sessionFile && !!started.openedSessionFile &&
         canonicalCwd(started.openedSessionFile) === canonicalCwd(sessionFile)
@@ -1007,6 +1007,7 @@ export class RunnerRegistry {
     this.opts.onChanged?.()
 
     let failure = await this.bootAgentSession(replacement, sessionFile, {
+      queueFollows: queue.steering.length > 0 || queue.followUp.length > 0,
       startError: pick('替代运行实例启动失败', 'Replacement runtime failed to start'),
       switchError: pick('替代运行实例载入原会话失败', 'Replacement runtime failed to load the original session')
     })
