@@ -194,7 +194,7 @@ export function shadowGit(cwd: string, dir: string, args: string[], opts: { time
       '--git-dir', join(dir, 'repo.git'),
       '--work-tree', cwd,
       '-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false', '-c', 'core.longpaths=true',
-      '-c', 'gc.auto=0', '-c', 'core.fsmonitor=false',
+      '-c', 'gc.auto=0', '-c', 'core.fsmonitor=false', '-c', 'submodule.recurse=false',
       '-c', 'user.name=Inkstone', '-c', 'user.email=checkpoint@inkstone.local',
       ...args
     ],
