@@ -68,6 +68,7 @@ export interface CollectedDiff {
   patchPath?: string
   removedFiles?: number
   ignoredOutputs?: string[]
+  nestedOutputs?: string[]
 }
 
 const REBUILDABLE_DIRS = new Set(['node_modules', 'dist', 'out', 'build', 'target', '.gradle', '.cache', '.venv', 'venv', '__pycache__', '.next', '.turbo', 'coverage', '.pytest_cache', '.pnpm-store', '.parcel-cache', '.mypy_cache', '.ruff_cache'])
@@ -104,13 +105,13 @@ function gitErrorDetail(error: unknown): string {
   return detail ?? pick('git 命令失败', 'Git command failed')
 }
 
-async function runGitBytes(cwd: string, args: string[], timeout = 30_000): Promise<Buffer> {
+async function runGitBytes(cwd: string, args: string[], timeout = 30_000, maxBuffer = GIT_MAX_BUFFER): Promise<Buffer> {
   try {
     const result = await execFileAsync('git', [...gitHardening(), ...args], {
       cwd,
       windowsHide: true,
       timeout,
-      maxBuffer: GIT_MAX_BUFFER,
+      maxBuffer,
       encoding: 'buffer',
       env: gitEnv()
     })
@@ -370,6 +371,37 @@ async function stageWithoutLinks(tree: string, base: string): Promise<string[]> 
   return links
 }
 
+async function nestedRepoChanges(tree: string, rel: string, base: string): Promise<string[]> {
+  const dir = join(tree, ...rel.split('/'))
+  const info = await lstat(dir).catch(() => null)
+  if (!info?.isDirectory() || info.isSymbolicLink()) return []
+  // 没初始化的子模块目录：git 不列里面的文件
+  if (!existsSync(join(dir, '.git'))) return (await readdir(dir)).length ? [rel] : []
+  const lines = async (args: string[]): Promise<string[]> => (await runGitBytes(dir, args, 120_000)).toString('utf8').split('\0').filter(Boolean)
+  try {
+    const baseline = await git(tree, ['rev-parse', '--verify', '-q', `${base}:${rel}`]).then((r) => r.stdout.trim(), () => '')
+    const local = (await git(dir, ['rev-list', '-n', '1', 'HEAD', '--not', '--remotes', ...(baseline ? [baseline] : [])])).stdout.trim()
+    const ignored = ignoredOutputsOf((await lines(['ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z'])).join('\n'))
+    const changed = [
+      ...await lines(['diff', '--name-only', '--no-renames', '--no-ext-diff', '--ignore-submodules=none', '-z', local && baseline ? baseline : 'HEAD']),
+      ...await lines(['ls-files', '--others', '--exclude-standard', '-z'])
+    ]
+    if (!baseline) return local || changed.length || ignored.length ? [rel] : []
+    const present = await Promise.all([...new Set([...changed, ...ignored])].map(async (path) => await lstat(join(dir, path)).then(() => `${rel}/${path.replace(/\/$/, '')}`, () => '')))
+    return present.filter(Boolean)
+  } catch {
+    return [rel]
+  }
+}
+
+// 补丁只记子模块和内嵌仓库的提交号，带不走里面的文件；工作树一删就没了，所以和被忽略的产物一样另存。
+async function nestedOutputsOf(tree: string, base: string): Promise<string[]> {
+  const index = (await runGitBytes(tree, ['ls-files', '-s', '-z'], 60_000, 10 * GIT_MAX_BUFFER)).toString('utf8')
+  const found: string[] = []
+  for (const entry of index.split('\0')) if (entry.startsWith('160000 ')) found.push(...await nestedRepoChanges(tree, entry.slice(entry.indexOf('\t') + 1), base))
+  return found
+}
+
 export async function collectDiff(workspace: PreparedWorkspace, archiveDir: string, id: string, options: { patchName?: string } = {}): Promise<CollectedDiff> {
   if (workspace.isolation !== 'worktree' || !workspace.repoRoot) {
     return { summary: { files: 0, additions: 0, deletions: 0, paths: [], truncated: false }, removedFiles: 0 }
@@ -389,8 +421,9 @@ export async function collectDiff(workspace: PreparedWorkspace, archiveDir: stri
   const removedFiles = nameStatus.split(/\r?\n/).filter((line) => line.startsWith('D\t')).length
   const summary = { ...summarizeGitDiff(nameStatus, numstat), ...(links.length ? { skippedLinks: links.slice(0, 20), skippedLinkCount: links.length } : {}) }
   const listing = await git(tree, ['ls-files', '--others', '--ignored', '--exclude-standard', '--directory']).then((r) => r.stdout, () => '')
-  const ignoredOutputs = ignoredOutputsOf(listing)
-  const ignored = ignoredOutputs.length ? { ignoredOutputs } : {}
+  const nestedOutputs = await nestedOutputsOf(tree, base)
+  const ignoredOutputs = [...ignoredOutputsOf(listing), ...nestedOutputs]
+  const ignored = { ...(ignoredOutputs.length ? { ignoredOutputs } : {}), ...(nestedOutputs.length ? { nestedOutputs } : {}) }
   if (patch.length === 0) return { summary, removedFiles, ...ignored }
 
   const patchPath = join(archiveDir, `${options.patchName ?? id}.patch`)
@@ -484,6 +517,7 @@ export type PreservedOutputs = {
   movedBytes?: number
   links?: string[]
   withheld?: string[]
+  nested?: string[]
 } | { ok: false; error: string }
 
 export interface PreserveOptions { moveOverflow?: boolean }
@@ -497,9 +531,11 @@ export async function preserveIgnoredOutputs(workspace: PreparedWorkspace, archi
   if (workspace.isolation !== 'worktree' || !workspace.worktreePath) return { ok: true, files: [] }
   const tree = workspace.worktreePath
   let outputs: string[]
+  let nested: string[]
   try {
     const listing = await git(tree, ['ls-files', '--others', '--ignored', '--exclude-standard', '--directory'])
-    outputs = ignoredOutputsOf(listing.stdout)
+    nested = await nestedOutputsOf(tree, workspace.baselineCommit ?? 'HEAD')
+    outputs = [...ignoredOutputsOf(listing.stdout), ...nested]
   } catch (error) {
     return { ok: false, error: pick(`列不出被忽略的文件：${gitErrorDetail(error)}`, `Could not list ignored files: ${gitErrorDetail(error)}`) }
   }
@@ -580,7 +616,8 @@ export async function preserveIgnoredOutputs(workspace: PreparedWorkspace, archi
       ...(skipped.length ? { skipped, skippedSizes } : {}),
       ...(moved.length ? { moved, movedFiles: movedFiles.length, movedBytes: movedFiles.reduce((sum, file) => sum + file.size, 0) } : {}),
       ...(scan.links.size ? { links: [...scan.links].sort() } : {}),
-      ...(scan.withheld.length ? { withheld: scan.withheld.sort() } : {})
+      ...(scan.withheld.length ? { withheld: scan.withheld.sort() } : {}),
+      ...(nested.length ? { nested } : {})
     }
     if (!files.length && !moved.length) return { ok: true, files, ...extra }
     await stampSavedOutputs(target)

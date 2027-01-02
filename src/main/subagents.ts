@@ -393,6 +393,8 @@ const QUOTA_BOUNCE_LIMIT = 3
 export const QUOTA_SWITCH_AFTER_MS = 15 * 60_000
 export const QUOTA_GIVE_UP_AFTER_MS = 30 * 60_000
 const ignoredOnlyNote = () => pick('子 Agent只写了被 .gitignore 忽略的文件', 'Subagent only wrote files ignored by .gitignore')
+const pathList = (paths: readonly string[]): string => `${paths.slice(0, 5).join(pick('、', ', '))}${paths.length > 5 ? pick(' 等', ', …') : ''}`
+const nestedOutputsNote = (saved: { nested?: string[]; path?: string }) => pick(`子模块或内嵌仓库里的改动没法放进补丁，不会随合并进项目${saved.path ? `，已另存到 ${saved.path}` : ''}：${pathList(saved.nested ?? [])}`, `Changes inside submodules or embedded repositories cannot go into the patch and are not merged into the project${saved.path ? `; saved to ${saved.path}` : ''}: ${pathList(saved.nested ?? [])}`)
 const sizeList = (sizes: readonly SkippedOutput[]): string => `${sizes.slice(0, 5).map((item) => pick(`${item.path}（约 ${outputBytesText(item.bytes)}${item.partial ? ' 以上' : ''}）`, `${item.path} (about ${outputBytesText(item.bytes)}${item.partial ? '+' : ''})`)).join(pick('、', ', '))}${sizes.length > 5 ? pick(' 等', ' and more') : ''}`
 const skippedSizesOf = (saved: { skipped?: string[]; skippedSizes?: SkippedOutput[] }): SkippedOutput[] => saved.skippedSizes ?? (saved.skipped ?? []).map((path) => ({ path, bytes: 0, partial: true }))
 const skippedOutputsNote = (saved: { skipped?: string[]; skippedSizes?: SkippedOutput[] }, tree = '') =>
@@ -2132,7 +2134,7 @@ export class SubagentController {
       } else if (run.isolation === 'worktree' && collected.ignoredOutputs?.length) {
         run.review = 'pending'
         run.resultPath = run.workspace.worktreePath
-        run.error = run.error ?? pick(`${ignoredOnlyNote()}（${collected.ignoredOutputs.slice(0, 5).join('、')}${collected.ignoredOutputs.length > 5 ? ' 等' : ''}），无法生成补丁，已保留工作区`, `${ignoredOnlyNote()} (${collected.ignoredOutputs.slice(0, 5).join(', ')}${collected.ignoredOutputs.length > 5 ? ', …' : ''}); no patch could be made, workspace kept`)
+        run.error = run.error ?? (collected.nestedOutputs?.length ? nestedOutputsNote({ nested: collected.nestedOutputs }) : undefined) ?? pick(`${ignoredOnlyNote()}（${collected.ignoredOutputs.slice(0, 5).join('、')}${collected.ignoredOutputs.length > 5 ? ' 等' : ''}），无法生成补丁，已保留工作区`, `${ignoredOnlyNote()} (${collected.ignoredOutputs.slice(0, 5).join(', ')}${collected.ignoredOutputs.length > 5 ? ', …' : ''}); no patch could be made, workspace kept`)
       } else {
         run.review = 'none'
         run.resultPath = collected.patchPath
@@ -2190,6 +2192,7 @@ export class SubagentController {
         if (run.error?.startsWith(ignoredOnlyNote())) run.error = pick(`${ignoredOnlyNote()}，已另存到 ${saved.path}`, `${ignoredOnlyNote()}; saved to ${saved.path}`)
         if (!run.diff?.patchPath) run.resultPath = saved.path
       }
+      if (saved.nested && run.error === nestedOutputsNote({ nested: saved.nested })) run.error = undefined
       const extra = outputNotes(saved)
       if (extra.length) run.error = [run.error, ...extra].filter(Boolean).join('\n')
     }
@@ -2292,7 +2295,7 @@ export class SubagentController {
   }
 
   private mergedCleanupResult(run: Run, outputs: PreservedOutputs | undefined): SubagentReviewResult {
-    if (run.worktreeDone) return { ok: true, ...(outputs ? { outputs } : {}) }
+    if (run.worktreeDone) return { ok: true, ...(outputs?.ok && outputs.nested ? { warning: nestedOutputsNote(outputs) } : {}), ...(outputs ? { outputs } : {}) }
     if (run.outputsOverflow) return { ok: true, warning: overflowMergeWarning(run.workspace.worktreePath), ...(outputs ? { outputs } : {}) }
     return { ok: false, cleanupPending: true, error: mergeCleanupPending(run) }
   }
@@ -2392,12 +2395,13 @@ export class SubagentController {
       this.emitHistoric(run)
     }
     const finalReview = run.review === 'merged' ? 'merged' : review
-    const warning = alreadyMerged && review === 'discarded' ? mergedDiscardNote() : undefined
+    let warning = alreadyMerged && review === 'discarded' ? mergedDiscardNote() : undefined
     let outputs: PreservedOutputs | undefined
     if (kept && run.isolation === 'worktree') {
       const saved = await preserveIgnoredOutputs(kept, this.opts.archiveDir ?? join(YAN_DIR, 'subagents'), run.id, undefined, MOVE_OVERFLOW)
       if (!saved.ok) return { ok: false, error: pick(`被 .gitignore 忽略的产物没能另存（${saved.error}），已保留工作区：${kept.worktreePath}`, `Outputs ignored by .gitignore could not be saved (${saved.error}); workspace kept: ${kept.worktreePath}`), outputs: saved }
       outputs = saved
+      if (saved.nested && review === 'merged') warning = nestedOutputsNote(saved)
       if (saved.path) run.savedOutputsPath = saved.path
       const tree = kept.worktreePath ?? ''
       if (saved.skipped?.length && !(review === 'discarded' && options.dropOutputs)) {
@@ -3094,9 +3098,10 @@ function movedOutputsNote(saved: { moved?: string[]; movedFiles?: number; movedB
   return pick(`被忽略的产物超出 200MB 另存上限的部分已整体搬到另存目录（没有拷贝）：${list}，${saved.movedFiles ?? 0} 个文件，约 ${outputBytesText(saved.movedBytes ?? 0)}，在 ${saved.path ?? ''}`, `Ignored outputs beyond the 200MB save limit were moved (not copied) to the saved-outputs folder: ${list}, ${saved.movedFiles ?? 0} file(s), about ${outputBytesText(saved.movedBytes ?? 0)}, in ${saved.path ?? ''}`)
 }
 
-function outputNotes(saved: { links?: string[]; withheld?: string[]; moved?: string[]; movedFiles?: number; movedBytes?: number; path?: string }): string[] {
+function outputNotes(saved: { nested?: string[]; links?: string[]; withheld?: string[]; moved?: string[]; movedFiles?: number; movedBytes?: number; path?: string }): string[] {
   const moved = movedOutputsNote(saved)
   return [
+    ...(saved.nested ? [nestedOutputsNote(saved)] : []),
     ...(moved ? [moved] : []),
     ...(saved.links?.length ? [pick(`被忽略的产物里有穿过链接的路径，没有另存：${saved.links.slice(0, 5).join('、')}${saved.links.length > 5 ? ' 等' : ''}`, `Some ignored outputs pass through links and were not saved: ${saved.links.slice(0, 5).join(', ')}${saved.links.length > 5 ? ', …' : ''}`)] : []),
     ...(saved.withheld?.length ? [withheldOutputsNote(saved.withheld)] : [])
