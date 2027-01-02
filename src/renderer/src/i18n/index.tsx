@@ -51,7 +51,11 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   }, [lang])
 
   const t = useCallback<TFunc>((key, vars) => translate(lang, key, vars), [lang])
-  const setLang = useCallback((l: Lang) => setLangState(l), [])
+  const setLang = useCallback((l: Lang) => {
+    // 渲染里有直接读 currentLang()、pick() 的地方，等 effect 再记就慢一步，显示上一种语言
+    rememberLang(l)
+    setLangState(l)
+  }, [])
 
   const value = useMemo<I18nValue>(
     () => ({ lang, setLang, t }),
