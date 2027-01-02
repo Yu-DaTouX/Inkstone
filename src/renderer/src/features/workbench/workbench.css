@@ -1218,7 +1218,8 @@
 
   .wb-tile-lead {
     position: relative;
-    flex: 0 1 auto;
+    flex: none;
+    max-width: 100%;
     display: inline-flex;
     align-items: center;
     min-width: 0;
@@ -1405,9 +1406,14 @@
     text-align: left;
   }
 
+  /* 会话栏窄的时候先收「未提交」几个字，分支名留到最后；全文在悬停提示里 */
   .wb-env-dirty {
-    flex: none;
+    display: block;
+    flex: 0 9999 auto;
+    min-width: 3.5em;
     margin-inline-start: var(--s-2);
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .wb-overview .ui-btn.ui-rail-row__main {
@@ -1463,7 +1469,8 @@
     display: flex;
     align-items: baseline;
     justify-content: space-between;
-    gap: var(--s-8);
+    flex-wrap: wrap;
+    gap: 0 var(--s-8);
     min-width: 0;
     font-size: var(--t-footnote);
     font-variant-numeric: tabular-nums;
@@ -1593,6 +1600,7 @@
   .wb-ov-ctx .wb-ctx-legend li.free .wb-ctx-legend-num,
   .wb-ov-ctx-total {
     color: var(--fg2);
+    white-space: nowrap;
   }
 
   .wb-ctx-legend-pct,
