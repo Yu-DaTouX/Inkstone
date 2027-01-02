@@ -45,6 +45,16 @@ await runSuite(import.meta.url, async (ok, compile) => {
     await busy.organize()
     const view = await busy.memory.manage()
     ok(view.items.length === 1 && view.candidates.length === 0, '整理途中已采纳的习惯不会又回到待确认', JSON.stringify(view.candidates.map((c) => c.text)))
+
+    // 模型给同一会话引用了好几句，第三个会话排在第 6 条
+    const wordy = await world({
+      s1: [['a1', '2026-12-17T02:00:00Z'], ['a2', '2026-12-17T03:00:00Z'], ['a3', '2026-12-17T04:00:00Z']],
+      s2: [['b1', '2026-12-18T02:00:00Z'], ['b2', '2026-12-18T03:00:00Z']],
+      s3: [['c1', '2026-12-19T02:00:00Z']]
+    }, async () => answer([['s1', 'a1'], ['s1', 'a2'], ['s1', 'a3'], ['s2', 'b1'], ['s2', 'b2'], ['s3', 'c1']]))
+    const result = await wordy.organize()
+    const [candidate] = (await wordy.memory.manage()).candidates
+    ok(result.added === 1 && candidate?.evidence.length === 5 && candidate.sessionCount === 3, '依据超过 5 条时先保证每个会话都在，不因截断丢掉整条建议', JSON.stringify({ result, sessionCount: candidate?.sessionCount }))
   } finally {
     await rm(base, { recursive: true, force: true })
   }
