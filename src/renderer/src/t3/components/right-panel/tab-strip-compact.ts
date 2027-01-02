@@ -39,3 +39,22 @@ export function shouldExitCompact(state: CompactTabState, metrics: CompactTabMet
   if (metrics.stripWidth <= 0) return false
   return metrics.availableRoom >= state.need + buffer
 }
+
+/** 当前标签至少留图标加几个字 */
+export const TAB_ACTIVE_MIN = 64
+
+/** 收窄后当前标签最多多宽：先给其余图标留位置，全摆得下就不滚动，也不需要「全部标签」按钮 */
+export function compactActiveRoom(input: {
+  /** 不算「全部标签」按钮时标签区能用的宽度 */
+  availableRoom: number
+  /** 其余标签收成图标后连同间距的总宽 */
+  idleWidth: number
+  /** 紧挨当前标签的一个图标连同间距的宽度 */
+  neighborWidth: number
+  viewportWidth: number
+  fadeWidth: number
+}): { fits: boolean; room: number } {
+  const left = Math.floor(input.availableRoom - input.idleWidth)
+  if (input.idleWidth <= 0 || left >= TAB_ACTIVE_MIN) return { fits: true, room: Math.max(0, left) }
+  return { fits: false, room: Math.max(TAB_ACTIVE_MIN, Math.floor(input.viewportWidth - input.fadeWidth - input.neighborWidth)) }
+}

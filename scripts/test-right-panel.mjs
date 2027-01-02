@@ -275,6 +275,11 @@ export async function runRightPanelTests(ok) {
     ok(!compact.shouldExitCompact({ on: true, need: 320 }, { stripWidth: 350, viewportWidth: 140, scrollWidth: 140, availableRoom: 320 }), '变宽未超滞回缓冲时保持紧凑，避免边界抖动')
     ok(compact.shouldExitCompact({ on: true, need: 320 }, { stripWidth: 360, viewportWidth: 140, scrollWidth: 140, availableRoom: 324 }), '即使滚动视口仍缩在紧凑宽，只要标签条可用宽足够即自动展开')
     ok(!compact.shouldExitCompact({ on: true, need: 320 }, { stripWidth: 0, viewportWidth: 0, scrollWidth: 0, availableRoom: 400 }), '零宽隐藏时不误展开')
+    const active = (idle, availableRoom = 147, viewportWidth = 98) => compact.compactActiveRoom({ availableRoom, idleWidth: idle * 30, neighborWidth: 30, viewportWidth, fadeWidth: 12 })
+    ok(active(1).fits && active(1).room === 117, '右栏最窄、两个终端：当前标签让出一个图标的位置，第一个标签看得到', active(1))
+    ok(active(2).fits && active(2).room === 87, '右栏最窄、三个终端：三个标签都看得到', active(2))
+    ok(!active(4).fits && active(4).room === compact.TAB_ACTIVE_MIN, '摆不下时当前标签不小于图标加几个字，其余靠滚动和全部标签', active(4))
+    ok(active(0).fits && active(0).room === 147, '只有一个标签时用满整条', active(0))
   } finally {
     if (hadStorage) globalThis.localStorage = previousStorage
     else delete globalThis.localStorage

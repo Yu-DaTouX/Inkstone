@@ -16,7 +16,7 @@ import {
   type LucideIcon
 } from '../../../ui/icons'
 import type { MouseEvent, PointerEvent, ReactNode } from 'react'
-import { SiteIcon, TooltipTrigger, Tooltip, TooltipHint } from '../../../ui'
+import { SiteIcon, StatusDot, TooltipTrigger, Tooltip, TooltipHint } from '../../../ui'
 import { cx } from '@/ui/cx'
 import { AndroidIcon, AppleIcon } from '../icons/device'
 import { PullRequestGlyph, PullRequestStateIcon } from '../pullRequest/pullRequestIcons'
@@ -151,10 +151,7 @@ export function TabChip(props: TabChipProps) {
         </span>
         <X className="t3-icon--xs t3-tab-chip__x" />
         {surface.badge === 'pending' ? (
-          <span
-            aria-hidden
-            className="t3-tab-chip__pending"
-          />
+          <StatusDot kind="running" className="t3-tab-chip__pending" />
         ) : null}
       </button>
       <TooltipTrigger isDisabled={!surface.detail && !(props.compact && !active)}>
