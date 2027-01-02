@@ -382,7 +382,8 @@ export async function collectDiff(workspace: PreparedWorkspace, archiveDir: stri
   const [nameStatus, numstat, patch] = await Promise.all([
     git(tree, ['diff', '--cached', '--name-status', '--no-renames', base]).then((r) => r.stdout),
     git(tree, ['diff', '--cached', '--numstat', base]).then((r) => r.stdout),
-    runGitBytes(tree, ['diff', '--cached', '--binary', '--no-ext-diff', base])
+    // 用户的 diff.noprefix 等配置会改补丁格式：没有 a/ b/ 前缀时 git apply 会把文件放到上一级目录
+    runGitBytes(tree, ['diff', '--cached', '--binary', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', '--submodule=short', base])
   ])
 
   const removedFiles = nameStatus.split(/\r?\n/).filter((line) => line.startsWith('D\t')).length
