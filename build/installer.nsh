@@ -158,6 +158,8 @@ FunctionEnd
 
 !macro customUnInstall
   ${ifNot} ${isUpdated}
+    ; 更新中途断电或被杀时留下的暂存夹
+    RMDir /r "$INSTDIR.yan-new"
     ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APP_ID}"
     ${if} $0 == '$\"$INSTDIR\${APP_EXECUTABLE_FILENAME}$\"'
     ${orIf} $0 == "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
