@@ -378,6 +378,25 @@ export async function runRunnerReclaimTests(ok) {
     ok(c.ok && c.via === 'reuse' && c.id === a.id && f.reg.size === 2, '跨目录切到第三个项目复用后台空闲热备，不无限堆积空闲进程')
     await f.reg.stopAll()
   }
+  {
+    // 消息已经点了发送、还没交给 pi：在等本地模型加载，或在存代码快照
+    const f = await setup()
+    const first = f.agents[0]
+    let inFlight = true
+    first.hasSessionOperationInFlight = () => inFlight
+    f.at(T)
+    ok(await f.reg.reclaimIdle() === null && first.stopped === 0, '消息还在发送途中，不回收它的进程')
+    const outcome = await f.reg.refreshInstances()
+    ok(outcome.deferred.includes('r1') && first.stopped === 0, '消息还在发送途中，配置刷新也往后排')
+    inFlight = false
+    const admitted = f.reg.admitExecute('r1')
+    f.at(2 * T)
+    ok(await f.reg.reclaimIdle() === null && first.stopped === 0, '占着执行入场时不回收')
+    f.reg.releaseExecute('r1', admitted.token)
+    f.at(3 * T)
+    ok(await f.reg.reclaimIdle() === 'r1', '发送结束后照常回收')
+    await f.reg.stopAll()
+  }
   for (const kind of ['run', 'operation', 'admission']) {
     // 借后台空闲实例去开别的项目：新进程启动要几秒，这期间原会话可能刚好收到消息
     const gate = deferred(), entered = deferred()

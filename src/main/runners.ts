@@ -331,7 +331,7 @@ export class RunnerRegistry {
         const facts = {
           active: runner.id === this.activeId,
           hidden: runner.hidden === true,
-          busy: this.busy(runner) || this.awaitingTerminal(runner),
+          busy: this.busy(runner) || this.awaitingTerminal(runner) || this.operationInFlight(runner),
           busyCwd: this.hasBusyCwd(runner.cwd, runner.id),
           ready: runner.agent.getConn().state === 'ready',
           dead: !agentAlive(runner.agent),
@@ -611,6 +611,11 @@ export class RunnerRegistry {
     return [...this.admissions.values()].some((claim) => claim.runId === runnerId)
   }
 
+  // 已点发送、还没交给 pi（在等本地模型加载、存代码快照），或正在压缩、分叉、回退：看状态还是空闲
+  private operationInFlight(runner: Runner): boolean {
+    return this.hasAdmission(runner.id) || (runner.agent.hasSessionOperationInFlight?.() ?? false)
+  }
+
   private relaunch(idle: Runner, target: SelectTarget): Promise<SelectResult> {
     return this.mutatingRunner(idle.id, () => this.relaunchNow(idle, target))
   }
@@ -663,7 +668,7 @@ export class RunnerRegistry {
       return { ok: false, error: failure }
     }
     // 启动替代进程的几秒里，原会话可能又收到消息跑了起来：不能把它关掉
-    if (agentAlive(previous) && (this.runnerHasPendingWork(idle) || this.hasAdmission(idle.id) || previous.hasSessionOperationInFlight?.())) {
+    if (agentAlive(previous) && (this.runnerHasPendingWork(idle) || this.operationInFlight(idle))) {
       await replacement.stop({ keepDescendants: true }).catch(() => undefined)
       return { ok: false, deferred: true, deferredReason: 'pending-work', error: pick('原会话又开始工作，没有占用它的运行实例', 'The previous session started working again; its runtime was left alone') }
     }
@@ -712,8 +717,7 @@ export class RunnerRegistry {
           !target.hidden &&
           !runner.hidden &&
           !this.runnerHasPendingWork(runner) &&
-          !runner.agent.hasSessionOperationInFlight?.() &&
-          !this.hasAdmission(runner.id) &&
+          !this.operationInFlight(runner) &&
           !this.restartOperations.has(runner.id) &&
           !(this.opts.isParentProtected?.(runner.agent.getState()?.sessionId, runner.id) ?? false) &&
           (target.activate !== false || runner.id !== this.activeId)
@@ -894,7 +898,7 @@ export class RunnerRegistry {
   }
 
   private refreshBlocked(runner: Runner): boolean {
-    return this.hasAdmission(runner.id) || this.runnerHasPendingWork(runner) || this.hasBusyWorkspace(runner.cwd, runner.id) ||
+    return this.operationInFlight(runner) || this.runnerHasPendingWork(runner) || this.hasBusyWorkspace(runner.cwd, runner.id) ||
       runner.agent.preparingIdleCompaction?.() === true
   }
 
