@@ -17,7 +17,7 @@ function walk(dir, out = []) {
 }
 
 const sum = (files) => files.reduce((total, file) => total + file.size, 0)
-const mb = (bytes) => `${(bytes / MB).toFixed(1)} MB`
+const mb = (bytes) => bytes === Infinity ? '不限' : `${(bytes / MB).toFixed(1)} MB`
 
 function duplicates(files, minimum) {
   const bySize = Map.groupBy(files.filter((file) => file.size >= minimum), (file) => file.size)
