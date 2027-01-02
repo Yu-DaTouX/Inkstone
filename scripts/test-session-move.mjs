@@ -1,8 +1,8 @@
 import './lib/test-isolate.mjs'
 import { withTestDir } from './lib/test-env.mjs'
 import { build } from 'esbuild'
-import { readFile, readdir, writeFile } from 'node:fs/promises'
-
+import fsp, { readFile, readdir, writeFile } from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { runSuite } from './lib/test-suite.mjs'
@@ -43,6 +43,33 @@ export async function runSessionMoveTests(ok) {
     let failed = false
     try { await rewriteSessionCwd(bad, 'x') } catch { failed = true }
     ok(failed && (await readFile(bad, 'utf8')) === '{"type":"message"}\n' && (await readdir(dir)).length === 2, '改写失败时原文件不动、不留临时文件')
+
+    // 改名先于内容落盘时断电，整份会话会变成 NUL：换上去之前内容必须已经刷盘
+    const { open, writeFile: write, rename } = fsp
+    const flushed = new Set()
+    const unflushed = []
+    fsp.open = async (path, ...rest) => {
+      const handle = await open(path, ...rest)
+      const sync = handle.sync.bind(handle)
+      handle.sync = async () => { await sync(); flushed.add(String(path)) }
+      return handle
+    }
+    fsp.writeFile = async (path, data, options) => {
+      await write(path, data, options)
+      if (options?.flush) flushed.add(String(path))
+    }
+    fsp.rename = async (from, to) => {
+      if (!flushed.has(String(from))) unflushed.push(String(to))
+      return rename(from, to)
+    }
+    syncBuiltinESMExports()
+    try {
+      await rewriteSessionCwd(file, 'E:\\later')
+    } finally {
+      Object.assign(fsp, { open, writeFile: write, rename })
+      syncBuiltinESMExports()
+    }
+    ok(sessionHeaderCwd(await readFile(file, 'utf8')) === 'E:\\later' && unflushed.length === 0, '替换原会话前新内容已刷盘，断电不会丢掉整份会话', unflushed.join())
   })
 }
 

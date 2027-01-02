@@ -148,7 +148,8 @@ async function rewriteOnce(file: string, cwd: string): Promise<{ previousCwd?: s
     const next = replaceHeaderCwd(snapshot.raw, cwd)
     const tmp = `${file}.move-${process.pid}-${Date.now()}-${attempt}.tmp`
     try {
-      await writeFile(tmp, next)
+      // 换上去的是整份会话，先刷盘再改名
+      await writeFile(tmp, next, { flush: true })
       const latest = await stat(file, { bigint: true })
       if (Number(latest.size) !== snapshot.raw.length || latest.mtimeNs !== snapshot.mtimeNs) {
         await unlink(tmp).catch(() => undefined)
