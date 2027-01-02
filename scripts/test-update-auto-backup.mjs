@@ -6,6 +6,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { importTestBundle } from './lib/test-bundle.mjs'
+import { waitFor } from './lib/test-suite.mjs'
 
 const { report, check } = createTestReport()
 await mkdir(join(process.cwd(), '.tmp'), { recursive: true })
@@ -204,6 +205,12 @@ const backupFactory = async (interactive) => {
   return { path: join(model.directory, 'auto-backups', 'x'), createdAt: new Date().toISOString(), files: 1, bytes: 10 }
 }
 const exits = []
+// 退出请求由定时器触发，机器忙时会晚到；等到后再留一会儿，多出来的退出或安装才看得见
+const expectManualExit = async () => {
+  await waitFor(() => exits.length > 0)
+  await wait(100)
+  assert.deepEqual(exits.splice(0), ['manual'])
+}
 let acceptExit = false
 const control = registerAppUpdate({ handle: (channel, fn) => handlers.set(channel, fn) }, () => model.busy, async (source) => {
   exits.push(source)
@@ -377,8 +384,7 @@ try {
     assert.equal(result.ok, true, JSON.stringify(result))
     assert.deepEqual(factory.interactive, [true], '手动重启安装走带确认弹窗的备份')
     assert.ok(result.backup, '返回备份摘要')
-    await wait(400)
-    assert.deepEqual(exits.splice(0), ['manual'])
+    await expectManualExit()
     assert.equal(model.installs, 0)
   })
 
@@ -395,8 +401,7 @@ try {
     factory.mode = 'ok'
     const retry = await install()
     assert.equal(retry.ok, true, '失败后不应一直锁着')
-    await wait(400)
-    assert.deepEqual(exits.splice(0), ['manual'])
+    await expectManualExit()
     assert.equal(model.installs, 0)
   })
 
@@ -406,8 +411,7 @@ try {
     model.answer = 0
     const result = await install()
     assert.equal(result.ok, true)
-    await wait(400)
-    assert.deepEqual(exits.splice(0), ['manual'])
+    await expectManualExit()
     assert.equal(model.installs, 0)
     model.answer = 1
   })
@@ -424,8 +428,7 @@ try {
     factory.mode = 'ok'
     const retry = await install()
     assert.equal(retry.ok, true)
-    await wait(400)
-    assert.deepEqual(exits.splice(0), ['manual'])
+    await expectManualExit()
     assert.equal(model.installs, 0)
   })
 
@@ -454,9 +457,10 @@ try {
     const result = await install()
     assert.equal(result.ok, true)
     model.busy = true
-    await wait(450)
+    const blocked = async () => /备份之后又有任务开始/.test((await run('status')).error ?? '')
+    assert.ok(await waitFor(blocked), '要说明是新任务拦下的')
     assert.equal(model.installs, 0, '定时器里要再核对一次')
-    assert.match((await run('status')).error ?? '', /任务/)
+    assert.deepEqual(exits, [])
     model.busy = false
   })
   await check('手动安装选择不备份继续时，清理后的安装沿用这个决定', async () => {
@@ -466,8 +470,7 @@ try {
     model.installs = 0
     const manual = await install()
     assert.equal(manual.ok, true)
-    await wait(400)
-    assert.deepEqual(exits.splice(0), ['manual'])
+    await expectManualExit()
     assert.equal(model.installs, 0)
     model.answer = 1
     factory.mode = 'ok'
