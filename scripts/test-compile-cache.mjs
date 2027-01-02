@@ -1,8 +1,8 @@
+import { runSuite } from './lib/test-suite.mjs'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { constants } from 'node:module'
 import { basename, dirname, join } from 'node:path'
-import { runSuite } from './lib/test-suite.mjs'
 
 await runSuite(import.meta.url, async (ok, compile, { tempDir }) => {
   const tmp = await tempDir()
