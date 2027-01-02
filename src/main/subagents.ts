@@ -107,6 +107,8 @@ function wrapUpMessage(text: string): string {
 }
 const MAX_TRANSCRIPT = 200
 const MAX_FINISHED_IN_MEMORY = 200
+const MIN_FINISHED_IN_MEMORY = 8
+const MAX_FINISHED_TRANSCRIPT_CHARS = 4 * 1024 * 1024
 const ABORT_TIMEOUT_MS = 5_000
 const DAY_MS = 24 * 60 * 60 * 1000
 const WORKTREE_KEEP_DAYS = 7
@@ -203,6 +205,8 @@ async function providerEnv(ctx: SubagentOptions, fork?: SubagentForkSource): Pro
 
 interface Run extends SubagentRun {
   rpc: SubagentRpc
+  archived?: boolean
+  transcriptChars?: number
   antigravitySessionId?: string
   timer: NodeJS.Timeout
   pushTimer?: NodeJS.Timeout
@@ -2145,18 +2149,22 @@ export class SubagentController {
     }
   }
 
+  /** 做完的子 Agent 过程都在磁盘上，内存里只留最近几个，更早的等打开时再读 */
   private trimFinished(): void {
     const finished = [...this.runs.values()].filter((run) =>
       run.status !== 'running' && run.status !== 'starting' && run.notified &&
       run.reviewDecided && run.worktreeDone && run.review !== 'pending' && run.review !== 'conflict' &&
-      !this.resuming.has(run.id) && !this.reviewing.has(run.id) && !!this.history.get(run.id))
-    let excess = finished.length - MAX_FINISHED_IN_MEMORY
-    if (excess <= 0) return
-    for (const run of finished.sort((a, b) => (a.endedAt ?? a.startedAt) - (b.endedAt ?? b.startedAt))) {
-      if (excess-- <= 0) break
+      !this.resuming.has(run.id) && !this.reviewing.has(run.id) && !this.watched.has(run.id) && run.archived && !!this.history.get(run.id))
+    let count = 0
+    let chars = 0
+    for (const run of finished.sort((a, b) => (b.endedAt ?? b.startedAt) - (a.endedAt ?? a.startedAt))) {
+      count++
+      chars += run.transcriptChars ??= transcriptChars(run.transcript)
+      if (count <= MIN_FINISHED_IN_MEMORY || (count <= MAX_FINISHED_IN_MEMORY && chars <= MAX_FINISHED_TRANSCRIPT_CHARS)) continue
       clearTimeout(run.pushTimer)
       this.runs.delete(run.id)
       this.pushedTranscript.delete(run.id)
+      this.emitHistoric(run)
     }
   }
 
@@ -2258,7 +2266,9 @@ export class SubagentController {
         patchPath: patchPath ?? run.diff?.patchPath,
         ...resumeExtra(run)
       })
+      run.archived = true
     } catch (error) {
+      run.archived = false
       console.warn('[subagent] 保存历史失败', error)
     }
   }
@@ -3234,6 +3244,17 @@ function resumeBrief(run: SubagentRun): SubagentBrief {
   const parsed = parseSubagentBrief(undefined, run.task)
   if (!parsed.ok) throw new Error(parsed.error)
   return parsed.brief
+}
+
+const imageChars = (images: UIMessage['images']): number => images?.reduce((total, image) => total + image.data.length, 0) ?? 0
+
+function transcriptChars(transcript: readonly UIMessage[]): number {
+  let total = 0
+  for (const message of transcript) {
+    total += message.text.length + (message.thinking?.length ?? 0) + imageChars(message.images)
+    for (const call of message.toolCalls ?? []) total += (call.output?.length ?? 0) + imageChars(call.images) + (JSON.stringify(call.args)?.length ?? 0) + (JSON.stringify(call.details)?.length ?? 0)
+  }
+  return total
 }
 
 function lastMessageSeq(transcript: readonly UIMessage[]): number {
