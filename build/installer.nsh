@@ -4,6 +4,7 @@
 
 !include nsDialogs.nsh
 !include LogicLib.nsh
+!include "${BUILD_RESOURCES_DIR}\fast-update.nsh"
 
 !ifndef BUILD_UNINSTALLER
 

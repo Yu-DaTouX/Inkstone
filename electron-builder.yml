@@ -112,7 +112,9 @@ compression: normal
 
 npmRebuild: false
 
+# 字体几乎不变，却占 app.asar 压缩后的七成；留在里面的话，每次更新都要跟着重新下载约 30 MB
 asarUnpack:
+  - out/renderer/**/*.woff2
   - node_modules/node-pty/**
   - node_modules/@ff-labs/**
   - node_modules/ffi-rs/**

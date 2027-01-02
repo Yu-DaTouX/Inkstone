@@ -17,6 +17,7 @@ import { trackPendingWrite } from './shutdown'
 import { pick } from '../shared/ui-lang'
 import { UPDATE_PUBLIC_KEYS } from './update-public-keys'
 import { updateFileProblem } from './update-signature'
+import { downloadUpdateFile, dropStalePartialDownload, type RangeFetch } from './update-download'
 
 const RELEASES = 'https://github.com/Yu-DaTouX/Inkstone/releases'
 const RELEASES_API = 'https://api.github.com/repos/Yu-DaTouX/Inkstone/releases'
@@ -26,6 +27,8 @@ const IDLE_POLL_MS = 60 * 1000
 // 备份完用户又回来了：隔一阵再试，免得反复备份
 const IDLE_RETRY_MS = 30 * 60 * 1000
 const NOTES_MAX_CHARS = 20_000
+// 每条连接用单独的网络会话：同一会话会把请求并进一条 HTTP/2 连接，慢网络下提不了速
+const DOWNLOAD_CONNECTIONS = 4
 
 interface UpdatePreferences {
   automatic?: boolean
@@ -70,6 +73,8 @@ export interface AppUpdateOptions {
   idlePollMs?: number
 }
 
+interface FeedFile { url?: string; sha512?: string; size?: number; isAdminRightsRequired?: boolean }
+
 // latest.yml 里的安装包地址只是文件名；取最后一段，去掉查询串
 export function installerName(info: { files?: { url?: string }[]; path?: string } | undefined): string | undefined {
   const raw = info?.files?.[0]?.url ?? info?.path
@@ -85,6 +90,8 @@ export interface AppUpdateControl {
   pendingVersion(): string | undefined
   installFromTray(version: string): Promise<void>
 }
+
+const secondsSince = (started: number): string => ((Date.now() - started) / 1000).toFixed(1)
 
 // 只认 github.com 上的发布文件，免得把别的地址当下载链接
 function releaseAssetUrl(assets: { name: string; browser_download_url?: string }[] | undefined, suffix: RegExp): string | undefined {
@@ -124,6 +131,15 @@ function updateFetch(url: string, init?: RequestInit): Promise<Response> {
   return net.fetch(url, init)
 }
 
+async function downloadFetchers(): Promise<RangeFetch[]> {
+  const { session } = await import('electron')
+  return Array.from({ length: DOWNLOAD_CONNECTIONS }, (_, index) => {
+    // 第一条沿用 electron-updater 自己的会话；都走系统代理
+    const connection = session.fromPartition(index === 0 ? 'electron-updater' : `electron-updater-${index}`, { cache: false })
+    return (url, init) => connection.fetch(url, init)
+  })
+}
+
 export function registerReadonlyAppUpdate(ipc: IpcRegistrar): void {
   const status = (): AppUpdateStatus => ({
     phase: 'idle',
@@ -154,7 +170,7 @@ export function registerAppUpdate(
   backup?: (interactive?: boolean, signal?: AbortSignal) => Promise<BackupSummary>,
   options: AppUpdateOptions = {}
 ): AppUpdateControl {
-  const runBackup = backup ?? (async (_interactive?: boolean, signal?: AbortSignal) => {
+  const makeBackup = backup ?? (async (_interactive?: boolean, signal?: AbortSignal) => {
     const input = { userData: app.getPath('userData'), root: AUTO_BACKUPS_DIR, sessions: SESSIONS_DIR, yan: YAN_DIR, piAgent: PI_AGENT_DIR }
     return createUpdateAutoBackup(input, signal ? { signal } : {})
   })
@@ -162,6 +178,12 @@ export function registerAppUpdate(
   const state: AppUpdateStatus = { phase: 'idle', current: app.getVersion(), automatic: !IS_PORTABLE, packaged: app.isPackaged, ...(IS_PORTABLE ? { portable: true } : {}), releaseUrl: RELEASES }
   const preferences = join(app.getPath('userData'), 'update-preferences.json')
   const logUpdate = (text: string): void => logMainEvent(pick('更新', 'Update'), text)
+  const runBackup: typeof makeBackup = async (...args) => {
+    const started = Date.now()
+    const summary = await makeBackup(...args)
+    logUpdate(`backup-finished seconds=${secondsSince(started)}`)
+    return summary
+  }
   const notifyChange = (): void => {
     try { options.onChange?.() } catch {}
   }
@@ -222,7 +244,7 @@ export function registerAppUpdate(
   // 界面里有重启会丢的东西（大图草稿、等额度续跑、开着的对话框）
   let heldByWindow = false
   let installStalled = false
-  let feedInfo: { version?: string; files?: { url?: string }[]; path?: string } | undefined
+  let feedInfo: { version?: string; files?: FeedFile[]; path?: string } | undefined
   // 比较新旧可以忽略构建号，授权和安装则必须逐字对应同一版。
   const isVerified = (version: string | undefined): version is string =>
     !!version && state.phase === 'downloaded' && version === verifiedVersion && version === state.latest &&
@@ -244,10 +266,10 @@ export function registerAppUpdate(
   }
   // 下载安装包前先取 .sig：发布页漏传签名时不白下上百 MB；下载完仍用同一份签名逐字节校验
   let prefetched: { version: string; name: string; signature: string } | undefined
+  const releaseTag = (version: string): string => latestTag && latestTag.replace(/^v/i, '') === version ? latestTag : `v${version}`
   const fetchSignature = async (version: string, name: string): Promise<{ signature: string } | { problem: string }> => {
     if (prefetched && prefetched.version === version && prefetched.name === name) return { signature: prefetched.signature }
-    const tag = latestTag && latestTag.replace(/^v/i, '') === version ? latestTag : `v${version}`
-    const response = await updateFetch(`${RELEASES}/download/${encodeURIComponent(tag)}/${encodeURIComponent(name)}.sig`, { signal: AbortSignal.timeout(20_000) })
+    const response = await updateFetch(`${RELEASES}/download/${encodeURIComponent(releaseTag(version))}/${encodeURIComponent(name)}.sig`, { signal: AbortSignal.timeout(20_000) })
     if (!response.ok) return { problem: `could not download the signature (HTTP ${response.status})` }
     const signature = (await response.text()).slice(0, 1024)
     prefetched = { version, name, signature }
@@ -611,6 +633,7 @@ export function registerAppUpdate(
         void savePrefs((draft) => applyTried(draft, earlier), { sticky: true })
       }
     }
+    logUpdate(`installer-launch to=${target}`)
     let failed = false
     const onError = (): void => { failed = true }
     updater.once('error', onError)
@@ -629,12 +652,13 @@ export function registerAppUpdate(
   }
   // electron-updater 没有公开清缓存的方法；它自己在下载新版本前用同一个 helper 清空 pending 目录
   const clearInstallerCache = async (): Promise<void> => {
-    const updater = (await getUpdater()) as unknown as { getOrCreateDownloadHelper?: () => Promise<{ clear?: () => Promise<void> }> }
+    const updater = (await getUpdater()) as unknown as { getOrCreateDownloadHelper?: () => Promise<{ cacheDir?: string; clear?: () => Promise<void> }> }
     if (typeof updater.getOrCreateDownloadHelper !== 'function') return
     try {
       const helper = await updater.getOrCreateDownloadHelper()
       if (typeof helper?.clear !== 'function') return
       await helper.clear()
+      if (helper.cacheDir) await dropStalePartialDownload(helper.cacheDir, (version) => compareAppVersions(version, state.current) > 0)
       logUpdate('installer-cache-cleared')
     } catch (error) {
       logUpdate(`installer-cache-clear-failed message=${error instanceof Error ? error.message : String(error)}`)
@@ -650,6 +674,7 @@ export function registerAppUpdate(
     }
     downloadVersion = undefined
     const run = ++verifyRun
+    const verifyStarted = Date.now()
     state.percent = 100
     void (async () => {
       let problem: string | null
@@ -675,6 +700,7 @@ export function registerAppUpdate(
         state.error = signatureProblemText(kind)
         return
       }
+      logUpdate(`signature-ok version=${version} seconds=${secondsSince(verifyStarted)}`)
       verifiedVersion = version
       state.phase = 'downloaded'
       state.percent = 100
@@ -745,6 +771,31 @@ export function registerAppUpdate(
     }
     return isVerified(version) && installApproved()
   }
+  // 先用几条连接把安装包拼进 electron-updater 的缓存；不成就什么也不留，由它按原来的流程下载
+  const prefetchInstaller = (updater: AppUpdater, version: string, name: string | undefined): Promise<void> | null => {
+    const file = feedInfo?.files?.[0]
+    if (!name || !file || typeof file.sha512 !== 'string' || typeof file.size !== 'number' || !Number.isSafeInteger(file.size) || file.size <= 0) return null
+    const { sha512, size } = file
+    const source = updater as unknown as { getOrCreateDownloadHelper?: () => Promise<{ cacheDir?: string }> }
+    const helper = source.getOrCreateDownloadHelper?.bind(source)
+    if (!helper) return null
+    return (async () => {
+      const { cacheDir } = await helper()
+      if (!cacheDir) return
+      const assetUrl = (target: string): string => `${RELEASES}/download/${encodeURIComponent(releaseTag(target))}/${encodeURIComponent(name.replaceAll(version, target))}`
+      await downloadUpdateFile({
+        url: assetUrl(version),
+        ...(name.includes(version) ? { oldBlockMapUrl: `${assetUrl(state.current)}.blockmap` } : {}),
+        version, name, size, sha512, admin: file.isAdminRightsRequired === true, cacheDir,
+        fetchers: await downloadFetchers(),
+        // 满格留给校验完成那一刻
+        onProgress: (percent) => { if (downloadVersion === version) state.percent = Math.min(99, percent) },
+        log: logUpdate
+      })
+    })().catch((error: unknown) => {
+      logUpdate(`download-fallback version=${version} message=${error instanceof Error ? error.message : String(error)}`)
+    })
+  }
   const startDownload = (): void => {
     const version = feedInfo?.version
     if (!version || version !== state.latest) return versionMismatch(version)
@@ -772,6 +823,9 @@ export function registerAppUpdate(
       }
       downloadVersion = version
       const updater = await getUpdater()
+      const prefetching = prefetchInstaller(updater, version, name)
+      if (prefetching) await prefetching
+      if (run !== verifyRun) return
       await updater.downloadUpdate()
     })().catch((error) => {
       if (run !== verifyRun) return
@@ -1098,6 +1152,7 @@ export function registerAppUpdate(
     // 没有待装的版本（已经装上了，或从没下载过）：清掉 electron-updater 缓存里留下的安装包。
     // 要在启动检查之前做完，免得清到这次新下载的文件
     if ((loaded.kind === 'ok' || loaded.kind === 'missing') && !prefs.pending && !IS_PORTABLE) await clearInstallerCache()
+    if (process.argv.includes('--updated')) logUpdate(`relaunched-by-installer current=${state.current}`)
     if (prefs.pending) logUpdate(`launch current=${state.current} pending=${prefs.pending} restarts=${tried?.count ?? 0} stalled=${installStalled ? 'yes' : 'no'} exe=${process.execPath}`)
     if (installStalled && tried && !tried.notified) {
       void savePrefs((draft) => applyTried(draft, { ...tried, notified: true }), { sticky: true })
