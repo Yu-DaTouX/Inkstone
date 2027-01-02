@@ -352,7 +352,7 @@ function AuthStep({ text, onOpenSettings }: { text: OnboardingText; onOpenSettin
       ) : null}
       <QuickConnect text={text} />
       <p className="v3-ob-hint">
-        {text.authPrivacy} {names.length === 0 ? text.authSkipHint : null}{' '}
+        {[text.authPrivacy, names.length === 0 ? text.authSkipHint : ''].filter(Boolean).join(lang === 'en-US' ? ' ' : '')}{' '}
         <Button variant="plain" size="sm" className="v3-ob-link" data-testid="v3-ob-open-models" onPress={onOpenSettings}>
           {text.authAllSettings}
         </Button>

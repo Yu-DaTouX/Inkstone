@@ -766,7 +766,7 @@
     gap: var(--s-6);
     margin: 0;
     font: var(--t-footnote) / var(--t-footnote-lh) var(--font-ui);
-    color: var(--ask);
+    color: var(--ask-t);
   }
 
   /* Illustration */
