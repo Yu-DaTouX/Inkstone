@@ -197,11 +197,13 @@ async function scanMetadata(yan: string, piAgent: string, names: readonly string
   return files
 }
 
-async function scan(sessions: string, yan: string, { piAgent, signal }: BackupOptions): Promise<Source[]> {
+async function scan(sessions: string, yan: string, { piAgent, signal, coreOnly }: BackupOptions): Promise<Source[]> {
   const version: 2 | 3 = piAgent ? 3 : 2
   const files: Source[] = []
   const visit = async (source: string, path: string, depth: number): Promise<void> => {
     checkAborted(signal)
+    // 只备份核心文件时不进这些目录：里面动辄几万个文件，逐个查一遍再全部丢掉，更新前要白等很久
+    if (coreOnly && BULK_PATH.test(`${path}/`)) return
     if (depth > 20) throw new Error('Backup directory is too deep')
     let info
     try { info = await lstat(source) } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return; throw e }
