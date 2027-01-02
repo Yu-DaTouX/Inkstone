@@ -300,10 +300,32 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir, compileInline }) 
     await mine.stop()
     const files = ['lib/x.ts', 'lib/new.ts', '.git/config', 'cloned/z.ts']
     const seen = await preview(cwd, record, files)
-    ok(listed(seen.changes) === 'M:.git/config A:lib/new.ts M:lib/x.ts' && listed(seen.kept).includes('unsaved:cloned/z.ts'), '嵌套仓库和 .git 里的文件不进存档：按写文件的记录撤，不当成新建的', `${listed(seen.changes)} | ${listed(seen.kept)}`)
+    ok(listed(seen.changes) === 'M:.git/config M:cloned/z.ts A:lib/new.ts M:lib/x.ts', '嵌套仓库和 .git 里的文件不进存档：按写文件的记录撤，不当成新建的', `${listed(seen.changes)} | ${listed(seen.kept)}`)
     const done = await undo(cwd, record, files)
-    ok(done.restored === 3 && await text(join(cwd, 'lib/x.ts')) === 'x1，还没提交\n' && !(await exists(join(cwd, 'lib/new.ts'))) && await text(join(cwd, '.git/config')) === config, '改过的改回去，不删')
-    ok(await text(join(cwd, 'cloned/z.ts')) === 'z2\n', '这一轮克隆下来的仓库不动')
+    ok(done.restored === 4 && await text(join(cwd, 'lib/x.ts')) === 'x1，还没提交\n' && !(await exists(join(cwd, 'lib/new.ts'))) && await text(join(cwd, '.git/config')) === config, '改过的改回去，不删')
+    ok(await text(join(cwd, 'cloned/z.ts')) === 'z1\n', '这一轮克隆下来的仓库只退改过的文件')
+  }
+
+  {
+    const cwd = await project()
+    const mine = session(cwd, 's')
+    const record = await mine.send('建一个子项目')
+    await mine.write('src/a.ts', 'a2\n')
+    await mine.run(async () => {
+      await initGitRepo(join(cwd, 'sub'), { 'main.rs': 'm1\n' }, { commit: false })
+      await put(cwd, 'sub/main.rs', 'm1\n')
+    })
+    ok(await mine.stop(), '这一轮里 git init 了子文件夹、还没提交过：结束时那份照样存')
+    ok(listed((await preview(cwd, record, ['src/a.ts'])).changes) === 'M:src/a.ts', '照样能撤')
+    const next = await mine.send('接着改')
+    ok(next, '之后每一句照样有存档')
+    await mine.write('sub/main.rs', 'm2\n')
+    await mine.write('src/b.ts', 'b2\n')
+    await mine.run(() => rm(join(cwd, 'src/c.ts')))
+    await mine.stop()
+    const files = ['sub/main.rs', 'src/b.ts']
+    ok(listed((await preview(cwd, next, files)).changes) === 'M:sub/main.rs M:src/b.ts D:src/c.ts*', '子项目里的不在存档里：按写文件的记录撤，不当成新建的删掉', listed((await preview(cwd, next, files)).changes))
+    ok((await cp.restoreCheckpoint(cwd, next.id, 's')).ok && await text(join(cwd, 'src/b.ts')) === 'b1\n' && await text(join(cwd, 'sub/main.rs')) === 'm1\n', '也能回到这里')
   }
 
   {

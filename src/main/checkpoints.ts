@@ -70,6 +70,8 @@ export interface StoredRecord extends CheckpointRecord {
 interface SnapshotTree {
   tree: string
   oversized: string[]
+  /** 还没有任何提交的嵌套仓库，Git 存不了 */
+  unborn?: string[]
   partial: boolean
   fileCount: number
   totalBytes: number
@@ -347,6 +349,17 @@ export function assessCheckpointFit(cwd: string): Promise<WorkspaceFit | null> {
   })
 }
 
+/** 刚 git init、还没提交过的嵌套仓库（比如 cargo new 建的）会让 git add 整个失败，连带整个项目没有存档 */
+async function unbornRepos(cwd: string, listed: readonly string[], deadline?: GitDeadline): Promise<string[]> {
+  const unborn: string[] = []
+  // 已经存过的嵌套仓库列出来不带斜杠，这里只有新出现的
+  for (const path of listed.filter((item) => item.endsWith('/'))) {
+    const head = await gitRun(join(cwd, path), ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], { allowFailure: true, timeout: 10_000, deadline })
+    if (!head.ok) unborn.push(path)
+  }
+  return unborn
+}
+
 async function snapshotTree(cwd: string, dir: string, deadline?: GitDeadline, strict = false): Promise<SnapshotTree | null> {
   const estimate = await shadowGit(cwd, dir, ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], { allowFailure: true, deadline })
   if (!estimate.ok) return null
@@ -355,15 +368,16 @@ async function snapshotTree(cwd: string, dir: string, deadline?: GitDeadline, st
   const measured = await measureFiles(cwd, listed, deadline)
   if (!measured || measured.total > MAX_TOTAL_BYTES) return null
   const { oversized } = measured
+  const unborn = await unbornRepos(cwd, listed, deadline)
   if (oversized.length) {
     const drop = await shadowGit(cwd, dir, ['update-index', '--force-remove', '-z', '--stdin'], { allowFailure: true, stdin: `${oversized.join('\0')}\0`, deadline })
     if (!drop.ok) return null
   }
   const addFlags = strict ? ['add', '-A'] : ['add', '-A', '--ignore-errors']
-  const add = oversized.length
+  const add = oversized.length || unborn.length
     ? await shadowGit(cwd, dir, [...addFlags, '--pathspec-from-file=-', '--pathspec-file-nul'], {
         allowFailure: true,
-        stdin: ['.', ...oversized.map((p) => `:(exclude,literal)${p}`)].join('\0') + '\0',
+        stdin: ['.', ...[...oversized, ...unborn].map((p) => `:(exclude,literal)${p}`)].join('\0') + '\0',
         deadline
       })
     : await shadowGit(cwd, dir, addFlags, { allowFailure: true, deadline })
@@ -381,7 +395,7 @@ async function snapshotTree(cwd: string, dir: string, deadline?: GitDeadline, st
   const stagedCount = count.value.stdout.split('\0').filter(Boolean).length
   const ignoredRes = ignored.status === 'fulfilled' ? { ok: ignored.value.ok, stdout: ignored.value.stdout } : undefined
   return tree.ok && /^[0-9a-f]{40}$/.test(sha)
-    ? { tree: sha, oversized, partial: !add.ok, fileCount: stagedCount, totalBytes: measured.total, ignored: ignoredRes }
+    ? { tree: sha, oversized, unborn, partial: !add.ok, fileCount: stagedCount, totalBytes: measured.total, ignored: ignoredRes }
     : null
 }
 
@@ -521,7 +535,7 @@ async function takeSnapshot(cwd: string, sessionKey: string, text: string, kind:
     ...(gitDir ? { gitDir: true } : {}),
     ...(snapshot.oversized.length ? { oversized: snapshot.oversized.slice(0, 20) } : {}),
     ...(snapshot.partial ? { partial: true } : {}),
-    ...(complete ? { unarchived: [...snapshot.oversized, ...excluded] } : {})
+    ...(complete ? { unarchived: [...snapshot.oversized, ...(snapshot.unborn ?? []), ...excluded] } : {})
   }
   if (deadline?.expired()) return null
   await rememberSnapshot(dir, index, snapshot, sha)
@@ -720,9 +734,10 @@ export async function noteFileWritten(cwd: string, sessionKey: string | undefine
   const dir = projectDir(cwd)
   if (!path || !sessionKey || !existsSync(join(dir, 'index.json'))) return
   await appendFileEdit(dir, { session: sessionKey, at: Date.now(), path, group }, before, after, async () => {
-    if (/(^|\/)\.git(\/|$)/i.test(path)) return true
+    const parents = path.split('/').slice(0, -1)
+    if (/(^|\/)\.git(\/|$)/i.test(path) || parents.some((_, i) => existsSync(join(cwd, ...parents.slice(0, i + 1), '.git')))) return true
     const ignored = await shadowGit(cwd, dir, ['check-ignore', '--quiet', '--', path], { allowFailure: true, timeout: 10_000 })
-    // 没忽略时不出声；有报错的是嵌套仓库里的文件，也不进存档
+    // 没忽略时不出声；报错的是以前存成嵌套仓库的文件夹，里面的也不进存档
     return ignored.ok || !!ignored.timedOut || !!ignored.stderr.trim()
   })
 }
