@@ -87,9 +87,9 @@ function dedupeEvidence(list: readonly MemoryEvidenceRef[]): MemoryEvidenceRef[]
   return out
 }
 
-/** 别的项目的候选采纳后管不到这个项目，措辞相同也不能并进去 */
-function covers(saved: StoredCandidate, next: CandidateProposal): boolean {
-  return saved.scope === 'global' || (next.scope === 'project' && saved.home === next.home)
+/** 归属不同的候选措辞相同也不能合并：采纳后各管各的项目 */
+function samePlace(saved: StoredCandidate, next: CandidateProposal): boolean {
+  return saved.scope === next.scope && saved.home === next.home
 }
 
 export class CandidateStore {
@@ -189,8 +189,10 @@ export class CandidateStore {
         if (state.dismissed.some((d) => similarText(d.text, text))) continue
 
         // 对同一条目的多次修改只留最后一次；它与普通候选即使文字相近也不合并，否则会丢掉要替换谁
-        const dup = state.candidates.find((c) => (raw.replaces ? c.replaces?.id === raw.replaces.id : !c.replaces && covers(c, raw) && similarText(c.text, text)))
+        const dup = state.candidates.find((c) => (raw.replaces ? c.replaces?.id === raw.replaces.id : !c.replaces && samePlace(c, raw) && similarText(c.text, text)))
         if (dup && !raw.replaces) {
+          // 文字相近也可能意思相反（要 / 不要），用户刚说的那句为准
+          if (raw.reason === 'tainted_explicit') dup.text = text
           dup.evidence = dedupeEvidence([...dup.evidence, ...evidence])
           dup.expiresAt = now + CANDIDATE_TTL_MS
           updated.push(dup)
