@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { RELAY_KEY_BYTES } from '../../shared/relay-crypto'
+import { retryDelay } from '../remote-reconnect'
 import { pick } from '../../shared/ui-lang'
 import { nodeRelayPrimitives, RELAY_PROTOCOL_VERSION, toB64u } from './crypto'
 import { SEALED_FRAME_MAX, type Pipe } from './tunnel'
@@ -109,6 +110,7 @@ export class RelayLink {
     try {
       ws = new Ctor(`${relayWsBase(this.opts.url)}/v1/host?key=${encodeURIComponent(this.opts.secret)}`)
     } catch (error) {
+      this.opts.onState?.(false, pick('中继连接失败，正在重连', 'Relay connection failed; reconnecting'))
       this.opts.log?.(`中继连接失败：${error instanceof Error ? error.message : String(error)}`)
       this.schedule()
       return
@@ -207,7 +209,7 @@ export class RelayLink {
 
   private schedule(next = (): void => this.connect()): void {
     if (this.stopped || this.retry) return
-    const wait = this.delayMs
+    const wait = retryDelay(this.delayMs)
     this.delayMs = Math.min(this.delayMs * 2, 60_000)
     this.retry = setTimeout(() => {
       this.retry = undefined

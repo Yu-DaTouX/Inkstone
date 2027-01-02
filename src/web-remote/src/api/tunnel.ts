@@ -50,6 +50,10 @@ export const webRelayPrimitives: RelayPrimitives = {
 
 const webEnv: RelayTunnelEnv = {
   primitives: webRelayPrimitives,
+  hybridPins: {
+    has: host => typeof window !== 'undefined' && window.localStorage?.getItem('inkstone.hybrid.' + host) === '1',
+    add: host => { if (typeof window !== 'undefined') window.localStorage?.setItem('inkstone.hybrid.' + host, '1') }
+  },
   randomBytes,
   openSocket: openTunnelSocket,
   trace: event => console.debug('[remote]', event),
@@ -80,7 +84,7 @@ export class RelayTunnel extends BaseRelayTunnel {
   private static readonly shared = new Map<string, RelayTunnel>()
 
   static for(config: RelayConfig, deviceName = 'Web'): RelayTunnel {
-    const key = `${config.join ?? ''}|${(config.direct ?? []).join(',')}|${config.hostKey}|${config.clientKey}`
+    const key = JSON.stringify([config.join, config.backups, config.direct, config.hostKey, config.clientKey])
     let tunnel = this.shared.get(key)
     if (!tunnel) {
       tunnel = new RelayTunnel(config, deviceName, webEnv)

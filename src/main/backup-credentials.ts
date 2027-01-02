@@ -12,6 +12,7 @@ const VAULT_CREDENTIAL_NAMES = [
   'image-config.json',
   'oauth-accounts.json',
   'relay-bridge.json',
+  'remote-computers.json',
   'search-config.json'
 ] as const
 
@@ -146,6 +147,23 @@ function checkCredentialJson(content: string): void {
   }
 }
 
+// 设备表只存令牌哈希，仍由 RemoteDeviceStore 读写。只随口令包迁移匹配的隧道身份，不沿用旧机 SSH / 桌面授权。
+function pairedDevices(bridge: string, source: string): string {
+  const clients = JSON.parse(bridge).clients
+  const table = JSON.parse(source)
+  if (!Array.isArray(clients) || table.version !== 1 || !Array.isArray(table.devices)) {
+    throw new Error(pick('远程配对数据格式无效，请检查设备列表后重试', 'Invalid remote pairing data. Check paired devices and retry.'))
+  }
+  const active = new Set(clients.filter(c => c?.revokedAt === null && c.kind === 'phone').map(c => c.id))
+  const devices = table.devices.flatMap((d: Record<string, unknown>) => {
+    if (typeof d?.tunnelClientId !== 'string' || !active.has(d.tunnelClientId) || d.revokedAt !== null ||
+        typeof d.tokenHash !== 'string' || !/^[a-f0-9]{64}$/.test(d.tokenHash)) return []
+    const { id, name, createdAt, lastSeenAt, tokenHash, tunnelClientId, revokedAt, agent } = d
+    return [{ id, name, kind: 'phone', createdAt, lastSeenAt, tokenHash, tunnelClientId, revokedAt, agent }]
+  })
+  return JSON.stringify({ version: 1, devices })
+}
+
 export async function exportCurrentCredentials(
   piAgentDir: string,
   yanDir: string,
@@ -158,6 +176,10 @@ export async function exportCurrentCredentials(
     if (content === null) continue
     checkCredentialJson(content)
     vaultFiles[name] = content
+  }
+  if (vaultFiles['relay-bridge.json']) {
+    const devices = await readOptionalText(join(yanDir, 'remote-devices.json'))
+    if (devices) vaultFiles['remote-devices.json'] = pairedDevices(vaultFiles['relay-bridge.json'], devices)
   }
   const authJson = await readOptionalText(join(piAgentDir, 'auth.json'))
   if (authJson !== null) checkCredentialJson(authJson)
@@ -186,6 +208,12 @@ export async function importCredentialBundle(
   for (const [name, content] of Object.entries(payload.vaultFiles)) {
     if (!allowedNames.has(name) || typeof content !== 'string') continue
     await writeVault(join(targetYanDir, name), content)
+    importedCount++
+  }
+  const bridge = payload.vaultFiles['relay-bridge.json']
+  const devices = payload.vaultFiles['remote-devices.json']
+  if (bridge && devices) {
+    await writeFile(join(targetYanDir, 'remote-devices.json'), pairedDevices(bridge, devices), { encoding: 'utf8', mode: 0o600 })
     importedCount++
   }
   return { importedCount }

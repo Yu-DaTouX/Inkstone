@@ -11,6 +11,7 @@ import {
   verifyPairingReplacedProof,
   type RelayPrimitives
 } from './relay-crypto'
+import { downgradeMessage, offerRelay } from './relay-kem'
 import { BINARY_FRAMES_FIELD, decodeInnerFrame } from './relay-frames'
 import { formatHostFingerprint } from './host-identity'
 import { pick } from './ui-lang'
@@ -36,6 +37,7 @@ export interface RelayTunnelEnv {
   /** 页面本身是 https 时只能连 wss */
   secureOnly(): boolean
   trace?(event: string): void
+  hybridPins?: { has(host: string): boolean; add(host: string): void }
 }
 
 export interface RelayTcpHandlers {
@@ -47,6 +49,7 @@ export interface RelayTcpHandlers {
 const PROTOCOL_VERSION = RELAY_PROTOCOL_VERSION
 const BASE64_WIRE = 1
 const TEXT_PROTOCOL = 2
+const sessionPins = new Set<string>()
 const HANDSHAKE_MS = 15_000
 const DIRECT_HEAD_START_MS = 250
 
@@ -140,7 +143,9 @@ export const toB64 = (bytes: Uint8Array): string => encodeB64(bytes, B64_CODES, 
 export const fromB64 = (text: string): Uint8Array => decodeB64(text, B64_STD, 'invalid base64')
 
 export interface RelayConfig {
+  hybrid?: boolean
   join?: string
+  backups?: string[]
   direct?: string[]
   hostKey: string
   clientKey: string
@@ -148,6 +153,7 @@ export interface RelayConfig {
 
 export interface RelayPairing {
   join?: string
+  backups?: string[]
   direct?: string[]
   hostKey: string
   relayCode: string
@@ -179,6 +185,12 @@ export function directTunnelUrl(baseUrl: string, path: string): string | null {
   return `${scheme}://${match[2]}${path.startsWith('/') ? path : `/${path}`}`
 }
 
+function backupJoins(join: string | undefined, raw: unknown): string[] {
+  if (!join || !Array.isArray(raw)) return []
+  return [...new Set(raw.filter((url): url is string =>
+    typeof url === 'string' && url !== join && url.length <= 2048 && isAllowedWsUrl(url)))].slice(0, 3)
+}
+
 function isAllowedWsUrl(url: string): boolean {
   return /^wss?:\/\/[^\s/]+/.test(url)
 }
@@ -198,6 +210,7 @@ export function parsePairingPayloadWith(primitives: Pick<RelayPrimitives, 'sha25
     const raw = JSON.parse(bytesToUtf8(fromB64u(match[1]))) as Record<string, unknown>
     if (raw.v !== 2 || raw.k !== 'yan' || raw.m !== 'phone') return null
     const join = typeof raw.r === 'string' && isAllowedWsUrl(raw.r) ? raw.r : undefined
+    const backups = backupJoins(join, raw.b)
     const direct = Array.isArray(raw.d)
       ? raw.d.filter((x): x is string => typeof x === 'string' && isAllowedWsUrl(x)).slice(0, 6)
       : []
@@ -208,6 +221,7 @@ export function parsePairingPayloadWith(primitives: Pick<RelayPrimitives, 'sha25
     if (typeof raw.f === 'string' && raw.f && raw.f !== fingerprint) return null
     return {
       ...(join ? { join } : {}),
+      ...(backups.length ? { backups } : {}),
       ...(direct.length ? { direct } : {}),
       hostKey: raw.s,
       relayCode: raw.c,
@@ -225,6 +239,10 @@ export class RelayError extends Error {
     super(message)
     this.name = 'RelayError'
   }
+}
+
+class HybridRequired extends RelayError {
+  constructor() { super(downgradeMessage()) }
 }
 
 export class TunnelResponse {
@@ -307,6 +325,8 @@ export class RelayTunnel {
 
   private disconnectedAt?: number
   private preferRelayUntil = 0
+  private lastRelay?: string
+  hybridNegotiated = false
   private probeTimer?: ReturnType<typeof setTimeout>
   lastFailure: 'timeout' | 'offline' | 'socket' | 'heartbeat' | 'handshake' | 'blocked' | null = null
 
@@ -331,8 +351,11 @@ export class RelayTunnel {
     const attempt = new Promise<void>((resolve, reject) => {
       const https = this.env.secureOnly()
       const urls = [...new Set(compatibleDirectUrls(this.config.direct, https))]
-      const join = this.config.join && (!https || this.config.join.startsWith('wss://')) ? this.config.join : undefined
-      if (!urls.length && !join) {
+      const { join, backups } = this.config
+      const relays = compatibleDirectUrls(join ? [join, ...backupJoins(join, backups)] : [], https)
+      const preferred = this.lastRelay ? relays.indexOf(this.lastRelay) : -1
+      if (preferred > 0) relays.unshift(...relays.splice(preferred, 1))
+      if (!urls.length && !relays.length) {
         this.lastFailure = 'blocked'
         reject(new RelayError(
           https && this.config.direct?.length
@@ -344,16 +367,19 @@ export class RelayTunnel {
       if (!relayConfigCurrent(this.config)) return reject(new RelayError(relayUpgradeText(), true))
 
       const clientSecret = fromB64u(this.config.clientKey)
-      const sockets = new Set<TunnelSocket>()
+      const host = toB64u(fromB64u(this.config.hostKey))
+      const pinned = (): boolean => this.config.hybrid === true || sessionPins.has(host) || !!this.env.hybridPins?.has(host)
+      const sockets = new Map<TunnelSocket, () => void>()
       let settled = false
       let claimed = false
-      let relayStarted = false
-      let left = urls.length + (join ? 1 : 0)
+      let nextRelay = 0
+      let left = urls.length + relays.length
       let hedge: ReturnType<typeof setTimeout> | undefined
       const stopOthers = (winner?: TunnelSocket): void => {
         clearTimeout(hedge)
-        for (const socket of sockets) {
+        for (const [socket, clear] of sockets) {
           if (socket === winner) continue
+          clear()
           sockets.delete(socket)
           try { socket.close() } catch {}
         }
@@ -371,16 +397,21 @@ export class RelayTunnel {
       }, HANDSHAKE_MS)
       this.abortHandshake = finish
 
+      const startRelay = (): void => {
+        clearTimeout(hedge)
+        if (settled || claimed || nextRelay >= relays.length) return
+        const url = relays[nextRelay++]
+        if (nextRelay < relays.length) hedge = setTimeout(startRelay, 3000)
+        dial(url, false)
+      }
       const dial = (url: string, direct: boolean): void => {
         if (settled || claimed || generation !== this.generation) return
-        if (!direct) {
-          if (relayStarted) return
-          relayStarted = true
-        }
         let ws: TunnelSocket
         let state: 'hello' | 'auth' | 'open' = 'hello'
         let version = BASE64_WIRE
         let channel: RelayChannel | null = null
+        let offer: ReturnType<typeof offerRelay> | undefined
+        let hybrid = false
         const failed = (error: Error, cause: NonNullable<RelayTunnel['lastFailure']>): void => {
           if (generation !== this.generation) return
           if (state === 'open') {
@@ -389,21 +420,23 @@ export class RelayTunnel {
             return
           }
           if (settled || (ws && !sockets.delete(ws))) return
+          offer?.clear()
           try { ws?.close() } catch {}
-          if (--left === 0 || claimed || (error instanceof RelayError && error.denied)) {
+          if (--left === 0 || claimed || error instanceof HybridRequired || (error instanceof RelayError && error.denied)) {
             this.lastFailure = cause
             finish(error)
-          } else if (direct && join && left === 1 && !relayStarted) dial(join, false)
+          } else if (direct ? !nextRelay && left === relays.length : url === relays[nextRelay - 1]) startRelay()
         }
         const broken = (): void => failed(new RelayError(direct ? pick('与电脑的连接断开了', 'Disconnected from desktop') : pick('连不上中继服务器：请检查网络或中继地址', 'Cannot reach relay server')), 'socket')
         const ephSecret = this.env.randomBytes(RELAY_KEY_BYTES)
         try { ws = this.env.openSocket(url) } catch { broken(); return }
-        sockets.add(ws)
+        sockets.set(ws, () => offer?.clear())
         ws.onopen = () => {
           if (!sockets.has(ws) || generation !== this.generation) return
           try {
+            offer = offerRelay(this.env.primitives)
             ws.send(JSON.stringify({
-              t: 'hi', v: PROTOCOL_VERSION, x: TEXT_PROTOCOL, [BINARY_FRAMES_FIELD]: 1,
+              pq: offer.offer, t: 'hi', v: PROTOCOL_VERSION, x: TEXT_PROTOCOL, [BINARY_FRAMES_FIELD]: 1,
               c: toB64u(this.env.primitives.publicKey(clientSecret)),
               e: toB64u(this.env.primitives.publicKey(ephSecret))
             }))
@@ -414,26 +447,33 @@ export class RelayTunnel {
           const text = String(event.data)
           try {
             if (state === 'hello') {
-              const hi = JSON.parse(text) as { t?: unknown; x?: unknown; e?: unknown }
+              if (!offer || text.length > 4096) throw new RelayError('Invalid handshake')
+              const hi = JSON.parse(text) as { t?: unknown; x?: unknown; e?: unknown; pq?: unknown }
               if (hi.t === RELAY_UPGRADE_MESSAGE) throw new RelayError(relayUpgradeText(), true)
               if (hi.t !== 'hi' || typeof hi.e !== 'string') throw new RelayError(pick('电脑的握手消息不对', 'Invalid handshake from desktop'))
+              hybrid = hi.pq !== undefined
+              if (!hybrid && pinned()) throw new HybridRequired()
+              const kem = hybrid ? offer.receive(hi.pq) : undefined
+              offer.clear()
+              offer = undefined
               version = hi.x === TEXT_PROTOCOL ? TEXT_PROTOCOL : BASE64_WIRE
               channel = new RelayChannel(
                 relayClientKeys(this.env.primitives, {
                   clientSecret,
                   ephSecret,
                   hostRaw: fromB64u(this.config.hostKey),
-                  hostEphRaw: fromB64u(hi.e)
+                  hostEphRaw: fromB64u(hi.e), kem
                 }),
                 this.codec
               )
+              kem?.sharedSecret.fill(0)
               // 一次性配对码只送到一条路上，不能让多个候选重复消费。
               if (pairCode) {
                 claimed = true
                 stopOthers(ws)
               }
               state = 'auth'
-              ws.send(channel.seal({ t: 'auth', name: this.deviceName, ...(this.options.authKind ? { kind: this.options.authKind } : {}), ...(pairCode ? { pair: pairCode } : {}) }))
+              ws.send(channel.seal({ t: 'auth', pq: 1, name: this.deviceName, ...(this.options.authKind ? { kind: this.options.authKind } : {}), ...(pairCode ? { pair: pairCode } : {}) }))
               return
             }
             const msg = decodeInnerFrame(channel!.openBytes(text))
@@ -449,6 +489,12 @@ export class RelayTunnel {
                 throw new RelayError(String(msg.reason ?? fallbackReason), true)
               }
               if (msg.t !== 'welcome') throw new RelayError(pick('电脑的回应不对', 'Invalid response from desktop'))
+              if (msg.pq !== (hybrid ? 1 : undefined) || (!hybrid && pinned())) throw new HybridRequired()
+              if (hybrid) {
+                sessionPins.add(host)
+                this.env.hybridPins?.add(host)
+                this.hybridNegotiated = true
+              }
               state = 'open'
               settled = true
               clearTimeout(deadline)
@@ -459,6 +505,7 @@ export class RelayTunnel {
               this.version = version
               this.via = direct ? 'direct' : 'relay'
               this.directUrl = direct ? url : null
+              if (!direct) this.lastRelay = url
               this.preferRelayUntil = direct ? 0 : Date.now() + 60_000
               const recovery = this.disconnectedAt === undefined ? '' : ` recovery=${Date.now() - this.disconnectedAt}ms`
               this.env.trace?.(`connected via=${this.via} handshake=${Date.now() - started}ms${recovery}`)
@@ -478,14 +525,16 @@ export class RelayTunnel {
         ws.onclose = ({ code }) => {
           if (state === 'hello' && (code === RELAY_UPGRADE_CLOSE_CODE || code === 4400)) {
             failed(new RelayError(relayUpgradeText(), true), 'handshake')
+          } else if (code === 4029) {
+            failed(new RelayError(pick('中继房间已满', 'Relay room full')), 'socket')
           } else if (code === 4004) {
             failed(new RelayError(pick('电脑不在线：请确认电脑开机、砚在运行并开启了中继接入', 'Desktop offline. Check that Inkstone is running with relay enabled.')), 'offline')
           } else broken()
         }
       }
-      if (join && urls.length && Date.now() >= this.preferRelayUntil) {
-        hedge = setTimeout(() => dial(join, false), DIRECT_HEAD_START_MS)
-      } else if (join) dial(join, false)
+      if (relays.length && urls.length && Date.now() >= this.preferRelayUntil) {
+        hedge = setTimeout(startRelay, DIRECT_HEAD_START_MS)
+      } else startRelay()
       for (const url of urls) dial(url, true)
     })
 

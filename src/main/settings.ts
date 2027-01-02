@@ -1,3 +1,4 @@
+import { relayBackups, validRelayUrl } from '../shared/relay-addresses'
 import { quotaResumes } from './quota-resume-link'
 import { pick, setUiLang } from '../shared/ui-lang'
 import { cleanCodexBadges } from '../shared/codex-badge'
@@ -451,10 +452,11 @@ function sanitizeRelay(value: unknown): NonNullable<AppSettings['remoteAccess']>
   if (!value || typeof value !== 'object') return undefined
   const raw = value as Record<string, unknown>
   const url = typeof raw.url === 'string' ? raw.url.trim().slice(0, 300) : ''
-  const valid = /^(https?|wss?):\/\/[A-Za-z0-9.-]+(:\d{1,5})?(\/[A-Za-z0-9._~/-]*)?$/.test(url)
+  const valid = validRelayUrl(url)
+  const backups = relayBackups(url, raw.backups)
   const webUrlRaw = typeof raw.webUrl === 'string' ? raw.webUrl.trim().replace(/\/+$/, '').slice(0, 300) : ''
   const webUrlValid = /^https:\/\/[A-Za-z0-9.-]+(:\d{1,5})?(\/[A-Za-z0-9._~/-]*)?$/.test(webUrlRaw)
-  return { enabled: raw.enabled === true && valid, url: valid ? url : '', ...(webUrlValid ? { webUrl: webUrlRaw } : {}) }
+  return { enabled: raw.enabled === true && valid, url: valid ? url : '', ...(backups.length ? { backups } : {}), ...(webUrlValid ? { webUrl: webUrlRaw } : {}) }
 }
 
 function sanitizeVoiceInput(value: unknown): AppSettings['voiceInput'] {

@@ -2,11 +2,14 @@
 // 记录（设备令牌、隧道客户端钥匙）只存在本机用户数据目录，不交给渲染进程；主窗口只看到不含令牌的概况。
 
 import { randomBytes, randomUUID } from 'node:crypto'
-import { copyFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { readFile, unlink } from 'node:fs/promises'
+import { readCredentialFile, writeCredentialFile } from './credential-vault'
 import { createServer, type Server } from 'node:net'
 import { hostname } from 'node:os'
 import { dirname } from 'node:path'
 import { inspectLinuxHost, type LinuxHostInfo } from './linux-host'
+import { RemoteReconnect } from './remote-reconnect'
+import { hybridPins } from './relay-bridge/hybrid-pins'
 import { nodeRelayPrimitives } from './relay-bridge/crypto'
 import { openNodeTunnelSocket } from './remote-control-socket'
 import { createRemoteControlSsh, type RemoteControlSsh, type RemoteControlSshDeps } from './remote-control-ssh'
@@ -28,7 +31,6 @@ import { pick } from '../shared/ui-lang'
 
 const FILE_VERSION = 1
 const MAX_COMPUTERS = 32
-const RETRY_MS = 5 * 60_000
 
 /** 直连隧道地址里的主机名；中继地址不算（经中继的 SSH 走加密隧道，不直连对方地址） */
 export function directTunnelHost(raw: unknown): string | null {
@@ -58,6 +60,7 @@ function validConnection(item: unknown): item is RemoteComputerConnection {
     typeof relay.hostKey === 'string' && /^[A-Za-z0-9_-]{16,128}$/.test(relay.hostKey) &&
     typeof relay.clientKey === 'string' && /^[A-Za-z0-9_-]{16,128}$/.test(relay.clientKey) &&
     (relay.join === undefined || remoteControlSocketUrlAllowed(relay.join)) &&
+    (relay.backups === undefined || (Array.isArray(relay.backups) && relay.backups.length <= 3 && relay.backups.every(remoteControlSocketUrlAllowed))) &&
     (relay.direct === undefined || (Array.isArray(relay.direct) && relay.direct.every((url) => typeof url === 'string' && url.length <= 2048)))
   )
 }
@@ -67,7 +70,9 @@ function normalize(item: RemoteComputerConnection): RemoteComputerConnection {
     id: item.id,
     baseUrl: cleanText(item.baseUrl, 200) || `relay://${cleanText(item.computerName, 60)}`,
     relay: {
+      ...(item.relay.hybrid === true ? { hybrid: true } : {}),
       ...(item.relay.join ? { join: item.relay.join } : {}),
+      ...(item.relay.backups?.length ? { backups: [...new Set(item.relay.backups)].filter(url => url !== item.relay.join) } : {}),
       ...(item.relay.direct?.length ? { direct: item.relay.direct.slice(0, 8) } : {}),
       hostKey: item.relay.hostKey,
       clientKey: item.relay.clientKey
@@ -106,6 +111,8 @@ interface Runtime {
   ssh: RemoteComputerView['ssh']
   desktop?: boolean
   target: RemoteSshTarget | null
+  recovery?: RemoteReconnect
+  hybridSaved?: boolean
   syncing: Promise<RemoteComputerView | null> | null
 }
 
@@ -117,8 +124,8 @@ interface Entry {
 }
 
 export interface RemoteComputersDeps {
-  /** computers.json 的位置 */
   file: string
+  legacyFile?: string
   sshDir: string
   log?: (text: string, level?: 'info' | 'error') => void
   /** 有电脑的状态变了：主窗口刷新设置页 */
@@ -133,6 +140,7 @@ export interface RemoteComputersDeps {
 
 export interface RemoteComputers {
   start(): Promise<void>
+  probe(reason: 'network-change' | 'wake'): void
   list(): Promise<RemoteComputerView[]>
   saveComputer(id: string, nickname: string, linuxHost?: string): Promise<void>
   desktop(id: string, alias: string, request: RemoteDesktopCall): Promise<unknown>
@@ -150,6 +158,7 @@ export interface RemoteComputers {
 export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputers {
   const env: RelayTunnelEnv = deps.env ?? {
     primitives: nodeRelayPrimitives,
+    hybridPins: hybridPins(dirname(deps.file)),
     randomBytes: (length) => new Uint8Array(randomBytes(length)),
     openSocket: (url) => openNodeTunnelSocket(url, { log: (text) => deps.log?.(text, 'error') }),
     trace: event => deps.log?.(`[remote] ${event}`, 'info'),
@@ -166,26 +175,48 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
   const runtimes = new Map<string, Runtime>()
   const entries = new Map<string, Entry>()
   const directHosts = new Set<string>()
-  let timer: ReturnType<typeof setInterval> | null = null
+  let started = false
   let closed = false
 
   const changed = (): void => {
     if (!closed) deps.onChange?.()
   }
 
+  const readPairings = async (): Promise<string | null> => {
+    const current = await readCredentialFile(deps.file)
+    const legacy = deps.legacyFile
+    if (!legacy || current !== null) return current
+    // 旧文件只在成功发布并回读新凭据后移除。旧版未使用 vault，不在旧目录另留明文恢复副本。
+    const original = await readFile(legacy, 'utf8').catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return null
+      throw error
+    })
+    if (original === null) return null
+    const text = original.startsWith('inkstone-sealed:') ? await readCredentialFile(legacy) : original
+    if (!text) throw new Error(pick('旧配对文件不可读，请从备份恢复', 'Cannot read old pairings; restore from backup'))
+    parseFile(text, legacy)
+    await writeCredentialFile(deps.file, text)
+    if (await readCredentialFile(deps.file) !== text || await readFile(legacy, 'utf8') !== original) {
+      throw new Error(pick('迁移校验失败，原配对文件已保留', 'Migration verification failed; original pairings preserved'))
+    }
+    await unlink(legacy)
+    return text
+  }
+
+  const parseFile = (text: string, file: string): unknown => {
+    try {
+      const raw = JSON.parse(text)
+      if (Array.isArray(raw) || Array.isArray(raw?.computers)) return raw
+    } catch {}
+    throw new Error(pick(`配对文件损坏，原文件未改动，请从备份恢复：${file}`, `Damaged pairings; original preserved. Restore from backup: ${file}`))
+  }
+
   const load = (): Promise<RemoteComputerConnection[]> => {
     if (records) return Promise.resolve(records)
-    loading ??= readFile(deps.file, 'utf8')
-      .then(async (text) => {
-        let raw: unknown
-        try {
-          raw = JSON.parse(text)
-        } catch (error) {
-          // 保留损坏的原文件再从空列表开始，否则下次保存会把它覆盖掉
-          await copyFile(deps.file, `${deps.file}.corrupt-${Date.now()}`)
-          deps.log?.(pick(`配对的电脑文件已损坏，已另存备份：${error instanceof Error ? error.message : String(error)}`, `The paired computers file is corrupted and was backed up: ${error instanceof Error ? error.message : String(error)}`), 'error')
-          return [] as RemoteComputerConnection[]
-        }
+    loading ??= readPairings()
+      .then((text) => {
+        if (text === null) return []
+        const raw = parseFile(text, deps.file)
         const linuxEntries = (raw as { linux?: unknown } | null)?.linux
         if (Array.isArray(linuxEntries)) {
           for (const entry of linuxEntries.slice(0, MAX_COMPUTERS)) {
@@ -196,8 +227,7 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
         }
         return parseRemoteComputers(raw)
       })
-      .catch((error: NodeJS.ErrnoException) => {
-        if (error?.code === 'ENOENT') return [] as RemoteComputerConnection[]
+      .catch((error: unknown) => {
         loading = null
         throw error
       })
@@ -208,13 +238,10 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
   const save = (edit?: (list: RemoteComputerConnection[], hosts: typeof linux) => () => void): Promise<void> => {
     const pending = saving.then(async () => {
       if (!records) return
-      await mkdir(dirname(deps.file), { recursive: true })
-      const temporary = `${deps.file}.${process.pid}.tmp`
       const list = edit ? records.slice() : records
       const hosts = edit ? new Map(linux) : linux
       const publish = edit?.(list, hosts)
-      await writeFile(temporary, JSON.stringify({ v: FILE_VERSION, computers: list, linux: Array.from(hosts, ([host, record]) => ({ host, ...record })) }, null, 2), { encoding: 'utf8', mode: 0o600 })
-      await rename(temporary, deps.file)
+      await writeCredentialFile(deps.file, JSON.stringify({ v: FILE_VERSION, computers: list, linux: Array.from(hosts, ([host, record]) => ({ host, ...record })) }, null, 2))
       publish?.()
     })
     saving = pending.catch((error: unknown) => {
@@ -223,10 +250,53 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
     return pending
   }
 
+  const newTunnel = (relay: RemoteComputerConnection['relay'], name: string): RelayTunnel => {
+    const tunnel: RelayTunnel = new RelayTunnel(relay, name, env, { onClose(error) {
+      if (closed) return
+      const rt = [...runtimes.values()].find(item => item.tunnel === tunnel)
+      if (!rt || rt.syncing || rt.state === 'revoked' || !rt.recovery) return
+      rt.state = 'offline'
+      rt.error = error.message
+      rt.recovery.offline()
+      changed()
+    } })
+    return tunnel
+  }
+
+  const dispose = (id: string): void => {
+    const rt = runtimes.get(id)
+    runtimes.delete(id)
+    rt?.recovery?.stop()
+    rt?.tunnel.close()
+  }
+
+  const track = (record: RemoteComputerConnection, rt: Runtime): void => {
+    if (!started || closed || runtimes.get(record.id) !== rt) return
+    if (rt.state === 'revoked') {
+      rt.recovery?.stop()
+      rt.recovery = undefined
+      return
+    }
+    rt.recovery ??= new RemoteReconnect(rt.tunnel, (state, error) => {
+      if (closed || runtimes.get(record.id) !== rt) return
+      rt.state = state
+      rt.error = error
+      rt.checkedAt = Date.now()
+      if (state === 'revoked') rt.recovery = undefined
+      if (state === 'online' && rt.tunnel.hybridNegotiated && !record.relay.hybrid) {
+        record.relay.hybrid = true
+        void save().catch(() => undefined)
+      }
+      changed()
+    }, deps.retryMs)
+    if (rt.state === 'online') rt.recovery.online()
+    else if (!rt.tunnel.connected) rt.recovery.offline()
+  }
+
   const runtime = (record: RemoteComputerConnection): Runtime => {
     let rt = runtimes.get(record.id)
     if (!rt) {
-      rt = { tunnel: new RelayTunnel(record.relay, record.deviceName || deviceName(), env), state: 'unknown', ssh: null, target: null, syncing: null }
+      rt = { hybridSaved: record.relay.hybrid, tunnel: newTunnel(record.relay, record.deviceName || deviceName()), state: 'unknown', ssh: null, target: null, syncing: null }
       runtimes.set(record.id, rt)
     }
     return rt
@@ -312,6 +382,7 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
   }
 
   const remoteCall = async <T>(record: RemoteComputerConnection, action: string, args: unknown): Promise<T> => {
+    if (closed || !records?.includes(record)) throw new RemoteCallError('Connection closed', 0)
     const res = await call<{ data: T }>(runtime(record).tunnel, `${REMOTE_CALL_PREFIX}${action}`, args, record.token)
     return res.data
   }
@@ -395,16 +466,22 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
 
   const sync = (id: string): Promise<RemoteComputerView | null> => {
     const record = records?.find((item) => item.id === id)
-    if (!record) return Promise.resolve(null)
+    if (closed || !record) return Promise.resolve(null)
     const rt = runtime(record)
     rt.syncing ??= (async (): Promise<RemoteComputerView | null> => {
       try {
         // 先交公钥再问 info：被控端打开 SSH 开关后，info 才会带上账号和端口
         await remoteCall(record, 'device.sshKey', { publicKey: await sshOf().publicKey() })
         const info = await remoteCall<RemoteInfo>(record, 'info', {})
+        if (closed || runtimes.get(id) !== rt) return null
+        const learnedHybrid = rt.tunnel.hybridNegotiated && !rt.hybridSaved
+        if (learnedHybrid) {
+          record.relay.hybrid = true
+          rt.hybridSaved = true
+        }
         const name = cleanText(info.computer?.name, 60)
-        if (name && name !== record.computerName) {
-          record.computerName = name
+        if (learnedHybrid || (name && name !== record.computerName)) {
+          if (name) record.computerName = name
           void save().catch(() => undefined)
         }
         rt.state = 'online'
@@ -436,20 +513,12 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
       } finally {
         rt.checkedAt = Date.now()
         rt.syncing = null
+        track(record, rt)
       }
       changed()
       return view(record)
     })()
     return rt.syncing
-  }
-
-  const syncAll = async (onlyStale: boolean): Promise<void> => {
-    const list = await load()
-    await Promise.all(list.map((record) => {
-      const rt = runtimes.get(record.id)
-      if (onlyStale && rt?.state === 'revoked') return null
-      return sync(record.id)
-    }))
   }
 
   /** 上次登记过的中继电脑：启动时先把入口开好、写进 ssh 配置，agent 不用等第一次连上 */
@@ -475,20 +544,30 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
     // 同一台电脑（同一个主机身份）重新配对：换掉旧记录，旧隧道也关掉
     for (const old of list.filter((item) => item.relay.hostKey === incoming.relay.hostKey || item.id === incoming.id)) {
       if (old.relay.hostKey === incoming.relay.hostKey && old.nickname) incoming.nickname = old.nickname
-      runtimes.get(old.id)?.tunnel.close()
-      runtimes.delete(old.id)
+      dispose(old.id)
     }
-    records = [incoming, ...list.filter((item) => item.relay.hostKey !== incoming.relay.hostKey && item.id !== incoming.id)].slice(0, MAX_COMPUTERS)
+    const retained = list.filter((item) => item.relay.hostKey !== incoming.relay.hostKey && item.id !== incoming.id)
+    for (const dropped of retained.slice(MAX_COMPUTERS - 1)) dispose(dropped.id)
+    records = [incoming, ...retained.slice(0, MAX_COMPUTERS - 1)]
     await save()
     return incoming
   }
 
   return {
     async start() {
+      if (started || closed) return
+      const list = await load()
+      if (closed || started) return
+      started = true
       await reopenEntries().catch((error: unknown) => deps.log?.(pick(`打开 SSH 隧道入口失败：${error instanceof Error ? error.message : String(error)}`, `Failed to open SSH tunnel entrances: ${error instanceof Error ? error.message : String(error)}`), 'error'))
-      void syncAll(false)
-      timer = setInterval(() => void syncAll(true), deps.retryMs ?? RETRY_MS)
-      timer.unref?.()
+      for (const record of list) if (runtimes.get(record.id)?.state !== 'revoked') void sync(record.id)
+    },
+
+    probe(reason) {
+      if (closed || !started) return
+      for (const rt of runtimes.values()) {
+        if (!rt.syncing && rt.state !== 'revoked') rt.recovery?.probe(reason)
+      }
     },
 
     async list() {
@@ -549,11 +628,12 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
       const name = deviceName()
       const relay = {
         ...(pairing.join ? { join: pairing.join } : {}),
+        ...(pairing.backups?.length ? { backups: pairing.backups.filter(remoteControlSocketUrlAllowed) } : {}),
         ...(pairing.direct?.length ? { direct: pairing.direct } : {}),
         hostKey: pairing.hostKey,
         clientKey: newClientKeyWith(env.randomBytes)
       }
-      const tunnel = new RelayTunnel(relay, name, env)
+      const tunnel = newTunnel(relay, name)
       try {
         await tunnel.connect(pairing.relayCode)
       } catch (error) {
@@ -570,7 +650,7 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
       const record = await add(normalize({
         id: `${pairing.hostKey.slice(0, 12)}-${result.deviceId}`.replace(/[^A-Za-z0-9_-]/g, '_'),
         baseUrl: `relay://${pairing.computerName}`,
-        relay,
+        relay: { ...relay, hybrid: tunnel.hybridNegotiated },
         token: result.token,
         deviceId: result.deviceId,
         computerName: result.computer?.name ?? pairing.computerName,
@@ -579,7 +659,7 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
         pairedAt: Date.now()
       }))
       // 配对用过的这条隧道直接留给这台电脑，后面交公钥不用再握一次手
-      runtimes.set(record.id, { tunnel, state: 'online', ssh: null, target: null, syncing: null, checkedAt: Date.now() })
+      runtimes.set(record.id, { tunnel, hybridSaved: tunnel.hybridNegotiated, state: 'online', ssh: null, target: null, syncing: null, checkedAt: Date.now() })
       changed()
       const computer = (await sync(record.id)) ?? view(record)
       return { ok: true, computer }
@@ -610,10 +690,10 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
       }
       const record = await findRecord(id)
       if (!record) return false
+      runtimes.get(id)?.recovery?.stop()
       // 先请对方吊销这台设备；对方不在线也照样在本机删掉
       await remoteCall(record, 'device.revoke', {}).catch(() => undefined)
-      runtimes.get(id)?.tunnel.close()
-      runtimes.delete(id)
+      dispose(id)
       records = (records ?? []).filter((item) => item.id !== id)
       await save()
       if (!records.some((item) => item.relay.hostKey === record.relay.hostKey)) {
@@ -667,10 +747,7 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
 
     close() {
       closed = true
-      if (timer) clearInterval(timer)
-      timer = null
-      for (const rt of runtimes.values()) rt.tunnel.close()
-      runtimes.clear()
+      for (const id of runtimes.keys()) dispose(id)
       for (const alias of [...entries.keys()]) closeEntry(alias)
       if (entries.size === 0) void writeRemoteSshConfig(deps.sshDir).catch(() => undefined)
     }

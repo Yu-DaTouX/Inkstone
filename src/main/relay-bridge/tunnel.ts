@@ -3,7 +3,8 @@ import { connect as tcpConnect, type Socket } from 'node:net'
 import { deflateRawSync, inflateRawSync } from 'node:zlib'
 import { RELAY_TCP_CHUNK, RELAY_TCP_MAX_STREAMS, relayTcpFrame, type RelayTcpFrame } from '../../shared/relay-stream'
 import { StringDecoder } from 'node:string_decoder'
-import { fromB64u, generateKeyPair, nodePairingReplacedProof, RELAY_PROTOCOL_VERSION, serverSession, toB64u, type KeyPair, type SecureChannel } from './crypto'
+import { encapsulateRelay } from '../../shared/relay-kem'
+import { fromB64u, generateKeyPair, nodeRelayPrimitives, nodePairingReplacedProof, RELAY_PROTOCOL_VERSION, serverSession, toB64u, type KeyPair, type SecureChannel } from './crypto'
 import { RELAY_UPGRADE_CLOSE_CODE, RELAY_UPGRADE_MESSAGE } from '../../shared/relay-crypto'
 import { BINARY_FRAMES_FIELD, COMPRESS_FRAMES_FIELD, decodeInnerFrame, defaultInnerHooks, encodeInnerFrame, type InnerCodecHooks, type InnerFrameMessage } from '../../shared/relay-frames'
 import type { RelayClient, RelayClientKind } from './store'
@@ -84,6 +85,7 @@ const nodeInnerHooks: InnerCodecHooks = {
 export class TunnelSession {
   private state: 'hello' | 'auth' | 'open' | 'closed' = 'hello'
   private channel: SecureChannel | undefined
+  private hybrid = false
   private clientKey = ''
   private version = BASE64_WIRE
   private binaryFrames = false
@@ -249,14 +251,17 @@ export class TunnelSession {
 
   private async hello(text: string): Promise<void> {
     if (text.length > HANDSHAKE_FRAME_MAX) throw new Error('handshake frame too large')
-    const msg = JSON.parse(text) as { t?: unknown; v?: unknown; x?: unknown; c?: unknown; e?: unknown; bin?: unknown; z?: unknown }
+    const msg = JSON.parse(text) as { t?: unknown; v?: unknown; x?: unknown; c?: unknown; e?: unknown; pq?: unknown; bin?: unknown; z?: unknown }
     if (msg.t === 'hi' && typeof msg.v === 'number' && msg.v !== RELAY_PROTOCOL_VERSION) return this.refuseVersion(msg.v)
     if (msg.t !== 'hi' || msg.v !== RELAY_PROTOCOL_VERSION || typeof msg.c !== 'string' || typeof msg.e !== 'string') throw new Error('握手消息不对')
     this.version = typeof msg.x === 'number' && msg.x >= TEXT_PROTOCOL ? TEXT_PROTOCOL : BASE64_WIRE
     this.binaryFrames = msg[BINARY_FRAMES_FIELD] === 1
     this.compressFrames = msg[COMPRESS_FRAMES_FIELD] === 1
     const serverEph = await generateKeyPair()
-    this.channel = await serverSession({ serverStatic: this.hooks.hostKey, serverEph, clientStaticRaw: fromB64u(msg.c), clientEphRaw: fromB64u(msg.e) })
+    const kem = msg.pq === undefined ? undefined : encapsulateRelay(nodeRelayPrimitives, msg.pq)
+    this.hybrid = !!kem
+    this.channel = await serverSession({ serverStatic: this.hooks.hostKey, serverEph, clientStaticRaw: fromB64u(msg.c), clientEphRaw: fromB64u(msg.e), kem })
+    kem?.sharedSecret.fill(0)
     this.clientKey = msg.c
     this.state = 'auth'
     this.pipe.send(JSON.stringify({
@@ -265,6 +270,7 @@ export class TunnelSession {
       x: this.version,
       ...(this.binaryFrames ? { [BINARY_FRAMES_FIELD]: 1 } : {}),
       ...(this.compressFrames ? { [COMPRESS_FRAMES_FIELD]: 1 } : {}),
+      ...(kem ? { pq: toB64u(kem.cipherText) } : {}),
       e: toB64u(serverEph.raw)
     }))
   }
@@ -279,6 +285,8 @@ export class TunnelSession {
 
   private async auth(msg: Record<string, unknown>): Promise<void> {
     if (msg.t !== 'auth') throw new Error('应先认证')
+    // 必须先核对加密声明，再消费一次性配对码。旧客户端不会发送声明。
+    if (msg.pq !== (this.hybrid ? 1 : undefined)) throw new Error('Inconsistent ML-KEM offer')
     const result = await this.hooks.authenticate(this.clientKey, typeof msg.name === 'string' ? msg.name : '', typeof msg.pair === 'string' ? msg.pair : undefined, declaredKind(msg.kind))
     if (this.state !== 'auth') return
     if (!result.ok) {
@@ -297,7 +305,7 @@ export class TunnelSession {
     this.client = result.client
     this.state = 'open'
     clearTimeout(this.timer)
-    this.post({ t: 'welcome', kind: result.client.kind, name: result.client.name })
+    this.post({ t: 'welcome', pq: 1, kind: result.client.kind, name: result.client.name })
     this.hooks.onOpen?.(this)
   }
 

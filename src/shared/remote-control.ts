@@ -41,7 +41,7 @@ export interface RemoteDesktopSocket {
 export interface RemoteComputerConnection {
   id: string
   baseUrl: string
-  relay: { join?: string; direct?: string[]; hostKey: string; clientKey: string }
+  relay: { join?: string; hybrid?: boolean; backups?: string[]; direct?: string[]; hostKey: string; clientKey: string }
   token: string
   deviceId: string
   nickname?: string

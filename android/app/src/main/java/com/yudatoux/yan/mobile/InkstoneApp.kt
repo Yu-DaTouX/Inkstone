@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import androidx.compose.runtime.snapshotFlow
 import com.yudatoux.yan.mobile.core.Link
+import com.yudatoux.yan.mobile.core.Tunnel
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -21,6 +22,11 @@ class InkstoneApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        val pins = getSharedPreferences("hybrid-hosts", MODE_PRIVATE)
+        Tunnel.pinned = { pins.getBoolean(it, false) }
+        Tunnel.pin = { host ->
+            if (!pins.getBoolean(host, false)) check(pins.edit().putBoolean(host, true).commit()) { "未能保存电脑的混合加密状态" }
+        }
         Notifier.channels(this)
         model = AppModel(this)
         // 状态变化的通知平时由界面驱动；进程是被小组件或系统叫起来时没有界面，不自己推，下面几处就收不到更新

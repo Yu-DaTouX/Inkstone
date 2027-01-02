@@ -3,6 +3,9 @@ import { runSuite } from './lib/test-suite.mjs'
 
 await runSuite(import.meta.url, async (ok, compile, { tempDir }) => {
   const { RelayBridge } = await compile('src/main/relay-bridge/index.ts')
+  const { relayBackups } = await compile('src/shared/relay-addresses.ts')
+  const backups = relayBackups('https://one.test', ['wss://ONE.test/', 'bad', ' https://two.test ', 'https://two.test/', 'https://three.test', 'https://four.test', 'https://five.test'])
+  ok(backups.join() === 'https://two.test,https://three.test,https://four.test', '清洗备用地址：去重、排除主站和非法地址、限制三条')
   const hosts = new Set()
   class Socket {
     constructor(url) { this.url = url; hosts.add(this) }
@@ -10,7 +13,7 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir }) => {
     close() { hosts.delete(this) }
   }
   const dir = await tempDir()
-  const bridge = new RelayBridge(dir, { WebSocket: Socket, target: () => null })
+  const bridge = new RelayBridge(dir, { WebSocket: Socket, target: () => null, startYanPairing: () => ({ code: 'fixture', expiresAt: Date.now() + 1000 }) })
   const config = { enabled: true, url: 'http://127.0.0.1' }
   try {
     await bridge.prepare()
@@ -40,7 +43,26 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir }) => {
     await Promise.all([bridge.resetIdentity(), bridge.apply(config)])
     ok(hosts.size === 1 && [...hosts][0].url !== previous, '换钥过程中重新启用，只连接新身份的房间')
     await bridge.apply(undefined)
-    const closing = bridge.apply(config)
+    const multi = { ...config, backups }
+    await Promise.all([bridge.apply(multi), bridge.apply(multi)])
+    const keys = () => [...hosts].map(socket => new URL(socket.url).searchParams.get('key'))
+    await bridge.resetIdentity()
+    ok(bridge.key === await bridge.store.hostKey(), '启用多中继时重置身份后直连也使用新主机密钥')
+    const before = keys()
+    ok(before.length === 4 && new Set(before).size === 4 && before.every(key => /^[a-zA-Z0-9_-]{32}$/.test(key)) &&
+      before[0] === await bridge.store.secret(), '并发启动四条线路，主密钥不变，备用密钥各自独立')
+    const payload = JSON.parse(Buffer.from((await bridge.pairLink('phone')).link.split('#p=')[1], 'base64url'))
+    const { roomIdFor } = await compile('src/main/relay-bridge/store.ts')
+    const rooms = await Promise.all(before.map(roomIdFor))
+    ok(payload.v === 2 && [payload.r, ...payload.b].every((url, i) => url.endsWith('/v1/join/' + rooms[i])) && payload.b.length === 3, '配对载荷与各中继实际房间一致')
+    bridge.links.get(backups[0]).link.connected = true
+    const status = await bridge.status()
+    ok(status.connected && status.routes.length === 4 && !status.routes[0].connected && status.routes[1].connected, '只有备用在线时汇总仍在线')
+    await Promise.all([bridge.resetIdentity(), bridge.apply(multi)])
+    ok(hosts.size === 4 && keys().every(key => !before.includes(key)), '重置与启动并发时全部换钥且无旧连接')
+    await bridge.apply(undefined)
+    ok(!hosts.size, '停用关闭所有线路')
+    const closing = bridge.apply(multi)
     bridge.stop()
     await closing
     ok(!hosts.size, '异步取完身份不能复活已停止的桥')

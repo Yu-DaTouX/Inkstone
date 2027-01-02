@@ -1,3 +1,4 @@
+import type { RelayKem } from './relay-kem'
 import { pick } from './ui-lang'
 // v2：密钥交换从 P-256 换成 X25519。v1 的配对全部作废，需要重新配对
 export const RELAY_PROTOCOL_VERSION = 2
@@ -62,32 +63,36 @@ function checkShared(shared: Uint8Array): Uint8Array {
   return shared
 }
 
-function schedule(p: RelayPrimitives, dh: Uint8Array[], hostRaw: Uint8Array, clientRaw: Uint8Array, clientEphRaw: Uint8Array, hostEphRaw: Uint8Array): { c2s: Uint8Array; s2c: Uint8Array } {
+function schedule(p: RelayPrimitives, dh: Uint8Array[], hostRaw: Uint8Array, clientRaw: Uint8Array, clientEphRaw: Uint8Array, hostEphRaw: Uint8Array, kem?: RelayKem): { c2s: Uint8Array; s2c: Uint8Array } {
   dh.forEach(checkShared)
-  const salt = p.sha256(concatRelayBytes(p.utf8(LABEL), hostRaw, clientRaw, clientEphRaw, hostEphRaw))
-  const okm = p.hkdf(concatRelayBytes(...dh), salt, p.utf8(INFO), 64)
+  const label = kem ? 'reef-v2+ml-kem-1024' : LABEL
+  const salt = p.sha256(concatRelayBytes(p.utf8(label), hostRaw, clientRaw, clientEphRaw, hostEphRaw,
+    ...(kem ? [kem.publicKey, kem.cipherText] : [])))
+  const ikm = kem ? concatRelayBytes(...dh, kem.sharedSecret) : concatRelayBytes(...dh)
+  const okm = p.hkdf(ikm, salt, p.utf8(kem ? label + ' keys' : INFO), 64)
+  ikm.fill(0)
   return { c2s: okm.slice(0, 32), s2c: okm.slice(32, 64) }
 }
 
-export function relayClientKeys(p: RelayPrimitives, input: { clientSecret: Uint8Array; ephSecret: Uint8Array; hostRaw: Uint8Array; hostEphRaw: Uint8Array }): RelayKeys {
+export function relayClientKeys(p: RelayPrimitives, input: { clientSecret: Uint8Array; ephSecret: Uint8Array; hostRaw: Uint8Array; hostEphRaw: Uint8Array; kem?: RelayKem }): RelayKeys {
   const hostRaw = checkRelayPublicKey(input.hostRaw)
   const hostEphRaw = checkRelayPublicKey(input.hostEphRaw)
   const keys = schedule(p, [
     p.ecdh(input.ephSecret, hostEphRaw),
     p.ecdh(input.ephSecret, hostRaw),
     p.ecdh(input.clientSecret, hostEphRaw)
-  ], hostRaw, p.publicKey(input.clientSecret), p.publicKey(input.ephSecret), hostEphRaw)
+  ], hostRaw, p.publicKey(input.clientSecret), p.publicKey(input.ephSecret), hostEphRaw, input.kem)
   return { send: keys.c2s, recv: keys.s2c }
 }
 
-export function relayServerKeys(p: RelayPrimitives, input: { hostSecret: Uint8Array; ephSecret: Uint8Array; clientRaw: Uint8Array; clientEphRaw: Uint8Array }): RelayKeys {
+export function relayServerKeys(p: RelayPrimitives, input: { hostSecret: Uint8Array; ephSecret: Uint8Array; clientRaw: Uint8Array; clientEphRaw: Uint8Array; kem?: RelayKem }): RelayKeys {
   const clientRaw = checkRelayPublicKey(input.clientRaw)
   const clientEphRaw = checkRelayPublicKey(input.clientEphRaw)
   const keys = schedule(p, [
     p.ecdh(input.ephSecret, clientEphRaw),
     p.ecdh(input.hostSecret, clientEphRaw),
     p.ecdh(input.ephSecret, clientRaw)
-  ], p.publicKey(input.hostSecret), clientRaw, clientEphRaw, p.publicKey(input.ephSecret))
+  ], p.publicKey(input.hostSecret), clientRaw, clientEphRaw, p.publicKey(input.ephSecret), input.kem)
   return { send: keys.s2c, recv: keys.c2s }
 }
 

@@ -44,6 +44,11 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const backupParent = join(root, 'backups')
     await mkdir(backupParent, { recursive: true })
 
+    await writeFile(join(yan, 'remote-computers.json'), JSON.stringify({ computers: [{ token: 'fixture-controller-token' }] }))
+    await writeFile(join(yan, 'relay-bridge.json'), JSON.stringify({ secret: 'fixture-host-secret',
+      clients: [{ id: 'paired', revokedAt: null, kind: 'phone' }, { id: 'revoked', revokedAt: 1, kind: 'phone' }] }))
+    await writeFile(join(yan, 'remote-devices.json'), JSON.stringify({ version: 1, devices:
+      ['paired', 'revoked'].map(id => ({ id, tunnelClientId: id, revokedAt: null, tokenHash: 'b'.repeat(64), ssh: true, desktop: true, agent: true })) }))
     // 1. v3 backup with passphrase-encrypted credentials
     const readVault = async (file) => readFile(file, 'utf8').catch(() => null)
     let faulted = false
@@ -113,6 +118,12 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(existsSync(join(applied.path, 'yan', 'skills', 'my-yan-skill', 'SKILL.md')), '还原了 yan/skills')
     const restoredAuth = JSON.parse(await readFile(join(applied.path, 'pi-agent', 'auth.json'), 'utf8'))
     ok(restoredAuth.openai?.key === 'sk-test-secret', '口令正确解密并还原 auth.json')
+    ok(writtenVault.get(join(applied.path, 'yan', 'remote-computers.json'))?.includes('fixture-controller-token') &&
+      writtenVault.get(join(applied.path, 'yan', 'relay-bridge.json'))?.includes('fixture-host-secret') &&
+      !encRaw.includes('fixture-controller-token') && !encRaw.includes('fixture-host-secret'), '远程两端身份仅由口令包带到新机凭据库')
+    const restoredDevices = JSON.parse(await readFile(join(applied.path, 'yan', 'remote-devices.json'), 'utf8')).devices
+    ok(restoredDevices.length === 1 && restoredDevices[0].tunnelClientId === 'paired' && restoredDevices[0].agent &&
+      !restoredDevices[0].ssh && !restoredDevices[0].desktop, '只迁移有效的设备令牌哈希，保留 Agent 限制，不继承旧机 SSH 或桌面授权')
     const restoredVaultKey = join(applied.path, 'yan', 'api-keys.json')
     ok(writtenVault.get(restoredVaultKey)?.includes('sk-vault-secret'), '口令正确解密并通过 writeVault 写入新机凭据库')
     const restoredDesktop = JSON.parse(await readFile(join(applied.path, 'yan', 'desktop.json'), 'utf8'))

@@ -14,6 +14,8 @@ await runSuite(import.meta.url, async (ok) => {
     stdin: {
       contents: `
         export * from './src/shared/relay-crypto'
+        export { ml_kem1024 } from '@noble/post-quantum/ml-kem.js'
+        export { webRelayPrimitives } from './src/web-remote/src/api/tunnel'
         export * from './src/shared/relay-frames'
         export { nodeRelayPrimitives } from './src/main/relay-bridge/crypto'
         export { toB64u, hostFingerprintWith } from './src/shared/remote-tunnel-client'
@@ -52,7 +54,18 @@ await runSuite(import.meta.url, async (ok) => {
   ok(m.verifyPairingReplacedProof(p, proof, { clientSecret, hostPublicRaw: host }), '客户端可用配对公钥验真配对替换证明')
   ok(!m.verifyPairingReplacedProof(p, 'forged-proof', { clientSecret, hostPublicRaw: host }), '伪造的配对替换证明被拒绝')
 
+  const seed = m.concatRelayBytes(key(16), key(17))
+  const kp = m.ml_kem1024.keygen(seed)
+  const kem = { publicKey: kp.publicKey, ...m.ml_kem1024.encapsulate(kp.publicKey, key(18)) }
+  const hybrid = m.relayServerKeys(p, { hostSecret, ephSecret: hostEphSecret, clientRaw: clientPub, clientEphRaw: p.publicKey(ephSecret), kem })
+  for (const impl of [p, m.webRelayPrimitives]) {
+    const keys = m.relayClientKeys(impl, { clientSecret, ephSecret, hostRaw: host, hostEphRaw: hostEph,
+      kem: { ...kem, sharedSecret: m.ml_kem1024.decapsulate(kem.cipherText, kp.secretKey) } })
+    ok(m.toB64u(keys.send) === m.toB64u(hybrid.recv) && m.toB64u(keys.recv) === m.toB64u(hybrid.send), (impl === p ? 'Node' : 'Web') + ' ML-KEM-1024 混合密钥双向一致')
+  }
   const vector = {
+    kemSeed: m.toB64u(seed), kemPublic: m.toB64u(kem.publicKey), kemCipher: m.toB64u(kem.cipherText),
+    hybridSend: m.toB64u(hybrid.recv), hybridRecv: m.toB64u(hybrid.send),
     clientSecret: m.toB64u(clientSecret), ephSecret: m.toB64u(ephSecret), host: m.toB64u(host), hostEph: m.toB64u(hostEph),
     fingerprint: m.hostFingerprintWith(p, m.toB64u(host)),
     replacedProof: proof,

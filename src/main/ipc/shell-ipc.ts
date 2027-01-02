@@ -47,6 +47,7 @@ function imageFileName(suggested: unknown, ext: string): string {
 }
 
 export interface ShellIpcDeps {
+  networkChanged(): void
   isTrustedIpc(event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent): boolean
   win(): BrowserWindow | null
   runners(): RunnerRegistry | null
@@ -76,6 +77,9 @@ export function registerShellIpc(ipc: IpcRegistrar, deps: ShellIpcDeps): void {
     pushRunnerSnapshot, pushRunners, reclaimQueuedMessages, requestExit, pushWinState, setUiScale
   } = deps
 
+  ipcMain.on('yan:remote-network-change', (event) => {
+    if (isTrustedIpc(event)) deps.networkChanged()
+  })
   ipcMain.on('yan:hotkey-guard', (event, v) => {
     if (!isTrustedIpc(event) || typeof v !== 'boolean') return
     deps.setHotkeyGuardPaused(v)

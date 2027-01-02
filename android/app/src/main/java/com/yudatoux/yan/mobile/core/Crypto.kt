@@ -1,6 +1,9 @@
 package com.yudatoux.yan.mobile.core
 
 import org.bouncycastle.math.ec.rfc7748.X25519
+import org.bouncycastle.crypto.kems.MLKEMExtractor
+import org.bouncycastle.crypto.params.MLKEMParameters
+import org.bouncycastle.crypto.params.MLKEMPrivateKeyParameters
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -21,6 +24,20 @@ fun ByteArray.b64u(): String = Base64.getUrlEncoder().withoutPadding().encodeToS
 fun String.fromB64u(): ByteArray = Base64.getUrlDecoder().decode(trimEnd('='))
 fun ByteArray.b64(): String = Base64.getEncoder().encodeToString(this)
 fun String.fromB64(): ByteArray = Base64.getDecoder().decode(this)
+
+class RelayKem(val publicKey: ByteArray, val cipherText: ByteArray, val sharedSecret: ByteArray)
+
+class RelayOffer(seed: ByteArray = Crypto.randomBytes(64)) : AutoCloseable {
+    private val key = try { MLKEMPrivateKeyParameters(MLKEMParameters.ml_kem_1024, seed) } finally { seed.fill(0) }
+    val publicKey: ByteArray = key.publicKey
+    fun receive(raw: String): RelayKem {
+        require(raw.length == 2091) { "ML-KEM 密文长度不对" }
+        val bytes = raw.fromB64u()
+        require(bytes.size == 1568 && bytes.b64u() == raw) { "ML-KEM 密文编码不对" }
+        return RelayKem(publicKey, bytes, MLKEMExtractor(key).extractSecret(bytes))
+    }
+    override fun close() = key.destroy()
+}
 
 object Crypto {
     private val random = SecureRandom()
@@ -59,10 +76,14 @@ object Crypto {
 
     class Keys(val send: ByteArray, val recv: ByteArray)
 
-    fun clientKeys(clientSecret: ByteArray, ephSecret: ByteArray, hostRaw: ByteArray, hostEphRaw: ByteArray): Keys {
+    fun clientKeys(clientSecret: ByteArray, ephSecret: ByteArray, hostRaw: ByteArray, hostEphRaw: ByteArray, kem: RelayKem? = null): Keys {
         val dh = ecdh(ephSecret, hostEphRaw) + ecdh(ephSecret, hostRaw) + ecdh(clientSecret, hostEphRaw)
-        val salt = sha256(LABEL.toByteArray(), hostRaw, publicKey(clientSecret), publicKey(ephSecret), hostEphRaw)
-        val okm = hkdf(dh, salt, INFO.toByteArray(), 64)
+        val label = if (kem == null) LABEL else "reef-v2+ml-kem-1024"
+        val salt = sha256(label.toByteArray(), hostRaw, publicKey(clientSecret), publicKey(ephSecret), hostEphRaw,
+            kem?.publicKey ?: byteArrayOf(), kem?.cipherText ?: byteArrayOf())
+        val ikm = if (kem == null) dh else dh + kem.sharedSecret
+        val okm = hkdf(ikm, salt, (if (kem == null) INFO else "$label keys").toByteArray(), 64)
+        ikm.fill(0)
         return Keys(okm.copyOfRange(0, 32), okm.copyOfRange(32, 64))
     }
 

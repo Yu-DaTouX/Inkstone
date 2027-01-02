@@ -5,6 +5,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir, hostname } from 'node:os'
 import { dirname, join } from 'node:path'
+import { hybridPins } from '../relay-bridge/hybrid-pins'
 import { nodeRelayPrimitives } from '../relay-bridge/crypto'
 import { openNodeTunnelSocket } from '../remote-control-socket'
 import { remoteControlSocketUrlAllowed } from '../../shared/remote-control'
@@ -59,6 +60,7 @@ function validConnection(raw: unknown): raw is SavedConnection {
     typeof c.computerName === 'string' && typeof c.deviceName === 'string' &&
     !!relay && typeof relay === 'object' && typeof relay.hostKey === 'string' && typeof relay.clientKey === 'string' && relayConfigCurrent(relay) &&
     (relay.join === undefined || remoteControlSocketUrlAllowed(relay.join)) &&
+    (relay.backups === undefined || (Array.isArray(relay.backups) && relay.backups.length <= 3 && relay.backups.every(remoteControlSocketUrlAllowed))) &&
     (relay.direct === undefined || (Array.isArray(relay.direct) && relay.direct.every(remoteControlSocketUrlAllowed)))
 }
 
@@ -120,8 +122,8 @@ function parseResponse(res: TunnelResponse): Record<string, unknown> {
   throw new InkstoneError(typeof json.error === 'string' && json.error ? json.error : pick(`砚拒绝了请求（${res.status}）`, `Inkstone refused the request (${res.status})`), code, res.status)
 }
 
-export async function pairWithLink(link: string, options: { name?: string; env?: RelayTunnelEnv } = {}): Promise<SavedConnection> {
-  const env = options.env ?? nodeTunnelEnv()
+export async function pairWithLink(link: string, options: { name?: string; file?: string; env?: RelayTunnelEnv } = {}): Promise<SavedConnection> {
+  const env = options.env ?? { ...nodeTunnelEnv(), ...(options.file ? { hybridPins: hybridPins(dirname(options.file)) } : {}) }
   const pairing = parsePairingPayloadWith(env.primitives, link)
   if (!pairing) {
     throw new InkstoneError(pick('这不是砚的配对链接。请在砚里点「复制链接」，把带 #p= 的整段贴过来。', 'This is not an Inkstone pairing link. Use the copy link button in Inkstone and paste the whole text including #p=.'), 'invalid_link')
@@ -129,6 +131,7 @@ export async function pairWithLink(link: string, options: { name?: string; env?:
   const direct = pairing.direct?.filter(remoteControlSocketUrlAllowed)
   const relay: RelayConfig = {
     ...(pairing.join ? { join: pairing.join } : {}),
+    ...(pairing.backups?.length ? { backups: pairing.backups.filter(remoteControlSocketUrlAllowed) } : {}),
     ...(direct?.length ? { direct } : {}),
     hostKey: pairing.hostKey,
     clientKey: newClientKeyWith(env.randomBytes)
@@ -142,7 +145,7 @@ export async function pairWithLink(link: string, options: { name?: string; env?:
       headers: headers(undefined), body: JSON.stringify({ code: pairing.code, deviceName, agent: true })
     })) as unknown as RemotePairResponse
     return {
-      v: 1, relay, token: paired.token, deviceName,
+      v: 1, relay: { ...relay, ...(tunnel.hybridNegotiated ? { hybrid: true } : {}) }, token: paired.token, deviceName,
       computerName: paired.computer?.name ?? pairing.computerName,
       ...(pairing.fingerprint ? { fingerprint: pairing.fingerprint } : {}),
       pairedAt: Date.now()
@@ -171,7 +174,7 @@ function dispositionName(value: string | undefined): string {
   try { return decodeURIComponent(match[1]) } catch { return '' }
 }
 
-export function createClient(file: string, env: RelayTunnelEnv = nodeTunnelEnv()): InkstoneClient {
+export function createClient(file: string, env: RelayTunnelEnv = { ...nodeTunnelEnv(), hybridPins: hybridPins(dirname(file)) }): InkstoneClient {
   let current: { connection: SavedConnection; tunnel: RelayTunnel } | null = null
 
   // 只串行读取配对，不串行请求；旧文件的迟到读不能换回旧隧道。
@@ -186,7 +189,8 @@ export function createClient(file: string, env: RelayTunnelEnv = nodeTunnelEnv()
       const relay = connection.relay
       if (current && previous && previous.token === connection.token && previous.deviceName === connection.deviceName &&
           previous.relay.hostKey === relay.hostKey && previous.relay.clientKey === relay.clientKey &&
-          previous.relay.join === relay.join && JSON.stringify(previous.relay.direct) === JSON.stringify(relay.direct)) return current
+          previous.relay.join === relay.join && JSON.stringify(previous.relay.backups) === JSON.stringify(relay.backups) &&
+          JSON.stringify(previous.relay.direct) === JSON.stringify(relay.direct)) return current
       current?.tunnel.close()
       current = { connection, tunnel: new RelayTunnel(relay, connection.deviceName, env) }
       return current

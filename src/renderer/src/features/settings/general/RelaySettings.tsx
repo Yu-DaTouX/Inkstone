@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react'
 import { useI18n, useT } from '../../../i18n'
 import type { RemoteAccessSettings, RemoteAccessStatus, RemoteRelaySettings } from '../../../../../shared/remote-protocol'
+import { relayBackups } from '../../../../../shared/relay-addresses'
 import { QrCode } from '../../../ui'
 import { PrivateBlock } from '../../../ui-coss/private-mask'
 import { Badge, Button, SettingsLine, SettingsSubLine, SettingsSwitch, SettingsText } from '../coss/kit'
@@ -28,13 +29,21 @@ export function RelayRows({ saved, status, busy, configure }: RelayRowsProps): R
   const text = devicesDataText(lang)
   const relay = relaySettingsOf(saved)
   const [url, setUrl] = useState(relay.url)
+  const savedBackups = relay.backups?.join(', ') ?? ''
+  const [backups, setBackups] = useState(savedBackups)
   const [webUrl, setWebUrl] = useState(relay.webUrl ?? '')
   const state = status?.relay
 
+  useEffect(() => setBackups(savedBackups), [savedBackups])
   useEffect(() => setUrl(relay.url), [relay.url])
   useEffect(() => setWebUrl(relay.webUrl ?? ''), [relay.webUrl])
 
-  const save = (next: RemoteRelaySettings): void => configure({ relay: next })
+  const save = (next: RemoteRelaySettings): void => configure({ relay: { ...next, backups: relayBackups(next.url, backups.split(/[,，]/)) } })
+  const commitBackups = (): void => {
+    const normalized = relayBackups(url, backups.split(/[,，]/)).join(', ')
+    setBackups(normalized)
+    if (normalized !== savedBackups) save(relay)
+  }
   const commitUrl = (): void => {
     const next = url.trim()
     if (next !== url) setUrl(next)
@@ -55,8 +64,19 @@ export function RelayRows({ saved, status, busy, configure }: RelayRowsProps): R
         <>
           {joinDescription([t('remote.relayDesc'), needsUrl && text.relayNeedsUrl])}
           {relay.enabled ? (
-            <span className="mt-1.5 flex">
-              {state?.connected ? (
+            <span className="mt-1.5 flex flex-wrap gap-1">
+              {relay.backups?.length ? [relay.url, ...relay.backups].map(address => {
+                const route = state?.routes?.find(item => item.url === address)
+                let host = address
+                try { host = new URL(address).hostname } catch {}
+                return (
+                  <span key={address} title={route?.detail ?? address}>
+                    <Badge variant={route?.connected ? 'success' : 'warning'}>
+                      {host} · {route?.connected ? text.relayOnline : text.relayOffline}
+                    </Badge>
+                  </span>
+                )
+              }) : state?.connected ? (
                 <Badge variant="success">{t('remote.relayConnected')}</Badge>
               ) : (
                 <Badge variant="warning">{state?.detail ?? t('remote.relayConnecting')}</Badge>
@@ -67,7 +87,9 @@ export function RelayRows({ saved, status, busy, configure }: RelayRowsProps): R
       )}
       control={<SettingsSwitch label={t('remote.relay')} checked={relay.enabled} disabled={busy || needsUrl} testId="v3-relay-enable" onChange={(enabled) => save({ enabled, url: url.trim(), ...(webUrl.trim() ? { webUrl: webUrl.trim() } : {}) })} />}
       sub={(
-        <div className="flex flex-col gap-2">
+        <div className={relay.backups?.length
+          ? 'flex flex-col gap-2 [&>[data-setting-row]]:grid-cols-[minmax(0,1fr)_65%]'
+          : 'flex flex-col gap-2'}>
           <SettingsSubLine
             settingId="devices-relay-url"
             label={t('remote.relayUrl')}
@@ -81,6 +103,22 @@ export function RelayRows({ saved, status, busy, configure }: RelayRowsProps): R
                 testId="v3-relay-url"
                 onChange={setUrl}
                 onCommit={commitUrl}
+              />
+            )}
+          />
+          <SettingsSubLine
+            settingId="devices-relay-backups"
+            label={text.relayBackups}
+            fill
+            control={(
+              <SettingsText
+                label={text.relayBackups}
+                value={backups}
+                placeholder="https://a.example.com, https://b.example.com"
+                disabled={busy}
+                testId="v3-relay-backups"
+                onChange={setBackups}
+                onCommit={commitBackups}
               />
             )}
           />

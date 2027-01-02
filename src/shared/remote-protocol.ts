@@ -151,6 +151,7 @@ export type RemoteFirewallResult = { ok: true } | { ok: false; reason: 'declined
 export interface RemoteRelaySettings {
   enabled: boolean
   url: string
+  backups?: string[]
   webUrl?: string
 }
 
@@ -179,6 +180,7 @@ export interface RemoteRelayStatus {
   url: string
   connected: boolean
   detail: string | null
+  routes?: { url: string; connected: boolean; detail: string | null }[]
   clients: RemoteRelayClient[]
   pairing: { link: string; expiresAt: number } | null
 }

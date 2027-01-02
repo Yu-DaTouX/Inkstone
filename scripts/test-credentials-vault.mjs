@@ -93,6 +93,7 @@ async function storeTests(ok, compile, root) {
         "export * as image from './src/main/image-config'",
         "export * as search from './src/main/search/config'",
         "export * as relay from './src/main/relay-bridge/store'",
+        "export { createRemoteComputers } from './src/main/remote-computers'",
         "export * as quota from './src/main/account-quota'",
         "export * as vault from './src/main/credential-vault'",
         "export * from './src/shared/credential-vault'"
@@ -152,6 +153,17 @@ async function storeTests(ok, compile, root) {
 
   const relay = new m.relay.RelayBridgeStore(yanDir)
   const secret = await relay.secret()
+  const legacyFile = join(userData, 'computers.json')
+  const controllerFile = join(yanDir, 'remote-computers.json')
+  const controller = () => m.createRemoteComputers({ file: controllerFile, legacyFile, sshDir: join(userData, 'ssh') })
+  const pairing = { id: 'paired', token: 'fixture-token', deviceId: 'dev', computerName: 'fixture', deviceName: 'fixture',
+    relay: { hostKey: 'a'.repeat(43), clientKey: 'b'.repeat(43), join: 'wss://a.test', backups: ['wss://b.test'] } }
+  await writeFile(legacyFile, JSON.stringify({ v: 1, computers: [pairing] }))
+  const restored = await controller().connections()
+  const savedController = await raw('remote-computers.json')
+  ok(restored[0]?.relay.backups[0] === 'wss://b.test' && !(await exists(legacyFile)) &&
+    savedController.startsWith('inkstone-sealed:') && !savedController.includes(pairing.token) && !savedController.includes(pairing.relay.clientKey),
+    '控制端旧文件迁移后回读一致，令牌和隧道私钥不明文落盘，移除旧文件')
   const relayRaw = await raw('relay-bridge.json')
   ok(!relayRaw.includes(secret) && !relayRaw.includes('"d"'), 'relay-bridge.json 落盘不含中继密钥与主机私钥')
   ok((await new m.relay.RelayBridgeStore(yanDir).secret()) === secret, '重新打开中继存储读回同一密钥')
@@ -213,6 +225,8 @@ async function storeTests(ok, compile, root) {
   const switched = await m.oauth.switchOAuthAccount('xai', oauthKey)
   ok(!switched.ok && /oauth-accounts\.json/.test(switched.error ?? ''), '订阅账号文件解不开时切换账号被拒绝并指明文件', JSON.stringify(switched))
   ok((await raw('oauth-accounts.json')) === oauthBefore && (await readFile(authFile, 'utf8')) === authBefore, '切换被拒时订阅账号文件与 auth.json 都不变')
+  const unreadableController = await errorOf(() => controller().list())
+  ok(unreadableController?.name === 'CredentialVaultError' && await raw('remote-computers.json') === savedController, '解不开的控制端文件报错，不清空电脑')
   const relayError = (await errorOf(() => new m.relay.RelayBridgeStore(yanDir).secret()))?.message ?? ''
   ok(/relay-bridge\.json/.test(relayError), '中继存储解密失败时报错，不重新生成密钥', relayError)
   let ipcError = ''
@@ -293,6 +307,12 @@ async function vaultTests(ok, compile, root) {
     return { vault, fake, lines, state }
   }
   const { vault, fake, lines, state } = make()
+  const migrating = join(dir, 'remote-computers.json')
+  const legacyText = '{"computers":[]}'
+  await writeFile(migrating, legacyText)
+  const damagedStage = make({ io: { atomicWrite: (target, content) => writeFile(target, content + 'truncated') } })
+  ok(!!await errorOf(() => damagedStage.vault.read(migrating)) && await readFile(migrating, 'utf8') === legacyText, '迁移暂存密文回读错误时保留原文')
+  await rm(migrating)
   const file = join(dir, 'a.json')
   const other = join(dir, 'b.json')
   const broken = join(dir, 'c.json')
@@ -556,7 +576,7 @@ async function vaultTests(ok, compile, root) {
   await Promise.all([vault.write(race2, '{"v":1}'), vault.sweep([race2]), vault.write(race2, '{"v":3}')])
   ok((await vault.read(race2)) === '{"v":3}' && (await readdir(dir)).filter((name) => name.startsWith('race2.json.plaintext-')).length === 1, '写入先于迁移时迁移不重复备份、不覆盖新内容')
 
-  ok(v.credentialFilesIn(dir).map((path) => path.slice(dir.length + 1)).sort().join(',') === 'api-keys.json,codex-accounts.json,image-config.json,oauth-accounts.json,relay-bridge.json,search-config.json', '启动迁移覆盖的凭据文件清单')
+  ok(v.credentialFilesIn(dir).map((path) => path.slice(dir.length + 1)).sort().join(',') === 'api-keys.json,codex-accounts.json,image-config.json,oauth-accounts.json,relay-bridge.json,remote-computers.json,search-config.json', '启动迁移覆盖的凭据文件清单')
   ok(v.plaintextCredentialsRequested({ YAN_PLAINTEXT_CREDENTIALS: '1' }, [], false) && !v.plaintextCredentialsRequested({}, [], false) && !v.plaintextCredentialsRequested({ YAN_PLAINTEXT_CREDENTIALS: '0' }, [], false), 'YAN_PLAINTEXT_CREDENTIALS=1 打开明文模式')
   ok(v.plaintextCredentialsRequested({}, ['electron', '.', '--yan-plaintext-credentials'], false) && v.plaintextCredentialsRequested({}, ['--yan-plaintext-credentials=1'], false) && !v.plaintextCredentialsRequested({}, ['--yan-plaintext-credentials=0'], false), '命令行参数 --yan-plaintext-credentials 同样打开明文模式')
   ok(!v.plaintextCredentialsRequested({}, []), '便携版不再默认明文：只有明确要求才用明文')

@@ -282,6 +282,7 @@ async function tunnelRequest<T>(
 export async function pairViaPayload(pairing: RelayPairing, deviceName = defaultBrowserDeviceName()): Promise<Connection> {
   const relay: RelayConfig = {
     ...(pairing.join ? { join: pairing.join } : {}),
+    ...(pairing.backups?.length ? { backups: pairing.backups } : {}),
     ...(pairing.direct?.length ? { direct: pairing.direct } : {}),
     hostKey: pairing.hostKey,
     clientKey: newClientKey()
@@ -301,7 +302,7 @@ export async function pairViaPayload(pairing: RelayPairing, deviceName = default
     return {
       id: `${pairing.hostKey.slice(0, 12)}-${result.deviceId}`,
       baseUrl: `relay://${pairing.computerName}`,
-      relay,
+      relay: { ...relay, ...(tunnel.hybridNegotiated ? { hybrid: true } : {}) },
       token: result.token,
       deviceId: result.deviceId,
       computerName: result.computer?.name ?? pairing.computerName,

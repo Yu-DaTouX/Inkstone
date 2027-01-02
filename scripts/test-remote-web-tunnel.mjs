@@ -43,11 +43,19 @@ await runSuite(import.meta.url, async (ok) => {
     close() { this.readyState = 3 }
   }
   const delayed = 'ws://100.64.0.9:37892/remote/v1/tunnel'
+  const attempts = []
+  const authSends = []
+  const fullRoom = 'wss://full.test/v1/join/a'
+  const offline = 'wss://offline.test/v1/join/a'
+  const broken = 'wss://broken.test/v1/join/a'
   let lostSocket
   const prevWs = globalThis.WebSocket
   globalThis.WebSocket = class {
     constructor(url) {
       this.url = url
+      attempts.push(url)
+      if (url === broken) throw new Error('socket failed')
+      if (url === offline || url === fullRoom) { queueMicrotask(() => this.onclose?.({ code: url === fullRoom ? 4029 : 4004 })); return }
       if (url === delayed) {
         lostSocket = this
         this.send = () => {}
@@ -64,7 +72,11 @@ await runSuite(import.meta.url, async (ok) => {
       }, 0)
     }
     addEventListener(type, fn) { this['on' + type] = fn }
-    send(text) { relay.host.emit('message', { data: JSON.stringify({ t: 'msg', c: this.id, d: text }) }) }
+    send(text) {
+      this.sent = (this.sent ?? 0) + 1
+      if (this.sent === 2) authSends.push(this.url)
+      relay.host.emit('message', { data: JSON.stringify({ t: 'msg', c: this.id, d: text }) })
+    }
     close() { if (relay.clients.delete(this.id)) relay.host.emit('message', { data: JSON.stringify({ t: 'close', c: this.id }) }) }
   }
 
@@ -181,10 +193,50 @@ await runSuite(import.meta.url, async (ok) => {
         ok(!!parsedRelay && parsedRelay.join?.startsWith('wss://140-238-198-229.sslip.io/v1/join/'), 'Web 端正确解析中继配对链接')
 
         // 2. Full E2EE pairing + API calls + Web Push subscription over tunnel
-        const conn = await W.pairViaPayload(parsedRelay, 'iPhone Safari')
+        assert.equal(parsedRelay.backups, undefined)
+        const raw = JSON.parse(Buffer.from(relayWebLink.split('#p=')[1], 'base64url'))
+        const payload = { ...raw, b: [raw.r, 'file:///x', offline, offline, broken, delayed, 'wss://extra.test'] }
+        const multi = W.parsePairingPayload('#p=' + Buffer.from(JSON.stringify(payload)).toString('base64url'))
+        assert.deepEqual(multi.backups, [offline, broken, delayed])
+        authSends.length = 0
+        const conn = await W.pairViaPayload({ ...multi, direct: [raw.r, 'wss://other.test'] }, 'iPhone Safari')
+        assert.deepEqual(conn.relay.backups, multi.backups)
+        ok(authSends.length === 1, '两条候选都回应时只发送一次带配对码的认证')
         ok(!!conn.token && !!conn.deviceId, 'Web/PWA 完成 E2EE 配对并获取设备令牌')
 
-        const race = W.RelayTunnel.for({ ...conn.relay, direct: [delayed] })
+        const legacy = { join: raw.r, hostKey: conn.relay.hostKey, clientKey: conn.relay.clientKey }
+        const oldTunnel = W.RelayTunnel.for(legacy)
+        await oldTunnel.connect()
+        oldTunnel.close()
+        const failover = W.RelayTunnel.for({ ...legacy, join: broken, backups: [offline, fullRoom, raw.r] })
+        const allFail = W.RelayTunnel.for({ ...legacy, join: broken, backups: [offline] })
+        assert.notEqual(failover, allFail)
+        try {
+          attempts.length = 0
+          const start = Date.now()
+          await failover.connect()
+          assert.deepEqual(attempts, [broken, offline, fullRoom, raw.r])
+          ok(Date.now() - start < 2000, '打开失败、4004 和 4029 都立即切换下一条')
+          failover.reset()
+          attempts.length = 0
+          await failover.connect()
+          assert.deepEqual(attempts, [raw.r])
+          await assert.rejects(allFail.connect())
+          assert.equal(allFail.lastFailure, 'offline')
+        } finally { failover.close(); allFail.close() }
+        const silent = W.RelayTunnel.for({ ...legacy, join: delayed, backups: [raw.r] })
+        try {
+          const start = Date.now()
+          await silent.connect()
+          ok(Date.now() - start >= 2900 && Date.now() - start < 6000 && lostSocket.closed, '主中继无回音约三秒启动备用，胜出后关掉主连接')
+        } finally { silent.close() }
+        const refused = W.RelayTunnel.for({ ...legacy, clientKey: W.newClientKey(), backups: [offline] })
+        try {
+          attempts.length = 0
+          await assert.rejects(refused.connect(), { denied: true })
+          assert.deepEqual(attempts, [raw.r])
+        } finally { refused.close() }
+        const race = W.RelayTunnel.for({ ...legacy, direct: [delayed] })
         try {
           const connecting = race.connect()
           await assert.rejects(race.request('POST', '/remote/v1/call/session.send', {

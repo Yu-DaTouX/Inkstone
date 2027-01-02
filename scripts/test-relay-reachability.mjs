@@ -6,6 +6,7 @@ import { runSuite } from './lib/test-suite.mjs'
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const { RelayLink } = await compile('src/main/relay-bridge/link.ts')
+  mock.method(Math, 'random', () => 0.5)
   const clock = mock.timers
   const hosts = [], probes = [], states = []
   let pongs = true, route = 'normal'
