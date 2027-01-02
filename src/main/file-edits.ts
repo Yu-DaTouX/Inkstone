@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto'
-import { appendFile, lstat, mkdir, readFile, readdir, rm, rmdir, writeFile } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
+import { appendFile, lstat, mkdir, readFile, readdir, rename, rm, rmdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { atomicWriteFile } from './atomic-write'
 import type { CheckpointChange, CheckpointKept } from '../shared/checkpoints'
@@ -74,10 +74,17 @@ function stateOf(side: FileSide): FileState {
 
 export async function saveBlob(dir: string, bytes: Buffer): Promise<string> {
   const hash = sha256(bytes)
+  if (await readBlob(dir, hash)) return hash
   await mkdir(join(dir, 'edits'), { recursive: true })
-  await writeFile(blobPath(dir, hash), bytes, { flag: 'wx', mode: 0o600 }).catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== 'EEXIST') throw error
-  })
+  // 写完整了再改成正式的名字：磁盘满、中途被关掉留下的半份不能当成存好了
+  const temp = `${blobPath(dir, hash)}.${randomUUID()}.tmp`
+  try {
+    await writeFile(temp, bytes, { flag: 'wx', mode: 0o600 })
+    await rename(temp, blobPath(dir, hash))
+  } catch (error) {
+    await rm(temp, { force: true }).catch(() => undefined)
+    throw error
+  }
   return hash
 }
 
@@ -271,7 +278,14 @@ async function applyChange(dir: string, cwd: string, change: EditChange): Promis
     const bytes = await readBlob(dir, change.to)
     if (!bytes) return 'unsaved'
     if (change.from === null) await mkdir(dirname(target), { recursive: true })
-    await writeFile(target, bytes, change.from === null ? { flag: 'wx', mode: change.exec ? 0o777 : 0o666 } : undefined)
+    try {
+      await writeFile(target, bytes, change.from === null ? { flag: 'wx', mode: change.exec ? 0o777 : 0o666 } : undefined)
+    } catch (error) {
+      // 写到一半失败（多半是磁盘满了）：放回原样，不留半截内容
+      if (now.bytes) await writeFile(target, now.bytes)
+      else if ((error as NodeJS.ErrnoException).code !== 'EEXIST') await rm(target, { force: true })
+      throw error
+    }
     return null
   } catch (error) {
     console.warn('[checkpoints] could not roll back a file: ', error instanceof Error ? error.message : error)
