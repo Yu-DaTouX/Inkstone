@@ -1,3 +1,4 @@
+import { quotaResumes } from './quota-resume-link'
 import { selectAutoArchive, type ArchiveCandidate } from '../shared/session-archive'
 
 export const AUTO_ARCHIVE_SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000
@@ -12,7 +13,8 @@ export interface AutoArchiveSweepInput<T extends ArchiveCandidate> {
 }
 
 export async function runAutoArchiveSweep<T extends ArchiveCandidate>(input: AutoArchiveSweepInput<T>): Promise<string[]> {
-  const ids = selectAutoArchive(input.sessions, {
+  // 归档会取消额度等待；周额度可能比闲置天数还长，等着自动继续的会话不能当闲置收走
+  const ids = selectAutoArchive(input.sessions.filter((session) => !quotaResumes?.view(session.id)), {
     days: Number(input.days),
     now: input.now ?? Date.now(),
     busyFiles: input.busyFiles
