@@ -2053,8 +2053,8 @@ export function credentialAccess(toolName, input, cwd) {
 }
 
 const VAULT_REASON = '读取砚保存的账号与 Key（或它们的明文备份）：'
-const VAULT_NAMES = '(?:api-keys|codex-accounts|image-config|oauth-accounts|relay-bridge|search-config)\\.json'
-const VAULT_SAMPLES = ['api-keys', 'codex-accounts', 'image-config', 'oauth-accounts', 'relay-bridge', 'search-config'].flatMap((name) => [`${name}.json`, `${name}.json.plaintext-1.bak`])
+const VAULT_NAMES = '(?:api-keys|codex-accounts|image-config|oauth-accounts|relay-bridge|remote-computers|search-config)\\.json'
+const VAULT_SAMPLES = ['api-keys', 'codex-accounts', 'image-config', 'oauth-accounts', 'relay-bridge', 'remote-computers', 'search-config'].flatMap((name) => [`${name}.json`, `${name}.json.plaintext-1.bak`])
 const VAULT_FILE = new RegExp(`^${VAULT_NAMES}(?:\\.plaintext-[^/]*\\.bak)?$`)
 const VAULT_IN_COMMAND = new RegExp(`(?:^|[^\\w.-])(${VAULT_NAMES})(?:\\.plaintext-[^\\s'"\`;|&)<>]*)?(?![\\w.-])`)
 
