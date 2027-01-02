@@ -317,6 +317,9 @@ export class ProcessTreeWatch {
   observe(rows: readonly TreeProcess[]): void {
     this.lastSnapshotAt = Date.now()
     this.discover(rows)
+    // 已退出的不再留着：编号会被别的程序复用，killNow 只凭编号结束进程
+    const created = new Map(rows.map((row) => [row.pid, row.created]))
+    for (const entry of this.tracked.values()) if (created.get(entry.pid) !== entry.created) this.tracked.delete(entry.pid)
   }
 
   async snapshot(options: { fresh?: boolean } = {}): Promise<void> {

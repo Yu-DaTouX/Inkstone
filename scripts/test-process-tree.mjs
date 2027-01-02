@@ -48,6 +48,18 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(descendantsOf(rows, seeds, T - 2000, T + 5000).map((r) => r.pid).join() === '101,102', '根退出之后才创建的进程不算它的子孙')
 
   {
+    // 电脑操作 MCP：启动时拍一次快照，关闭前再拍一次，服务不肯退就按记下的进程逐个结束
+    const killed = []
+    let table = rows
+    const watch = new ProcessTreeWatch(100, { listProcesses: async () => table, killEach: async (pid) => { killed.push(pid) }, now: () => T })
+    await watch.snapshot()
+    table = [rows[0], rows[1], { pid: 102, ppid: 1, created: T + 600_000, name: 'notepad.exe' }, rows[5]]
+    await watch.snapshot({ fresh: true })
+    await watch.killNow([100])
+    ok(killed.sort().join() === '100,101,105', '旧子进程早已退出、编号被用户的程序复用时，不会误杀那个程序', killed.join())
+  }
+
+  {
     const killed = []
     let table = rows
     const watch = new ProcessTreeWatch(100, { listProcesses: async () => table, kill: async (pid) => { killed.push(pid) }, now: () => T })
