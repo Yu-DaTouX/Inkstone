@@ -622,6 +622,7 @@ export class AgentController extends EventEmitter {
     ownerKeys: () => this.terminalOwnerKeys(),
     steer: (text) => this.steer(text),
     followUp: (text) => this.send(text, undefined, 'followUp'),
+    seen: (text, since) => this.noticeSeen(text, since),
     submitHeld: async (text) => {
       if (!this.acp.connection) return this.queue.submit('steer', text, undefined, 'steering', this.queue.payload({ text }))
       return this.acp.holdNotice(text)
@@ -3438,7 +3439,6 @@ export class AgentController extends EventEmitter {
 
   noticeSeen(text: string, since: number): boolean {
     const wanted = parseSubagentNotice(text)
-    if (!wanted) return false
     const messages = this.messages
     if (!messages.some((message) => message.timestamp !== undefined)) return false
     let start = 0
@@ -3451,6 +3451,7 @@ export class AgentController extends EventEmitter {
     }
     return messages.slice(start).some((message) => {
       if (message.role !== 'user') return false
+      if (!wanted) return message.text.trim() === text.trim()
       const seen = parseSubagentNotice(message.text)
       return !!seen && seen.id === wanted.id && seen.status === wanted.status
     })

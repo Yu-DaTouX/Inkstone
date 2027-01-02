@@ -13,6 +13,8 @@ const READ_RESULTS_MAX = 200
 const INTERRUPTED_KEY = 'interrupted:'
 const SENT_KEY = 'interrupted-sent:'
 const MAX_SENT_BATCHES = 20
+/** 发送时超时或断连，说不准 pi 收没收下：这段时间内只看转录里有没有，不重发 */
+export const NOTICE_UNKNOWN_GRACE_MS = 5 * 60_000
 
 const readResults = new Map<string, number | undefined>()
 const readListeners = new Set<(id: string, endedAt?: number) => void>()
@@ -132,6 +134,13 @@ function retainedWorktree(run: SubagentRun): boolean {
   return !!run.worktreeNeedsReview && awaitsReview(run)
 }
 
+interface UnknownBatch {
+  key: string
+  runs: SubagentRun[]
+  text: string
+  at: number
+}
+
 interface SentBatch {
   key: string
   runs: SubagentRun[]
@@ -160,6 +169,7 @@ export function createSubagentNotifier(deps: SubagentNotifierDeps): SubagentNoti
   const failedAttempts = new Map<string, number>()
   const deciding = new Map<string, number>()
   let sent: SentBatch[] = []
+  let unknown: UnknownBatch[] = []
   let retrying = false
   let restored = !deps.store
   const persist = (): void => {
@@ -225,12 +235,37 @@ export function createSubagentNotifier(deps: SubagentNotifierDeps): SubagentNoti
     batch.pollTimer = undefined
   }
 
-  const deliver = async (target: NoticeTarget, runs: SubagentRun[]): Promise<boolean> => {
+  const deliver = async (key: string, target: NoticeTarget, runs: SubagentRun[]): Promise<boolean> => {
+    const text = buildNotice(runs)
+    const at = now()
     try {
-      return (await target.send(buildNotice(runs), undefined, 'followUp')).ok
+      return (await target.send(text, undefined, 'followUp')).ok
     } catch {
+      if (target.noticeSeen) {
+        unknown.push({ key, runs, text, at })
+        unref(setTimeout(retry, NOTICE_UNKNOWN_GRACE_MS + 1000))
+      }
       return false
     }
+  }
+
+  /** 去掉其实已经送到的；还说不准时返回 null，先别发 */
+  const unconfirmed = (key: string, target: NoticeTarget, runs: SubagentRun[]): SubagentRun[] | null => {
+    let left = runs
+    let waiting = false
+    unknown = unknown.filter((batch) => {
+      if (batch.key !== key) return true
+      let seen = false
+      try {
+        seen = target.noticeSeen?.(batch.text, batch.at) === true
+      } catch {
+      }
+      if (seen) left = left.filter((run) => !batch.runs.some((old) => old.id === run.id && old.endedAt === run.endedAt))
+      const undecided = !seen && now() - batch.at < NOTICE_UNKNOWN_GRACE_MS
+      waiting ||= undecided
+      return undecided
+    })
+    return waiting ? null : left
   }
 
   const runStamp = (run: SubagentRun): number =>
@@ -307,12 +342,18 @@ export function createSubagentNotifier(deps: SubagentNotifierDeps): SubagentNoti
         holdUntilIdle(key, runs)
         return
       }
+      const fresh = unconfirmed(key, target, runs)
+      if (!fresh) {
+        undelivered.set(key, runs)
+        persist()
+        return
+      }
       // 先把「已取出待发」落盘再发：发出后进程退出也不会在下次启动时补发同一条
       persist()
-      if (await deliver(target, runs)) {
+      if (!fresh.length || await deliver(key, target, fresh)) {
         failedAttempts.delete(key)
         persist()
-      } else keepUndelivered(key, runs)
+      } else keepUndelivered(key, fresh)
     })().catch(() => undefined)
   }
 
@@ -427,11 +468,16 @@ export function createSubagentNotifier(deps: SubagentNotifierDeps): SubagentNoti
         }
         const target = deps.find(held[held.length - 1])
         if (!target || target.holdsNotices?.() || targetBusy(target)) continue
+        const fresh = unconfirmed(key, target, held)
+        if (!fresh) continue
         undelivered.delete(key)
-        const runs = takeUnread(held)
+        const runs = takeUnread(fresh)
         persist()
-        if (runs.length === 0) continue
-        if (await deliver(target, runs)) {
+        if (runs.length === 0) {
+          if (fresh.length !== held.length) failedAttempts.delete(key)
+          continue
+        }
+        if (await deliver(key, target, runs)) {
           failedAttempts.delete(key)
           persist()
         } else keepUndelivered(key, runs)

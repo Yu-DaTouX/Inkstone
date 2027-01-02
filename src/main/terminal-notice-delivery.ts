@@ -1,5 +1,6 @@
 import { isLiveTerminalJob, terminalJobOwnedBy } from '../shared/terminal-jobs'
 import { listTerminalJobs } from './terminal-jobs'
+import { NOTICE_UNKNOWN_GRACE_MS } from './subagent-notify'
 import { HELD_TERMINAL_NOTICES_MAX, terminalNoticeStep } from './terminal-notice-step'
 
 const RETRY_MS = 3000
@@ -18,6 +19,7 @@ export interface TerminalNoticeDeliveryDeps {
   steer(text: string): Promise<{ ok: boolean }>
   followUp(text: string): Promise<{ ok: boolean }>
   submitHeld(text: string): Promise<{ success: boolean }>
+  seen?(text: string, since: number): boolean
   wait?(ms: number): Promise<void>
 }
 
@@ -31,7 +33,17 @@ export class TerminalNoticeDelivery {
     this.pending += 1
     try {
       let failures = 0
+      let unknown: { at: number; until: number } | undefined
+      const wait = (): Promise<void> => this.deps.wait ? this.deps.wait(RETRY_MS) : new Promise<void>((done) => setTimeout(done, RETRY_MS))
       for (let waited = 0; waited < GIVE_UP_MS && failures < MAX_FAILURES; waited += RETRY_MS) {
+        if (unknown) {
+          if (this.deps.seen?.(text, unknown.at)) return
+          if (stillOwner() && waited < unknown.until) {
+            await wait()
+            continue
+          }
+          unknown = undefined
+        }
         const step = terminalNoticeStep({ ...this.deps.session(), owned: stillOwner(), wake })
         if (step === 'drop') return
         if (step === 'hold') {
@@ -39,11 +51,16 @@ export class TerminalNoticeDelivery {
           return
         }
         if (step !== 'wait') {
-          const result = await (step === 'steer' ? this.deps.steer(text) : this.deps.followUp(text)).catch(() => ({ ok: false }))
+          const at = Date.now()
+          const result = await (step === 'steer' ? this.deps.steer(text) : this.deps.followUp(text)).catch(() => {
+            // 超时或断连时 pi 可能已经收下：先看转录，别把同一条再送一遍
+            if (this.deps.seen) unknown = { at, until: waited + NOTICE_UNKNOWN_GRACE_MS }
+            return { ok: false }
+          })
           if (result.ok) return
           failures += 1
         }
-        await (this.deps.wait ? this.deps.wait(RETRY_MS) : new Promise<void>((done) => setTimeout(done, RETRY_MS)))
+        await wait()
       }
       console.warn('[agent] 后台终端通知未能投递')
     } finally {
