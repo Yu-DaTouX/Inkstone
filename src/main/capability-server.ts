@@ -185,6 +185,7 @@ export const KNOWN_COMMANDS = new Set([
   'phone.key',
   'phone.launch',
   'remote.ssh',
+  'remote.run',
   'remote.transfer',
   'remote.project',
   'remote.desktop',

@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { pick } from '../shared/ui-lang'
 import { windowsSshExecutable } from './remote-control-ssh'
-import { linuxSshOptions } from './remote-targets'
+import { operationSshOptions, sshExitError, withSshConnectRetry } from './ssh-connect-retry'
 import { sftpEnvironment } from './remote-transfer'
 
 const OUTPUT_CHARS = 48_000
@@ -42,6 +42,7 @@ interface Reply {
 // Keep it compatible with Python 3.6 (RHEL 8 platform-python). Names and commands go to
 // the OS as UTF-8 bytes: under a C locale that Python cannot encode them itself.
 const program = String.raw`import os,sys,stat,json,hashlib,base64,secrets,signal,subprocess,select,shutil,tempfile,time,pwd
+print("inkstone-started",flush=True)
 p=json.loads(sys.stdin.buffer.readline().decode())
 KEEP=192000
 class Stop(Exception): pass
@@ -251,18 +252,19 @@ export function explainSshFailure(host: string, stderr: string, mayHaveRun = fal
   ].filter(Boolean).join(' ')
 }
 
-async function call(host: string, payload: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal): Promise<Reply> {
+async function call(host: string, payload: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal, beforeRetry?: () => Promise<void>): Promise<Reply> {
   if (!validHost(host)) throw new Error('Invalid remote host')
   const ssh = process.platform === 'win32' ? windowsSshExecutable() : '/usr/bin/ssh'
   if (!ssh) throw new Error(pick('这台电脑没有 OpenSSH 客户端', 'OpenSSH client is not installed on this computer'))
   signal?.throwIfAborted()
   const mark = `inkstone-${randomBytes(12).toString('hex')}:`
-  const options = [...linuxSshOptions, 'PermitLocalCommand=no', 'ServerAliveInterval=15', 'ServerAliveCountMax=3']
-  return new Promise((resolve, reject) => {
-    const child = spawn(ssh, ['-T', ...options.flatMap(value => ['-o', value]), host, bootstrap], { windowsHide: true, env: sftpEnvironment(), timeout: timeoutMs, signal })
+  const args = ['-T', ...operationSshOptions.flatMap(value => ['-o', value]), host, bootstrap]
+  const attempt = (timeout: number) => new Promise<Reply>((resolve, reject) => {
+    const child = spawn(ssh, args, { windowsHide: true, env: sftpEnvironment(), timeout, signal })
     const chunks: Buffer[] = []
     let bytes = 0
     let stderr = ''
+    let stderrBytes = 0
     let reply: Reply | undefined
     child.stdout.on('data', (chunk: Buffer) => {
       bytes += chunk.length
@@ -279,22 +281,25 @@ async function call(host: string, payload: Record<string, unknown>, timeoutMs: n
       setTimeout(() => child.kill(), 3000).unref()
     })
     child.stderr.on('data', (chunk: Buffer) => {
+      stderrBytes += chunk.length
       stderr = (stderr + chunk.toString()).slice(-4000)
       if (stderr.includes(NO_PYTHON)) child.stdin.end()
     })
     child.on('error', reject)
     child.stdin.on('error', () => {})
-    child.on('close', () => {
+    child.on('close', code => {
       if (reply) return
-      reject(new Error(explainSshFailure(host, stderr, payload.tool !== 'probe' && payload.tool !== 'read', child.killed)))
+      const message = explainSshFailure(host, stderr, payload.tool !== 'probe' && payload.tool !== 'read', child.killed)
+      reject(sshExitError(message, code, child.killed, bytes > STDOUT_MAX, bytes, stderrBytes <= 4000 ? stderr : undefined))
     })
     child.stdin.write(`${JSON.stringify(program)}\n${JSON.stringify({ ...payload, mark })}\n`)
   })
+  return withSshConnectRetry(timeoutMs, signal, attempt, beforeRetry)
 }
 
 /** 只留结尾。从代理对中间切开会留下半个字符，那半个也不要；total 是远端输出的总字节数 */
-export function outputTail(text: string, total = Buffer.byteLength(text)): { output: string; omitted?: number } {
-  let start = Math.max(0, text.length - OUTPUT_CHARS)
+export function outputTail(text: string, total = Buffer.byteLength(text), limit = OUTPUT_CHARS): { output: string; omitted?: number } {
+  let start = Math.max(0, text.length - limit)
   if (start && /[\udc00-\udfff]/.test(text[start])) start += 1
   const output = text.slice(start)
   return start ? { output, omitted: Math.max(1, total - Buffer.byteLength(output)) } : { output }
@@ -303,8 +308,8 @@ export function outputTail(text: string, total = Buffer.byteLength(text)): { out
 const loginPaths = new Map<string, string>()
 
 /** 连一次，确认密钥登录、Python 和 Bash 都能用；给了目录就换成服务器上的真实路径 */
-export async function inspectLinuxHost(host: string, root?: string, signal?: AbortSignal): Promise<LinuxHostInfo> {
-  const { info } = await call(host, { tool: 'probe', ...(root ? { root } : {}) }, 30_000, signal)
+export async function inspectLinuxHost(host: string, root?: string, signal?: AbortSignal, beforeRetry?: () => Promise<void>): Promise<LinuxHostInfo> {
+  const { info } = await call(host, { tool: 'probe', ...(root ? { root } : {}) }, 30_000, signal, beforeRetry)
   if (!info || typeof info.user !== 'string') throw new Error('Unexpected SSH response')
   loginPaths.set(host, info.path ?? '')
   if (info.missing) throw new Error(pick(`${host} 上没有这个目录：${info.missing}`, `No such directory on ${host}: ${info.missing}`))
@@ -313,15 +318,15 @@ export async function inspectLinuxHost(host: string, root?: string, signal?: Abo
   return info
 }
 
-export async function runLinuxOperation(host: string, root: string, op: LinuxOperation, signal?: AbortSignal): Promise<{ base64?: string; output?: string; exitCode?: number; omitted?: number; timedOut?: boolean }> {
+export async function runLinuxOperation(host: string, root: string, op: LinuxOperation, signal?: AbortSignal, beforeRetry?: () => Promise<void>): Promise<{ base64?: string; output?: string; exitCode?: number; omitted?: number; timedOut?: boolean }> {
   if (op.tool !== 'bash') {
-    const reply = await call(host, { root, ...op }, FILE_TIMEOUT_MS, signal)
+    const reply = await call(host, { root, ...op }, FILE_TIMEOUT_MS, signal, beforeRetry)
     if (op.tool === 'read' && typeof reply.data !== 'string') throw new Error('Unexpected SSH response')
     return op.tool === 'read' ? { base64: reply.data } : {}
   }
   // Sessions restored after a restart are bound without a probe in this process.
-  if (!loginPaths.has(host)) await inspectLinuxHost(host, undefined, signal)
-  const reply = await call(host, { root, ...op, loginPath: loginPaths.get(host) }, op.timeout * 1000 + CONNECT_GRACE_MS, signal)
+  if (!loginPaths.has(host)) await inspectLinuxHost(host, undefined, signal, beforeRetry)
+  const reply = await call(host, { root, ...op, loginPath: loginPaths.get(host) }, op.timeout * 1000 + CONNECT_GRACE_MS, signal, beforeRetry)
   const tail = outputTail(Buffer.from(reply.output ?? '', 'base64').toString('utf8'), reply.total)
   return { ...tail, exitCode: reply.code ?? 1, ...(reply.timedOut ? { timedOut: true } : {}) }
 }

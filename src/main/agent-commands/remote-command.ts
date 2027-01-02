@@ -14,8 +14,9 @@ import { REMOTE_SSH_CONFIG, remoteControlSshDir } from '../remote-control-ssh-ta
 import { planTransfer, sftpBatch, transferFile } from '../remote-transfer'
 import { projectForSession } from '../remote-project'
 import { projectOperation, runProjectSsh } from '../remote-project-ssh'
+import { runRemoteBatch } from './remote-run'
 
-interface RemoteCommandHost {
+export interface RemoteCommandHost {
   cwd(): string
   session(): { sessionId?: string }
   approvalOwner(): NonNullable<DangerConfirmPrompt['owner']>
@@ -23,6 +24,7 @@ interface RemoteCommandHost {
 }
 
 export async function runRemoteCommand(host: RemoteCommandHost, command: string, params: Record<string, unknown>, signal?: AbortSignal): Promise<CapabilityCommandResult> {
+  if (command === 'remote.run') return runRemoteBatch(host, params, signal)
   const session = host.session().sessionId
   const project = session && (command === 'remote.project' || command === 'remote.ssh') ? projectForSession(session) : null
   if (command === 'remote.ssh') {
@@ -68,7 +70,7 @@ export async function runRemoteCommand(host: RemoteCommandHost, command: string,
   if (project) {
     const operation = projectOperation(project, params)
     await approve({ root: project.root, ...operation })
-    const data = await runProjectSsh(project, operation, signal)
+    const data = await runProjectSsh(project, operation, signal, check)
     await check()
     return { data, summary: { target: alias, tool: operation.tool } }
   }

@@ -25,7 +25,7 @@ export function capabilityGuide(tools = false, { codemode = true, phoneTools = f
     '- browser: built-in (`browser run --code -`). User Chrome/Edge/Firefox: `browser connect-user` only after approval.',
     !modelSeesImages(model) && 'This model cannot view images. Use `observe` and `text`, not `screenshot`.',
     '- terminal: visible, interactive or long jobs',
-    '- remote: For `@inkstone-…` / `@ssh:…`, inspect paths (including drive letters) remotely, not locally. Bound remote project: use native read/write/edit/shell. Else match alias (no `@`) in `yan remote ssh` (`ssh -F` for paired hosts); use `yan remote transfer` for files and `yan remote desktop` for remote Windows UI, never local computer tools. Report missing or unready targets; keep local destinations local.',
+    '- remote: For `@inkstone-…` / `@ssh:…`, inspect paths (including drive letters) remotely, not locally. Bound remote project: use native read/write/edit/shell. Else match alias (no `@`) in `yan remote ssh` (`ssh -F` for paired hosts); use `yan remote transfer` for files and `yan remote desktop` for remote Windows UI, never local computer tools. Use `yan remote run` for one approved batch across aliases. Report missing or unready targets; keep local destinations local.',
     tools && phoneTools ? '- phone: Android phone (`tool_search` "phone")' : '- phone: Android phone over adb',
     tools ? '- search: library docs (`yan search docs --library <name> --query-text "..."`)' : '- search: web search, page text, library docs',
     '- workflow: batch agents/model() (subagent skill). model: one tool-free call.',

@@ -50,6 +50,7 @@ const USAGE = `yan — 砚宿主能力 CLI
   yan browser <动作> [选项]     内置浏览器（yan browser --help 看全部动作）
   yan terminal <动作> [选项]    本会话的终端（用户可见）：查看、运行命令、交互（yan terminal --help）
   yan phone <动作> [选项]       经 adb 操控连着的安卓手机：读界面、截图、点按、滑动、输入（yan phone --help）
+  yan remote run --targets "ssh:jp-*,ssh:sg1" --command "uptime"   批量执行，一批一次审批
   yan remote ssh                远程主机、连接方式和命令；remote transfer 传文件，remote desktop 操作已授权桌面
   yan search query --query-text "关键词"  联网搜索（--recent / --site 限时间和站点，可重复 --query-text 一次查多个）
   yan search fetch --url <网址>           读网页正文；yan search docs --library <库名> --query-text "问题" 查开发文档
@@ -666,6 +667,13 @@ GROUP_USAGE.remote = `yan remote ssh
   Linux：ssh:<Host> 使用本机 OpenSSH 配置，按返回的 command 连接，不传密码或私钥。ready=null 表示本次启动后没检查过，problem 是最近一次检查失败的原因。
   绑定后命令用 Bash 执行，PATH 取自该账号的登录环境；停止或超时会结束远端进程，后台服务用 nohup … >日志 2>&1 & 启动。
 
+yan remote run --targets "ssh:jp-*,ssh:sg1" --command "uptime" [--cwd <远端绝对目录>] [--timeout <秒>] [--parallel <n>] [--canary]
+yan remote run --request-file -  （stdin JSON：{"targets":"ssh:jp-*","command":"uptime","canary":true}）
+  仅匹配上面列出的 alias，逗号分隔，* 通配。按输入顺序、同一模式按列表顺序去重，最多 32 台；有未匹配项或离线配对电脑则整批不启动。
+  一批一次审批。Linux 用 Bash，默认家目录；配对 Windows 用 PowerShell，必须给 --cwd 如 C:/work。两个平台分批运行。
+  每台默认 120 秒（1–900），默认并行 5 台（1–10）。--canary 先试第一台，失败则跳过其余；否则单台失败不影响其他。
+  绑定项目时只用独立命令，通配和含空格的参数加引号，避免本机 shell 展开。摘要和 resultFile 均含逐台输出结尾，omitted 为省略字节数；仅明确建连超时、拒绝或网络不可达时自动重试最多 2 次；连接中断先核对远端状态再重试。
+
 yan remote transfer --target <alias> --direction upload|download --local <项目内文件> --remote <远端绝对文件路径>
   每次一个普通文件，Windows 远端用 C:/目录/文件。目标父目录应已存在，不覆盖已有文件，不传凭证。
   SFTP 中断会有限重试并校验 SHA-256；上传要求服务端支持硬链接。结果不确定时先核对，不能盲目重放。
@@ -786,8 +794,8 @@ const GROUP_SPECS = {
     required: { launch: ['package'], key: ['key'] }
   },
   remote: {
-    actions: ['ssh', 'transfer', 'desktop'],
-    required: { transfer: ['target', 'direction', 'local', 'remote'], desktop: ['target', 'tool'] }
+    actions: ['ssh', 'run', 'transfer', 'desktop'],
+    required: { run: ['targets', 'command'], transfer: ['target', 'direction', 'local', 'remote'], desktop: ['target', 'tool'] }
   },
   terminal: {
     actions: ['list', 'read', 'run', 'write', 'keys', 'start', 'stop'],

@@ -62,6 +62,10 @@ function projectRoot(candidate: string, windows: boolean) {
     checkPath(candidate, false)
     return posix.join(candidate, '.').replace(/(.)\/$/, '$1')
   }
+  return absoluteProjectRoot(candidate, windows)
+}
+
+export function absoluteProjectRoot(candidate: string, windows: boolean) {
   if (windows ? !/^[a-z]:[\\/]/i.test(candidate) : !/^\/(?!\/)/.test(candidate)) throw new Error('Expected a Windows drive path or an absolute Linux path for the selected host')
   checkPath(candidate, windows)
   const paths = windows ? win32 : posix

@@ -20,7 +20,12 @@ function imageType(bytes) {
 
 // No shell syntax, redirections, expansions or extra commands may run on the
 // controller just because the first words look like a local CLI invocation.
-function controllerCommand(command) {
+export function controllerCommand(command) {
+  // PowerShell may pass arguments through yan.cmd. Exclude cmd metacharacters
+  // even inside quotes; never accept file flags or quote/escape concatenation.
+  if (command.startsWith('yan remote run ')) {
+    return /^yan remote run(?: +--canary| +--(?:timeout|parallel) +[0-9]+| +--(?:targets|command|cwd) +(?:(?!--)[\p{L}\p{N}_.:/=-]+|"(?!--)[\p{L}\p{N}_.:@/*,;= +?-]+"|'(?!--)[\p{L}\p{N}_.:@/*,;=$ +?-]+'))+$/u.test(command)
+  }
   return /^yan remote (?:--help|ssh|desktop|transfer)(?: +[\p{L}\p{N}_.:@/\\=-]+| +"[\p{L}\p{N}_.:@/\\= -]+"| +'[\p{L}\p{N}_.:@/\\= -]+')*$/u.test(command)
 }
 
