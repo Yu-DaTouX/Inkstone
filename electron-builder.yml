@@ -106,6 +106,9 @@ extraResources:
     to: integrations/commandcode-proxy
     filter: ['*.mjs', 'inkstone-plugin.json', 'LICENSE']
 
+# 界面只有中文和英文；其余 51 种 Chromium 语言包占安装包约 8 MB。系统是别的语言时按英文启动
+electronLanguages: [zh-CN, zh-TW, en-US, en-GB]
+
 asar: true
 beforePack: scripts/pi-runtime-before-pack.cjs
 compression: normal

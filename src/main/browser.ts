@@ -39,6 +39,7 @@ import {
 } from './browser/RawCdp'
 import { clearChromeProfile, defaultProfileDir, launchChrome, pickFreePort, stopChrome } from './chrome'
 import { YAN_DIR } from './paths'
+import { pageLanguages } from './net-identity'
 import { createCookieBridge, PAIRING_FILE, writeBridgeCookies, type BridgeCookie } from './browser/cookie-bridge'
 import { discoverFirefoxProfiles, listFirefoxProfiles, readFirefoxCookies } from './browser/firefox-cookies'
 import type { BrowserActionOptions, BrowserActionReceipt, BrowserDialogRecord, BrowserObserveOptions } from './browser/receipt'
@@ -581,7 +582,7 @@ export class BrowserController {
       }
     })
     view.setBackgroundColor('#ffffff')
-    view.webContents.session.setUserAgent(desktopUserAgent())
+    view.webContents.session.setUserAgent(desktopUserAgent(), pageLanguages(app.getLocale(), app.getPreferredSystemLanguages()))
     view.webContents.setUserAgent(desktopUserAgent())
     view.webContents.setZoomMode('isolated')
     view.webContents.setZoomFactor(this.defaultZoom)
