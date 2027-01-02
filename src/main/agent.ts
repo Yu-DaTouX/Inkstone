@@ -2840,6 +2840,8 @@ export class AgentController extends EventEmitter {
   }
 
   private claimExecutionAdmission(): { ok: true } | { ok: false; error: string } {
+    // 进程正从这条会话换到另一条，换完前 state 还是旧会话；这时送进去会落到新会话里，或被旧会话一起丢掉
+    if (this.scopeDepth > 0) return { ok: false, error: pick('正在切换会话，这次没有执行，请稍后再试', 'Switching sessions; nothing was run. Try again shortly') }
     if (this.pendingAborts > 0) return { ok: false, error: pick('正在等待停止确认，请稍后执行', 'Waiting for stop confirmation. Try again shortly') }
     if (workspaceMutationInProgress(this.cwd)) return { ok: false, error: pick('项目正在保存或回退代码，请稍后执行', 'The project is saving or reverting code. Try again shortly') }
     const port = this.capabilityOpts?.execution
@@ -4256,7 +4258,7 @@ export class AgentController extends EventEmitter {
 
   private enqueueCapabilityChange<T>(work: () => Promise<T>): Promise<T | { ok: false; error: string }> {
     const rpc = this.rpc, sessionId = this.state?.sessionId, generation = this.capabilityOpts?.runnerGeneration
-    const guarded = async (): Promise<T | { ok: false; error: string }> => rpc === this.rpc && sessionId === this.state?.sessionId && generation === this.capabilityOpts?.runnerGeneration
+    const guarded = async (): Promise<T | { ok: false; error: string }> => rpc === this.rpc && this.scopeDepth === 0 && sessionId === this.state?.sessionId && generation === this.capabilityOpts?.runnerGeneration
       ? work()
       : { ok: false as const, error: pick('会话已切换，设置已取消', 'Session changed; settings change cancelled') }
     const next = this.capabilityChangeTail.then(guarded, guarded)
