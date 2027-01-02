@@ -88,6 +88,8 @@ const MAX_LISTED = 200
 const SUMMARY_RESULT_CHARS = 400
 const TERMINAL = new Set(['done', 'error', 'cancelled'])
 
+const INTERRUPTED_ERROR = '应用退出时工作流还在运行；没有自动续跑，需要时用 yan workflow resume 续跑'
+
 function sessionKey(context: WorkflowContext): string {
   const raw = context.parentSessionId || (context.parentRunId ? `pending:${context.parentRunId}` : 'detached')
   return raw.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 120) || 'detached'
@@ -203,6 +205,11 @@ export class WorkflowService {
     for (const waiter of [...waiters]) {
       if ((run.endedAt ?? Number.POSITIVE_INFINITY) > waiter.after) waiter.resolve(run)
     }
+  }
+
+  async interruptAll(): Promise<void> {
+    for (const ticket of this.launches.values()) ticket.cancelled = true
+    await Promise.all([...this.runners.values()].map((runner) => runner.interrupt()))
   }
 
   retryNotices(): void {
@@ -555,7 +562,7 @@ export class WorkflowService {
     if (this.runners.get(id) !== runner) return
     const endedAt = this.now()
     let hasResult = false
-    if (outcome.status !== 'stopped') {
+    if (outcome.status !== 'stopped' && outcome.status !== 'interrupted') {
       try {
         const payload = outcome.status === 'done'
           ? { ok: true, result: JSON.parse(outcome.json) as unknown }
@@ -576,7 +583,7 @@ export class WorkflowService {
       status: outcome.status,
       endedAt,
       hasResult,
-      error: outcome.status === 'failed' ? outcome.error : undefined,
+      error: outcome.status === 'failed' ? outcome.error : outcome.status === 'interrupted' ? INTERRUPTED_ERROR : undefined,
       resumeError: outcome.status === 'failed' ? outcome.resumeError : undefined
     })
     if (runner.models.total) {
@@ -694,7 +701,7 @@ export class WorkflowService {
           if (isLiveWorkflow(raw.view.status) && !this.runners.has(id)) {
             if (!raw.journalChecked && raw.view.models?.running) raw.legacyJournalUncertain = true
             raw.view.status = 'interrupted'
-            raw.view.error = '应用退出时工作流还在运行；没有自动续跑，需要时用 yan workflow resume 续跑'
+            raw.view.error = INTERRUPTED_ERROR
             raw.view.agents = raw.view.agents.map((agent) => (agent.status === 'running' || agent.status === 'queued' ? { ...agent, status: 'stopped' } : agent))
             if (raw.view.models) raw.view.models = interruptedModelStats(raw.view.models)
             this.records.set(id, raw)
