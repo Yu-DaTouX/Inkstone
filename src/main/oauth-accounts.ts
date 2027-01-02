@@ -204,6 +204,21 @@ export function switchOAuthAccount(provider: string, key: string): Promise<Resul
   })
 }
 
+/** 登录要几分钟，期间旧账号的令牌可能已被会话刷新：换上新登录前在锁内先存好它的最新令牌 */
+export function installOAuthLogin(provider: string, credential: Record<string, unknown>): Promise<Result> {
+  return mutate(provider, async (store, id) => {
+    await updateAuthFile(async (auth) => {
+      const current = auth[id]
+      if (isCredential(current)) {
+        await upsert(store, id, current)
+        await writeStore(store)
+      }
+      auth[id] = credential
+      return { write: true, result: undefined }
+    })
+  })
+}
+
 export async function removeOAuthAccount(provider: string, key: string): Promise<Result & { wasActive: boolean }> {
   let wasActive = false
   const result = await mutate(provider, async (store, id) => {
