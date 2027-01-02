@@ -439,11 +439,21 @@ export async function captureCheckpoint(cwd: string, sessionKey: string, text: s
   return serialized(key, () => takeSnapshot(cwd, sessionKey, text, 'turn', deadline)).catch(() => null)
 }
 
+/** 影子索引只是缓存，存档都在引用里。断电写坏了就扔掉重建，不然之后每一次都存不下来 */
+async function dropBrokenIndex(cwd: string, dir: string, deadline?: GitDeadline): Promise<boolean> {
+  const check = await shadowGit(cwd, dir, ['write-tree'], { allowFailure: true, deadline })
+  if (check.ok || !/index file (corrupt|smaller)|bad (signature|index)|unknown index entry|invalid object/i.test(check.stderr)) return false
+  console.warn('[checkpoints] the shadow index is damaged; rebuilding it')
+  return rm(join(dir, 'repo.git', 'index'), { force: true }).then(() => true, () => false)
+}
+
 async function snapshotWithLockRecovery(cwd: string, dir: string, deadline?: GitDeadline, strict = false): Promise<SnapshotTree | null> {
   const first = await snapshotTree(cwd, dir, deadline, strict)
   if (first || deadline?.expired()) return first
   const lock = join(dir, 'repo.git', 'index.lock')
-  if (!(await stat(lock).then((info) => info.isFile(), () => false))) return null
+  if (!(await stat(lock).then((info) => info.isFile(), () => false))) {
+    return (await dropBrokenIndex(cwd, dir, deadline)) ? snapshotTree(cwd, dir, deadline, strict) : null
+  }
   if (!(await reclaimKilledGitLock(dir))) {
     console.warn('[checkpoints] snapshot blocked by index.lock that cannot be attributed to a git process of ours that already exited; skipping this checkpoint')
     return null
