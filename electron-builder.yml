@@ -35,6 +35,9 @@ files:
   - '!**/*.{map,md,ts,tsx,tsbuildinfo,pdb}'
   - '!node_modules/node-pty/{deps,third_party,scripts,src,typings}/**'
   - '!node_modules/node-pty/prebuilds/{darwin-arm64,darwin-x64,win32-arm64}/**'
+  # 只有 useConptyDll 才用得到，砚用系统自带的 ConPTY；安装依赖时它还会被再拷一份到 build/Release
+  - '!node_modules/node-pty/**/conpty/{conpty.dll,OpenConsole.exe}'
+  - '!node_modules/node-pty/lib/**/*.test.js'
   - '!node_modules/@yuuang/ffi-rs-win32-ia32-msvc/**'
   - '!node_modules/pdfjs-dist/{build,web,image_decoders,types}/**'
   - '!node_modules/pdfjs-dist/legacy/{web,image_decoders}/**'
@@ -55,7 +58,7 @@ extraResources:
     filter: ['**/*']
   - from: resources/pi-runtime/node_modules
     to: pi-runtime/node_modules
-    filter: ['**/*', '!**/*.{map,d.ts,d.mts,d.cts}']
+    filter: ['**/*', '!**/*.{map,d.ts,d.mts,d.cts}', '!undici/{docs,types}/**']
   - from: resources/pi-runtime/docs
     to: pi-runtime/docs
     filter: ['codemode.md']
@@ -70,9 +73,10 @@ extraResources:
   - from: out/main/artifact-libs
     to: yan-skills/artifact/vendor
     filter: ['three.min.js']
+  # 字体和桌面端界面的是同一批文件，由 remote-server 从 app.asar.unpacked 里取，不重复装一份
   - from: out/remote-web
     to: remote-web
-    filter: ['**/*']
+    filter: ['**/*', '!assets/*.woff2']
   - from: out/mcp
     to: mcp
     filter: ['inkstone-mcp.mjs']
@@ -106,8 +110,12 @@ extraResources:
     to: integrations/commandcode-proxy
     filter: ['*.mjs', 'inkstone-plugin.json', 'LICENSE']
 
+# 界面只有中文和英文；其余 51 种 Chromium 语言包占安装包约 8 MB。系统是别的语言时按英文启动
+electronLanguages: [zh-CN, zh-TW, en-US, en-GB]
+
 asar: true
 beforePack: scripts/pi-runtime-before-pack.cjs
+afterPack: scripts/package-size-after-pack.cjs
 compression: normal
 
 npmRebuild: false
