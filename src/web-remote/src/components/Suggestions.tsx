@@ -1,6 +1,6 @@
-import { useLayoutEffect, useRef, useState, type ReactElement } from 'react'
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement } from 'react'
 import type { ReplyPair } from '@shared/prompt-suggestion'
-import type { SuggestionInk } from '@shared/suggestion-ink'
+import { inkSweep, type SuggestionInk } from '@shared/suggestion-ink'
 
 function locate(block: Element, quote: string): Range | null {
   const text = block.textContent ?? ''
@@ -39,13 +39,13 @@ export function ReplyInk({ quote, ink }: { quote: string; ink: SuggestionInk }):
         if (!rect.width) continue
         const x = rect.left - origin.left
         const y = rect.top - origin.top
-        const last = lines.at(-1)
-        // 行内代码比正文矮一点，同一行只画一笔
-        if (last && Math.abs(last.y + last.height / 2 - y - rect.height / 2) < rect.height / 2) {
-          const bottom = Math.max(last.y + last.height, y + rect.height)
-          last.width = Math.max(last.width, x + rect.width - last.x)
-          last.y = Math.min(last.y, y)
-          last.height = bottom - last.y
+        // 行内代码比正文矮一点，同一行只画一笔。加粗、链接跨行时先给出它每行的外框，再给里面的文字，所以要回头找
+        const same = lines.find(line => Math.abs(line.y + line.height / 2 - y - rect.height / 2) < rect.height / 2)
+        if (same) {
+          const bottom = Math.max(same.y + same.height, y + rect.height)
+          same.width = Math.max(same.width, x + rect.width - same.x)
+          same.y = Math.min(same.y, y)
+          same.height = bottom - same.y
         } else lines.push({ x, y, width: rect.width, height: rect.height })
       }
       setStrokes(old => JSON.stringify(old) === JSON.stringify(lines) ? old : lines)
@@ -56,11 +56,15 @@ export function ReplyInk({ quote, ink }: { quote: string; ink: SuggestionInk }):
     draw()
     return () => resize.disconnect()
   }, [quote])
+  const sweep = inkSweep(strokes.map(stroke => stroke.width + 6))
   return (
     <svg ref={ref} className="rw-ink" aria-hidden="true" data-suggestion-ink={ink} data-testid="remote-reply-ink">
-      {strokes.map(({ x, y, width, height }, i) => (
-        <path key={i} transform={`translate(${x - 3} ${y}) scale(${(width + 6) / 100} ${height / 20})`} d={`M1 2 Q42 ${i % 2 ? 4 : 0} 100 1 L99 18 Q51 20 0 19 Z`} />
-      ))}
+      {strokes.length ? <g className="ink-sweep" style={{ '--ink-ms': `${sweep.ms}ms` } as CSSProperties}>
+        {strokes.map(({ x, y, width, height }, i) => (
+          <path key={i} transform={`translate(${x - 3} ${y}) scale(${(width + 6) / 100} ${height / 20})`} d={`M1 2 Q42 ${i % 2 ? 4 : 0} 100 1 L99 18 Q51 20 0 19 Z`}
+            style={{ '--ink-from': sweep.parts[i].from, '--ink-span': sweep.parts[i].span } as CSSProperties} />
+        ))}
+      </g> : null}
     </svg>
   )
 }

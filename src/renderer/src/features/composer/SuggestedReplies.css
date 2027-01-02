@@ -59,8 +59,6 @@
   }
   .reply-ink[data-hover] .reply-pointer { opacity: 1; }
   @media (prefers-reduced-motion: no-preference) {
-    .reply-ink path:not(.reply-pointer) { animation: reply-sweep 400ms var(--ease-linear); }
     .reply-pointer { transition: opacity var(--dur-2); }
   }
-  @keyframes reply-sweep { from { clip-path: inset(0 100% 0 0) fill-box; } to { clip-path: inset(0) fill-box; } }
 }

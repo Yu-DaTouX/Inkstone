@@ -120,9 +120,15 @@ private const val CODE = "code"
 private fun Rich(node: Node, style: TextStyle, modifier: Modifier = Modifier) {
     val text = inline(node)
     val marked = LocalInk.current?.takeIf { it.node === node }
-    if (marked != null) LaunchedEffect(marked.ink.sweep) { marked.ink.sweep.animateTo(1f, tween(400, easing = LinearEasing)) }
     val back = c.muted
     var laid by remember { mutableStateOf<TextLayoutResult?>(null) }
+    // 排好版才知道有几行、要划多久；中途重新折行不重来
+    if (marked != null) {
+        val ready = laid?.takeIf { it.layoutInput.text == text }
+        LaunchedEffect(marked.ink.sweep, ready != null) {
+            if (ready != null) marked.ink.sweep.animateTo(1f, tween(sweepMillis(strokes(ready, marked.range, 0f)), easing = LinearEasing))
+        }
+    }
     Text(text, modifier.drawWithCache {
         val now = laid?.takeIf { it.layoutInput.text == text }
         val boxes = now?.let { codeBoxes(it, text, 2.dp.toPx(), style.fontSize.toPx()) }.orEmpty()
@@ -130,7 +136,7 @@ private fun Rich(node: Node, style: TextStyle, modifier: Modifier = Modifier) {
         val round = CornerRadius(4.dp.toPx())
         onDrawBehind {
             boxes.forEach { drawRoundRect(back, it.topLeft, it.size, round) }
-            if (marked != null) lines.forEachIndexed { i, it -> marker(it, i % 2 == 1, marked.ink.color, marked.ink.sweep.value) }
+            if (marked != null) markers(lines, marked.ink.color, marked.ink.sweep.value)
         }
     }, style = style, onTextLayout = { laid = it })
 }

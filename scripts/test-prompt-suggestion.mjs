@@ -447,6 +447,13 @@ try {
   const out = join(dir, 'composer-suggestion.mjs')
   await build({ entryPoints: ['src/renderer/src/features/composer/prompt-suggestion.ts'], outfile: out, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' })
   const ui = await import(pathToFileURL(out).href)
+  const inkOut = join(dir, 'suggestion-ink.mjs')
+  await build({ entryPoints: ['src/shared/suggestion-ink.ts'], outfile: inkOut, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' })
+  const { inkSweep } = await import(pathToFileURL(inkOut).href)
+  const wrapped = inkSweep([150, 300, 50])
+  ok(inkSweep([240]).ms === 400 && inkSweep([300, 150]).ms === 600 && inkSweep([300, 300, 300, 300]).ms === 800, '荧光笔一行 400ms，多行按总宽加时，最多 800ms')
+  ok(wrapped.parts.every((part, i) => Math.abs(part.from - (i ? wrapped.parts[i - 1].from + wrapped.parts[i - 1].span : 0)) < 1e-9) && Math.abs(wrapped.parts[2].from + wrapped.parts[2].span - 1) < 1e-9, '上一行划完下一行才起笔，中间不停顿')
+  ok(Math.abs(wrapped.parts[0].span / 150 - wrapped.parts[2].span / 50) < 1e-9, '各行划的速度一样')
   const quote = '要不要把通过的项目折叠起来？'
   const choices = ['全部展开', '只展开异常项']
   const pair = { choices, quote, target: 1 }

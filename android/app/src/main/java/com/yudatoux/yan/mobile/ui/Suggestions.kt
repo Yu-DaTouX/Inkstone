@@ -48,8 +48,23 @@ fun strokes(laid: TextLayoutResult, range: IntRange, size: Float): List<Rect> =
         if (from >= to) null else Rect(laid.getBoundingBox(from).left, laid.getLineBaseline(line) - size * 1.02f, laid.getBoundingBox(to - 1).right, laid.getLineBaseline(line) + size * .36f)
     }
 
+/** 最宽的一行划 400ms，其余行同速，整句不超过 800ms */
+fun sweepMillis(lines: List<Rect>): Int {
+    val widest = lines.maxOfOrNull { it.width } ?: return 400
+    return (400 * (lines.sumOf { it.width.toDouble() } / widest).coerceAtMost(2.0)).toInt()
+}
+
+/** 折行的句子接成一笔：上一行划到头，下一行才起笔 */
+fun DrawScope.markers(lines: List<Rect>, color: Color, sweep: Float) {
+    var left = sweep * lines.sumOf { it.width.toDouble() }.toFloat()
+    lines.forEachIndexed { i, line ->
+        if (sweep >= 1f || left > 0f) marker(line, i % 2 == 1, color, if (sweep >= 1f) 1f else (left / line.width).coerceAtMost(1f))
+        left -= line.width
+    }
+}
+
 /** 边缘略斜，像手画的 */
-fun DrawScope.marker(box: Rect, odd: Boolean, color: Color, sweep: Float) {
+private fun DrawScope.marker(box: Rect, odd: Boolean, color: Color, sweep: Float) {
     val over = 3.dp.toPx()
     val w = box.width + over * 2
     fun at(x: Float, y: Float) = Offset(box.left - over + w * x / 100, box.top + box.height * y / 20)

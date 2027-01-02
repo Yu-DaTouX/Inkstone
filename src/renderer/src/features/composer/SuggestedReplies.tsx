@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState, type JSX } from 'react'
+import { useLayoutEffect, useRef, useState, type CSSProperties, type JSX } from 'react'
+import { inkSweep } from '../../../../shared/suggestion-ink'
 import { useStore } from '../../state/store'
 import '../suggestion-ink.css'
 import type { ReplyPair } from './prompt-suggestion'
@@ -25,18 +26,18 @@ function locate(root: Element, quote: string): Range | null {
   return null
 }
 
-interface Line { x: number; y: number; width: number; height: number }
+interface Line { x: number; y: number; width: number; height: number; hidden: boolean }
 
 function strokes(range: Range, origin: DOMRect, viewport: DOMRect): Line[] {
   const lines: Line[] = []
   for (const rect of range.getClientRects()) {
-    if (!rect.width || rect.top < viewport.top || rect.bottom > origin.top || rect.left < viewport.left || rect.right > viewport.right) continue
+    if (!rect.width || rect.left < viewport.left || rect.right > viewport.right) continue
     const x = rect.left - origin.left
     const y = rect.top - origin.top
-    const previous = lines.at(-1)
-    if (previous && Math.abs(previous.y - y) < 4 && x >= previous.x) {
-      previous.width = Math.max(previous.width, x + rect.width - previous.x)
-    } else lines.push({ x, y, width: rect.width, height: rect.height })
+    // 加粗、链接跨行时先给出它每行的外框，再给里面的文字，所以要回头找同一行，不能只看上一个
+    const same = lines.find(line => Math.abs(line.y + line.height / 2 - y - rect.height / 2) < rect.height / 2 && x >= line.x)
+    if (same) same.width = Math.max(same.width, x + rect.width - same.x)
+    else lines.push({ x, y, width: rect.width, height: rect.height, hidden: rect.top < viewport.top || rect.bottom > origin.top })
   }
   return lines
 }
@@ -80,7 +81,7 @@ export function SuggestedReplies({ pair, onChoose }: { pair: ReplyPair; onChoose
       }
       const origin = bar.getBoundingClientRect()
       const lines = range ? strokes(range, origin, view.getBoundingClientRect()) : []
-      const last = lines.at(-1)
+      const last = lines.findLast(line => !line.hidden)
       const target = pair.target !== null && bar.querySelectorAll('button')[pair.target]
       const footer = source?.querySelector('.v3-turn-meta')?.getBoundingClientRect()
       setDrawing({ lines, path: last && target ? arrow(last, target.getBoundingClientRect(), origin, pair.target === 0, footer) : '' })
@@ -120,12 +121,16 @@ export function SuggestedReplies({ pair, onChoose }: { pair: ReplyPair; onChoose
       view.removeEventListener('pointerleave', leave)
     }
   }, [pair])
+  const sweep = inkSweep(drawing.lines.map(line => line.width + 6))
   return (
     <div className="suggested-replies" data-pointed={pair.target !== null || undefined} data-suggestion-ink={ink} ref={row} data-testid="suggested-replies">
       <svg aria-hidden="true" className="reply-ink" data-hover={hover || pointing || undefined}>
-        {drawing.lines.map(({ x, y, width, height }, i) => (
-          <path key={i} transform={`translate(${x - 3} ${y}) scale(${(width + 6) / 100} ${height / 20})`} d={`M1 2 Q42 ${i % 2 ? 4 : 0} 100 1 L99 18 Q51 20 0 19 Z`} />
-        ))}
+        {drawing.lines.some(line => !line.hidden) && <g className="ink-sweep" style={{ '--ink-ms': `${sweep.ms}ms` } as CSSProperties}>
+          {drawing.lines.map(({ x, y, width, height, hidden }, i) => !hidden && (
+            <path key={i} transform={`translate(${x - 3} ${y}) scale(${(width + 6) / 100} ${height / 20})`} d={`M1 2 Q42 ${i % 2 ? 4 : 0} 100 1 L99 18 Q51 20 0 19 Z`}
+              style={{ '--ink-from': sweep.parts[i].from, '--ink-span': sweep.parts[i].span } as CSSProperties} />
+          ))}
+        </g>}
         {drawing.path && <path className="reply-pointer" d={drawing.path} />}
       </svg>
       {pair.choices.map((text, index) => (

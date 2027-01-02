@@ -1,4 +1,15 @@
+@property --ink-drawn {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 1;
+}
+@keyframes ink-draw { from { --ink-drawn: 0; } }
 @layer features {
+  /* 整句只有一个进度，各行从中取自己那段；每行各跑一个动画的话，中途重新折行会对不上 */
+  .ink-sweep path { clip-path: inset(-5% calc(101% - 102% * clamp(0, (var(--ink-drawn, 1) - var(--ink-from)) / var(--ink-span), 1)) -5% -1%) fill-box; }
+  @media (prefers-reduced-motion: no-preference) {
+    .ink-sweep { animation: ink-draw var(--ink-ms) linear; }
+  }
   [data-suggestion-ink='green'] { --suggestion-ink: var(--ok); }
   [data-suggestion-ink='amber'] { --suggestion-ink: oklch(77% 0.16 79); }
   [data-suggestion-ink='blue'] { --suggestion-ink: oklch(68% 0.16 245); }
