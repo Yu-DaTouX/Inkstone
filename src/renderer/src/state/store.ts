@@ -147,6 +147,7 @@ export interface Store {
   pendingSends: PendingSend[]
   compactCommand: { sessionId: string; text: string } | null
   quotaResume: Record<string, import('../../../shared/quota-resume').QuotaResumeWait> | null
+  sessionTimers: Record<string, import('../../../shared/session-timer').SessionTimer[]> | null
   runTail: { sessionId: string; id: string } | null
   messages: UIMessage[]
   sessions: SessionSummary[]
@@ -602,6 +603,7 @@ export const useStore = withSessionScope(create<Store>((rawSet, get) => {
   ...createSendSlice(sliceCtx),
   ...createSessionNavSlice(sliceCtx),
   ...createQuotaResumeSlice(sliceCtx),
+  sessionTimers: null,
   runTail: null,
   messages: [],
   ...createSessionListSlice(sliceCtx),
@@ -665,6 +667,7 @@ export const useStore = withSessionScope(create<Store>((rawSet, get) => {
     const timedBoot = <T,>(name: string, p: Promise<T>): Promise<T> => p.finally(() => { try { performance.measure('yan:boot:' + name, 'yan:bootstrap-start') } catch { } })
     const api = window.yan
     void api.quotaResume?.('sync').catch(() => undefined)
+    void api.sessionTimer?.('sync').catch(() => undefined)
     performance.mark('yan:bootstrap-start')
     const pushed: BootPushes = { state: false, messages: false }
     bootPushes = pushed
@@ -818,6 +821,12 @@ export const useStore = withSessionScope(create<Store>((rawSet, get) => {
   applyPush: (m) => {
     if (m.ch === 'quota-resumes') {
       set({ quotaResume: m.payload.length ? Object.fromEntries(m.payload.map(w => [w.sessionId, w])) : null })
+      return
+    }
+    if (m.ch === 'session-timers') {
+      const grouped: NonNullable<Store['sessionTimers']> = {}
+      for (const timer of m.payload) (grouped[timer.sessionId] ??= []).push(timer)
+      set({ sessionTimers: m.payload.length ? grouped : null })
       return
     }
     if (bootPushes) {

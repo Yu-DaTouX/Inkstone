@@ -10,11 +10,12 @@ export interface KeepAwakeWork {
   sessions: readonly { running: boolean }[]
   runningSubagents: number
   quotaWaiting: boolean
+  timerWaiting: boolean
 }
 
-// 等额度时会话已停下，但续跑靠本机定时器触发，电脑睡了就不会按时继续
+// 等额度、等计时器时会话已停下，但继续靠本机触发，电脑睡了就不会按时
 export function hasKeepAwakeWork(work: KeepAwakeWork): boolean {
-  return work.quotaWaiting || work.runningSubagents > 0 || work.sessions.some((session) => session.running)
+  return work.quotaWaiting || work.timerWaiting || work.runningSubagents > 0 || work.sessions.some((session) => session.running)
 }
 
 export function shouldKeepAwake(input: KeepAwakeInput): boolean {

@@ -115,7 +115,7 @@ export async function runExtensionInventoryTests(ok, { readUserExtensions, exten
         const hostTool =
           (file === 'memory.js' && toolCalls === 1 && source.includes('pi.registerTool(createMemoryTool(request))')) ||
           (file === 'question.js' && toolCalls === 1 && /\.registerTool\(createQuestionTool\(callHostTool, store\)\)/.test(source)) ||
-          (file === 'capability-guide.js' && toolCalls === 2 && /\.registerTool\(createTodosTool\(\)\)/.test(source) && /createWebTools\(\)/.test(source))
+          (file === 'capability-guide.js' && toolCalls === 3 && /\.registerTool\(createTodosTool\(\)\)/.test(source) && /\.registerTool\(createTimerTool\(\)\)/.test(source) && /createWebTools\(\)/.test(source))
         const phoneTools = (file === 'phone-tools.js' || file === 'computer-tools.js') && toolCalls === 1 && /\.registerTool\(tool\)/.test(source)
         const readOnlyTools =
           file === 'readonly-tools.js' &&
@@ -137,7 +137,7 @@ export async function runExtensionInventoryTests(ok, { readUserExtensions, exten
     const offenders = scanThinLayerSources(sources)
     ok(
       offenders.length === 0,
-      `薄层只注册经批准的模型工具（shell-fallback / remote-project / phone-tools / computer-tools / question / todos / 只读子代理工具），不注册任何 pi 命令（扫了 ${files.length} 个文件）`,
+      `薄层只注册经批准的模型工具（shell-fallback / remote-project / phone-tools / computer-tools / question / todos / timer / 只读子代理工具），不注册任何 pi 命令（扫了 ${files.length} 个文件）`,
       offenders.join('、')
     )
     ok(!files.includes('native-session-bridge.js'), 'native-session-bridge.js 已退役，改由 pi 原生 RPC 承载')

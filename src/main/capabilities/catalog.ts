@@ -107,6 +107,13 @@ export const BUILTIN_CAPABILITIES: readonly Capability[] = [
     'yan quota show [--provider <供应商>]'
   ),
   builtin(
+    'timer',
+    '计时器',
+    '到点自动唤醒本会话接着做：等发布、等额度恢复、过几小时再看一眼时用，不要在终端里 sleep 干等。等待期间不占额度，关掉砚再打开也还在；用户看得到、能取消。会话提供 timer 工具时直接用工具。',
+    'write',
+    'yan timer set --after 30m --note <到时要做什么>'
+  ),
+  builtin(
     'browser',
     '内置浏览器自动化',
     '在内置浏览器里导航 / 观察页面 / 点击 / 输入 / 截图等（含标签页、下载及经用户批准后接入本机 Chrome / Edge / Firefox）；\n' +

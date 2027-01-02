@@ -14,6 +14,7 @@ import { accountQuotaReport } from './account-quota'
 import { noteClaudeRuns } from './claude-usage'
 import { providerQuotaWithFallback } from './quota'
 import { createQuotaHost } from './quota-resume-host'
+import { createTimerHost } from './session-timers-host'
 import { createQuotaCache, readTextHead, remoteJobsFor, remoteQuotaOf, remoteStopJob, remoteSubagentPatch, remoteUsageOf, remoteWorkflowControl, remoteWorkflowsFor } from './remote-activity'
 import { stopTerminalJob } from './terminal-job-stop'
 import { disposeGitReadHost } from './git-read-host'
@@ -516,6 +517,13 @@ async function switchSpareAccount(provider: string, options?: SpareAccountOption
 }
 
 const quotaHost = createQuotaHost(join(YAN_DIR, 'quota-resume.json'), push, e => reportMainError('quota-resume', e), setQuotaWaiting)
+const timerHost = createTimerHost(join(YAN_DIR, 'session-timers.json'), {
+  push,
+  isStopped: (id) => sessionMessages().mailbox.isStopped(id),
+  userSpoke: (id) => void sessionMessages().mailbox.userSpoke(id),
+  changed: () => void syncKeepAwake(),
+  error: (e) => reportMainError('session-timers', e)
+})
 const subagentQuotaWatch = createSubagentQuotaWatch({
   activeAccount: activeAccountKey,
   switchAccount: switchSpareAccount,
@@ -1297,12 +1305,16 @@ function resolveSubagentParentContext(
   return parentContextFromCapture(captured, settings)
 }
 
+// 更久以后的计时器不为它整天不睡，电脑醒来时再补
+const KEEP_AWAKE_TIMER_MS = 12 * 60 * 60_000
+
 function keepAwakeWork(): boolean {
   // 备摘要靠还没过期的缓存，电脑先睡着就赶不上了
   return runners?.hasPendingIdleSummary() === true || hasKeepAwakeWork({
     sessions: runners?.statuses() ?? [],
     runningSubagents: subagentService.current()?.runningCount ?? 0,
-    quotaWaiting
+    quotaWaiting,
+    timerWaiting: timerHost.service.waitingWithin(KEEP_AWAKE_TIMER_MS)
   })
 }
 
@@ -2493,6 +2505,7 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
     if (isRestoredReadonly() || HEADLESS_SPEC_FILE) return false
     return quotaHost.command(action, id, armedAt, ac())
   })
+  ipc.handle('yan:sessionTimer', (action, id) => !isRestoredReadonly() && !HEADLESS_SPEC_FILE && timerHost.command(action, id))
   const send = registerAgentIpc(ipc, {
     runners: () => runners,
     ac,
@@ -3352,8 +3365,16 @@ app.whenReady().then(async () => {
   if (!HEADLESS_SPEC_FILE && !isRestoredReadonly()) {
     quotaHost.start(initialSettings.quotaAutoResume === true)
     stopMaintenance.push(() => quotaHost.service.stop())
-    powerMonitor.on('suspend', () => quotaHost.service.suspend())
-    powerMonitor.on('resume', () => quotaHost.service.wake())
+    timerHost.start()
+    stopMaintenance.push(() => timerHost.service.stop())
+    powerMonitor.on('suspend', () => {
+      quotaHost.service.suspend()
+      timerHost.service.suspend()
+    })
+    powerMonitor.on('resume', () => {
+      quotaHost.service.wake()
+      timerHost.service.wake()
+    })
   }
   refreshPackageProjectRoots(initialSettings)
   if (!IS_PORTABLE && !HEADLESS_SPEC_FILE) registerDeepLinkProtocol(app, { isPackaged: app.isPackaged, execPath: process.execPath, appPath: process.argv[1] })
@@ -3492,6 +3513,7 @@ app.whenReady().then(async () => {
       primaryRestoreFile = null
       agentStartSettled = true
       quotaHost.service.wake()
+      timerHost.service.wake()
     }
     if (modelsChangedWhileStarting) {
       modelsChangedWhileStarting = false

@@ -42,6 +42,7 @@ import { useSubagentModelName } from './subagent-model-name'
 import { ErrorCard } from './ErrorCard'
 import { LiveRunNotice } from './RunNotice'
 import { QuotaResumeNotice } from './QuotaResumeNotice'
+import { SessionTimerRows } from './SessionTimerRows'
 import { CompactCommandEcho, CompactionMarker } from './CompactionMarker'
 import { BranchSummary } from './BranchSummary'
 import { SubagentLine } from './SubagentLine'
@@ -227,6 +228,7 @@ function HostTurnView({ turn }: { turn: HostTurn }): JSX.Element {
   }
   const label = notice.kind === 'session-moved' ? t('chat.hostMoved', { path: notice.cwd })
     : notice.kind === 'quota-resume' ? t('chat.hostQuota')
+    : notice.kind === 'timer' ? t('chat.hostTimer', { note: notice.notes.join(' · ') })
     : notice.kind === 'interrupted-resume' ? t('chat.hostInterrupted')
     : notice.kind === 'account-switch' ? t('chat.hostAccountSwitch')
     : notice.kind === 'terminal' ? t(`chat.hostTerminal.${notice.state}`, { command: notice.command })
@@ -237,7 +239,7 @@ function HostTurnView({ turn }: { turn: HostTurn }): JSX.Element {
   return (
     <article className="v3-msg host" data-msg-id={msg.id} data-turn-id={turn.id}>
       <StreamNotice
-        icon={<Icon name={notice.kind === 'session-moved' ? 'folder' : notice.kind === 'terminal' ? 'terminal' : 'refresh'} size={14} />}
+        icon={<Icon name={notice.kind === 'session-moved' ? 'folder' : notice.kind === 'terminal' ? 'terminal' : notice.kind === 'timer' ? 'clock' : 'refresh'} size={14} />}
         title={msg.text}
         meta={msg.timestamp ? <TurnClock timestamp={msg.timestamp} /> : null}
         testId="v3-host-notice"
@@ -519,6 +521,7 @@ function AssistantTurnView({ turn: rawTurn, streaming, readOnly, sessionId, rewi
           {decision && split?.reply && answer !== undefined ? <DecisionBlock arrive={arrived} question={decision.question} sourceCwd={split.reply.response?.sourceCwd} sessionId={sessionId} messageId={split.reply.response?.id ?? split.reply.id} answer={answer} outcome={outcome} readOnly={readOnly} /> : null}
           {streaming ? null : errorCard}
           {tail && !streaming && !readOnly && !turn.error ? <QuotaResumeNotice sessionId={sessionId} /> : null}
+          {tail && !streaming && !readOnly ? <SessionTimerRows sessionId={sessionId} /> : null}
           {runEnded ? <TurnMeta turn={sourceTurn} readOnly={readOnly} segments={runTurn.segments} waitMs={runTurn.waitMs} elapsedMs={turnElapsedMs} alertFailures={failuresAlert} folded={folded && processSegs.length > 0} /> : null}
           {compactionSpot !== null ? <CompactCommandEcho /> : null}
           {showCompaction || (folded && compactionInProcess) ? <CompactionMarker /> : null}

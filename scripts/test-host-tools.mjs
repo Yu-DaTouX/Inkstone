@@ -229,7 +229,7 @@ await withTestDir('inkstone-host-tools-', async (dir) => {
     for (const key of Object.keys(env)) if (!(key in saved)) delete process.env[key]
     Object.assign(process.env, saved)
   }
-  assert.deepEqual(registered.map((definition) => definition.name), ['question', 'todos', 'web_search', 'web_fetch'], '主会话不注册 web_docs，文档查询走 yan search docs')
+  assert.deepEqual(registered.map((definition) => definition.name), ['question', 'todos', 'timer', 'web_search', 'web_fetch'], '主会话不注册 web_docs，文档查询走 yan search docs')
   for (const definition of registered) {
     assert.equal(typeof definition.execute, 'function')
     assert.equal(definition.parameters.type, 'object')

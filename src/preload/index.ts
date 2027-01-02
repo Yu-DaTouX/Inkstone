@@ -95,7 +95,7 @@ const api: YanBridge = {
     'prepareHtmlWidget', 'statPreview', 'projectMemory', 'getSettings', 'patchSettings', 'loginStartup',
     'openNetworkSettings', 'removeGuardAllowRoot', 'pickCwd', 'setCwd', 'respondUi', 'extendUi', 'startUiTimer',
     'notifyAttention', 'openPath', 'logsDir', 'backup', 'revealPath', 'exportHtmlImage',
-    'getZoom', 'setUiScale', 'searchFileContents', 'readEditableFile', 'writeEditableFile', 'providerQuota', 'quotaResume'
+    'getZoom', 'setUiScale', 'searchFileContents', 'readEditableFile', 'writeEditableFile', 'providerQuota', 'quotaResume', 'sessionTimer'
   ]),
   probeMode: process.argv.includes('--yan-isolated-probe'),
   windowMaterial: (process.argv.find((a) => a.startsWith('--yan-window-material=')) ?? '').slice('--yan-window-material='.length),
