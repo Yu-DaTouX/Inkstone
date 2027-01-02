@@ -4,7 +4,7 @@ import { useT } from '../../i18n'
 import { CONTROL_ICON_SIZE, IconButton } from '../../ui'
 import type { UIMessage } from '../../../../shared/ipc'
 import { createOutlineProjector, type OutlineTurn } from '../../../../shared/outline-turns'
-import { clampTurn, failedTickIndices, MINIMAP_MIN_TURNS, MINIMAP_PAGE_STEP, minimapIndexAt, pooledTickIndices, TICK_POOL_MIN, minimapTopPercent, turnLine, turnPreview, valueTextLine, type TurnPreview, type TurnRange } from './outline-minimap'
+import { clampTurn, failedTickIndices, MINIMAP_MIN_TURNS, MINIMAP_PAGE_STEP, minimapIndexAt, pooledTickIndices, minimapTopPercent, turnLine, turnPreview, valueTextLine, type TurnPreview, type TurnRange } from './outline-minimap'
 import { cancelClockFrame, requestClockFrame } from '../../lib/frame-clock'
 import { afterPanelSlide, panelSliding } from '../../lib/panel-slide'
 import './rail.css'
@@ -135,7 +135,9 @@ function OutlineRailView({ messages, streamingId, onJump, readActiveIndex, readR
   const count = turns.length
   const hasTurns = count > 0
   const visible = count >= MINIMAP_MIN_TURNS
-  const pooled = count > TICK_POOL_MIN && (count - 1) * DENSE_SPACING_PX > window.innerHeight
+  // 密集时除当前、失败和预览附近外的刻度都是 display: none，仍挂着就会让每帧滚动把它们的样式全部重算一遍
+  const [windowHeight, setWindowHeight] = useState(() => window.innerHeight)
+  const pooled = (count - 1) * DENSE_SPACING_PX > windowHeight
   const pooledRef = useRef(pooled)
   pooledRef.current = pooled
   const [poolCurrent, setPoolCurrent] = useState(-1)
@@ -279,6 +281,7 @@ function OutlineRailView({ messages, streamingId, onJump, readActiveIndex, readR
       const box = ticksRef.current
       const total = turnsRef.current.length
       if (!box || total < 2) return
+      setWindowHeight(window.innerHeight)
       const dense = box.clientHeight / (total - 1) < DENSE_SPACING_PX
       if (root.hasAttribute('data-dense') !== dense) root.toggleAttribute('data-dense', dense)
     }

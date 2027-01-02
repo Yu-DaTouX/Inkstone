@@ -31,18 +31,18 @@ export function clampTurn(index: number, count: number): number {
   return Math.max(0, Math.min(count - 1, index))
 }
 
-// 密集模式下 CSS 只显示失败、当前和预览附近的刻度；超过这个数量时只挂载这些刻度，导航仍按全部记录计算。
-export const TICK_POOL_MIN = 1000
+// 密集模式下 CSS 只显示失败、当前和预览附近的刻度，也就只挂载这些，导航仍按全部记录计算。
 const FAILED_BUCKETS = 480
+const FAILED_MERGE_MIN = 1000
 
-// 同一像素区间内的失败标记合并为一个，失败很多时挂载数量也有上限。
+// 记录超过 FAILED_MERGE_MIN 时，同一像素区间内的失败标记合并为一个，失败很多时挂载数量也有上限。
 export function failedTickIndices(entries: readonly string[]): number[] {
   const kept: number[] = []
   let bucket = -1
   entries.forEach((entry, index) => {
     if (!entry.endsWith('\u0001')) return
     const at = Math.floor((index / entries.length) * FAILED_BUCKETS)
-    if (at === bucket) return
+    if (at === bucket && entries.length > FAILED_MERGE_MIN) return
     bucket = at
     kept.push(index)
   })
