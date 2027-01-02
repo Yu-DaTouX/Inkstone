@@ -31,6 +31,8 @@ import { pick } from '../shared/ui-lang'
 
 const FILE_VERSION = 1
 const MAX_COMPUTERS = 32
+// 握手只证明连得上。SSH、桌面授权和直连地址要靠重新问对方，连着的也隔一阵核对一次
+const RESYNC_MS = 5 * 60_000
 
 /** 直连隧道地址里的主机名；中继地址不算（经中继的 SSH 走加密隧道，不直连对方地址） */
 export function directTunnelHost(raw: unknown): string | null {
@@ -136,6 +138,7 @@ export interface RemoteComputersDeps {
   ssh?: Partial<RemoteControlSshDeps>
   inspectLinux?(host: string): Promise<LinuxHostInfo>
   retryMs?: number
+  resyncMs?: number
 }
 
 export interface RemoteComputers {
@@ -177,6 +180,7 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
   const directHosts = new Set<string>()
   let started = false
   let closed = false
+  let resync: ReturnType<typeof setInterval> | undefined
 
   const changed = (): void => {
     if (!closed) deps.onChange?.()
@@ -288,6 +292,7 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
         void save().catch(() => undefined)
       }
       changed()
+      if (state === 'online') void sync(record.id)
     }, deps.retryMs)
     if (rt.state === 'online') rt.recovery.online()
     else if (!rt.tunnel.connected) rt.recovery.offline()
@@ -561,6 +566,11 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
       started = true
       await reopenEntries().catch((error: unknown) => deps.log?.(pick(`打开 SSH 隧道入口失败：${error instanceof Error ? error.message : String(error)}`, `Failed to open SSH tunnel entrances: ${error instanceof Error ? error.message : String(error)}`), 'error'))
       for (const record of list) if (runtimes.get(record.id)?.state !== 'revoked') void sync(record.id)
+      if (closed) return
+      resync = setInterval(() => {
+        for (const [id, rt] of runtimes) if (rt.tunnel.connected && rt.state !== 'revoked') void sync(id)
+      }, deps.resyncMs ?? RESYNC_MS)
+      resync.unref?.()
     },
 
     probe(reason) {
@@ -747,6 +757,7 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
 
     close() {
       closed = true
+      clearInterval(resync)
       for (const id of runtimes.keys()) dispose(id)
       for (const alias of [...entries.keys()]) closeEntry(alias)
       if (entries.size === 0) void writeRemoteSshConfig(deps.sshDir).catch(() => undefined)

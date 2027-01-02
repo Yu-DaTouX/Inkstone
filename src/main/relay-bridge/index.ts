@@ -204,9 +204,10 @@ export class RelayBridge {
       await rotating
     } finally {
       if (this.rotating === rotating) this.rotating = undefined
+      // 没换成时旧身份仍有效，也要把直连和中继接回来
+      await this.prepare()
+      if (wasEnabled && version === this.linkVersion) await this.apply(this.settings)
     }
-    await this.prepare()
-    if (wasEnabled && version === this.linkVersion) await this.apply(this.settings)
     this.opts.log?.(pick('已更换主机身份，旧连接与旧配对全部失效', 'Host identity replaced; old connections and pairings no longer work'))
     return this.identity()
   }
