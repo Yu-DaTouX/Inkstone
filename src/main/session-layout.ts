@@ -21,6 +21,7 @@ export { normalizeLayoutPath }
 
 export const SESSION_LAYOUT_FILE = join(YAN_DIR, 'session-layout.json')
 const MAX_ENTRIES = 2000
+const MAX_MARKED_ENTRIES = 20_000
 const MAX_HISTORY = 20
 const MOVE_KEYS = new Set(['at', 'fromProjectId', 'toProjectId', 'fromScope', 'toScope'])
 const ENTRY_KEYS = new Set(['sessionId', 'sessionFile', 'cwd', 'scope', 'projectId', 'projectCandidates', 'createdAt', 'updatedAt', 'lastOpenedAt', 'archivedAt', 'pinned', 'snoozedUntil', 'markedUnread', 'moveHistory'])
@@ -128,15 +129,20 @@ function lastActivity(entry: SessionLayoutEntry): number {
   return Math.max(entry.updatedAt, entry.lastOpenedAt ?? 0, entry.archivedAt ?? 0)
 }
 
-function carriesUserState(entry: SessionLayoutEntry): boolean {
-  return !!entry.archivedAt || !!entry.pinned || !!entry.snoozedUntil || !!entry.markedUnread || !!entry.projectId || entry.scope === 'pending'
+/** 用户自己留下的：丢了就找不回来。项目归属多半是按文件夹推出来的，不算 */
+function markedByUser(entry: SessionLayoutEntry): boolean {
+  return !!entry.archivedAt || !!entry.pinned || !!entry.snoozedUntil || !!entry.markedUnread || entry.moveHistory.length > 0
 }
 
+/** 上限只管能重新推出来的记录：用户归档、置顶过的不因为会话多就丢掉 */
 function keepWithinLimit(entries: SessionLayoutEntry[]): SessionLayoutEntry[] {
   if (entries.length <= MAX_ENTRIES) return entries
-  const dropOrder = [...entries].sort((a, b) => Number(carriesUserState(a)) - Number(carriesUserState(b)) || lastActivity(a) - lastActivity(b))
-  const dropped = new Set(dropOrder.slice(0, entries.length - MAX_ENTRIES))
-  return entries.filter((entry) => !dropped.has(entry))
+  const recentFirst = [...entries].sort((a, b) => lastActivity(b) - lastActivity(a))
+  const marked = recentFirst.filter(markedByUser).slice(0, MAX_MARKED_ENTRIES)
+  const derived = recentFirst.filter((entry) => !markedByUser(entry))
+    .sort((a, b) => Number(!!b.projectId || b.scope === 'pending') - Number(!!a.projectId || a.scope === 'pending'))
+  const kept = new Set([...marked, ...derived.slice(0, Math.max(0, MAX_ENTRIES - marked.length))])
+  return entries.filter((entry) => kept.has(entry))
 }
 
 async function readFromDisk(): Promise<SessionLayoutDocument> {

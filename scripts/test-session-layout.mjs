@@ -18,6 +18,18 @@ await runSuite(import.meta.url, async (ok, compile) => {
   const listed = await api.decorateSessions(batch, [])
   ok(listed.every((row, i) => row.id === batch[i].id && row.scope === 'global'), '批量迁移保持原顺序与归属')
   ok(api.normalizeLayoutPath.calls <= batch.length * 5, `批量迁移不重复扫描已有路径（实际 ${api.normalizeLayoutPath.calls} 次）`)
+
+  // 会话多过上限时，丢的只能是按文件夹推得出来的归属，不能是用户归档、置顶过的
+  const many = Array.from({ length: 2100 }, (_, i) => ({ id: `many-${i}`, path: `C:/many/${i}.jsonl`, cwd: 'C:/many', createdAt: i + 1 }))
+  const owner = [{ id: 'many', cwd: 'C:/many', name: '项目', archived: false, createdAt: 1, updatedAt: 1 }]
+  await api.decorateSessions(many.slice(0, 1700), owner)
+  await api.archiveSessionsBatch(many.slice(0, 1650).map((row) => row.id))
+  await api.setSessionFlags({ sessionId: 'many-1660', sessionFile: many[1660].path, cwd: 'C:/many' }, { pinned: true })
+  for (let i = 0; i < 3; i++) await api.decorateSessions(many, owner)
+  const after = await api.decorateSessions(many, owner)
+  const archived = after.filter((row) => row.archivedAt).length
+  ok(archived === 1650 && after[1660].pinned, '会话超过 2000 个，反复列出后归档和置顶都还在', archived)
+  ok((await api.getSessionLayout()).entries.length <= 2000, '能重新推出来的记录仍按上限清')
 })
 
 export async function runSessionLayoutTests(ok, api) {
