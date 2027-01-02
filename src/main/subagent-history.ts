@@ -12,7 +12,7 @@ import { normalizeSubagentId } from '../shared/subagent-id'
 import { clearedUsageOf, mergeClearedUsage } from '../shared/subagent-usage'
 import type { ResumeMeta } from './subagent-resume'
 
-const localizeSubagentImage = (mimeType: string, data: string): string =>
+export const localizeSubagentImage = (mimeType: string, data: string): string =>
   localizeImage(join(YAN_DIR, 'attachments'), mimeType, data)
 
 export interface SubagentHistoryRecord {
@@ -26,6 +26,7 @@ type StoredRead = SubagentHistoryRecord | { cleared: ClearedSubagentUsage } | nu
 const validId = (id: unknown): id is string => normalizeSubagentId(id) !== null
 
 const RUN_FIELDS: readonly (keyof SubagentRun)[] = [
+  'images',
   'parentSessionId',
   'parentRunId',
   'parentGeneration',

@@ -13,11 +13,12 @@ export interface WorkflowAgentOptions {
   goal?: string
   deliverables?: string[]
   sources?: string[]
+  images?: string[]
   boundary?: string
   schema?: JsonSchema
 }
 
-const KNOWN = new Set(['label', 'model', 'thinking', 'readOnly', 'isolation', 'mcp', 'timeoutMinutes', 'goal', 'deliverables', 'sources', 'boundary', 'schema'])
+const KNOWN = new Set(['label', 'model', 'thinking', 'readOnly', 'isolation', 'mcp', 'timeoutMinutes', 'goal', 'deliverables', 'sources', 'images', 'boundary', 'schema'])
 
 function text(value: unknown, name: string, max?: number): string | undefined {
   if (value === undefined || value === null) return undefined
@@ -70,6 +71,8 @@ export function normalizeAgentCall(prompt: unknown, raw: unknown): { prompt: str
   if (deliverables) options.deliverables = deliverables
   const sources = list(box.sources, 'sources')
   if (sources) options.sources = sources
+  const images = list(box.images, 'images')
+  if (images) options.images = images
   const boundary = text(box.boundary, 'boundary', 2000)
   if (boundary) options.boundary = boundary
   if (box.schema !== undefined && box.schema !== null) {
@@ -102,6 +105,7 @@ export function subagentStartParams(prompt: string, options: WorkflowAgentOption
     ...(options.readOnly ? { readOnly: true } : {}),
     ...(options.isolation ? { isolation: options.isolation } : {}),
     ...(options.mcp ? { mcp: true } : {}),
+    ...(options.images ? { images: options.images } : {}),
     ...(Object.keys(brief).length ? { brief } : {})
   }
 }

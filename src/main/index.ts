@@ -593,10 +593,15 @@ const subagentService: SubagentService = new SubagentService({
     const parent = (context.parentRunId ? runners?.agentOf(context.parentRunId) : null) ??
       (context.parentSessionId ? runners?.agentForSession(context.parentSessionId) : null) ?? null
     const models = parent ? await parent.listModels().catch(() => []) : []
-    const pi = models.map((model) => ({ label: `${model.provider}/${model.id}`, name: model.name, reasoning: model.reasoning, contextWindow: model.contextWindow }))
+    const pi = models.map((model) => ({ label: `${model.provider}/${model.id}`, name: model.name, reasoning: model.reasoning, images: model.input?.includes('image'), contextWindow: model.contextWindow }))
     if (context.fromAntigravity) return pi.filter((model) => !model.label.startsWith(`${ANTIGRAVITY_PROVIDER}/`))
     const agy = knownAntigravityModels().map(({ id, name }) => ({ label: `${ANTIGRAVITY_PROVIDER}/${id}`, name }))
     return [...pi, ...agy.filter((model) => !pi.some((item) => item.label === model.label))]
+  },
+  sessionMessages: (context) => {
+    const parent = (context.parentSessionId ? runners?.agentForSession(context.parentSessionId) : null) ??
+      (context.parentRunId ? runners?.agentOf(context.parentRunId) : null) ?? null
+    return parent?.messagesOfSession(context.parentSessionId)
   },
   approveAntigravity: async (request, cwd, origin, signal) => {
     const answer = await approvals.askTimed({ ...origin, kind: 'consent', tool: 'Antigravity', title: `Antigravity · ${request.title}`, detail: request.detail, cwd, reasons: [], canRemember: false, onTimeout: 'deny' }, DANGER_CONFIRM_TIMEOUT_MS, signal)

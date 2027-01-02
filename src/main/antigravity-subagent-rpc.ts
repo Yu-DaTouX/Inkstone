@@ -1,11 +1,11 @@
 import { EventEmitter } from 'node:events'
-import { ANTIGRAVITY_APPROVAL_MODE, ANTIGRAVITY_DEFAULT_MODE, ANTIGRAVITY_PROMPT_LIMIT, ANTIGRAVITY_PROVIDER, type AntigravityContext, type AntigravityUsage } from '../shared/antigravity'
+import { ANTIGRAVITY_APPROVAL_MODE, ANTIGRAVITY_DEFAULT_MODE, ANTIGRAVITY_PROMPT_LIMIT, ANTIGRAVITY_PROVIDER, type AntigravityContext, type AntigravityImage, type AntigravityUsage } from '../shared/antigravity'
 import { THINKING_LEVELS } from '../shared/thinking-levels'
 import { continuationPrompt } from '../shared/continuation-prompt'
 import { isAuthRejected } from '../shared/model-errors'
 import { pick } from '../shared/ui-lang'
 import type { UIToolCall } from '../shared/ui-message'
-import { antigravityFileDiffs, antigravityStopError, launchAntigravity, type AntigravitySession } from './antigravity'
+import { antigravityFileDiffs, antigravityStopError, launchAntigravity, normalizeAntigravityImages, type AntigravitySession } from './antigravity'
 import { splitAntigravityErrorLine } from './antigravity-error-line'
 import { waitAuthBlip } from './auth-blip'
 import type { SubagentRpc } from './subagents'
@@ -169,15 +169,17 @@ export class AntigravitySubagentRpc implements SubagentRpc {
     if (type !== 'prompt') return { success: false, error: pick('Antigravity 不支持这项子代理操作。', 'This subagent operation is not supported by Antigravity.') }
     const message = params?.message
     if (typeof message !== 'string' || !message.trim() || message.length > ANTIGRAVITY_PROMPT_LIMIT || !this.session || !this.active || this.turn) return { success: false, error: pick('Antigravity 正忙或任务太长。', 'Antigravity is busy or the task is too long.') }
+    let images: AntigravityImage[]
+    try { images = normalizeAntigravityImages(params?.images as AntigravityImage[] | undefined) } catch (error) { return { success: false, error: error instanceof Error ? error.message : String(error) } }
     const turn: Turn = { cancelled: false }
     this.turn = turn
-    turn.done = this.prompt(this.session, message, turn).finally(() => { if (this.turn === turn) this.turn = undefined })
+    turn.done = this.prompt(this.session, message, turn, images).finally(() => { if (this.turn === turn) this.turn = undefined })
     return { success: true, data: { disposition: 'started' } }
   }
 
-  private async prompt(firstSession: AntigravitySession, message: string, turn: { cancelled: boolean }): Promise<void> {
+  private async prompt(firstSession: AntigravitySession, message: string, turn: { cancelled: boolean }, images: AntigravityImage[] = []): Promise<void> {
     let session = firstSession
-    const user = { role: 'user', content: [{ type: 'text', text: message }], timestamp: Date.now() }
+    const user = { role: 'user', content: [{ type: 'text', text: message }, ...images.map(({ data, mimeType }) => ({ type: 'image', data, mimeType }))], timestamp: Date.now() }
     const assistant = { role: 'assistant', model: this.model.id, provider: this.model.provider, timestamp: Date.now() }
     const content: Array<{ type: 'text'; text: string } | { type: 'thinking'; thinking: string }> = []
     const calls = new Map<string, UIToolCall>()
@@ -262,9 +264,10 @@ export class AntigravitySubagentRpc implements SubagentRpc {
       emit({ type: 'message_end', message: user })
       emit({ type: 'message_start', message: snapshot() })
       let text = message
+      let media: AntigravityImage[] | undefined = images.length ? images : undefined
       let recoveries = 0
       while (!turn.cancelled && !this.closed) {
-        const reason = await session.prompt(text, this.model.id, this.thinkingLevel, this.mode)
+        const reason = await session.prompt(text, this.model.id, this.thinkingLevel, this.mode, media)
         if (reason === 'cancelled') { turn.cancelled = true; break }
         if (reason !== 'end_turn') { stopReason = 'error'; errorMessage = antigravityStopError(reason); break }
         const last = content[content.length - 1]
@@ -282,6 +285,7 @@ export class AntigravitySubagentRpc implements SubagentRpc {
         session = await this.relaunch(resumeId)
         wire(session)
         text = continuationPrompt('model-error', 'subagent')
+        media = undefined
       }
     } catch (error) {
       stopReason = 'error'

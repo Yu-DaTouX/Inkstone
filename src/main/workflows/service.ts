@@ -39,6 +39,7 @@ export interface WorkflowContext {
   parentGeneration?: number
   parentMessageId?: string
   projectId?: string
+  imagesBefore?: number
 }
 
 export interface WorkflowServiceDeps {
@@ -516,7 +517,7 @@ export class WorkflowService {
     const task = parent?.userRunActive?.() && parent.getState?.()?.taskId
     if (task) this.parentTasks.set(record, task)
     else this.parentTasks.delete(record)
-    const subagentContext = (): WorkflowContext => ({ ...record.context, parentMessageId: workflowAnchor(id) })
+    const subagentContext = (): WorkflowContext => ({ ...record.context, parentMessageId: workflowAnchor(id), imagesBefore: record.view.startedAt })
     const runner = new WorkflowRunner({
       workerPath: this.deps.workerPath,
       code,

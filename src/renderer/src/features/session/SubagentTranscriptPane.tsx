@@ -9,6 +9,7 @@ import { createTurnProjector, type Turn } from '../../../../shared/turns'
 import { mergeApprovalLog } from '../../../../shared/approval-log'
 import type { ApprovalReceipt } from '../../../../shared/approval'
 import { briefDisplay, briefPrompt } from '../../../../shared/subagent-brief'
+import { splitSubagentImageLegend } from '../../../../shared/subagent-images'
 import { isForkDirective } from '../../../../shared/host-notice-text'
 import { subagentRowLabel } from '../../../../shared/subagent-task-rows'
 import { isDismissed } from '../../../../shared/subagent-outcome'
@@ -31,6 +32,7 @@ import { retrySubagent, rowLang, stopSubagentChecked, switchSubagentPane, useSub
 import { subagentNeighbor, subagentSessionPeers } from './subagent-list'
 import { useSubagentModelName } from './subagent-model-name'
 import { TurnView } from './TurnView'
+import { UserImages } from './UserImages'
 import { ErrorCardRetryContext } from './ErrorCard'
 import { TurnScopeContext, subagentTurnScope } from './turn-scope'
 import { useSessionText } from './text'
@@ -42,6 +44,7 @@ function subagentBriefText(run: Pick<SubagentRun, 'task' | 'brief'>): string {
   return run.brief ? briefDisplay(run.brief, run.task) : run.task
 }
 
+const NO_IMAGES: NonNullable<SubagentRun['images']> = []
 const NO_APPROVAL_RECEIPTS: ApprovalReceipt[] = []
 
 type TranscriptItem = SubagentRun['transcript'][number]
@@ -175,7 +178,8 @@ function PaneBody({ run }: { run: SubagentRun }): JSX.Element {
   const statusWord = subagentRowLabel(row.state, '', rowLang(lang))
   const canRetry = model.terminal && RETRYABLE.has(model.outcomeKey) && !!currentSessionId && run.parentSessionId === currentSessionId && !run.fork && !run.brief
   const canDismiss = run.status === 'error' && !isDismissed(run) && run.review !== 'pending' && run.review !== 'conflict'
-  const brief = subagentBriefText(run)
+  const images = run.images ?? NO_IMAGES
+  const { text: brief, labels: imageLabels } = splitSubagentImageLegend(subagentBriefText(run), images.length)
   const briefFold = useMemo(() => foldBrief(brief), [brief])
   const [briefOpen, setBriefOpen] = useState(false)
   const briefFolded = !!briefFold && !briefOpen
@@ -333,6 +337,7 @@ function PaneBody({ run }: { run: SubagentRun }): JSX.Element {
         <div className="sa-pane-stream" ref={streamRef}>
           <article className="v3-msg user sa-pane-brief" aria-label={tt('subagentBrief')} data-testid="v3-subagent-brief">
             <div className="v3-user-body">
+              {images.length ? <UserImages images={images} labels={imageLabels} showLabels={imageLabels.length > 0} /> : null}
               <div className="v3-bubble">
                 <span className="v3-bubble-text" data-folded={briefFolded || undefined} data-testid="v3-subagent-brief-text">{briefFold && !briefOpen ? `${briefFold.preview}…` : brief}</span>
               </div>

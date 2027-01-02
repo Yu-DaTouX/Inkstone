@@ -291,6 +291,7 @@ export interface SubagentCommandContext {
   parentTaskId?: string
   parentMessageId?: string
   projectId?: string
+  imagesBefore?: number
 }
 
 export interface SubagentCommandHost {
@@ -4840,6 +4841,12 @@ export class AgentController extends EventEmitter {
 
   holdsNotices(): boolean {
     return this.quotaExhausted
+  }
+
+  /** 运行器可能已经切到别的会话，对不上就不给，免得拿错图 */
+  messagesOfSession(sessionId: string | undefined): readonly UIMessage[] | undefined {
+    const own = this.state?.sessionId
+    return !own || own === sessionId || sessionId?.startsWith('pending:') ? this.messages : undefined
   }
 
   forkSource(): SubagentForkSource | string {

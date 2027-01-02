@@ -20,6 +20,9 @@ import { writtenPaths } from '../shared/subagent-brief'
 import { THINKING_LEVELS } from '../shared/thinking-levels'
 import { markSubagentResultRead } from './subagent-notify'
 import { DEFAULT_AUTO_COMPACT_TOKENS } from '../shared/context-limits'
+import { withSubagentImageLegend } from '../shared/subagent-images'
+import { isSessionImageRef, NO_IMAGE_INPUT_CODE, noImageInputError, parseSubagentImageRefs, resolveSubagentImages, type SubagentImage } from './subagent-images'
+import type { UIMessage } from '../shared/ui-message'
 
 const PROGRESS_NOTES = 3
 const PROGRESS_NOTE_CHARS = 200
@@ -43,7 +46,7 @@ function finalMessage(run: SubagentRun): string {
 }
 
 export function compactSubagentRun(run: SubagentRun): Record<string, unknown> {
-  const { transcript, diff, ...rest } = run
+  const { transcript, diff, images: _images, ...rest } = run
   const changedFiles = [...new Set([...(run.isolation === 'worktree' ? diff?.paths ?? [] : []), ...writtenPaths(transcript)])]
   return {
     ...rest,
@@ -97,7 +100,12 @@ function fastModeParam(params: Record<string, unknown>): boolean | undefined {
   return fastMode
 }
 
-function startSummary(run: SubagentRun, note?: string): { data: SubagentRun; summary: Record<string, unknown> } {
+interface AttachedImages { images: SubagentImage[]; labels: string[]; from?: string }
+
+const attachedSummary = (attached: AttachedImages | undefined): Record<string, unknown> =>
+  attached ? { images: attached.labels, ...(attached.from ? { imagesFrom: attached.from } : {}) } : {}
+
+function startSummary(run: SubagentRun, note?: string, attached?: AttachedImages): { data: SubagentRun; summary: Record<string, unknown> } {
   return {
     data: run,
     summary: {
@@ -111,6 +119,7 @@ function startSummary(run: SubagentRun, note?: string): { data: SubagentRun; sum
       isolation: run.isolation,
       ...(run.fork ? { fork: true } : {}),
       ...(run.brief?.title ? { title: run.brief.title } : {}),
+      ...attachedSummary(attached),
       task: typeof run.task === 'string' && run.task.length > SUMMARY_TASK_CHARS ? `${run.task.slice(0, SUMMARY_TASK_CHARS)}…` : run.task,
       ...(run.thinkingLevel ? { thinkingLevel: run.thinkingLevel } : {}),
       latestActivity: run.latestActivity,
@@ -124,6 +133,7 @@ export interface SubagentModelChoice {
   label: string
   name?: string
   reasoning?: boolean
+  images?: boolean
   contextWindow?: number
 }
 
@@ -145,6 +155,7 @@ export interface SubagentServiceDeps {
   allocateModel?(parent?: string): Promise<string | undefined>
   resolveModelLabel?(requested: string, context: SubagentCommandContext): Promise<ModelLabelResolution>
   listModels?(context: SubagentCommandContext): Promise<SubagentModelChoice[]>
+  sessionMessages?(context: SubagentCommandContext): readonly UIMessage[] | undefined
   confirmDanger?(
     params: Record<string, unknown>,
     cwd: string,
@@ -262,7 +273,7 @@ export class SubagentService {
     const resolved = query && this.deps.resolveModelLabel ? await this.deps.resolveModelLabel(query, context) : undefined
     const needle = query.toLowerCase()
     const shown = needle ? models.filter((model) => `${model.label} ${model.name ?? ''}`.toLowerCase().includes(needle) || (resolved?.ok && resolved.label === model.label)) : models
-    const line = (model: SubagentModelChoice): string => [model.label, model.name && model.name !== model.label.split('/').pop() ? model.name : '', model.reasoning === false ? pick('不支持思考档', 'no thinking levels') : ''].filter(Boolean).join(' · ')
+    const line = (model: SubagentModelChoice): string => [model.label, model.name && model.name !== model.label.split('/').pop() ? model.name : '', model.reasoning === false ? pick('不支持思考档', 'no thinking levels') : '', model.images === false ? pick('看不了图片', 'no image input') : ''].filter(Boolean).join(' · ')
     return {
       data: { query: query || undefined, resolved, sessionModel: context.model, models: shown },
       summary: {
@@ -281,6 +292,23 @@ export class SubagentService {
     }
   }
 
+  private async attachedImages(params: Record<string, unknown>, model: string | undefined, context: SubagentCommandContext, fork = false): Promise<AttachedImages | undefined> {
+    const refs = parseSubagentImageRefs(params.images)
+    if (!refs.length) return undefined
+    if (fork && refs.some(isSessionImageRef)) {
+      throw new CapabilityCommandError('subagent_fork_images', pick('fork 子代理已经带着当前对话里的图，不用再传 图1 这类编号；要补别的图片就写文件路径', 'Forked subagents already have the images in this conversation. Omit img1-style references; use file paths for other images.'))
+    }
+    const sight = model ? (await this.deps.listModels?.(context).catch(() => []) ?? []).find((item) => item.label === model)?.images : undefined
+    if (sight === false) {
+      throw new CapabilityCommandError(NO_IMAGE_INPUT_CODE, noImageInputError(model))
+    }
+    return resolveSubagentImages(refs, {
+      cwd: context.cwd,
+      messages: this.deps.sessionMessages?.(context),
+      ...(context.imagesBefore !== undefined ? { before: context.imagesBefore } : {})
+    })
+  }
+
   private async startFork(
     ctrl: SubagentController,
     task: string,
@@ -289,7 +317,8 @@ export class SubagentService {
     isolation: unknown,
     briefInput: unknown,
     context: SubagentCommandContext,
-    memoryConfirmed: boolean
+    memoryConfirmed: boolean,
+    params: Record<string, unknown>
   ): Promise<{ data?: unknown; summary: Record<string, unknown> }> {
     if (readOnly || isolation === 'worktree') {
       throw new CapabilityCommandError('subagent_fork_isolation', 'fork 子代理只在当前目录运行，不能和 --read-only 或 --isolation worktree 一起用；需要只读或隔离时改派普通子代理')
@@ -304,9 +333,10 @@ export class SubagentService {
     }
     const tooLarge = forkContextError(source)
     if (tooLarge) throw new CapabilityCommandError('subagent_fork_context', tooLarge)
-    const result = await ctrl.start(task, source.model, 'shared-cwd', briefInput, source, { ...context, memoryConfirmed })
+    const attached = await this.attachedImages(params, source.model, context, true)
+    const result = await ctrl.start(withSubagentImageLegend(task, attached?.labels ?? []), source.model, 'shared-cwd', briefInput, source, { ...context, memoryConfirmed, ...(attached ? { images: attached.images } : {}) })
     if (!result.ok || !result.run) throw new CapabilityCommandError(result.code ?? 'subagent_start_failed', result.error ?? '子代理启动失败')
-    return startSummary(result.run)
+    return startSummary(result.run, undefined, attached)
   }
 
   async askSideQuestion(question: string, context: SubagentCommandContext): Promise<{ ok: boolean; error?: string; run?: SubagentRun }> {
@@ -361,7 +391,7 @@ export class SubagentService {
       }
       const isolation = parseIsolation(params.isolation)
       const memoryConfirmed = memoryConfirmedParam(params)
-      if (params.fork === true) return this.startFork(ctrl, task, requested, readOnly, isolation, briefInput, context, memoryConfirmed)
+      if (params.fork === true) return this.startFork(ctrl, task, requested, readOnly, isolation, briefInput, context, memoryConfirmed, params)
       let model = requested
       if (this.deps.resolveModelLabel) {
         const resolved = await this.deps.resolveModelLabel(requested ?? '', context)
@@ -371,13 +401,15 @@ export class SubagentService {
       if (signal?.aborted) throw new CapabilityCommandError('cancelled', pick('父会话已停止，未派发子代理', 'The parent session stopped; no subagent was started'))
       if (context.fromAntigravity && model?.startsWith('antigravity/')) throw new CapabilityCommandError('subagent_model_invalid', pick('Antigravity 只可从此入口派发 Pi 子代理', 'Antigravity can only delegate to Pi subagents through this entry point'))
       const extensionSkip = this.deps.extensionSkip?.(context) ?? null
-      const startContext = { ...context, ...(fastMode !== undefined ? { fastMode } : {}), ...(context.fromAntigravity && signal ? { launchSignal: signal } : {}), ...(model ? { modelPinned: true } : {}), ...(thinkingLevel ? { thinkingLevel } : {}), ...(extensionSkip ? { extensionSkip } : {}), ...(memoryConfirmed ? { memoryConfirmed } : {}), ...(params.mcp === true || params.mcp === 'true' ? { mcp: true } : {}) }
+      const attached = await this.attachedImages(params, model ?? (context.fromAntigravity ? undefined : context.model), context)
+      const taskText = withSubagentImageLegend(task, attached?.labels ?? [])
+      const startContext = { ...context, ...(attached ? { images: attached.images } : {}), ...(fastMode !== undefined ? { fastMode } : {}), ...(context.fromAntigravity && signal ? { launchSignal: signal } : {}), ...(model ? { modelPinned: true } : {}), ...(thinkingLevel ? { thinkingLevel } : {}), ...(extensionSkip ? { extensionSkip } : {}), ...(memoryConfirmed ? { memoryConfirmed } : {}), ...(params.mcp === true || params.mcp === 'true' ? { mcp: true } : {}) }
       if (!requested && !context.fromAntigravity) model = await this.deps.allocateModel?.(context.model) ?? model
       if (signal?.aborted) throw new CapabilityCommandError('cancelled', pick('父会话已停止，未派发子代理', 'The parent session stopped; no subagent was started'))
       const autoIsolate = !readOnly && !isolation && (params.isolation === undefined || params.isolation === null || params.isolation === '')
       const started = autoIsolate
-        ? await this.startDefaultWriter(ctrl, context.cwd, (choice) => ctrl.start(task, model ?? (context.fromAntigravity ? undefined : context.model), choice, briefInput, undefined, startContext))
-        : { result: await ctrl.start(task, model ?? (context.fromAntigravity ? undefined : context.model), readOnly ? 'controlled-cwd' : isolation === 'worktree' ? 'worktree' : 'shared-cwd', briefInput, undefined, startContext) }
+        ? await this.startDefaultWriter(ctrl, context.cwd, (choice) => ctrl.start(taskText, model ?? (context.fromAntigravity ? undefined : context.model), choice, briefInput, undefined, startContext))
+        : { result: await ctrl.start(taskText, model ?? (context.fromAntigravity ? undefined : context.model), readOnly ? 'controlled-cwd' : isolation === 'worktree' ? 'worktree' : 'shared-cwd', briefInput, undefined, startContext) }
       const result = started.result
       if (!result.ok || !result.run) {
         throw new CapabilityCommandError(
@@ -385,7 +417,7 @@ export class SubagentService {
           result.error ?? '子代理启动失败'
         )
       }
-      return startSummary(result.run, 'note' in started ? started.note : undefined)
+      return startSummary(result.run, 'note' in started ? started.note : undefined, attached)
     }
 
     if (command === 'subagent.list') {
@@ -499,8 +531,10 @@ export class SubagentService {
         throw new CapabilityCommandError('subagent_isolation_invalid', pick('send 的 isolation 只在 --writable 时使用', 'isolation on send is only used with --writable'))
       }
       const fastMode = fastModeParam(params)
-      const sendOptions = { ...(fastMode !== undefined ? { fastMode } : {}), parentSessionId: context.parentSessionId, from: 'parent' as const, ...(model ? { model } : {}), ...(thinkingLevel ? { thinkingLevel } : {}), ...(memoryConfirmedParam(params) ? { memoryConfirmed: true } : {}), ...(params.mcp === true || params.mcp === 'true' ? { mcp: true } : {}) }
-      const sendWith = (isolation?: 'worktree' | 'shared-cwd') => ctrl.send(id, message, mode, { ...sendOptions, ...(isolation ? { isolation } : {}) })
+      const attached = params.images === undefined ? undefined : await this.attachedImages(params, model ?? ctrl.get(id)?.model, context)
+      const text = withSubagentImageLegend(message, attached?.labels ?? [])
+      const sendOptions = { ...(attached ? { images: attached.images } : {}), ...(fastMode !== undefined ? { fastMode } : {}), parentSessionId: context.parentSessionId, from: 'parent' as const, ...(model ? { model } : {}), ...(thinkingLevel ? { thinkingLevel } : {}), ...(memoryConfirmedParam(params) ? { memoryConfirmed: true } : {}), ...(params.mcp === true || params.mcp === 'true' ? { mcp: true } : {}) }
+      const sendWith = (isolation?: 'worktree' | 'shared-cwd') => ctrl.send(id, text, mode, { ...sendOptions, ...(isolation ? { isolation } : {}) })
       const sent = !writable
         ? { result: await sendWith() }
         : isolationGiven
@@ -517,6 +551,7 @@ export class SubagentService {
           action: 'send',
           id,
           ...(result.run.brief?.title ? { title: result.run.brief.title } : {}),
+          ...attachedSummary(attached),
           mode: result.delivery === 'resumed' ? 'resume' : mode === 'followUp' ? 'follow-up' : 'steer',
           delivery: result.delivery,
           fastMode: result.run.fastMode,
