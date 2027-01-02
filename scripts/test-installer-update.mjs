@@ -51,6 +51,7 @@ function buildVersion(version, fakeApp) {
   put('LICENSE.electron.txt', 'license')
   put('resources/app.asar', randomBytes(2 << 20))
   put('resources/big.bin', randomBytes(24 << 20))
+  put('resources/tools/helper.exe', readFileSync(fakeApp))
   put('resources/tools/深一层/说明 文件.txt', version)
   put(`resources/only-${version}.txt`, version)
   put('locales/zh-CN.pak', randomBytes(4096))
@@ -78,6 +79,7 @@ const stop = (child) => new Promise((done) => { if (child.exitCode !== null || c
 
 const dir = join(base, '安装 目录', 'app')
 const stage = `${dir}.yan-new`
+const aside = `${dir}.yan-old`
 const takeLaunches = async () => { await sleep(1500); const text = existsSync(launches) ? readFileSync(launches, 'utf8').trim() : ''; rmSync(launches, { force: true }); return text }
 
 try {
@@ -87,10 +89,10 @@ try {
   const two = buildVersion('1.0.2', tool)
   const reset = async () => { const result = await run(one.setup, ['/S', `/D=${dir}`]); assert.equal(result.code, 0, '装旧版失败'); await takeLaunches(); assert.deepEqual(same(dir, one.want), []) }
   const update = () => run(two.setup, ['--updated', '/S', '--force-run', `/D=${dir}`])
-  const updated = async (label) => {
+  const updated = async (label, { aside: left = false } = {}) => {
     const result = await update()
     ok(result.code === 0 && same(dir, two.want).length === 0, `${label}：换成新版，文件逐个一致（${result.seconds.toFixed(1)} 秒）`, { result, differ: same(dir, two.want) })
-    ok(!existsSync(stage) && !existsSync(join(dir, '.yan-new')), `${label}：没留下暂存夹`)
+    ok(!existsSync(stage) && (left || !existsSync(aside)) && !existsSync(join(dir, '.yan-new')), `${label}：没留下暂存夹`)
     const args = await takeLaunches()
     ok(args === '--updated', `${label}：重新打开了一次`, args)
   }
@@ -124,9 +126,18 @@ try {
   {
     const holder = await helper(tool, ['hold', join(dir, 'resources', 'app.asar')])
     await kept('文件一直被占用', 'busy')
-    ok(!existsSync(stage), '文件一直被占用：没留下暂存夹')
+    ok(!existsSync(stage) && !existsSync(aside), '文件一直被占用：没留下暂存夹', files(aside))
     await stop(holder)
   }
+
+  await reset()
+  {
+    // 挪到旁边的旧文件里有正在运行的小工具：换得成新版，只是那份旧文件当场删不掉
+    const tool = await helper(join(dir, 'resources', 'tools', 'helper.exe'), ['stay'])
+    await updated('有小工具还在运行', { aside: true })
+    await stop(tool)
+  }
+  await updated('小工具退出后再更新')
 
   await reset()
   {

@@ -6,10 +6,19 @@
   StrCpy $yanStage ""
   ${if} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
     ; 安装包里的压缩数据先写到临时目录，约 180 MB
+    StrCpy $R2 250
     ${GetRoot} "$PLUGINSDIR" $R0
+    ${GetRoot} "$INSTDIR" $R1
+    ReadRegStr $R3 SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" YanSwap
+    ${if} $R3 != 1
+    ${andIf} $R0 != $R1
+      ; 更早的版本卸载时会把自己整份搬到临时目录（见 customRemoveFiles），跨盘就得放得下
+      ${GetSize} "$INSTDIR" "/S=0M" $0 $1 $2
+      IntOp $R2 $R2 + $0
+    ${endIf}
     ${DriveSpace} "$R0\" "/D=F /S=M" $R1
     ${if} $R1 != ""
-    ${andIf} $R1 < 250
+    ${andIf} $R1 < $R2
       !insertmacro yanKeepOld space
     ${endIf}
     !insertmacro yanPayload
@@ -43,7 +52,7 @@
       ; 放不下两份时只能先卸旧版再解压；连这样也不够就不动旧版
       ${GetSize} "$INSTDIR" "/S=0M" $0 $1 $2
       IntOp $0 $0 + $R1
-      ${if} $0 < ${YAN_SPACE_MB}
+      ${if} $0 < ${YAN_NEED_MB}
         !insertmacro yanKeepOld space
       ${endIf}
     ${endIf}
