@@ -7,6 +7,7 @@ import { codexAccess, codexInstances, listCodexAccounts } from './codex-accounts
 type Payload = Record<string, unknown>
 type Send = (payload: Payload) => Promise<RpcResponse>
 const sends = new Set(['prompt', 'steer', 'follow_up', 'compact', 'resume', 'retry', 'continue', 'navigate_tree'])
+const READ_RETRY_MS = 200
 const missing = (): string => pick('此会话的 ChatGPT 账号不可用，请重新登录或在模型选择器中重选账号。', 'Sign in again or select a ChatGPT account in the model picker.')
 
 // One instance per child. Only main sessions write the binding index; jobs use their own model label.
@@ -19,6 +20,8 @@ export class CodexRpc {
   private inherit?: string
   private model?: string
   private blocked = false
+  // 绑定没读出来（可能只是一次读写故障）：下次取状态或发送前重读，不把会话一直锁住。
+  private unread = false
   private changing = false
   private epoch = 0
   readonly args: string[]
@@ -54,23 +57,31 @@ export class CodexRpc {
     const id = typeof state.sessionId === 'string' ? state.sessionId : ''
     const model = state.model as Payload | undefined
     this.supported = state.hostCodex === true
-    if (id && this.session !== id) {
+    if (id && (this.session !== id || (this.unread && !this.changing))) {
       const epoch = ++this.epoch
       this.session = id
+      this.unread = false
       if (this.persistent) {
         this.blocked = true
-        try {
-          const saved = await boundCodex(id)
-          const primary = this.supported ? (await this.catalog()).primary : undefined
-          if (epoch !== this.epoch) return
-          this.defaultSlot = primary
-          this.binding = saved ?? this.inherit ?? (model?.provider === CODEX ? primary : undefined)
-          if (!saved && this.binding) await codexInstances({ sessionId: id, provider: this.binding, onlyIfUnbound: true })
-          if (epoch !== this.epoch) return
-          this.blocked = false
-        } catch { /* A damaged index must never be interpreted as an unbound session. */ }
-        if (epoch !== this.epoch) return
-        this.inherit = undefined
+        for (let attempt = 0; this.blocked; attempt++) {
+          try {
+            const saved = await boundCodex(id)
+            const primary = this.supported ? (await this.catalog()).primary : undefined
+            if (epoch !== this.epoch) return
+            this.defaultSlot = primary
+            this.binding = saved ?? this.inherit ?? (model?.provider === CODEX ? primary : undefined)
+            if (!saved && this.binding) await codexInstances({ sessionId: id, provider: this.binding, onlyIfUnbound: true })
+            if (epoch !== this.epoch) return
+            this.blocked = false
+            this.inherit = undefined
+          } catch { // A damaged index must never be interpreted as an unbound session.
+            if (epoch !== this.epoch) return
+            // 这次状态里的账号读不到会被当成换了服务商，进而取消额度等待，所以先就地重试一次。
+            if (attempt) { this.unread = true; break }
+            await new Promise(resolve => setTimeout(resolve, READ_RETRY_MS))
+            if (epoch !== this.epoch) return
+          }
+        }
       }
     }
     this.model = typeof model?.provider === 'string' ? model.provider : undefined
@@ -99,9 +110,15 @@ export class CodexRpc {
       const result = await send({ ...payload, provider: nativeProvider(provider) })
       if (!result.success) return result
       if (epoch !== this.epoch) return fail()
+      const bound = !!target && !!this.binding && !this.blocked
       this.blocked = true
-      if (this.persistent) await codexInstances({ sessionId, provider: target })
+      if (this.persistent) await codexInstances({ sessionId, provider: target }).catch((error) => {
+        // 本来就绑着账号：按磁盘上的绑定继续；没绑过的仍要用户重选，不猜账号。
+        if (epoch === this.epoch) this.unread = bound
+        throw error
+      })
       if (epoch !== this.epoch) return fail()
+      this.unread = false
       this.binding = target
       this.model = nativeProvider(provider)
       this.blocked = false
@@ -111,6 +128,9 @@ export class CodexRpc {
 
   async command(type: string, payload: Payload, send: Send): Promise<RpcResponse> {
     if (type === 'set_model') return this.select(payload, send)
+    if (this.unread && !this.changing && sends.has(type)) {
+      await this.restore({ sessionId: this.session, hostCodex: this.supported, model: { provider: this.model } })
+    }
     const epoch = this.epoch
     if (sends.has(type) && (this.binding || this.blocked || (this.defaultSlot && this.model === CODEX))) {
       if (this.blocked || this.changing || !this.supported || this.model !== CODEX ||

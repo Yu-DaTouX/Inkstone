@@ -7,7 +7,7 @@ import { net } from 'electron'
 import { YAN_DIR } from './paths'
 import { electronUserAgentHeader, NODE_USER_AGENT } from './net-identity'
 import { refreshClaudeTokens } from './claude-token'
-import { readAuth, readAuthEntry, updateAuthFile } from './credentials'
+import { readAuth, readAuthEntry, rotateCredential, saveRotatedCredential, updateAuthFile } from './credentials'
 import { readCredentialFile, writeCredentialFile } from './credential-vault'
 import { decodeJwtClaims } from '../shared/account-quota'
 import { OAUTH_ACCOUNT_PROVIDERS, supportsOAuthAccounts, type OAuthAccountPools, type OAuthAccountProvider, type OAuthAccountView } from '../shared/oauth-accounts'
@@ -204,6 +204,21 @@ export function switchOAuthAccount(provider: string, key: string): Promise<Resul
   })
 }
 
+/** 登录要几分钟，期间旧账号的令牌可能已被会话刷新：换上新登录前在锁内先存好它的最新令牌 */
+export function installOAuthLogin(provider: string, credential: Record<string, unknown>): Promise<Result> {
+  return mutate(provider, async (store, id) => {
+    await updateAuthFile(async (auth) => {
+      const current = auth[id]
+      if (isCredential(current)) {
+        await upsert(store, id, current)
+        await writeStore(store)
+      }
+      auth[id] = credential
+      return { write: true, result: undefined }
+    })
+  })
+}
+
 export async function removeOAuthAccount(provider: string, key: string): Promise<Result & { wasActive: boolean }> {
   let wasActive = false
   const result = await mutate(provider, async (store, id) => {
@@ -261,10 +276,10 @@ export function freshClaudeAccount(key?: string): Promise<OAuthAccountTarget | u
   return serial(async () => {
     const provider = 'anthropic'
     const expiring = (credential: Credential): boolean => credential.expires <= Date.now() + CLAUDE_REFRESH_MARGIN_MS
-    const refreshed = async (credential: Credential): Promise<Credential> => ({
-      ...credential,
-      ...await refreshClaudeTokens(credential.refresh, (url, init) => net.fetch(url, { ...init, headers: { ...(init.headers as Record<string, string>), 'User-Agent': NODE_USER_AGENT } }))
-    })
+    const refreshed = (credential: Credential): Promise<Credential> => rotateCredential(credential, expiring, async (latest) => ({
+      ...latest,
+      ...await refreshClaudeTokens(latest.refresh, (url, init) => net.fetch(url, { ...init, headers: { ...(init.headers as Record<string, string>), 'User-Agent': NODE_USER_AGENT } }))
+    }))
     const store = await readStore()
     const current = await readAuthEntry(provider)
     const active = isCredential(current) ? await upsert(store, provider, current) : undefined
@@ -281,10 +296,10 @@ export function freshClaudeAccount(key?: string): Promise<OAuthAccountTarget | u
           const next = await refreshed(latest)
           auth[provider] = next
           return { write: true, result: next }
-        })
+        }, { retryRotationWrite: true })
       } else account.credential = await refreshed(account.credential)
     }
-    await writeStore(store, true)
+    await saveRotatedCredential(() => writeStore(store, true))
     return { ...view(account, active?.key), credential: account.credential }
   })
 }

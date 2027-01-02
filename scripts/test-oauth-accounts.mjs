@@ -1,5 +1,7 @@
 import './lib/test-isolate.mjs'
 import { strict as assert } from 'node:assert'
+import fs from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { mkdtemp, mkdir, readFile, writeFile, rm, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -171,6 +173,28 @@ export async function runOAuthAccountTests(ok) {
     ok(active.active && active.key === current.key && refreshes.length === 2 && (await readAuth()).anthropic.refresh === 'anthropic-b-refresh-next', '当前账号过期时刷新并写回 auth.json')
     ok((await readAuth()).deepseek.key === 'do-not-touch' && (await pool.listOAuthAccounts()).anthropic.length === 2, '刷新不影响其他凭证，也不新增账号')
     ok(await pool.freshClaudeAccount('missing') === undefined, '已移除的账号返回空')
+
+    const ranOut = JSON.parse(await readFile(storeFile, 'utf8'))
+    for (const row of ranOut.providers.anthropic) row.credential.expires = 0
+    await writeFile(storeFile, JSON.stringify(ranOut))
+    await writeCurrent('anthropic', { ...(await readAuth()).anthropic, expires: 0 })
+    for (const [name, key, target] of [['备用', spare.key, storeFile], ['当前', undefined, authFile]]) {
+      const used = refreshes.length, original = { open: fs.open, writeFile: fs.writeFile }
+      try {
+        for (const op of ['open', 'writeFile']) fs[op] = async (path, ...args) => {
+          if (String(path).startsWith(target + '.')) throw Object.assign(new Error('fixture disk full'), { code: 'ENOSPC' })
+          return original[op](path, ...args)
+        }
+        syncBuiltinESMExports()
+        await assert.rejects(pool.freshClaudeAccount(key))
+      } finally {
+        Object.assign(fs, original)
+        syncBuiltinESMExports()
+      }
+      const healed = await pool.freshClaudeAccount(key)
+      ok(refreshes.length === used + 1 && healed.credential.refresh === `${refreshes.at(-1)}-next` && (await readFile(target, 'utf8')).includes(healed.credential.refresh),
+        `${name} Claude 账号轮换后磁盘写不进去，恢复后补存新令牌，不再用作废的刷新令牌`, JSON.stringify(refreshes))
+    }
 
     const before = await readFile(authFile, 'utf8')
     await writeFile(storeFile, '{broken')

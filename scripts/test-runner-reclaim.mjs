@@ -379,6 +379,51 @@ export async function runRunnerReclaimTests(ok) {
     await f.reg.stopAll()
   }
   {
+    // 消息已经点了发送、还没交给 pi：在等本地模型加载，或在存代码快照
+    const f = await setup()
+    const first = f.agents[0]
+    let inFlight = true
+    first.hasSessionOperationInFlight = () => inFlight
+    f.at(T)
+    ok(await f.reg.reclaimIdle() === null && first.stopped === 0, '消息还在发送途中，不回收它的进程')
+    const outcome = await f.reg.refreshInstances()
+    ok(outcome.deferred.includes('r1') && first.stopped === 0, '消息还在发送途中，配置刷新也往后排')
+    inFlight = false
+    const admitted = f.reg.admitExecute('r1')
+    f.at(2 * T)
+    ok(await f.reg.reclaimIdle() === null && first.stopped === 0, '占着执行入场时不回收')
+    f.reg.releaseExecute('r1', admitted.token)
+    f.at(3 * T)
+    ok(await f.reg.reclaimIdle() === 'r1', '发送结束后照常回收')
+    await f.reg.stopAll()
+  }
+  for (const kind of ['run', 'operation', 'admission']) {
+    // 借后台空闲实例去开别的项目：新进程启动要几秒，这期间原会话可能刚好收到消息
+    const gate = deferred(), entered = deferred()
+    let hold = false
+    const f = make({ limit: 3 })
+    await f.reg.select({ cwd: 'C:/p0', sessionFile: 'C:/s0.jsonl' })
+    await f.reg.select({ cwd: 'C:/p1', sessionFile: 'C:/s1.jsonl' })
+    const first = f.agents[0]
+    const spawn = f.reg.opts.createAgent
+    f.reg.opts.createAgent = (...args) => {
+      const agent = spawn(...args)
+      if (!hold) { hold = true; agent.start = async () => { entered.resolve(); await gate.promise; return { ok: true } } }
+      return agent
+    }
+    const opening = f.reg.select({ cwd: 'C:/p2', sessionFile: 'C:/s2.jsonl' })
+    await entered.promise
+    if (kind === 'run') first.state.isAgentRunning = true
+    else if (kind === 'operation') first.hasSessionOperationInFlight = () => true
+    else ok(f.reg.admitExecute('r1').ok, '原会话占到了执行入场')
+    gate.resolve()
+    const opened = await opening
+    ok(first.stopped === 0 && f.reg.agentOf('r1') === first && first.state.sessionFile === 'C:/s0.jsonl', `换进程期间原会话又有了活（${kind}）：不关它`)
+    ok(f.agents[2].stopped === 1, '用不上的替代进程收掉')
+    ok(opened.ok && opened.via === 'new' && f.reg.active().state.sessionFile === 'C:/s2.jsonl', '要开的会话改用别的实例打开')
+    await f.reg.stopAll()
+  }
+  {
     const f = await setup()
     f.at(T)
     const scan = f.reg.reclaimIdle()

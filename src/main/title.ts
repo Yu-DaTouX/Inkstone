@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { atomicWriteFile } from './atomic-write'
+import { backupCorruptOnce } from './persisted-document'
 import { PiRpc } from './protocol'
 import { PI_AGENT_DIR, YAN_DIR } from './paths'
 import { ANTIGRAVITY_PROVIDER } from '../shared/antigravity'
@@ -21,13 +22,22 @@ async function loadMap(file: string): Promise<TitleMap> {
     throw error
   })
   if (raw === null) return {}
-  const parsed: unknown = JSON.parse(raw)
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('标题文件结构无效')
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    // 留底失败就继续报错，不拿空表覆盖唯一的原件
+    await backupCorruptOnce(file, raw)
+    return {}
+  }
   return Object.fromEntries(Object.entries(parsed).filter(([key, value]) => key && typeof value === 'string'))
 }
 
 async function writeMapAtomic(file: string, value: TitleMap): Promise<void> {
-  await atomicWriteFile(file, JSON.stringify(value, null, 2))
+  await atomicWriteFile(file, JSON.stringify(value, null, 2), { durable: true })
 }
 
 const mapUpdates = new Map<string, Promise<unknown>>()

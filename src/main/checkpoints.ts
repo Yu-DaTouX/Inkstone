@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { copyFile, lstat, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
-import { YAN_DIR } from './paths'
+import { PI_AGENT_DIR, YAN_DIR } from './paths'
 import { atomicWriteFile } from './atomic-write'
 import { gitRun } from './git-service'
 import { createGitDeadline, type GitDeadline } from './git-run-policy'
@@ -13,6 +13,7 @@ import type { FileSides } from './snapshots'
 import {
   textFingerprint,
   type CheckpointChange,
+  type CheckpointKept,
   type CheckpointPreview,
   type CheckpointRecord,
   type CheckpointRestoreResult,
@@ -36,6 +37,8 @@ const STALE_TEMP_MS = 10 * 60 * 1000
 const LOCK_EVIDENCE_SLACK_MS = 1_000
 const ATTRIBUTE_OVERRIDES = '* -text -filter -ident -working-tree-encoding\n'
 const STAT_BATCH = 64
+/** 嵌套的 Git 仓库在存档里只有一个提交号 */
+export const NESTED_REPO = '160000'
 const MAX_ENDS = 4
 const ASSESS_TIMEOUT_MS = 8_000
 const EXTRA_EXCLUDES = ['node_modules/', '.venv/', 'venv/', '__pycache__/', '.gradle/', '.next/', '.cache/', '.turbo/']
@@ -43,6 +46,8 @@ const EXTRA_EXCLUDES = ['node_modules/', '.venv/', 'venv/', '__pycache__/', '.gr
 /** 一轮结束时的样子。和开头那份比，就知道这一轮动了哪些文件 */
 interface TurnEnd {
   at: number
+  /** 存完的时刻：从 at 到这时别的会话写的，也可能已经在里面 */
+  done?: number
   sha: string
   /** 这一轮期间别的会话也在同一个文件夹里跑过，差别不一定都是这一轮的 */
   shared?: true
@@ -52,6 +57,8 @@ interface TurnEnd {
 
 export interface StoredRecord extends CheckpointRecord {
   sha: string
+  /** 开始存的时刻：大项目要存几秒，从这时到 at 别的会话写的，可能没赶上 */
+  since?: number
   /** 存档时项目里有 .git：之后 .git 没了要告诉用户，存档里没有它 */
   gitDir?: boolean
   /** 存档时因为超过单文件上限没存进去的大文件（最多记 20 个） */
@@ -70,6 +77,10 @@ export interface StoredRecord extends CheckpointRecord {
 interface SnapshotTree {
   tree: string
   oversized: string[]
+  /** 大文件以外没存进去的：还没有任何提交的嵌套仓库、当时读不了的文件 */
+  missed?: string[]
+  /** 存成一个提交号的嵌套仓库 */
+  nested: string[]
   partial: boolean
   fileCount: number
   totalBytes: number
@@ -87,6 +98,7 @@ export interface Index {
   lastIndexMtimeMs?: number
   lastFileCount?: number
   lastTotalBytes?: number
+  lastNested?: string[]
 }
 
 function normalizeCwd(cwd: string): string {
@@ -168,7 +180,8 @@ export async function readIndex(dir: string, cwd: string, onCorrupt: 'reset' | '
         lastIndexSize: typeof parsed.lastIndexSize === 'number' ? parsed.lastIndexSize : undefined,
         lastIndexMtimeMs: typeof parsed.lastIndexMtimeMs === 'number' ? parsed.lastIndexMtimeMs : undefined,
         lastFileCount: typeof parsed.lastFileCount === 'number' ? parsed.lastFileCount : undefined,
-        lastTotalBytes: typeof parsed.lastTotalBytes === 'number' ? parsed.lastTotalBytes : undefined
+        lastTotalBytes: typeof parsed.lastTotalBytes === 'number' ? parsed.lastTotalBytes : undefined,
+        lastNested: Array.isArray(parsed.lastNested) ? parsed.lastNested : undefined
       }
     }
   } catch {
@@ -189,7 +202,7 @@ export function shadowGit(cwd: string, dir: string, args: string[], opts: { time
       '--git-dir', join(dir, 'repo.git'),
       '--work-tree', cwd,
       '-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false', '-c', 'core.longpaths=true',
-      '-c', 'gc.auto=0', '-c', 'core.fsmonitor=false',
+      '-c', 'gc.auto=0', '-c', 'core.fsmonitor=false', '-c', 'submodule.recurse=false',
       '-c', 'user.name=Inkstone', '-c', 'user.email=checkpoint@inkstone.local',
       ...args
     ],
@@ -230,7 +243,21 @@ async function removeStaleTemp(dir: string, now = Date.now(), deadline?: GitDead
   }
 }
 
+/** 项目文件夹里放着砚自己的存档和会话：回退会连它们一起退掉，再也找不回。被忽略的不进存档，不受影响 */
+export async function holdsOwnData(cwd: string, dir: string): Promise<boolean> {
+  for (const path of [YAN_DIR, PI_AGENT_DIR]) {
+    const inside = relative(resolve(cwd), path)
+    if (isAbsolute(inside) || inside.split(sep)[0] === '..') continue
+    if (!inside || !(await shadowGit(cwd, dir, ['check-ignore', '--quiet', '--', inside], { allowFailure: true, timeout: 10_000 })).ok) return true
+  }
+  return false
+}
+
 async function ensureRepo(cwd: string, dir: string, deadline?: GitDeadline): Promise<boolean> {
+  return (await prepareRepo(cwd, dir, deadline)) && !(await holdsOwnData(cwd, dir))
+}
+
+async function prepareRepo(cwd: string, dir: string, deadline?: GitDeadline): Promise<boolean> {
   if (deadline?.expired()) return false
   const repo = join(dir, 'repo.git')
   if (
@@ -290,21 +317,26 @@ async function reclaimKilledGitLock(dir: string): Promise<boolean> {
   return rm(lock, { force: true }).then(() => true, () => false)
 }
 
-async function measureFiles(cwd: string, paths: string[], deadline?: GitDeadline): Promise<{ oversized: string[]; total: number; largest: { path: string; bytes: number } | null } | null> {
+async function measureFiles(cwd: string, paths: string[], deadline?: GitDeadline): Promise<{ oversized: string[]; folders: string[]; total: number; largest: { path: string; bytes: number } | null } | null> {
   const oversized: string[] = []
+  const folders: string[] = []
   let total = 0
   let largest: { path: string; bytes: number } | null = null
   for (let i = 0; i < paths.length; i += STAT_BATCH) {
     if (deadline?.expired()) return null
     const batch = paths.slice(i, i + STAT_BATCH)
-    const sizes = await Promise.all(batch.map((p) => lstat(join(cwd, p)).then((st) => (st.isFile() ? st.size : 0), () => 0)))
+    const sizes = await Promise.all(batch.map((p) => lstat(join(cwd, p)).then((st) => (st.isFile() ? st.size : st.isDirectory() ? -1 : 0), () => 0)))
     sizes.forEach((size, j) => {
+      if (size < 0) {
+        folders.push(batch[j].replace(/\/$/, ''))
+        return
+      }
       if (size > MAX_FILE_BYTES) oversized.push(batch[j])
       else total += size
       if (!largest || size > largest.bytes) largest = { path: batch[j], bytes: size }
     })
   }
-  return deadline?.expired() ? null : { oversized, total, largest }
+  return deadline?.expired() ? null : { oversized, folders, total, largest }
 }
 
 export function assessCheckpointFit(cwd: string): Promise<WorkspaceFit | null> {
@@ -333,6 +365,21 @@ export function assessCheckpointFit(cwd: string): Promise<WorkspaceFit | null> {
   })
 }
 
+/** 刚 git init、还没提交过的嵌套仓库（比如 cargo new 建的）会让 git add 整个失败，连带整个项目没有存档 */
+async function unbornRepos(cwd: string, listed: readonly string[], deadline?: GitDeadline): Promise<string[]> {
+  const unborn: string[] = []
+  // 已经存过的嵌套仓库列出来不带斜杠，这里只有新出现的
+  for (const path of listed.filter((item) => item.endsWith('/'))) {
+    const head = await gitRun(join(cwd, path), ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], { allowFailure: true, timeout: 10_000, deadline })
+    if (!head.ok) unborn.push(path)
+  }
+  return unborn
+}
+
+function unreadableFolders(stderr: string): string[] {
+  return [...stderr.matchAll(/could not open directory '(.+?)\/?': /g)].map((match) => `${match[1]}/`)
+}
+
 async function snapshotTree(cwd: string, dir: string, deadline?: GitDeadline, strict = false): Promise<SnapshotTree | null> {
   const estimate = await shadowGit(cwd, dir, ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], { allowFailure: true, deadline })
   if (!estimate.ok) return null
@@ -341,19 +388,34 @@ async function snapshotTree(cwd: string, dir: string, deadline?: GitDeadline, st
   const measured = await measureFiles(cwd, listed, deadline)
   if (!measured || measured.total > MAX_TOTAL_BYTES) return null
   const { oversized } = measured
-  if (oversized.length) {
-    const drop = await shadowGit(cwd, dir, ['update-index', '--force-remove', '-z', '--stdin'], { allowFailure: true, stdin: `${oversized.join('\0')}\0`, deadline })
+  const unborn = await unbornRepos(cwd, listed, deadline)
+  // Git 读不了的文件夹只提醒一声就跳过，里面的不算没有
+  const closed = unreadableFolders(estimate.stderr)
+  // 去掉了 .git 的嵌套仓库：索引里还当它是仓库，里面的文件就一直存不进去
+  const flattened = measured.folders.filter((path) => !existsSync(join(cwd, path, '.git')))
+  const nested = measured.folders.filter((path) => !flattened.includes(path) && !unborn.includes(`${path}/`))
+  const stray = [...oversized, ...flattened]
+  if (stray.length) {
+    const drop = await shadowGit(cwd, dir, ['update-index', '--force-remove', '-z', '--stdin'], { allowFailure: true, stdin: `${stray.join('\0')}\0`, deadline })
     if (!drop.ok) return null
   }
   const addFlags = strict ? ['add', '-A'] : ['add', '-A', '--ignore-errors']
-  const add = oversized.length
+  const add = oversized.length || unborn.length
     ? await shadowGit(cwd, dir, [...addFlags, '--pathspec-from-file=-', '--pathspec-file-nul'], {
         allowFailure: true,
-        stdin: ['.', ...oversized.map((p) => `:(exclude,literal)${p}`)].join('\0') + '\0',
+        stdin: ['.', ...[...oversized, ...unborn].map((p) => `:(exclude,literal)${p}`)].join('\0') + '\0',
         deadline
       })
     : await shadowGit(cwd, dir, addFlags, { allowFailure: true, deadline })
   if (deadline?.expired() || (!add.ok && (strict || !/permission denied|unable to index|Invalid argument|short read|failed to insert/i.test(add.stderr)))) return null
+  // 读不了的文件（多半被占用），索引里留着的是它更早的样子，不能当成现在的存下
+  const stale = add.ok ? null : await shadowGit(cwd, dir, ['diff-files', '--name-only', '--ignore-submodules=all', '-z'], { allowFailure: true, deadline })
+  const unreadable = stale?.stdout.split('\0').filter(Boolean) ?? []
+  if (stale && !stale.ok) return null
+  if (unreadable.length) {
+    const drop = await shadowGit(cwd, dir, ['update-index', '--force-remove', '-z', '--stdin'], { allowFailure: true, stdin: `${unreadable.join('\0')}\0`, deadline })
+    if (!drop.ok) return null
+  }
   // All three inspect the staged entries / working tree without mutating entries.
   const [count, written, ignored] = await Promise.allSettled([
     shadowGit(cwd, dir, ['ls-files', '--cached', '-z'], { allowFailure: true, deadline }),
@@ -367,7 +429,7 @@ async function snapshotTree(cwd: string, dir: string, deadline?: GitDeadline, st
   const stagedCount = count.value.stdout.split('\0').filter(Boolean).length
   const ignoredRes = ignored.status === 'fulfilled' ? { ok: ignored.value.ok, stdout: ignored.value.stdout } : undefined
   return tree.ok && /^[0-9a-f]{40}$/.test(sha)
-    ? { tree: sha, oversized, partial: !add.ok, fileCount: stagedCount, totalBytes: measured.total, ignored: ignoredRes }
+    ? { tree: sha, oversized, missed: [...unborn, ...closed, ...unreadable], nested, partial: !add.ok, fileCount: stagedCount, totalBytes: measured.total, ignored: ignoredRes }
     : null
 }
 
@@ -400,11 +462,21 @@ export async function captureCheckpoint(cwd: string, sessionKey: string, text: s
   return serialized(key, () => takeSnapshot(cwd, sessionKey, text, 'turn', deadline)).catch(() => null)
 }
 
+/** 影子索引只是缓存，存档都在引用里。断电写坏了就扔掉重建，不然之后每一次都存不下来 */
+async function dropBrokenIndex(cwd: string, dir: string, deadline?: GitDeadline): Promise<boolean> {
+  const check = await shadowGit(cwd, dir, ['write-tree'], { allowFailure: true, deadline })
+  if (check.ok || !/index file (corrupt|smaller)|bad (signature|index)|unknown index entry|invalid object/i.test(check.stderr)) return false
+  console.warn('[checkpoints] the shadow index is damaged; rebuilding it')
+  return rm(join(dir, 'repo.git', 'index'), { force: true }).then(() => true, () => false)
+}
+
 async function snapshotWithLockRecovery(cwd: string, dir: string, deadline?: GitDeadline, strict = false): Promise<SnapshotTree | null> {
   const first = await snapshotTree(cwd, dir, deadline, strict)
   if (first || deadline?.expired()) return first
   const lock = join(dir, 'repo.git', 'index.lock')
-  if (!(await stat(lock).then((info) => info.isFile(), () => false))) return null
+  if (!(await stat(lock).then((info) => info.isFile(), () => false))) {
+    return (await dropBrokenIndex(cwd, dir, deadline)) ? snapshotTree(cwd, dir, deadline, strict) : null
+  }
   if (!(await reclaimKilledGitLock(dir))) {
     console.warn('[checkpoints] snapshot blocked by index.lock that cannot be attributed to a git process of ours that already exited; skipping this checkpoint')
     return null
@@ -424,7 +496,9 @@ async function tryFastSnapshot(cwd: string, dir: string, index: Index, deadline?
     index.lastFileCount === undefined ||
     index.lastTotalBytes === undefined ||
     last?.partial ||
-    last?.oversized?.length
+    last?.oversized?.length ||
+    !index.lastNested ||
+    index.lastNested.some((path) => !existsSync(join(cwd, path, '.git')))
   ) {
     return null
   }
@@ -437,12 +511,13 @@ async function tryFastSnapshot(cwd: string, dir: string, index: Index, deadline?
     shadowGit(cwd, dir, ['ls-files', '--modified', '--deleted', '--others', '--exclude-standard', '-z'], { allowFailure: true, deadline }),
     shadowGit(cwd, dir, ['ls-files', '--others', '--ignored', '--directory', '--exclude-standard', '-z'], { allowFailure: true, deadline })
   ])
-  if (!diff.ok || deadline?.expired()) return null
+  if (!diff.ok || unreadableFolders(diff.stderr).length || deadline?.expired()) return null
   const changed = [...new Set(diff.stdout.split('\0').filter(Boolean))]
   if (changed.length === 0) {
     return {
       tree: index.lastTree,
       oversized: [],
+      nested: index.lastNested,
       partial: false,
       fileCount: index.lastFileCount,
       totalBytes: index.lastTotalBytes,
@@ -471,6 +546,7 @@ async function tryFastSnapshot(cwd: string, dir: string, index: Index, deadline?
   return {
     tree,
     oversized: [],
+    nested: [...new Set([...index.lastNested, ...measured.folders])],
     partial: false,
     fileCount: index.lastFileCount + changed.length,
     totalBytes: index.lastTotalBytes + measured.total,
@@ -480,6 +556,7 @@ async function tryFastSnapshot(cwd: string, dir: string, index: Index, deadline?
 
 async function takeSnapshot(cwd: string, sessionKey: string, text: string, kind: CheckpointRecord['kind'], deadline?: GitDeadline, strict = false): Promise<CheckpointRecord | null> {
   const dir = projectDir(cwd)
+  const since = Date.now()
   if (deadline?.expired() || !(await ensureRepo(cwd, dir, deadline))) return null
   const index = await readIndex(dir, cwd)
   if (deadline?.expired()) return null
@@ -500,6 +577,7 @@ async function takeSnapshot(cwd: string, sessionKey: string, text: string, kind:
     id: randomUUID(),
     sessionKey,
     at: Date.now(),
+    since,
     textHash: textFingerprint(shown),
     preview: shown.replace(/\s+/g, ' ').trim().slice(0, 80),
     kind,
@@ -507,7 +585,7 @@ async function takeSnapshot(cwd: string, sessionKey: string, text: string, kind:
     ...(gitDir ? { gitDir: true } : {}),
     ...(snapshot.oversized.length ? { oversized: snapshot.oversized.slice(0, 20) } : {}),
     ...(snapshot.partial ? { partial: true } : {}),
-    ...(complete ? { unarchived: [...snapshot.oversized, ...excluded] } : {})
+    ...(complete ? { unarchived: [...snapshot.oversized, ...(snapshot.missed ?? []), ...excluded] } : {})
   }
   if (deadline?.expired()) return null
   await rememberSnapshot(dir, index, snapshot, sha)
@@ -534,6 +612,7 @@ async function rememberSnapshot(dir: string, index: Index, snapshot: SnapshotTre
   index.lastIndexMtimeMs = idxStat.mtimeMs
   index.lastFileCount = snapshot.fileCount
   index.lastTotalBytes = snapshot.totalBytes
+  index.lastNested = snapshot.nested
 }
 
 export async function addRecord(cwd: string, dir: string, index: Index, record: StoredRecord): Promise<void> {
@@ -562,8 +641,9 @@ export function noteTurnEnd(cwd: string, sessionKey: string | undefined, budgetM
     if (since.wrote || since.commands) return false
     const sha = await commitOnce(cwd, dir, index, snapshot.tree, 'end', deadline)
     if (!sha) return false
-    const { shared, commands } = workSince(cwd, sessionKey, record.at)
-    record.ends = [...(record.ends ?? []), { at, sha, ...(shared ? { shared } : {}), ...(commands ? { commands } : {}) }].slice(-MAX_ENDS)
+    const { commands } = workSince(cwd, sessionKey, record.at)
+    const { shared } = workSince(cwd, sessionKey, record.since ?? record.at)
+    record.ends = [...(record.ends ?? []), { at, done: Date.now(), sha, ...(shared ? { shared } : {}), ...(commands ? { commands } : {}) }].slice(-MAX_ENDS)
     await rememberSnapshot(dir, index, snapshot, sha)
     await writeIndex(dir, index)
     return true
@@ -642,21 +722,35 @@ export function unarchivedPaths(record: StoredRecord): (path: string) => boolean
   }
 }
 
-async function restorePlan(cwd: string, dir: string, record: StoredRecord): Promise<{ error: string } | { changes: CheckpointChange[]; oversized: string[] }> {
+async function restorePlan(cwd: string, dir: string, record: StoredRecord): Promise<{ error: string } | { changes: CheckpointChange[]; oversized: string[]; nested: CheckpointKept[]; untouched: string[] }> {
   const failed = { error: pick('没能核对将被覆盖的文件，已取消，文件没有改动', 'Could not verify files to replace; canceled, files unchanged') }
   if (record.partial) return failed
   const unarchived = unarchivedPaths(record)
-  const diff = await shadowGit(cwd, dir, ['diff-index', '--cached', '--name-status', '--no-renames', '-z', record.sha, '--'], { allowFailure: true })
+  const diff = await shadowGit(cwd, dir, ['diff-index', '--cached', '--raw', '--no-renames', '-z', record.sha, '--'], { allowFailure: true })
   if (!diff.ok || diff.stdout.includes('\uFFFD')) return failed
   const parts = diff.stdout.split('\0')
   if (parts.pop() !== '' || parts.length % 2) return failed
   const changes: CheckpointChange[] = []
+  // 嵌套仓库里的内容从来没存过，Git 只会建个空文件夹：不能说成恢复了
+  const nested: CheckpointKept[] = []
+  const wasNested: string[] = []
+  const untouched: string[] = []
   const saved = new Set<string>()
   const missing: string[] = []
   for (let i = 0; i < parts.length; i += 2) {
-    const status = parts[i], path = parts[i + 1]
-    if (!path || !/^[MADT]$/.test(status)) return failed
-    changes.push({ path, status: status === 'T' ? 'M' : status as CheckpointChange['status'] })
+    const path = parts[i + 1]
+    const [, then, now, status] = /^:(\d{6}) (\d{6}) \S+ \S+ ([MADT])$/.exec(parts[i]) ?? []
+    if (!path || !status) return failed
+    if (then === NESTED_REPO) wasNested.push(path)
+    // 那时还是嵌套仓库，里面有什么没存过：留着不动
+    if (status === 'A' && wasNested.some((repo) => path.startsWith(`${repo}/`))) {
+      untouched.push(path)
+      continue
+    }
+    if (status !== 'T' && (then === NESTED_REPO || now === NESTED_REPO)) {
+      // 上次恢复时建的空文件夹不算
+      if (status !== 'A' || existsSync(join(cwd, path, '.git'))) nested.push({ path, reason: 'unsaved' })
+    } else changes.push({ path, status: status === 'T' ? 'M' : status as CheckpointChange['status'] })
     // With renames disabled any saved ancestor/descendant of D must be A.
     if (status === 'A') {
       if (unarchived(path)) return { error: pick(
@@ -671,7 +765,10 @@ async function restorePlan(cwd: string, dir: string, record: StoredRecord): Prom
   const directories = new Set<string>()
   for (let i = 0; i < missing.length; i += STAT_BATCH) {
     const batch = missing.slice(i, i + STAT_BATCH)
-    const inspected = await Promise.all(batch.map(path => inspectMissing(cwd, path, saved, directories))).catch(() => null)
+    // 嵌套仓库只会建文件夹，文件夹还在就什么都不盖
+    const inspected = await Promise.all(batch.map(async (path): ReturnType<typeof inspectMissing> =>
+      wasNested.includes(path) && (await lstatIfPresent(join(cwd, path)))?.isDirectory() ? {} : inspectMissing(cwd, path, saved, directories)
+    )).catch(() => null)
     if (!inspected) return failed
     for (const { conflict, oversized: skip } of inspected) {
       if (conflict) return { error: pick(
@@ -681,7 +778,7 @@ async function restorePlan(cwd: string, dir: string, record: StoredRecord): Prom
       if (skip) oversized.add(skip)
     }
   }
-  return { changes: changes.filter(change => !oversized.has(change.path)), oversized: [...oversized] }
+  return { changes: changes.filter(change => !oversized.has(change.path)), oversized: [...oversized], nested, untouched }
 }
 
 async function savedPaths(dir: string, sha: string): Promise<string[] | null> {
@@ -705,9 +802,13 @@ export async function noteFileWritten(cwd: string, sessionKey: string | undefine
   const path = isCheckpointablePath(cwd) ? projectPath(cwd, written) : null
   const dir = projectDir(cwd)
   if (!path || !sessionKey || !existsSync(join(dir, 'index.json'))) return
-  await appendFileEdit(dir, { session: sessionKey, at: Date.now(), path, group }, before, after, async () =>
-    (await shadowGit(cwd, dir, ['check-ignore', '--quiet', '--', path], { allowFailure: true, timeout: 10_000 })).ok
-  )
+  await appendFileEdit(dir, { session: sessionKey, at: Date.now(), path, group }, before, after, async () => {
+    const parents = path.split('/').slice(0, -1)
+    if (/(^|\/)\.git(\/|$)/i.test(path) || parents.some((_, i) => existsSync(join(cwd, ...parents.slice(0, i + 1), '.git')))) return true
+    const ignored = await shadowGit(cwd, dir, ['check-ignore', '--quiet', '--', path], { allowFailure: true, timeout: 10_000 })
+    // 没忽略时不出声；报错的是以前存成嵌套仓库的文件夹，里面的也不进存档
+    return ignored.ok || !!ignored.timedOut || !!ignored.stderr.trim()
+  })
 }
 
 /** 跑命令期间变了的文件。只在分不清是谁改的时候用来佐证，所以拿不准的一律不记 */
@@ -719,14 +820,14 @@ export async function noteCommandChanged(cwd: string, sessionKey: string | undef
 }
 
 /** 存档管不到的那部分 */
-async function editPlan(cwd: string, dir: string, record: StoredRecord, plan: { changes: CheckpointChange[]; oversized: string[] }): Promise<EditPlan | null> {
+async function editPlan(cwd: string, dir: string, record: StoredRecord, plan: { changes: CheckpointChange[]; oversized: string[]; untouched: string[] }): Promise<EditPlan | null> {
   const all = await readFileEdits(dir).catch(() => null)
   if (!all) return null
   const edits = all.filter((edit) => edit.from === undefined && (record.kind === 'restore' ? edit.restore === record.id : edit.session === record.sessionKey && edit.at >= record.at))
   if (!edits.length) return NO_EDITS
   const saved = await savedPaths(dir, record.sha)
   if (!saved) return null
-  const archived = new Set([...saved, ...plan.changes.map((change) => change.path), ...plan.oversized].map(pathKey))
+  const archived = new Set([...saved, ...plan.changes.map((change) => change.path), ...plan.oversized, ...plan.untouched].map(pathKey))
   return planFileEdits({ dir, cwd, edits, archived: (path) => archived.has(pathKey(path)) })
 }
 
@@ -752,7 +853,8 @@ export function previewCheckpoint(cwd: string, recordId: string, sessionKey?: st
     const edits = await editPlan(cwd, dir, record, plan)
     if (!edits) return { ok: false, error: editsUnreadable(), changes: [], total: 0 }
     const changes = [...edits.changes.map(({ path, status }) => ({ path, status })), ...plan.changes]
-    return { ok: true, ...losses, changes: changes.slice(0, MAX_LISTED_CHANGES), total: changes.length, ...(edits.kept.length ? { kept: edits.kept } : {}) }
+    const kept = [...plan.nested, ...edits.kept]
+    return { ok: true, ...losses, changes: changes.slice(0, MAX_LISTED_CHANGES), total: changes.length, ...(kept.length ? { kept } : {}) }
   })
 }
 
@@ -816,6 +918,11 @@ export function restoreCheckpoint(cwd: string, recordId: string, sessionKey: str
       if (!narrowed) return { ok: false, error: pick('没能避开超大文件，已取消，文件没有改动', 'Could not skip oversized files; canceled, files unchanged'), undoId: before.id, restored: 0 }
       restoreTree = narrowed
     }
+    if (plan.untouched.length) {
+      // 索引里没有的，Git 不会去删
+      const hidden = await shadowGit(cwd, dir, ['update-index', '--force-remove', '-z', '--stdin'], { allowFailure: true, stdin: `${plan.untouched.join('\0')}\0` })
+      if (!hidden.ok) return { ok: false, error: pick('没能避开嵌套仓库，已取消，文件没有改动', 'Could not skip a nested repository; canceled, files unchanged'), undoId: before.id, restored: 0 }
+    }
     const reset = await shadowGit(cwd, dir, ['read-tree', '-u', '--reset', restoreTree], { allowFailure: true })
     if (!reset.ok) return {
       ok: false,
@@ -824,8 +931,10 @@ export function restoreCheckpoint(cwd: string, recordId: string, sessionKey: str
       undoId: before.id,
       restored: 0
     }
+    // 项目已经退回去了，这一步再失败也要把「放回来」交出去
     const undone = await applyFileEdits(dir, cwd, edits.changes, { session: before.sessionKey, restore: before.id })
-    const left = [...edits.kept, ...undone.kept]
+      .catch(() => ({ applied: 0, kept: edits.changes.map(({ path }) => ({ path, reason: 'failed' as const })) }))
+    const left = [...plan.nested, ...edits.kept, ...undone.kept]
     return { ok: true, undoId: before.id, restored: plan.changes.length + undone.applied, ...(left.length ? { kept: left } : {}) }
   })
 }
@@ -876,14 +985,16 @@ async function sessionEntries(cwd: string, dir: string, base: StoredRecord, only
   if (parts.pop() !== '' || parts.length % 2) return null
   const unarchived = unarchivedPaths(base)
   const entries: SessionEntry[] = []
+  const wasNested: string[] = []
   for (let i = 0; i < parts.length; i += 2) {
     const raw = parts[i], path = parts[i + 1]
     const match = /^:(\d{6}) (\d{6}) [0-9a-f]{40} ([0-9a-f]{40}) ([MADT])$/.exec(raw)
     if (!match || !safeSessionPath(cwd, path)) return null
     const [, before, after, blob, status] = match
+    if (before === NESTED_REPO) wasNested.push(path)
     if (only && path !== only) continue
     if (!/^(000000|100644|100755)$/.test(before) || !/^(000000|100644|100755)$/.test(after)) continue
-    if (status === 'T' || (status === 'A' && unarchived(path))) continue
+    if (status === 'T' || (status === 'A' && (unarchived(path) || wasNested.some((repo) => path.startsWith(`${repo}/`))))) continue
     const version = createHash('sha256').update(JSON.stringify([resolve(cwd), base.sessionKey, base.id, base.sha, path, raw])).digest('hex')
     entries.push({ path, status: status as SessionEntry['status'], version, blob })
   }
@@ -1033,7 +1144,7 @@ export async function pruneCheckpoints(now = Date.now()): Promise<void> {
         await rm(dir, { recursive: true, force: true })
         return
       }
-      await pruneFileEdits(dir, Math.min(...kept.map((r) => r.at))).catch(() => undefined)
+      await pruneFileEdits(dir, Math.min(...kept.map((r) => r.since ?? r.at))).catch(() => undefined)
       const alive = new Set(kept.flatMap(shasOf))
       const dropped = new Set(index.records.flatMap(shasOf).filter((sha) => !alive.has(sha)))
       const cwd = index.cwd

@@ -113,13 +113,13 @@ export function buildSubagentNotice(
 
 function ignoredOutputsLine(run: Pick<SubagentRun, 'id' | 'diff' | 'review'> & Partial<Pick<SubagentRun, 'savedOutputsPath' | 'pendingOutputs'>>): string {
   const saved = run.savedOutputsPath
-  if (saved) return toModelText(pick(`被 .gitignore 忽略的产物已按原相对路径另存，报告里指向工作树的文件到这里找：${saved}`, `Outputs ignored by .gitignore were saved with their relative paths; look here for files the report placed in the worktree: ${saved}`))
+  if (saved) return toModelText(pick(`补丁带不走的产物（被 .gitignore 忽略，或在子模块、内嵌仓库里）已按原相对路径另存，报告里指向工作树的文件到这里找：${saved}`, `Outputs the patch cannot carry (ignored by .gitignore, or inside submodules or embedded repositories) were saved with their relative paths; look here for files the report placed in the worktree: ${saved}`))
   const pending = run.pendingOutputs
   if (!pending?.files.length || (run.review !== 'pending' && run.review !== 'conflict')) return ''
   const files = `${pending.files.slice(0, 5).join(', ')}${pending.files.length > 5 ? ', …' : ''}`
   const path = pending.path
-  if (run.diff && run.diff.files > 0) return toModelText(pick(`工作树里被 .gitignore 忽略的文件（${files}）在合并或放弃时按原相对路径另存到 ${path}，工作树随后删除`, `Files ignored by .gitignore in the worktree (${files}) are saved with their relative paths to ${path} on merge or discard; the worktree is then removed`))
-  return toModelText(pick(`工作树里只有被 .gitignore 忽略的文件（${files}），没有补丁可合并；yan subagent discard --id ${run.id} 会先把它们另存到 ${path} 再清理工作树`, `The worktree only has files ignored by .gitignore (${files}), so there is no patch to merge; yan subagent discard --id ${run.id} saves them to ${path} first, then removes the worktree`))
+  if (run.diff && run.diff.files > 0) return toModelText(pick(`工作树里被 .gitignore 忽略或在子模块、内嵌仓库里的文件（${files}）不在补丁里，合并或放弃时按原相对路径另存到 ${path}，工作树随后删除`, `Files in the worktree that are ignored by .gitignore or inside submodules or embedded repositories (${files}) are saved with their relative paths to ${path} on merge or discard; the worktree is then removed`))
+  return toModelText(pick(`工作树里只有被 .gitignore 忽略或在子模块、内嵌仓库里的文件（${files}），没有补丁可合并；yan subagent discard --id ${run.id} 会先把它们另存到 ${path} 再清理工作树`, `The worktree only has files ignored by .gitignore or inside submodules or embedded repositories (${files}), so there is no patch to merge; yan subagent discard --id ${run.id} saves them to ${path} first, then removes the worktree`))
 }
 
 export function buildSubagentQuotaNotice(run: Pick<SubagentRun, 'id' | 'task' | 'model' | 'quotaWait'> & Partial<Pick<SubagentRun, 'followUp' | 'userMessages'>>): string {

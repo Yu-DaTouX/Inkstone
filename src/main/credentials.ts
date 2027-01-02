@@ -122,10 +122,16 @@ export async function readAuth(): Promise<Record<string, unknown>> {
   let raw: string
   try {
     raw = await readFile(AUTH_FILE, 'utf8')
+    // pi 写这个文件是先清空再写：可能只是刚好读到中间；重读仍为空就是它没写成（磁盘满），没有内容可保护。
+    if (!raw.trim()) {
+      await new Promise(resolve => setTimeout(resolve, 200))
+      raw = await readFile(AUTH_FILE, 'utf8')
+    }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {}
     throw error
   }
+  if (!raw.trim()) return {}
   let value: unknown
   try { value = JSON.parse(raw) } catch { /* SyntaxError may quote credentials. */ }
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(pick('auth.json 格式无效；为保护现有凭证，已拒绝写入', 'auth.json is invalid; write refused to protect existing credentials'))
@@ -208,6 +214,19 @@ async function acquireAuthLock(): Promise<() => Promise<void>> {
     clearInterval(timer)
     await rmdir(AUTH_LOCK).catch(() => undefined)
   }
+}
+
+// 刷新令牌用一次就作废。新凭据没能落盘（磁盘满、文件被长时间占用）时先留在内存里，
+// 下次直接补存，不拿作废的旧令牌再刷新一次，否则账号只能重新登录。
+const rotated = new Map<string, { refresh: string }>()
+
+export async function rotateCredential<T extends { refresh: string }>(current: T, expired: (credential: T) => boolean, refresh: (credential: T) => Promise<T>): Promise<T> {
+  let latest = current
+  for (let next = rotated.get(latest.refresh); next; next = rotated.get(latest.refresh)) latest = next as T
+  if (latest !== current && !expired(latest)) return latest
+  const next = await refresh(latest)
+  if (next.refresh !== latest.refresh) rotated.set(latest.refresh, next)
+  return next
 }
 
 // Retry the exact payload under the same lock, never the callback that spent the refresh token.

@@ -96,6 +96,29 @@ try {
     fs.open = open
     syncBuiltinESMExports()
   }
+  // 磁盘满等持续故障：重试也存不下。刷新令牌已经用掉，恢复后必须补存新令牌，不能拿旧令牌再刷新一次。
+  const savedA = await readFile(join(process.env.YAN_DATA_DIR, 'codex-accounts.json'), 'utf8')
+  const expiredA = JSON.parse(savedA)
+  Object.assign(expiredA.accounts.find(x => x.credential.refresh === credential('A', 2).refresh), { credential: credential('A', 5, 1) })
+  await writeFile(join(process.env.YAN_DATA_DIR, 'codex-accounts.json'), JSON.stringify(expiredA))
+  await writeFile(auth, JSON.stringify({ [base]: credential('B', 6, 1) }))
+  for (const [name, slot, target] of [['B', b, auth], ['A', a, join(process.env.YAN_DATA_DIR, 'codex-accounts.json')]]) {
+    const before = await readFile(counter, 'utf8')
+    try {
+      fs.open = async (path, ...args) => {
+        if (String(path).startsWith(target + '.')) throw Object.assign(new Error('fixture disk full'), { code: 'ENOSPC' })
+        return open(path, ...args)
+      }
+      syncBuiltinESMExports()
+      await assert.rejects(m.codexAccess(slot))
+    } finally {
+      fs.open = open
+      syncBuiltinESMExports()
+    }
+    assert.equal((await m.codexAccess(slot)).access, credential(name, 2).access)
+    assert.equal(await readFile(counter, 'utf8'), before + name, `${name}：令牌轮换后存不下，恢复后不再用作废的刷新令牌`)
+    assert((await readFile(target, 'utf8')).includes(credential(name, 2).refresh), `${name}：恢复后补存新令牌`)
+  }
   const rpc = (id, args = [], hostCodex = true) => {
     const bridge = new m.CodexRpc(args, !args.length)
     let sessionId = id

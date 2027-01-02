@@ -82,9 +82,19 @@ function dedupeEvidence(list: readonly MemoryEvidenceRef[]): MemoryEvidenceRef[]
     if (seen.has(key)) continue
     seen.add(key)
     out.push(ref)
-    if (out.length >= MAX_EVIDENCE) break
   }
   return out
+}
+
+/** 每个会话先留一条再补满：同一会话的多句原话不能把别的会话挤掉 */
+function capEvidence(list: readonly MemoryEvidenceRef[]): MemoryEvidenceRef[] {
+  const firsts = list.filter((ref, i) => list.findIndex((other) => other.sessionId === ref.sessionId) === i)
+  return [...firsts, ...list.filter((ref) => !firsts.includes(ref))].slice(0, MAX_EVIDENCE)
+}
+
+/** 归属不同的候选措辞相同也不能合并：采纳后各管各的项目 */
+function samePlace(saved: StoredCandidate, next: CandidateProposal): boolean {
+  return saved.scope === next.scope && saved.home === next.home
 }
 
 export class CandidateStore {
@@ -184,9 +194,11 @@ export class CandidateStore {
         if (state.dismissed.some((d) => similarText(d.text, text))) continue
 
         // 对同一条目的多次修改只留最后一次；它与普通候选即使文字相近也不合并，否则会丢掉要替换谁
-        const dup = state.candidates.find((c) => (raw.replaces ? c.replaces?.id === raw.replaces.id : !c.replaces && similarText(c.text, text)))
+        const dup = state.candidates.find((c) => (raw.replaces ? c.replaces?.id === raw.replaces.id : !c.replaces && samePlace(c, raw) && similarText(c.text, text)))
         if (dup && !raw.replaces) {
-          dup.evidence = dedupeEvidence([...dup.evidence, ...evidence])
+          // 文字相近也可能意思相反（要 / 不要），用户刚说的那句为准
+          if (raw.reason === 'tainted_explicit') dup.text = text
+          dup.evidence = capEvidence(dedupeEvidence([...dup.evidence, ...evidence]))
           dup.expiresAt = now + CANDIDATE_TTL_MS
           updated.push(dup)
           continue
@@ -202,7 +214,7 @@ export class CandidateStore {
           ...(raw.sourceProjectId ? { sourceProjectId: raw.sourceProjectId } : {}),
           reason: raw.reason,
           ...(raw.replaces ? { replaces: raw.replaces } : {}),
-          evidence,
+          evidence: capEvidence(evidence),
           createdAt: now,
           expiresAt: now + CANDIDATE_TTL_MS
         }

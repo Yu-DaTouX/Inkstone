@@ -1,8 +1,8 @@
 import { runSuite } from './lib/test-suite.mjs'
 
 export async function runManualTitleTests(ok, mod, dataDir) {
-  const { setManualTitle, manualTitles } = mod
-  const { mkdir, rm } = await import('node:fs/promises')
+  const { setManualTitle, manualTitles, cachedTitles, fallbackTitle } = mod
+  const { mkdir, readdir, readFile, rm, writeFile } = await import('node:fs/promises')
   const { join } = await import('node:path')
 
   console.log('\n--- R04 手动标题：写盘结果必须如实返回 ---')
@@ -51,6 +51,21 @@ export async function runManualTitleTests(ok, mod, dataDir) {
     await Promise.all(ids.map((id) => setManualTitle(id, '')))
     const cleared = await manualTitles()
     ok(ids.every((id) => !(id in cleared)), '并发清除也全部生效', JSON.stringify(cleared))
+  }
+  for (const [name, save, load] of [
+    ['manual-titles.json', (id, title) => setManualTitle(id, title), manualTitles],
+    ['titles.json', fallbackTitle, cachedTitles]
+  ]) {
+    // 断电后 NTFS 上常见的样子：长度还在，内容全是 NUL
+    const raw = '\0'.repeat(64)
+    await writeFile(join(dataDir, name), raw)
+    const before = await load().catch((error) => error)
+    ok(!(before instanceof Error) && !Object.keys(before).length, `${name} 损坏后仍能读，不让标题一直报错`, String(before))
+    await save('sess-after-crash', '断电后新起的名字')
+    const after = await load().catch((error) => error)
+    ok(after['sess-after-crash'] === '断电后新起的名字', `${name} 损坏后还能存新标题`, String(after))
+    const copies = (await readdir(dataDir)).filter((entry) => entry.startsWith(`${name}.corrupt-`))
+    ok(copies.length === 1 && await readFile(join(dataDir, copies[0]), 'utf8') === raw, `${name} 的坏文件只留底一份`, copies.join())
   }
 }
 

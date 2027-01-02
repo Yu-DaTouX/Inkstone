@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { YAN_DIR } from './paths'
 import { codexSlots, existingCodexKey, promoteCodexKey, type CodexSelection } from './codex-bindings'
 import { CODEX as PROVIDER, codexNumber } from '../shared/codex-provider'
-import { saveRotatedCredential, updateAuthFile } from './credentials'
+import { rotateCredential, saveRotatedCredential, updateAuthFile } from './credentials'
 import { readCredentialFile, writeCredentialFile } from './credential-vault'
 import { NODE_USER_AGENT } from './net-identity'
 import { isCodexCredential, refreshCodexCredential, type CodexOAuthCredential } from './codex-token'
@@ -283,8 +283,8 @@ async function fresh(
   let next: CodexOAuthCredential
   refreshing = { store, active, auth }
   try {
-    next = await refreshCodexCredential(current.refresh, current.accountId, (input, init) =>
-      net.fetch(input, { ...init, headers: { ...(init.headers as Record<string, string>), 'User-Agent': NODE_USER_AGENT } }))
+    next = await rotateCredential(current, isExpired, ({ refresh, accountId }) => refreshCodexCredential(refresh, accountId, (input, init) =>
+      net.fetch(input, { ...init, headers: { ...(init.headers as Record<string, string>), 'User-Agent': NODE_USER_AGENT } })))
   } finally {
     refreshing = undefined
   }

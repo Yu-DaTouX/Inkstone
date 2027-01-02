@@ -2,9 +2,9 @@ import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { net, shell } from 'electron'
-import { mergeAuthEntry } from './credentials'
 import { openableAuthUrl } from './external-url'
 import { NODE_USER_AGENT } from './net-identity'
+import { installOAuthLogin } from './oauth-accounts'
 import type { OAuthLoginEvent, OAuthLoginResult } from '../shared/ipc'
 import { pick } from '../shared/ui-lang'
 
@@ -152,7 +152,7 @@ export async function startOAuthLogin(opts: {
         })
       }
     }, { fetch: provider === 'anthropic' ? anthropicFetch : sessionFetch })
-    const saved = await mergeAuthEntry(provider, { type: 'oauth', ...credential })
+    const saved = await installOAuthLogin(provider, { type: 'oauth', ...credential })
     if (!saved.ok) return { ok: false, error: pick(`登录成功，但写入凭证失败：${saved.error ?? ''}`, `Signed in, but saving the credentials failed: ${saved.error ?? ''}`) }
     send({ provider, type: 'done' })
     return { ok: true }

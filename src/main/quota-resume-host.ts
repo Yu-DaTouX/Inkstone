@@ -3,6 +3,8 @@ import type { MainPush, UIMessage } from '../shared/ipc'
 import { blockedQuotaWindows, isQuotaWaitError, isRateLimitError, QUOTA_RESUME_PROMPT } from '../shared/quota-resume'
 import type { AgentController } from './agent'
 import { atomicWriteFileSync } from './atomic-write'
+import { readAuthEntry } from './credentials'
+import { freshClaudeAccount } from './oauth-accounts'
 import { providerQuota } from './quota'
 import { QuotaResumes } from './quota-resume'
 import { bindQuotaResumes } from './quota-resume-link'
@@ -18,8 +20,23 @@ export function quotaTail(messages: UIMessage[], rate = false): number | undefin
   if (isQuotaWaitError(error) || (rate && isRateLimitError(error))) return tail.timestamp
 }
 
+const CLAUDE_REFRESH_GAP_MS = 10 * 60_000
+let claudeRefreshedAt = -Infinity
+
+// 等额度期间没有 Claude 请求，pi 不会刷新登录；令牌过期后额度接口一直查不到，等待就永远不会结束。
+async function refreshIdleClaude(): Promise<void> {
+  const entry = await readAuthEntry('anthropic') as { type?: unknown; expires?: unknown } | undefined
+  if (entry?.type !== 'oauth' || Number(entry.expires) > Date.now() || performance.now() - claudeRefreshedAt < CLAUDE_REFRESH_GAP_MS) return
+  claudeRefreshedAt = performance.now()
+  await freshClaudeAccount()
+  claudeRefreshedAt = -Infinity
+}
+
 export function createQuotaHost(file: string, push: (msg: MainPush) => void, error: (e: unknown) => void, setQuotaWaiting: (waiting: boolean) => void) {
-  const quota = async (provider: string) => providerQuota(provider, (await getSettings()).providerBudgets?.[provider])
+  const quota = async (provider: string) => {
+    if (provider === 'anthropic') await refreshIdleClaude().catch(() => undefined)
+    return providerQuota(provider, (await getSettings()).providerBudgets?.[provider])
+  }
   const service: QuotaResumes = new QuotaResumes({
     save: json => atomicWriteFileSync(file, json, { durable: true }),
     publish: payload => {

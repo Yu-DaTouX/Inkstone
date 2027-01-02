@@ -1,12 +1,17 @@
 import { runSuite, sleep, initGitRepo } from './lib/test-suite.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
+import { execFileSync } from 'node:child_process'
 import { access, chmod, mkdir, readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 // 从「本轮改动」卡片撤销：只撤这个会话这一轮改的，别的会话、后面几轮、用户自己改的都留着
-await runSuite(import.meta.url, async (ok, compile, { tempDir, compileInline }) => {
+await runSuite(import.meta.url, async (ok, compile, { tempDir, withEnv, compileInline }) => {
   const cp = await compileInline([
-    'checkpoints', 'turn-undo', 'snapshots', 'workspace-activity'
-  ].map((name) => `export * from './src/main/${name}'`).join('\n'))
+    'checkpoints', 'turn-undo', 'snapshots', 'workspace-activity', 'ipc/files-ipc', 'user-edits'
+  ].map((name) => `export * from './src/main/${name}'`).join('\n'), {
+    electron: true, packages: 'external',
+    plugins: [testModulePlugin('no-clipboard', { namespace: 'no-clipboard', imports: [[/\/message-clipboard$/, 'clipboard']], load: () => ({ loader: 'js', contents: 'export const copyMessage = () => undefined' }) })]
+  })
   const exists = (path) => access(path).then(() => true, () => false)
   const text = (path) => readFile(path, 'utf8').catch(() => null)
   const listed = (items) => (items ?? []).map((item) => `${item.status ?? item.reason}:${item.path}${item.command ? '*' : ''}`).join(' ')
@@ -28,6 +33,16 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir, compileInline }) 
       const file = join(root, name, 'index.json')
       return { ...JSON.parse(await readFile(file, 'utf8')), file }
     }))
+  }
+
+  /** root 什么都读得了，换个身份跑 */
+  const unprivileged = async (cwd, run) => {
+    const root = process.geteuid() === 0
+    if (root) {
+      execFileSync('chown', ['-R', '65534', cwd, join(process.env.YAN_DATA_DIR, '..')])
+      process.seteuid(65534)
+    }
+    await withEnv({ GIT_CONFIG_GLOBAL: '/dev/null' }, run).finally(() => { if (root) process.seteuid(0) })
   }
 
   let calls = 0
@@ -279,6 +294,214 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir, compileInline }) 
     await writeFile(index.file, JSON.stringify({ ...index, file: undefined }))
     const seen = await preview(cwd, record, ['busy.txt', 'src/a.ts', 'fresh.txt'])
     ok(listed(seen.changes) === 'A:fresh.txt M:src/a.ts' && listed(seen.kept) === 'unsaved:busy.txt', '开头有文件没存进去：不把它当成新建的删掉', `${listed(seen.changes)} | ${listed(seen.kept)}`)
+  }
+
+  {
+    const cwd = await project()
+    await initGitRepo(join(cwd, 'lib'), { 'x.ts': 'x1\n', 'y.ts': 'y1\n' })
+    const config = await text(join(cwd, '.git/config'))
+    await put(cwd, 'lib/x.ts', 'x1，还没提交\n')
+    await put(cwd, '.git/config', config)
+    const mine = session(cwd, 's')
+    const record = await mine.send('改嵌套仓库里的文件')
+    await mine.write('lib/x.ts', 'x2\n')
+    await mine.write('lib/new.ts', '新建\n')
+    await mine.write('.git/config', `${config}[user]\n\tname = x\n`)
+    await mine.run(async () => {
+      await initGitRepo(join(cwd, 'cloned'), { 'z.ts': 'z1\n' })
+      await put(cwd, 'cloned/z.ts', 'z1\n')
+    })
+    await mine.write('cloned/z.ts', 'z2\n')
+    await mine.stop()
+    const files = ['lib/x.ts', 'lib/new.ts', '.git/config', 'cloned/z.ts']
+    const seen = await preview(cwd, record, files)
+    ok(listed(seen.changes) === 'M:.git/config M:cloned/z.ts A:lib/new.ts M:lib/x.ts', '嵌套仓库和 .git 里的文件不进存档：按写文件的记录撤，不当成新建的', `${listed(seen.changes)} | ${listed(seen.kept)}`)
+    const done = await undo(cwd, record, files)
+    ok(done.restored === 4 && await text(join(cwd, 'lib/x.ts')) === 'x1，还没提交\n' && !(await exists(join(cwd, 'lib/new.ts'))) && await text(join(cwd, '.git/config')) === config, '改过的改回去，不删')
+    ok(await text(join(cwd, 'cloned/z.ts')) === 'z1\n', '这一轮克隆下来的仓库只退改过的文件')
+  }
+
+  {
+    const cwd = await project()
+    const channels = new Map()
+    const handle = (name, run) => channels.set(name, run)
+    cp.registerFilesIpc({ handle, rawHandle: handle }, { resolveFileContext: async () => ({ ok: true, context: { cwd } }) })
+    const edit = async (path, content) => {
+      const view = await channels.get('yan:readEditableFile')(path, cwd)
+      const saved = await channels.get('yan:writeEditableFile')(path, content, view.hash, cwd)
+      ok(saved.status === 'saved', `用户在砚里保存 ${path}`)
+    }
+    const mine = session(cwd, 's')
+    const record = await mine.send('跑命令的时候用户也在改')
+    await mine.write('src/a.ts', 'a2\n')
+    await edit('src/a.ts', 'a2\n用户加的\n')
+    await edit('src/b.ts', '用户写的\n')
+    await mine.run(() => writeFile(join(cwd, 'src/c.ts'), 'c2\n'))
+    await mine.stop()
+    const seen = await preview(cwd, record, ['src/a.ts'])
+    ok(listed(seen.changes) === 'M:src/c.ts*' && listed(seen.kept) === 'changed:src/a.ts', '用户在砚的编辑器里保存的不算这一轮的', `${listed(seen.changes)} | ${listed(seen.kept)}`)
+    await undo(cwd, record, ['src/a.ts'])
+    ok(await text(join(cwd, 'src/a.ts')) === 'a2\n用户加的\n' && await text(join(cwd, 'src/b.ts')) === '用户写的\n', '用户写的都还在')
+  }
+
+  {
+    const cwd = await project({ conf: 'conf1\n', lib: 'lib1\n', 'dir/a.ts': 'a\n' })
+    const mine = session(cwd, 's')
+    const record = await mine.send('文件换成文件夹')
+    await mine.run(async () => {
+      for (const path of ['conf', 'lib', 'dir']) await rm(join(cwd, path), { recursive: true })
+      await put(cwd, 'conf/deep/x.ts', 'x\n')
+      await put(cwd, 'lib/y.ts', 'y\n')
+      await put(cwd, 'dir', '现在是文件\n')
+    })
+    await mine.stop()
+    await put(cwd, 'lib/mine.ts', '用户后来放进去的\n')
+    const seen = await preview(cwd, record, [])
+    ok(listed(seen.changes) === 'D:conf* A:conf/deep/x.ts* A:dir* D:dir/a.ts* A:lib/y.ts*' && listed(seen.kept) === 'changed:lib', '文件和同名文件夹互换：列得出来，文件夹里有别的东西就不动', `${listed(seen.changes)} | ${listed(seen.kept)}`)
+    const done = await undo(cwd, record, [])
+    ok(done.restored === 5 && await text(join(cwd, 'conf')) === 'conf1\n' && await text(join(cwd, 'dir/a.ts')) === 'a\n' && await text(join(cwd, 'lib/mine.ts')) === '用户后来放进去的\n', '换回原来的文件，不会两头都没了', JSON.stringify(done))
+    const back = await cp.undoRestore(cwd, done.undoId, 's')
+    ok(back.restored === 5 && !back.kept && await text(join(cwd, 'conf/deep/x.ts')) === 'x\n' && await text(join(cwd, 'dir')) === '现在是文件\n', '放回来也一样', JSON.stringify(back))
+  }
+
+  if (process.platform !== 'win32') {
+    const cwd = await project({ 'busy.txt': '很早以前的\n' })
+    await cp.captureCheckpoint(cwd, 's', '先存一份', 60_000)
+    await put(cwd, 'busy.txt', '用户后来改的\n')
+    await put(cwd, 'src/b.ts', 'b2\n')
+    // 读不了的文件代替 Windows 上被占用的
+    await unprivileged(cwd, async () => {
+      await chmod(join(cwd, 'busy.txt'), 0)
+      const mine = session(cwd, 's')
+      const record = await mine.send('开头存档时有文件被占用')
+      await chmod(join(cwd, 'busy.txt'), 0o644)
+      await mine.run(async () => {
+        await writeFile(join(cwd, 'busy.txt'), '命令改的\n')
+        await writeFile(join(cwd, 'src/b.ts'), 'b3\n')
+      })
+      await mine.stop()
+      const seen = await preview(cwd, record, ['busy.txt'])
+      ok(listed(seen.changes) === 'M:src/b.ts*' && listed(seen.kept) === 'unsaved:busy.txt', '那一份里只有它更早的样子：不拿来当这一轮开头的内容', `${listed(seen.changes)} | ${listed(seen.kept)}`)
+    })
+
+    const other = await project({ 'closed/keys.txt': '早就有的\n' })
+    await unprivileged(other, async () => {
+      await chmod(join(other, 'closed'), 0)
+      const mine = session(other, 's')
+      const record = await mine.send('开头有个文件夹打不开')
+      await mine.run(() => chmod(join(other, 'closed'), 0o755))
+      await mine.stop()
+      ok(record && (await preview(other, record, [])).total === 0, '命令打开了权限：里面的不当成这一轮新建的删掉', listed((await preview(other, record, [])).changes))
+      const back = await cp.restoreCheckpoint(other, record.id, 's')
+      ok(!back.ok && await text(join(other, 'closed/keys.txt')) === '早就有的\n', '回到这里也不删', JSON.stringify(back))
+    })
+  }
+
+  {
+    const cwd = await project()
+    await initGitRepo(join(cwd, 'lib'), { 'x.ts': 'x1\n', 'y.ts': 'y1\n' })
+    const mine = session(cwd, 's')
+    const nested = await mine.send('把嵌套仓库并进来')
+    await mine.run(() => rm(join(cwd, 'lib/.git'), { recursive: true }))
+    await mine.stop()
+    ok((await preview(cwd, nested, [])).total === 0, '只去掉 .git：里面的文件不当成新建的删掉', listed((await preview(cwd, nested, [])).changes))
+    const record = await mine.send('删一个')
+    await mine.run(async () => {
+      await rm(join(cwd, 'lib/x.ts'))
+      await writeFile(join(cwd, 'lib/y.ts'), 'y2\n')
+    })
+    await mine.stop()
+    const seen = await preview(cwd, record, [])
+    ok(listed(seen.changes) === 'D:lib/x.ts* M:lib/y.ts*', '并进来以后里面的文件照常存档、能撤', listed(seen.changes))
+    await undo(cwd, record, [])
+    ok(await text(join(cwd, 'lib/x.ts')) === 'x1\n' && await text(join(cwd, 'lib/y.ts')) === 'y1\n', '撤得回来')
+    await writeFile(join(cwd, 'src/a.ts'), 'a2\n')
+    await writeFile(join(cwd, 'lib/y.ts'), 'y3\n')
+    ok((await cp.listSessionChanges(cwd, 's')).files.map((file) => file.path).join() === 'src/a.ts', '会话改动里也不把它们列成新建的')
+    const back = await cp.restoreCheckpoint(cwd, nested.id, 's')
+    ok(back.ok && back.restored === 1 && listed(back.kept) === 'unsaved:lib' && await text(join(cwd, 'src/a.ts')) === 'a1\n' && await text(join(cwd, 'lib/x.ts')) === 'x1\n' && await text(join(cwd, 'lib/y.ts')) === 'y3\n', '回到它还是仓库的那一句：别的恢复，里面的没存过、不动', JSON.stringify(back))
+    const again = await cp.undoRestore(cwd, back.undoId, 's')
+    ok(again.restored === 1 && !again.kept && await text(join(cwd, 'src/a.ts')) === 'a2\n' && await text(join(cwd, 'lib/y.ts')) === 'y3\n', '放回来', JSON.stringify(again))
+  }
+
+  {
+    const cwd = await project()
+    for (const name of ['lib', 'kept']) await initGitRepo(join(cwd, name), { 'x.ts': 'x1\n' })
+    const mine = session(cwd, 's')
+    const record = await mine.send('删掉嵌套仓库')
+    await mine.run(async () => {
+      await rm(join(cwd, 'lib'), { recursive: true })
+      await writeFile(join(cwd, 'src/a.ts'), 'a2\n')
+    })
+    await mine.stop()
+    const turn = await preview(cwd, record, [])
+    ok(listed(turn.changes) === 'M:src/a.ts*' && listed(turn.kept) === 'unsaved:lib', '删掉的嵌套仓库没有存过：撤销时写明找不回', `${listed(turn.changes)} | ${listed(turn.kept)}`)
+    const seen = await cp.previewCheckpoint(cwd, record.id)
+    const back = await cp.restoreCheckpoint(cwd, record.id, 's')
+    ok(listed(seen.changes) === 'M:src/a.ts' && listed(seen.kept) === 'unsaved:lib' && back.restored === 1 && listed(back.kept) === 'unsaved:lib', '回到这里也写明，不说成恢复了', `${listed(seen.changes)} | ${JSON.stringify(back)}`)
+    ok(await text(join(cwd, 'src/a.ts')) === 'a1\n' && await text(join(cwd, 'kept/x.ts')) === 'x1\n', '别的照常恢复')
+    const again = await cp.undoRestore(cwd, back.undoId, 's')
+    ok(again.restored === 1 && !again.kept && await text(join(cwd, 'src/a.ts')) === 'a2\n', '放回来')
+  }
+
+  {
+    // 大项目存一份要几秒：刚读完文件、还没记下来时，别的会话写了一个文件就停了
+    const indexFile = async (cwd) => join((await indexes()).find((item) => item.cwd === cwd).file, '../repo.git/index')
+    const readDone = async (cwd) => {
+      const file = await indexFile(cwd)
+      const before = (await stat(file)).mtimeMs
+      return async () => { while ((await stat(file)).mtimeMs === before) await new Promise(setImmediate) }
+    }
+    const cwd = await project()
+    const mine = session(cwd, 's'), other = session(cwd, 'other')
+    await other.send('写文档')
+    await put(cwd, 'src/c.ts', 'c2\n')
+    const started = await readDone(cwd)
+    const sending = cp.captureCheckpoint(cwd, 's', '跑命令', 60_000)
+    await started()
+    await other.write('src/b.ts', '别的会话写的\n')
+    await other.stop()
+    const record = await sending
+    await sleep(5)
+    mine.start()
+    await mine.run(() => writeFile(join(cwd, 'src/a.ts'), 'a2\n'))
+    await mine.stop()
+    const seen = await preview(cwd, record, [])
+    ok(!listed(seen.changes).includes('src/b.ts'), '开头存档的那一会儿别的会话写完就停了：不算这一轮的', `${listed(seen.changes)} | ${listed(seen.kept)}`)
+
+    const next = await mine.send('再跑命令')
+    await mine.run(() => writeFile(join(cwd, 'src/a.ts'), 'a3\n'))
+    const ending = mine.stop()
+    await sleep(8)
+    await cp.saveAsUser(cwd, 'src/c.ts', async () => {
+      await writeFile(join(cwd, 'src/c.ts'), '刚停下就写的\n')
+      return { status: 'saved' }
+    })
+    await ending
+    const after = await preview(cwd, next, [])
+    ok(!listed(after.changes).includes('src/c.ts'), '结束存档的那一会儿用户在砚里保存的：也不算', `${listed(after.changes)} | ${listed(after.kept)}`)
+  }
+
+  {
+    const cwd = await project()
+    const mine = session(cwd, 's')
+    const record = await mine.send('建一个子项目')
+    await mine.write('src/a.ts', 'a2\n')
+    await mine.run(async () => {
+      await initGitRepo(join(cwd, 'sub'), { 'main.rs': 'm1\n' }, { commit: false })
+      await put(cwd, 'sub/main.rs', 'm1\n')
+    })
+    ok(await mine.stop(), '这一轮里 git init 了子文件夹、还没提交过：结束时那份照样存')
+    ok(listed((await preview(cwd, record, ['src/a.ts'])).changes) === 'M:src/a.ts', '照样能撤')
+    const next = await mine.send('接着改')
+    ok(next, '之后每一句照样有存档')
+    await mine.write('sub/main.rs', 'm2\n')
+    await mine.write('src/b.ts', 'b2\n')
+    await mine.run(() => rm(join(cwd, 'src/c.ts')))
+    await mine.stop()
+    const files = ['sub/main.rs', 'src/b.ts']
+    ok(listed((await preview(cwd, next, files)).changes) === 'M:sub/main.rs M:src/b.ts D:src/c.ts*', '子项目里的不在存档里：按写文件的记录撤，不当成新建的删掉', listed((await preview(cwd, next, files)).changes))
+    ok((await cp.restoreCheckpoint(cwd, next.id, 's')).ok && await text(join(cwd, 'src/b.ts')) === 'b1\n' && await text(join(cwd, 'sub/main.rs')) === 'm1\n', '也能回到这里')
   }
 
   {

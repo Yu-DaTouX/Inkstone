@@ -1,7 +1,7 @@
 import { pick, toModelText } from '../../shared/ui-lang'
 import type { SubagentRun } from '../../shared/ipc'
 import { workflowTotals, type WorkflowRunView } from '../../shared/workflows'
-import type { NoticeTarget } from '../subagent-notify'
+import { NOTICE_UNKNOWN_GRACE_MS, type NoticeTarget } from '../subagent-notify'
 import { clip } from '../../shared/subagent-notice'
 import { HOST_RESULT_GUIDANCE } from '../../shared/host-notice-text'
 
@@ -90,7 +90,7 @@ export interface WorkflowNotifier<T> {
 }
 
 export function createWorkflowNotifier<T>(deps: WorkflowNotifierDeps<T>): WorkflowNotifier<T> {
-  const waiting = new Map<string, { item: T; attempts: number; deadline: number; timer?: ReturnType<typeof setTimeout>; sending?: boolean }>()
+  const waiting = new Map<string, { item: T; attempts: number; deadline: number; timer?: ReturnType<typeof setTimeout>; sending?: boolean; unknown?: { text: string; at: number } }>()
   const poll = deps.pollMs ?? WORKFLOW_NOTICE_BUSY_POLL_MS
 
   const schedule = (key: string, delay = poll): void => {
@@ -121,11 +121,21 @@ export function createWorkflowNotifier<T>(deps: WorkflowNotifierDeps<T>): Workfl
     if (remaining > 0 && deps.hasRunningSibling?.(first.item)) return schedule(key, Math.min(poll, remaining))
     const mode = route(first.item)
     if (!mode || active.has(target)) return schedule(key)
+    if (first.unknown) {
+      // 上次发送超时或断连，pi 可能已经收下：转录里有就算送到，没有也先等一阵再重发
+      if (target.noticeSeen?.(first.unknown.text, first.unknown.at)) {
+        waiting.delete(key)
+        deps.delivered(first.item)
+        return
+      }
+      if (Date.now() - first.unknown.at < NOTICE_UNKNOWN_GRACE_MS) return schedule(key)
+      first.unknown = undefined
+    }
 
     // 同一会话积压的结果只唤醒一次；单独认领、撤销及重试，不能按工作流名称去重。
     const session = deps.sessionOf?.(first.item)
     const batch = Array.from(waiting, ([id, slot]) => ({ id, slot, claimed: false, text: '', failed: false, sent: false }))
-      .filter(({ slot }) => !slot.sending && deps.sessionOf?.(slot.item) === session && route(slot.item) === mode)
+      .filter(({ slot }) => !slot.sending && !slot.unknown && deps.sessionOf?.(slot.item) === session && route(slot.item) === mode)
     const current = ({ id, slot }: typeof batch[number]): boolean => waiting.get(id) === slot
     active.add(target)
     for (const { slot } of batch) slot.sending = true
@@ -144,6 +154,7 @@ export function createWorkflowNotifier<T>(deps: WorkflowNotifierDeps<T>): Workfl
       const ready = batch.filter(entry => current(entry) && !entry.failed && route(entry.slot.item) === mode)
       if (!ready.length) return
       const text = ready.map(entry => entry.text).join('\n\n')
+      const at = Date.now()
       try {
         const result = mode === 'steer' ? await target.steerIntoUserRun!(text) : await target.send(text, undefined, 'followUp')
         for (const entry of ready) {
@@ -151,7 +162,10 @@ export function createWorkflowNotifier<T>(deps: WorkflowNotifierDeps<T>): Workfl
           entry.failed = !result.ok && !('idle' in result && result.idle)
         }
       } catch {
-        for (const entry of ready) entry.failed = true
+        for (const entry of ready) {
+          entry.failed = true
+          if (target.noticeSeen) entry.slot.unknown = { text, at }
+        }
       }
     } finally {
       active.delete(target)
@@ -165,7 +179,7 @@ export function createWorkflowNotifier<T>(deps: WorkflowNotifierDeps<T>): Workfl
           try { deps.delivered(slot.item) } catch {}
           continue
         }
-        if (entry.claimed) {
+        if (entry.claimed && !slot.unknown) {
           try { deps.release?.(slot.item) } catch {}
         }
         if (entry.failed && ++slot.attempts >= MAX_DELIVERY_ATTEMPTS) {

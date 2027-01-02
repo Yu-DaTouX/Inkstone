@@ -22,6 +22,7 @@ export type WorkflowOutcome =
   | { status: 'done'; json: string }
   | { status: 'failed'; error: string; resumeError?: string }
   | { status: 'stopped' }
+  | { status: 'interrupted' }
 
 export interface WorkflowRunnerOptions {
   workerPath: string
@@ -199,6 +200,11 @@ export class WorkflowRunner {
 
   stop(): Promise<void> {
     return this.end({ status: 'stopped' })
+  }
+
+  /** 应用退出：先停住脚本，子代理由子代理控制器统一关；否则脚本会把被关掉的子代理当成返回 null，接着跑完 */
+  interrupt(): Promise<void> {
+    return this.end({ status: 'interrupted' })
   }
 
   private onMessage(message: WorkerToHost): void {
@@ -398,7 +404,7 @@ export class WorkflowRunner {
     }
   }
 
-  private async stopAgents(live: Job[]): Promise<boolean> {
+  private async stopAgents(live: Job[], stopSubagents: boolean): Promise<boolean> {
     let expired = false
     let timer: ReturnType<typeof setTimeout> | undefined
     const jobs = live.filter((job) => job.view.status === 'running' || job.view.status === 'queued')
@@ -406,7 +412,7 @@ export class WorkflowRunner {
       await this.executions.get(job)
       const id = this.subagents.get(job.seq)
       let stopped = true
-      if (id) {
+      if (id && stopSubagents) {
         try {
           await this.opts.host.stop(id)
         } catch (error) {
@@ -444,10 +450,10 @@ export class WorkflowRunner {
       this.abort.abort()
       const workerDone = worker?.terminate().catch(() => undefined)
       for (const job of queued) job.view.status = 'stopped'
-      const [, modelsSettled, agentsSettled] = await Promise.all([workerDone, this.lane.stop(), this.stopAgents(live)])
+      const [, modelsSettled, agentsSettled] = await Promise.all([workerDone, this.lane.stop(), this.stopAgents(live, outcome.status !== 'interrupted')])
       this.inflight.clear()
       await this.journal.flush()
-      const resumeError = this.journal.failure ?? (modelsSettled && agentsSettled
+      const resumeError = this.journal.failure ?? (outcome.status === 'interrupted' || (modelsSettled && agentsSettled)
         ? undefined : pick('工作流不可恢复：上次子代理或模型调用未确认停止，禁止续跑以免重复执行', 'Workflow cannot resume: the previous subagent or model call was not confirmed stopped. Resuming could repeat it.'))
       this.opts.onChange()
       await this.opts.onFinish(resumeError ? { status: 'failed', error: resumeError, resumeError } : outcome)

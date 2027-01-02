@@ -2,11 +2,11 @@ import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  addRecord, checkpointGone, editsUnreadable, isCheckpointableDir, previewCheckpoint, previewLosses, projectDir, projectPath,
+  NESTED_REPO, addRecord, checkpointGone, editsUnreadable, holdsOwnData, isCheckpointableDir, previewCheckpoint, previewLosses, projectDir, projectPath,
   readIndex, restoreCheckpoint, serialized, shaOf, unarchivedPaths, type Index, type StoredRecord
 } from './checkpoints'
 import {
-  UNKNOWN, applyFileEdits, gitOid, joinEdits, onDisk, pathKey, planFileEdits, readFileEdits, saveBlob, saveForUndo,
+  UNKNOWN, USER_SESSION, applyFileEdits, gitOid, joinEdits, onDisk, pathKey, planFileEdits, readFileEdits, saveBlob, saveForUndo, willBeEmpty,
   type DiskFile, type EditChange, type FileEdit
 } from './file-edits'
 import { gitReadLimited, gitRun } from './git-service'
@@ -60,6 +60,16 @@ function sameAs(now: DiskFile, entry: TreeFile | undefined): boolean {
   return !!now.bytes && isFile(entry) && gitOid(now.bytes) === entry.oid
 }
 
+/** 存档不进嵌套的 Git 仓库，也不存 .git 里的东西：那里面没有，不等于当时没有 */
+function outsideArchive(path: string, ...trees: (Tree | null)[]): boolean {
+  if (/(^|\/)\.git(\/|$)/i.test(path)) return true
+  const key = pathKey(path)
+  for (let end = key.indexOf('/'); end >= 0; end = key.indexOf('/', end + 1)) {
+    if (trees.some((tree) => tree?.get(key.slice(0, end))?.mode === NESTED_REPO)) return true
+  }
+  return false
+}
+
 interface Claims {
   path: string
   writes: FileEdit[]
@@ -82,9 +92,9 @@ function withoutEchoes(edits: readonly FileEdit[]): FileEdit[] {
 
 function claimsByPath(edits: readonly FileEdit[], record: StoredRecord, until: number): Map<string, Claims> {
   const claims = new Map<string, Claims>()
-  for (const edit of withoutEchoes(edits.filter((item) => item.at >= record.at))) {
+  for (const edit of withoutEchoes(edits.filter((item) => item.at >= (record.since ?? record.at)))) {
     const mine = edit.session === record.sessionKey
-    if (mine && edit.restore) continue
+    if (mine && (edit.restore || edit.at < record.at)) continue
     const key = pathKey(edit.path)
     const entry = claims.get(key) ?? { path: edit.path, writes: [], commands: [], later: false, others: [] }
     if (!mine) entry.others.push(edit)
@@ -95,9 +105,12 @@ function claimsByPath(edits: readonly FileEdit[], record: StoredRecord, until: n
   return claims
 }
 
+const byOthers = (edits: readonly FileEdit[]): 'other' | 'changed' => edits.some((edit) => edit.session !== USER_SESSION) ? 'other' : 'changed'
+
 const NO_CLAIMS: Omit<Claims, 'path'> = { writes: [], commands: [], later: false, others: [] }
 
 async function planTurn(cwd: string, dir: string, index: Index, record: StoredRecord, scope: TurnUndoScope): Promise<TurnPlan | null> {
+  if (await holdsOwnData(cwd, dir)) return null
   const all = await readFileEdits(dir).catch(() => null)
   const start = await readTree(dir, record.sha)
   if (!all || !start) return null
@@ -124,8 +137,9 @@ async function planTurn(cwd: string, dir: string, index: Index, record: StoredRe
 
   const later = next && !end ? await readTree(dir, next.sha) : null
   // 开头那份没存全时，里面没有不等于当时没有：不能当成新建的去删
-  const inArchive = (path: string): boolean => start.has(pathKey(path)) || (!record.partial && !unarchived(path))
+  const inArchive = (path: string): boolean => start.has(pathKey(path)) || (!record.partial && !unarchived(path) && !outsideArchive(path, start, final))
   const plan: TurnPlan = { archived: [], ignored: [], kept: [] }
+  const blocked: ArchivedChange[] = []
   for (const [key, path] of candidates) {
     if (!inArchive(path)) continue
     const target = start.get(key)
@@ -134,11 +148,12 @@ async function planTurn(cwd: string, dir: string, index: Index, record: StoredRe
     const { writes, commands, later: laterTurn, others } = claims.get(key) ?? NO_CLAIMS
     const listed = shown.has(key) || writes.length > 0
     const last = writes.at(-1)
-    const during = others.filter((edit) => edit.at <= (end?.at ?? last?.at ?? Infinity))
+    const during = others.filter((edit) => edit.at <= (end?.done ?? end?.at ?? last?.at ?? Infinity))
 
     const verdict = ((): CheckpointKept['reason'] | 'undo' | 'skip' => {
+      if (target?.mode === NESTED_REPO || final?.get(key)?.mode === NESTED_REPO) return ownsAll || commands.length ? 'unsaved' : 'skip'
       if (now.link || (target && !isFile(target))) return listed ? 'link' : 'skip'
-      if (during.length) return listed || commands.length ? 'other' : 'skip'
+      if (during.length) return listed || commands.length ? byOthers(during) : 'skip'
       // 写之前就和开头那份不一样，或者几次写接不上：中间有别的改动，撤了会一起丢
       const gap = (writes[0]?.oid !== undefined && writes[0].oid !== (target?.oid ?? null)) || joinEdits(writes) === 'changed'
       if (gap && !ownsAll && !commands.length) return end?.shared ? 'other' : 'changed'
@@ -149,17 +164,24 @@ async function planTurn(cwd: string, dir: string, index: Index, record: StoredRe
         return end?.shared ? 'unclear' : 'changed'
       }
       if (!final && unmeasured && !others.length && (!later || sameAs(now, later.get(key)))) return 'undo'
+      if (now.dir && target && final && !final.has(key) && (ownsAll || commands.length)) return 'undo'
       if (!listed && !commands.length && !ownsAll) return 'skip'
       if (laterTurn) return 'later'
-      return others.length ? 'other' : 'changed'
+      return byOthers(others)
     })()
     if (verdict === 'skip') continue
     if (verdict !== 'undo') plan.kept.push({ path, reason: verdict })
-    else plan.archived.push({
-      path, now, target: target ?? null,
-      status: !target ? 'A' : now.state === null ? 'D' : 'M',
+    else (now.dir ? blocked : plan.archived).push({
+      path, now: now.dir ? { state: null } : now, target: target ?? null,
+      status: !target ? 'A' : now.state === null || now.dir ? 'D' : 'M',
       ...(listed ? {} : { command: true as const })
     })
+  }
+  // 文件被换成了同名的文件夹：里面都是这一轮新建的，删完才能放回原来的文件
+  const removed = new Set(plan.archived.filter((change) => change.status === 'A').map((change) => pathKey(change.path)))
+  for (const change of blocked) {
+    if (await willBeEmpty(cwd, change.path, removed).catch(() => false)) plan.archived.push(change)
+    else plan.kept.push({ path: change.path, reason: 'changed' })
   }
 
   // 回复里提到、却没进过存档的文件，多半是命令生成又被忽略的：说一声没有动它
@@ -173,7 +195,7 @@ async function planTurn(cwd: string, dir: string, index: Index, record: StoredRe
     edits: all.filter((edit) => edit.session === record.sessionKey && edit.at >= record.at && !edit.restore && edit.from === undefined && candidates.has(pathKey(edit.path))),
     archived: inArchive,
     shown: [...shown.values(), ...mentioned],
-    others: (path) => !!claims.get(pathKey(path))?.others.length
+    others: (path) => byOthers(claims.get(pathKey(path))?.others ?? []) === 'other'
   })
   const byName = (a: { path: string }, b: { path: string }): number => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)
   return { archived: plan.archived.sort(byName), ignored: ignored.changes, kept: [...plan.kept, ...ignored.kept].sort(byName) }

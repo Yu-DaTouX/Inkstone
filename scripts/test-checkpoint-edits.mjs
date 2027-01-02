@@ -240,6 +240,7 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir, compileInline }) 
     ok((await blobs()).length === 1, '没过期的记录留着')
     const index = JSON.parse(await readFile(join(dir, 'index.json'), 'utf8'))
     index.records[0].at += 60_000
+    index.records[0].since += 60_000
     await writeFile(join(dir, 'index.json'), JSON.stringify(index))
     await cp.pruneCheckpoints()
     ok((await blobs()).length === 0 && await text(join(dir, 'edits.jsonl')) === '', '检查点清掉后，记录和另存的内容一起清掉')

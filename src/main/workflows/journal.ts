@@ -170,10 +170,27 @@ export async function initializeJournal(file: string, data: Buffer): Promise<voi
   await saveCheckpoint(file, createHash('sha256').update(data).digest('hex'))
 }
 
+// 先写日志、后换校验记录；在两步之间被强制结束时，校验记录对应的是日志开头的若干整行，后面多出的整行都是刚写完的结果。
+async function verifyCheckpoint(file: string, data: Buffer): Promise<boolean> {
+  const digest = await readFile(checkpointFile(file), 'utf8')
+  const hash = createHash('sha256')
+  let matched = digest === hash.copy().digest('hex')
+  let atEnd = matched && data.length === 0
+  for (let start = 0; start < data.length;) {
+    const end = data.indexOf(10, start) + 1 || data.length
+    hash.update(data.subarray(start, end))
+    start = end
+    atEnd = digest === hash.copy().digest('hex')
+    matched ||= atEnd
+  }
+  if (matched && !atEnd) await saveCheckpoint(file, hash.digest('hex'))
+  return matched
+}
+
 export async function loadReplayJournal(file: string, checked: boolean) {
   const data = await readFile(file)
   if (data.length && data[data.length - 1] !== 10) throw new Error(pick('运行日志末尾不完整', 'Incomplete run journal at end of file'))
-  if (checked && await readFile(checkpointFile(file), 'utf8') !== createHash('sha256').update(data).digest('hex')) {
+  if (checked && !await verifyCheckpoint(file, data)) {
     throw new Error(pick('运行日志与校验记录不符，可能已丢失或损坏', 'The run journal does not match its integrity record; it may be missing or damaged'))
   }
   const lines = parseLines(new TextDecoder('utf-8', { fatal: true }).decode(data), true)

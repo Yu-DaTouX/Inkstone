@@ -184,6 +184,7 @@ import { captureMoveContinuation, type SessionMoveAnswer, type SessionMovePrompt
 import { ensureLocalModelReady } from './local-model-launch'
 
 const COMPACT_REQUEST_TIMEOUT_MS = 300_000
+const COMPACTION_TO_RUN_MS = 10_000
 // pi 单次摘要限时 180 秒
 const IDLE_COMPACTION_TIMEOUT_MS = 240_000
 const BASH_REQUEST_TIMEOUT_MS = 30 * 60_000
@@ -621,6 +622,7 @@ export class AgentController extends EventEmitter {
     ownerKeys: () => this.terminalOwnerKeys(),
     steer: (text) => this.steer(text),
     followUp: (text) => this.send(text, undefined, 'followUp'),
+    seen: (text, since) => this.noticeSeen(text, since),
     submitHeld: async (text) => {
       if (!this.acp.connection) return this.queue.submit('steer', text, undefined, 'steering', this.queue.payload({ text }))
       return this.acp.holdNotice(text)
@@ -695,6 +697,7 @@ export class AgentController extends EventEmitter {
   private suppressPush = false
   private afterScope: Array<() => void> = []
   private scopeDepth = 0
+  private queueFollows = false
   private scopeChanged = false
   private extUi = new Map<string, ExtUiPush>()
   private extUiPending: Map<string, ExtUiPush> | null = null
@@ -1096,7 +1099,8 @@ export class AgentController extends EventEmitter {
       else emit()
     },
     loopStopping: () => this.loopGuard.blocking,
-    confirmAdmission: () => this.confirmExecutionAdmission()
+    confirmAdmission: () => this.confirmExecutionAdmission(),
+    compacting: () => this.compactionState.running !== null || Date.now() - (this.compactionState.last?.endedAt ?? 0) < COMPACTION_TO_RUN_MS
   })
   private titleLifecycle = 0
   private titleAbort = new AbortController()
@@ -1129,9 +1133,11 @@ export class AgentController extends EventEmitter {
 
   private startingTask: Promise<{ ok: boolean; error?: string; openedSessionFile?: string }> | null = null
 
-  async start(opts?: { sessionFile?: string }): Promise<{ ok: boolean; error?: string; openedSessionFile?: string }> {
+  // queueFollows：调用方随后自己处理排队消息（restoreQueueSnapshot 或 reclaimSavedQueue），载入会话时不把存盘的那份退回输入框
+  async start(opts?: { sessionFile?: string; queueFollows?: boolean }): Promise<{ ok: boolean; error?: string; openedSessionFile?: string }> {
     if (this.rpc?.running) return { ok: true }
     if (this.startingTask) return this.startingTask
+    this.queueFollows = opts?.queueFollows === true
     const task = this.startImpl(opts).finally(() => {
       if (this.startingTask === task) this.startingTask = null
     })
@@ -1497,7 +1503,7 @@ export class AgentController extends EventEmitter {
         if (!result.ok) throw new Error(result.error || pick('切换速度失败', 'Speed change failed'))
       }
     }
-    if (this.state?.sessionId && this.state.sessionId !== scopeBefore.sessionId) await this.reclaimSavedQueue().catch(() => undefined)
+    if (this.state?.sessionId && this.state.sessionId !== scopeBefore.sessionId && !this.queueFollows) await this.reclaimSavedQueue().catch(() => undefined)
     const sessionFile = this.state?.sessionFile
     if (!stillOwned()) return superseded()
 
@@ -2421,6 +2427,7 @@ export class AgentController extends EventEmitter {
         this.turn.responseDetail = this.currentResponseDetail()
         if (!this.timingContinues || this.turn.startedMono === undefined) this.startTimingSegment()
         else if (this.turn.terminal === 'failed') this.turn.terminal = 'completed'
+        if (this.pendingAborts > 0) this.turn.terminal = 'stopped'
         this.timingContinues = false
         this.pendingRequestMono = undefined
         this.markStreaming(true)
@@ -2840,6 +2847,8 @@ export class AgentController extends EventEmitter {
   }
 
   private claimExecutionAdmission(): { ok: true } | { ok: false; error: string } {
+    // 进程正从这条会话换到另一条，换完前 state 还是旧会话；这时送进去会落到新会话里，或被旧会话一起丢掉
+    if (this.scopeDepth > 0) return { ok: false, error: pick('正在切换会话，这次没有执行，请稍后再试', 'Switching sessions; nothing was run. Try again shortly') }
     if (this.pendingAborts > 0) return { ok: false, error: pick('正在等待停止确认，请稍后执行', 'Waiting for stop confirmation. Try again shortly') }
     if (workspaceMutationInProgress(this.cwd)) return { ok: false, error: pick('项目正在保存或回退代码，请稍后执行', 'The project is saving or reverting code. Try again shortly') }
     const port = this.capabilityOpts?.execution
@@ -3253,6 +3262,7 @@ export class AgentController extends EventEmitter {
   }
 
   async reclaimSavedQueue(): Promise<void> {
+    this.queueFollows = false
     await this.queue.reclaimSaved()
   }
 
@@ -3386,6 +3396,7 @@ export class AgentController extends EventEmitter {
       if (autoContinue && ((autoContinue.reason !== 'account-switch' && autoContinue.reason !== 'vision-fallback' && !(await this.readStreamLoopAutoContinue())) || !this.canAutoContinue(autoContinue) || this.autoContinue.spent)) {
         return { ok: false, error: pick('自动继续已取消或运行归属改变', 'Auto-continue was cancelled or the run owner changed') }
       }
+      if (this.pendingAborts > 0) return { ok: false, error: pick('正在等待停止确认，请稍后执行', 'Waiting for stop confirmation. Try again shortly') }
       if (workspaceMutationInProgress(this.cwd)) return { ok: false, error: pick('项目正在回退代码，请稍后发送', 'The project is reverting code. Try sending again shortly') }
       payload.streamingBehavior = mode ?? 'followUp'
       const automated = !!autoContinue || isSubagentNotice(text) || isHostTextNotice(text) || isMailedMessage(text)
@@ -3428,7 +3439,6 @@ export class AgentController extends EventEmitter {
 
   noticeSeen(text: string, since: number): boolean {
     const wanted = parseSubagentNotice(text)
-    if (!wanted) return false
     const messages = this.messages
     if (!messages.some((message) => message.timestamp !== undefined)) return false
     let start = 0
@@ -3441,6 +3451,7 @@ export class AgentController extends EventEmitter {
     }
     return messages.slice(start).some((message) => {
       if (message.role !== 'user') return false
+      if (!wanted) return message.text.trim() === text.trim()
       const seen = parseSubagentNotice(message.text)
       return !!seen && seen.id === wanted.id && seen.status === wanted.status
     })
@@ -3549,6 +3560,7 @@ export class AgentController extends EventEmitter {
   }
 
   async restoreQueueSnapshot(snapshot: QueueSnapshot): Promise<{ ok: boolean; error?: string }> {
+    this.queueFollows = false
     if (isRestoredReadonly()) return { ok: false, error: restoredReadonlyMessage() }
     if (this.acp.connection) return this.acp.restoreSnapshot(snapshot)
     return this.queue.restoreSnapshot(snapshot)
@@ -3606,6 +3618,11 @@ export class AgentController extends EventEmitter {
   }
 
   private async abortCurrent(): Promise<QueueSnapshot & { error?: string }> {
+    // 刚发出的消息还在开跑前的压缩里：清队列要排在那次发送后面，不先叫停就得等压缩做完、还会接着开跑
+    if (!this.agentRunning && this.queue.promptInFlight() && this.rpc) {
+      const stopped = await this.rpc.command('abort').catch((error: unknown) => ({ success: false, error: error instanceof Error ? error.message : String(error) }))
+      if (!stopped.success) return { steering: [], followUp: [], error: stopped.error ?? pick('会话停止尚未确认', 'Session stop not confirmed yet') }
+    }
     const taskId = this.turn.taskId
     this.autoContinue.invalidate()
     if (this.loopGuard.blocking) {
@@ -4256,7 +4273,7 @@ export class AgentController extends EventEmitter {
 
   private enqueueCapabilityChange<T>(work: () => Promise<T>): Promise<T | { ok: false; error: string }> {
     const rpc = this.rpc, sessionId = this.state?.sessionId, generation = this.capabilityOpts?.runnerGeneration
-    const guarded = async (): Promise<T | { ok: false; error: string }> => rpc === this.rpc && sessionId === this.state?.sessionId && generation === this.capabilityOpts?.runnerGeneration
+    const guarded = async (): Promise<T | { ok: false; error: string }> => rpc === this.rpc && this.scopeDepth === 0 && sessionId === this.state?.sessionId && generation === this.capabilityOpts?.runnerGeneration
       ? work()
       : { ok: false as const, error: pick('会话已切换，设置已取消', 'Session changed; settings change cancelled') }
     const next = this.capabilityChangeTail.then(guarded, guarded)

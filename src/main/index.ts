@@ -1398,7 +1398,7 @@ async function runShutdown(): Promise<void> {
       { name: 'runners', run: () => runners?.stopAll({ parallel: true }) },
       { name: 'antigravity-probes', run: () => disposeAntigravityProbes?.() },
       { name: 'plugins', run: () => pluginsClosing },
-      { name: 'subagents', run: () => subagentService.current()?.stopAll() },
+      { name: 'subagents', run: () => Promise.all([workflowService.interruptAll(), subagentService.current()?.stopAll()]) },
       { name: 'pi-process-trees', run: () => piTreeRegistry.sweepAll(), timeoutMs: 10_000 },
       { name: 'runs-host', run: async () => { try { await runsHost?.dispose() } finally { runsHost = null } } },
       { name: 'browser', run: () => browser?.dispose() },

@@ -2,6 +2,7 @@ import { extname } from 'node:path'
 import { getSettings } from '../settings'
 import { readEditableFile, writeEditableFile } from '../file-editor'
 import { pathKey } from '../file-path-gate'
+import { saveAsUser } from '../user-edits'
 import { patchHtmlAtOffset, type HtmlEditPatch } from '../../shared/html-edit-patch'
 import {
   HTML_EDIT_APPLY_CHANNEL,
@@ -134,7 +135,7 @@ export function registerHtmlEditIpc(ipc: IpcRegistrar, deps: HtmlEditIpcDeps): v
     if (!patched.ok) return failure(patched.error)
     if (Buffer.byteLength(patched.html, 'utf8') > EDIT_MAX_BYTES) return failure('too-large')
 
-    const written = await writeEditableFile(cwd, target, patched.html, view.hash)
+    const written = await saveAsUser(cwd, target, () => writeEditableFile(cwd, target, patched.html, view.hash))
     if (written.status === 'conflict') return failure('conflict')
     if (written.status === 'denied') return failure('denied')
     if (written.status === 'failed' || !written.hash) return failure('failed', written.error)
@@ -155,7 +156,7 @@ export function registerHtmlEditIpc(ipc: IpcRegistrar, deps: HtmlEditIpcDeps): v
     const key = pathKey(view.abs)
     const entry = undoEntries.get(key)
     if (!entry || entry.hash !== hash || view.hash !== hash) return failure('undo')
-    const written = await writeEditableFile(cwd, target, entry.text, view.hash)
+    const written = await saveAsUser(cwd, target, () => writeEditableFile(cwd, target, entry.text, view.hash))
     if (written.status === 'conflict') return failure('conflict')
     if (written.status === 'denied') return failure('denied')
     if (written.status === 'failed' || !written.hash) return failure('failed', written.error)

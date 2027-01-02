@@ -335,7 +335,8 @@ export class MemoryOrganizer {
         })
       }
 
-      const res = await this.deps.memory.candidates.propose(verifiedProposals, existingTexts)
+      // 等模型这段时间里用户可能刚采纳或手动加过，去重要用最新的
+      const res = await this.deps.memory.candidates.propose(verifiedProposals, await this.deps.memory.existingTexts())
       await this.deps.memory.candidates.recordRun({ ran: true })
       return { ran: true, added: res.added.length }
     } catch (error) {

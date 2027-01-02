@@ -331,7 +331,7 @@ export class RunnerRegistry {
         const facts = {
           active: runner.id === this.activeId,
           hidden: runner.hidden === true,
-          busy: this.busy(runner) || this.awaitingTerminal(runner),
+          busy: this.busy(runner) || this.awaitingTerminal(runner) || this.operationInFlight(runner),
           busyCwd: this.hasBusyCwd(runner.cwd, runner.id),
           ready: runner.agent.getConn().state === 'ready',
           dead: !agentAlive(runner.agent),
@@ -611,6 +611,11 @@ export class RunnerRegistry {
     return [...this.admissions.values()].some((claim) => claim.runId === runnerId)
   }
 
+  // 已点发送、还没交给 pi（在等本地模型加载、存代码快照），或正在压缩、分叉、回退：看状态还是空闲
+  private operationInFlight(runner: Runner): boolean {
+    return this.hasAdmission(runner.id) || (runner.agent.hasSessionOperationInFlight?.() ?? false)
+  }
+
   private relaunch(idle: Runner, target: SelectTarget): Promise<SelectResult> {
     return this.mutatingRunner(idle.id, () => this.relaunchNow(idle, target))
   }
@@ -618,10 +623,10 @@ export class RunnerRegistry {
   private async bootAgentSession(
     agent: AgentController,
     sessionFile: string | undefined,
-    opts: { createNew?: boolean; prepareNew?: boolean; startError: string; switchError: string; prepareError?: string }
+    opts: { createNew?: boolean; prepareNew?: boolean; queueFollows?: boolean; startError: string; switchError: string; prepareError?: string }
   ): Promise<string | undefined> {
     try {
-      const started = await agent.start(sessionFile ? { sessionFile } : undefined)
+      const started = await agent.start(sessionFile ? { sessionFile, ...(opts.queueFollows ? { queueFollows: true } : {}) } : undefined)
       if (!started.ok) return started.error ?? opts.startError
       const alreadyOpened = !!sessionFile && !!started.openedSessionFile &&
         canonicalCwd(started.openedSessionFile) === canonicalCwd(sessionFile)
@@ -652,6 +657,7 @@ export class RunnerRegistry {
     let failure = await this.bootAgentSession(replacement, target.sessionFile, {
       createNew: true,
       prepareNew: true,
+      queueFollows: true,
       startError: pick('替代运行实例启动失败', 'Replacement runtime failed to start'),
       switchError: pick('替代运行实例准备会话失败', 'Replacement runtime failed to prepare the session')
     })
@@ -662,6 +668,11 @@ export class RunnerRegistry {
       await replacement.stop({ keepDescendants: true }).catch(() => undefined)
       return { ok: false, error: failure }
     }
+    // 启动替代进程的几秒里，原会话可能又收到消息跑了起来：不能把它关掉
+    if (agentAlive(previous) && (this.runnerHasPendingWork(idle) || this.operationInFlight(idle))) {
+      await replacement.stop({ keepDescendants: true }).catch(() => undefined)
+      return { ok: false, deferred: true, deferredReason: 'pending-work', error: pick('原会话又开始工作，没有占用它的运行实例', 'The previous session started working again; its runtime was left alone') }
+    }
 
     idle.agent = replacement!
     idle.cwd = target.cwd
@@ -669,10 +680,14 @@ export class RunnerRegistry {
     idle.projectId = target.projectId
     idle.lastActiveAt = this.now()
     if (target.activate !== false) this.activateRunner(idle.id)
+    // 换上之前它的推送不会转给界面，存盘的排队消息这时才能退回输入框
+    void replacement.reclaimSavedQueue?.().catch(() => undefined)
     try {
       await previous.stop({ keepDescendants: true })
     } catch {
     }
+    // 崩溃的那个关闭时会把退回过的排队消息又存一遍，按新进程的队列重写
+    await replacement.flushQueue?.().catch(() => undefined)
     this.opts.onChanged?.()
     return this.result(idle, 'reuse')
   }
@@ -707,8 +722,7 @@ export class RunnerRegistry {
           !target.hidden &&
           !runner.hidden &&
           !this.runnerHasPendingWork(runner) &&
-          !runner.agent.hasSessionOperationInFlight?.() &&
-          !this.hasAdmission(runner.id) &&
+          !this.operationInFlight(runner) &&
           !this.restartOperations.has(runner.id) &&
           !(this.opts.isParentProtected?.(runner.agent.getState()?.sessionId, runner.id) ?? false) &&
           (target.activate !== false || runner.id !== this.activeId)
@@ -739,7 +753,8 @@ export class RunnerRegistry {
 
     if (idle) {
       if (canonicalCwd(idle.cwd) !== canonicalCwd(target.cwd) || !agentAlive(idle.agent) || this.launchedWithStaleResources(idle.agent)) {
-        return this.relaunch(idle, target)
+        const relaunched = await this.relaunch(idle, target)
+        return relaunched.deferred ? this.selectNow(target) : relaunched
       }
       return this.mutatingRunner(idle.id, () => this.reuseIdle(idle, target))
     }
@@ -888,7 +903,7 @@ export class RunnerRegistry {
   }
 
   private refreshBlocked(runner: Runner): boolean {
-    return this.hasAdmission(runner.id) || this.runnerHasPendingWork(runner) || this.hasBusyWorkspace(runner.cwd, runner.id) ||
+    return this.operationInFlight(runner) || this.runnerHasPendingWork(runner) || this.hasBusyWorkspace(runner.cwd, runner.id) ||
       runner.agent.preparingIdleCompaction?.() === true
   }
 
@@ -997,6 +1012,7 @@ export class RunnerRegistry {
     this.opts.onChanged?.()
 
     let failure = await this.bootAgentSession(replacement, sessionFile, {
+      queueFollows: queue.steering.length > 0 || queue.followUp.length > 0,
       startError: pick('替代运行实例启动失败', 'Replacement runtime failed to start'),
       switchError: pick('替代运行实例载入原会话失败', 'Replacement runtime failed to load the original session')
     })

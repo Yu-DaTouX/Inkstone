@@ -23,7 +23,9 @@ await runSuite(import.meta.url, async (ok, _, { compileInline, tempDir, withEnv 
       export { configureRemoteHost } from './src/main/remote-host'
       export { readSessionMessages } from './src/main/session-reader'
       export { createQuotaHost, quotaTail } from './src/main/quota-resume-host'
-      export { setSessionFlags, archiveSessionsBatch } from './src/main/session-layout'
+      export { setSessionFlags, archiveSessionsBatch, isSessionArchived } from './src/main/session-layout'
+      export { listSessionArchiveCandidates } from './src/main/sessions'
+      export { runAutoArchiveSweep } from './src/main/session-auto-archive'
       export { modelErrorNotice } from './src/shared/model-errors'
       export { QUOTA_RESUME_PROMPT } from './src/shared/quota-resume'
     `, { plugins: [remoteHostElectronStub()], external: ['@modelcontextprotocol/*'] })
@@ -110,6 +112,16 @@ await runSuite(import.meta.url, async (ok, _, { compileInline, tempDir, withEnv 
         '归档后拒绝迟到的手动登记，自动登记也不得继续等待额度', JSON.stringify({ late, automatic }))
       await M.setSessionFlags({ sessionId: id, cwd: dir, sessionFile: file }, { archived: false })
       service.setEnabled(true); service.arm({ sessionId: id, provider, errorAt })
+      const sweep = async () => M.runAutoArchiveSweep({
+        sessions: await M.listSessionArchiveCandidates([]), days: 3, busyFiles: [], archive: M.archiveSessionsBatch, now: Date.now() + 4 * 86_400_000
+      })
+      await sweep()
+      ok(!!service.view(id) && !await M.isSessionArchived(id), '等周额度超过自动归档天数的会话不算闲置：不归档，等待还在')
+      service.cancel(id)
+      await sweep()
+      ok(await M.isSessionArchived(id), '不再等额度后照常自动归档')
+      await M.setSessionFlags({ sessionId: id, cwd: dir, sessionFile: file }, { archived: false })
+      service.arm({ sessionId: id, provider, errorAt })
       await M.archiveSessionsBatch([id]); ok(!service.view(id), '自动归档取消等待')
       await M.setSessionFlags({ sessionId: id, cwd: dir, sessionFile: file }, { archived: false })
       messages = [...history, { role: 'user', text: 'new', timestamp: Date.now() }]
