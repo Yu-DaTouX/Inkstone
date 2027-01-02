@@ -60,7 +60,7 @@ export async function waitForSessions(client: InkstoneClient, targets: WaitTarge
     const runner: Runner | undefined = snap.agent?.runners?.find((item) => item.sessionId === watch.id)
     const state = runState(runner, questions)
     if (state === 'asking' || state === 'needs_user') {
-      watch.result = { state, urgent: true, questions: questions.map((question) => ({ question_id: question.id, title: clip(question.title, REPLY_CHARS), ...(question.sensitive ? { needs_user: true } : {}) })) }
+      watch.result = { state, urgent: true, questions: questions.map((question) => ({ question_id: question.id, title: clip(question.title || (question.sensitive ? '' : question.message), REPLY_CHARS), ...(question.sensitive ? { needs_user: true } : {}) })) }
       return
     }
     if (state !== 'idle' && state !== 'failed') {
