@@ -12,6 +12,7 @@ await withTestDir('inkstone-session-metrics-', async (temp) => {
     logLevel: 'silent'
   })
   const {
+    estimateTextTokens,
     liveStepId,
     latencyFloor,
     liveStepSpeed,
@@ -691,6 +692,9 @@ await withTestDir('inkstone-session-metrics-', async (temp) => {
     eq(projectSessionMetrics([msgs[0], measured, completed], null).elapsedMs, 5500, '多次实测运行相加，不计轮间空闲')
     eq(projectSessionMetrics(msgs, null).elapsedMs, null, '只有分项的历史不推断总用时')
   }
+
+  const slow = (text) => { let a = 0, w = 0; for (let i = 0; i < text.length; i++) text.charCodeAt(i) < 128 ? a++ : w++; return Math.ceil(a / 4 + w) }
+  for (const text of ['', 'a', '中', 'abc中文def', 'é\u0080\u007f', '😀 emoji 混排 \n'.repeat(40), 'x'.repeat(1001)]) check(estimateTextTokens(text) === slow(text), `字数估算不变：${JSON.stringify(text.slice(0, 12))}`)
 
   console.log(`session-metrics: ${checks()} checks passed`)
 })

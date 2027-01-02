@@ -196,11 +196,10 @@ export function stepSpeeds(messages: readonly UIMessage[], limit: number): numbe
 
 export function estimateTextTokens(text: string | undefined): number {
   if (!text) return 0
-  if (text.length >= 256 && !/[^\x00-\x7f]/.test(text)) return Math.ceil(text.length / 4)
-  let ascii = 0
+  // 切会话时要对整段历史算一遍；让正则引擎成段跳过，比逐字读快一倍多
   let other = 0
-  for (let i = 0; i < text.length; i += 1) text.charCodeAt(i) < 128 ? (ascii += 1) : (other += 1)
-  return Math.ceil(ascii / 4 + other)
+  for (const run of text.match(/[^\x00-\x7f]+/g) ?? []) other += run.length
+  return Math.ceil((text.length - other) / 4 + other)
 }
 
 export interface LiveStepSpeed {
