@@ -4,11 +4,11 @@
 
 ## 字体
 
-桌面端界面随包字体均为 [SIL Open Font License 1.1](https://openfontlicense.org)，未修改字形：
+桌面端界面随包字体均为 [SIL Open Font License 1.1](https://openfontlicense.org)，未修改字形（霞鹜文楷只删去少用的字）：
 
 - [Inter](https://github.com/rsms/inter)（界面与数字，`@fontsource-variable/inter`）
 - [思源黑体 / Noto Sans SC](https://github.com/notofonts/noto-cjk)（界面中文，`@fontsource-variable/noto-sans-sc`）
-- [霞鹜文楷 LXGW WenKai](https://github.com/lxgw/LxgwWenKai)（长文阅读中文，`@fontsource/lxgw-wenkai`）
+- [霞鹜文楷 LXGW WenKai](https://github.com/lxgw/LxgwWenKai)（长文阅读中文）1.311 精简版，留下的字与依据见 [`FONTLOG.txt`](src/renderer/src/assets/fonts/lxgw-wenkai/FONTLOG.txt)，文件与原许可在 [`src/renderer/src/assets/fonts/lxgw-wenkai/`](src/renderer/src/assets/fonts/lxgw-wenkai/)
 - [Maple Mono CN](https://github.com/subframe7536/maple-font)（`@mogeko/maple-mono-cn`）
 - [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) 2.304 无连字版 JetBrains Mono NL（代码），由原版 TTF 转为 WOFF2，文件与原许可在 [`src/renderer/src/assets/fonts/jetbrains-mono-nl/`](src/renderer/src/assets/fonts/jetbrains-mono-nl/)
 - [OpenSI Serif](https://github.com/auraunii/opensi-fonts)（长文阅读英文，保留字体名 “OpenSI”），文件与原许可在 [`src/renderer/src/assets/fonts/opensi-serif/`](src/renderer/src/assets/fonts/opensi-serif/)

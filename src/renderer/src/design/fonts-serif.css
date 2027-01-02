@@ -1,4 +1,18 @@
 @font-face {
+  font-family: 'LXGW WenKai';
+  font-style: normal;
+  font-weight: 300;
+  font-display: swap;
+  src: url('../assets/fonts/lxgw-wenkai/LXGWWenKai-Light.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'LXGW WenKai';
+  font-style: normal;
+  font-weight: 600 700;
+  font-display: swap;
+  src: url('../assets/fonts/lxgw-wenkai/LXGWWenKai-Bold.woff2') format('woff2');
+}
+@font-face {
   font-family: 'OpenSI Serif';
   font-style: normal;
   font-weight: 400;
