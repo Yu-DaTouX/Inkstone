@@ -1,3 +1,4 @@
+import { joinList, pick } from '../../../../shared/ui-lang'
 import { useCallback, useEffect, useRef, useState, type PointerEvent, type ReactElement, type WheelEvent } from 'react'
 import { ArrowLeft, Circle, Power, RefreshCw, Square } from '../../ui/icons'
 import { useT } from '../../i18n'
@@ -317,7 +318,7 @@ export function DevicePane({ visible = true }: DevicePaneProps): ReactElement {
           data-testid="device-pane-empty"
           icon={starting ? <Spinner size="sm" /> : undefined}
           title={starting ? t('android.pane.starting') : pending.length ? t('android.pane.waitAuth') : stuck.length ? t('android.pane.emulatorOffline') : t('android.pane.noDevice')}
-          description={starting ? t('android.pane.startingBody') : !pending.length && stuck.length ? t('android.pane.emulatorOfflineBody', { list: stuck.map((device) => `${device.serial} · ${stateLabel(device.state)}`).join(', ') }) : pending.length ? t('android.pane.unauthorized', { list: pending.map((device) => (device.state === 'unauthorized' ? device.serial : `${device.serial}（${stateLabel(device.state)}）`)).join('、') }) : t('android.pane.noDeviceBody')}
+          description={starting ? t('android.pane.startingBody') : !pending.length && stuck.length ? t('android.pane.emulatorOfflineBody', { list: stuck.map((device) => `${device.serial} · ${stateLabel(device.state)}`).join(', ') }) : pending.length ? t('android.pane.unauthorized', { list: joinList(pending.map((device) => (device.state === 'unauthorized' ? device.serial : `${device.serial}${pick('（', ' (')}${stateLabel(device.state)}${pick('）', ')')}`))) }) : t('android.pane.noDeviceBody')}
           action={
             emulatorUp ? actionNotice : avds.length ? (
               <div className="device-pane__avds">

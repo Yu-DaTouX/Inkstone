@@ -10,18 +10,18 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
   const ui = await compileInline(`
     export { I18nProvider, useI18n } from './src/renderer/src/i18n'
     export { currentLang } from './src/renderer/src/i18n/lang'
-    export { pick } from './src/shared/ui-lang'
+    export { pick, joinList } from './src/shared/ui-lang'
   `, { packages: 'external', jsx: 'automatic', define: RENDERER_DEFINES })
   let setLang
   function Probe() {
     const i18n = ui.useI18n()
     setLang = i18n.setLang
-    return h('p', null, [i18n.lang, ui.currentLang(), ui.pick('中', 'en')].join('|'))
+    return h('p', null, [i18n.lang, ui.currentLang(), ui.pick('中', 'en'), ui.joinList(['a', 'b', 'c'])].join('|'))
   }
   const view = await mount(h(ui.I18nProvider, null, h(Probe)))
   const shown = async (lang) => { await act(async () => setLang(lang)); return document.querySelector('p').textContent }
-  ok(await shown('en-US') === 'en-US|en-US|en', '切到英文：同一次渲染全是英文')
-  ok(await shown('zh-CN') === 'zh-CN|zh-CN|中', '切回中文：同一次渲染全是中文')
-  ok(await shown('en-US') === 'en-US|en-US|en', '再切一次仍不慢一步')
+  ok(await shown('en-US') === 'en-US|en-US|en|a, b, c', '切到英文：同一次渲染全是英文，列举用英文逗号')
+  ok(await shown('zh-CN') === 'zh-CN|zh-CN|中|a、b、c', '切回中文：同一次渲染全是中文，列举用顿号')
+  ok(await shown('en-US') === 'en-US|en-US|en|a, b, c', '再切一次仍不慢一步')
   await view.unmount()
 })

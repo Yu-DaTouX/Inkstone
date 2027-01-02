@@ -36,6 +36,10 @@ export function singularizeOne(text: string): string {
 const translated = new Map<string, string>()
 const TRANSLATED_MAX = 4000
 
+export function joinList(items: readonly string[]): string {
+  return items.join(uiLang() === 'en-US' ? ', ' : '、')
+}
+
 export function pick(zh: string, en: string): string {
   if (uiLang() !== 'en-US') return zh
   const text = singularizeOne(en)

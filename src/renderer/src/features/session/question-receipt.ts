@@ -1,3 +1,5 @@
+import { joinList } from '../../../../shared/ui-lang'
+
 type QuestionReceiptState = 'pending' | 'answered' | 'skipped' | 'failed'
 
 interface QuestionReceiptPair {
@@ -44,7 +46,7 @@ function fieldPairs(fields: unknown, answers: unknown): QuestionReceiptPair[] {
     const name = text(field?.name)
     if (!field || !name || !(name in values)) continue
     const value = values[name]
-    const shown = Array.isArray(value) ? value.map(String).join('、') : value === null || value === undefined ? '' : String(value)
+    const shown = Array.isArray(value) ? joinList(value.map(String)) : value === null || value === undefined ? '' : String(value)
     if (!shown) continue
     pairs.push({ label: text(field.label) || name, value: shown })
   }

@@ -1,3 +1,4 @@
+import { joinList } from '../../../../shared/ui-lang'
 import type { JSX } from 'react'
 import type { UIToolCall } from '../../../../shared/ipc'
 import { Collapsible, CollapsibleHeader, CollapsiblePanel } from '../../ui'
@@ -16,10 +17,10 @@ const STATE_TEXT: Record<QuestionHistoryModel['state'], SessionTextKey> = {
 }
 
 function answerPreview(model: QuestionHistoryModel): string {
-  const items = model.items.map((item) => [
+  const items = model.items.map((item) => joinList([
     ...item.options.filter((option) => option.chosen).map((option) => option.label),
     ...(item.answer ? [item.answer] : [])
-  ].join('、')).filter(Boolean)
+  ])).filter(Boolean)
   const pairs = model.pairs.map((pair) => pair.value)
   return [...items, ...pairs].join(' · ').replace(/\s+/g, ' ')
 }
