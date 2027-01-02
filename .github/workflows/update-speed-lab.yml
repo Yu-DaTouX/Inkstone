@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [release, base, fast]
+        variant: [base, fast, fonts]
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     defaults:
@@ -32,6 +32,7 @@ jobs:
         if: matrix.variant != 'release'
         run: |
           if [ "${{ matrix.variant }}" = base ]; then git show 46b5ea199:build/installer.nsh > build/installer.nsh; fi
+          if [ "${{ matrix.variant }}" = fonts ]; then node lab/repack.mjs app; fi
           npx electron-builder --win nsis --prepackaged app --publish never
           ls -la release; cp release/*-setup.exe setup.exe
       - name: Measure, Defender as is
@@ -42,3 +43,5 @@ jobs:
         run: |
           powershell -c "Remove-MpPreference -ExclusionPath C:\\,D:\\ -ErrorAction SilentlyContinue; Set-MpPreference -DisableRealtimeMonitoring \$false -ErrorAction SilentlyContinue; Start-Sleep 5; (Get-MpComputerStatus).RealTimeProtectionEnabled; (Get-MpPreference).ExclusionPath" || true
           node lab/install-lab.mjs "$(cygpath -w $PWD/setup.exe)" ${{ matrix.variant }}-defender
+      - name: Check result
+        run: node lab/check-lab.mjs "$(cygpath -w $PWD/setup.exe)" "$(cygpath -w $PWD/app)" ${{ matrix.variant }}

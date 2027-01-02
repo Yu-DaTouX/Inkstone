@@ -21,6 +21,10 @@ Var pid
   StrCpy $R8 1
   ${if} ${isUpdated}
     StrCpy $R9 0
+    ; 没在运行的文件也写不了，是没有权限（装给所有用户时），等下去没有意义
+    StrCpy $R8 0
+    !insertmacro yanExeBusy "LICENSE.electron.txt"
+    StrCpy $R6 $R8
     ; 最多等 5 秒让砚自己退完
     ${do}
       StrCpy $R8 0
@@ -32,6 +36,7 @@ Var pid
       !insertmacro yanExeBusy "resources\app.asar.unpacked\node_modules\node-pty\prebuilds\win32-x64\winpty-agent.exe"
       ${if} $R8 == 0
       ${orIf} $R9 >= 50
+      ${orIf} $R6 != 0
         ${exitDo}
       ${endIf}
       IntOp $R9 $R9 + 1
