@@ -263,6 +263,13 @@ export interface PiRpcEvents {
 }
 
 const REQUEST_TIMEOUT = 30_000
+
+interface RpcCommandOptions {
+  id?: string
+  timeoutMs?: number
+  /** 到时限时 pi 还在为这条命令做事，就再等一个时限 */
+  stillWorking?: () => boolean
+}
 const MAX_RPC_LINE_CHARS = 64 * 1024 * 1024
 const RPC_SLICE_MS = 4
 const RPC_SLICE_LINES = 64
@@ -591,13 +598,13 @@ export class PiRpc extends EventEmitter {
   command<T = unknown>(
     type: string,
     payload: Record<string, unknown> = {},
-    opts: { id?: string; timeoutMs?: number } = {}
+    opts: RpcCommandOptions = {}
   ): Promise<RpcResponse & { data?: T }> {
     if (!this.accounts) return this.sendCommand(type, payload, opts) as Promise<RpcResponse & { data?: T }>
     return this.accounts.command(type, payload, (body) => this.sendCommand(type, body, opts)) as Promise<RpcResponse & { data?: T }>
   }
 
-  private sendCommand(type: string, payload: Record<string, unknown>, opts: { id?: string; timeoutMs?: number }): Promise<RpcResponse> {
+  private sendCommand(type: string, payload: Record<string, unknown>, opts: RpcCommandOptions): Promise<RpcResponse> {
     const child = this.child
     if (!child || this.closed) return Promise.reject(new Error(pick('pi 未运行', 'pi is not running')))
 
@@ -620,11 +627,15 @@ export class PiRpc extends EventEmitter {
         const message = error instanceof Error ? error.message : String(error)
         fail(new Error(pick(`写入 stdin 失败：${message}`, `Could not write to stdin: ${message}`)))
       }
-      const timer = setTimeout(() => {
-        fail(new Error(pick(`命令 ${type} 超时（${limit}ms）`, `Command ${type} timed out (${limit}ms)`)))
-      }, limit)
-      timer.unref?.()
-      const pending: Pending = { resolve: resolve as Pending['resolve'], reject, timer }
+      const arm = (): NodeJS.Timeout => {
+        const timer = setTimeout(() => {
+          if (opts.stillWorking?.()) pending.timer = arm()
+          else fail(new Error(pick(`命令 ${type} 超时（${limit}ms）`, `Command ${type} timed out (${limit}ms)`)))
+        }, limit)
+        timer.unref?.()
+        return timer
+      }
+      const pending: Pending = { resolve: resolve as Pending['resolve'], reject, timer: arm() }
       this.pending.set(id, pending)
       try {
         child.stdin.write(line, 'utf8', (error) => { if (error) writeError(error) })

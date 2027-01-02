@@ -184,6 +184,7 @@ import { captureMoveContinuation, type SessionMoveAnswer, type SessionMovePrompt
 import { ensureLocalModelReady } from './local-model-launch'
 
 const COMPACT_REQUEST_TIMEOUT_MS = 300_000
+const COMPACTION_TO_RUN_MS = 10_000
 // pi 单次摘要限时 180 秒
 const IDLE_COMPACTION_TIMEOUT_MS = 240_000
 const BASH_REQUEST_TIMEOUT_MS = 30 * 60_000
@@ -1097,7 +1098,8 @@ export class AgentController extends EventEmitter {
       else emit()
     },
     loopStopping: () => this.loopGuard.blocking,
-    confirmAdmission: () => this.confirmExecutionAdmission()
+    confirmAdmission: () => this.confirmExecutionAdmission(),
+    compacting: () => this.compactionState.running !== null || Date.now() - (this.compactionState.last?.endedAt ?? 0) < COMPACTION_TO_RUN_MS
   })
   private titleLifecycle = 0
   private titleAbort = new AbortController()
@@ -2424,6 +2426,7 @@ export class AgentController extends EventEmitter {
         this.turn.responseDetail = this.currentResponseDetail()
         if (!this.timingContinues || this.turn.startedMono === undefined) this.startTimingSegment()
         else if (this.turn.terminal === 'failed') this.turn.terminal = 'completed'
+        if (this.pendingAborts > 0) this.turn.terminal = 'stopped'
         this.timingContinues = false
         this.pendingRequestMono = undefined
         this.markStreaming(true)
@@ -3391,6 +3394,7 @@ export class AgentController extends EventEmitter {
       if (autoContinue && ((autoContinue.reason !== 'account-switch' && autoContinue.reason !== 'vision-fallback' && !(await this.readStreamLoopAutoContinue())) || !this.canAutoContinue(autoContinue) || this.autoContinue.spent)) {
         return { ok: false, error: pick('自动继续已取消或运行归属改变', 'Auto-continue was cancelled or the run owner changed') }
       }
+      if (this.pendingAborts > 0) return { ok: false, error: pick('正在等待停止确认，请稍后执行', 'Waiting for stop confirmation. Try again shortly') }
       if (workspaceMutationInProgress(this.cwd)) return { ok: false, error: pick('项目正在回退代码，请稍后发送', 'The project is reverting code. Try sending again shortly') }
       payload.streamingBehavior = mode ?? 'followUp'
       const automated = !!autoContinue || isSubagentNotice(text) || isHostTextNotice(text) || isMailedMessage(text)
@@ -3612,6 +3616,11 @@ export class AgentController extends EventEmitter {
   }
 
   private async abortCurrent(): Promise<QueueSnapshot & { error?: string }> {
+    // 刚发出的消息还在开跑前的压缩里：清队列要排在那次发送后面，不先叫停就得等压缩做完、还会接着开跑
+    if (!this.agentRunning && this.queue.promptInFlight() && this.rpc) {
+      const stopped = await this.rpc.command('abort').catch((error: unknown) => ({ success: false, error: error instanceof Error ? error.message : String(error) }))
+      if (!stopped.success) return { steering: [], followUp: [], error: stopped.error ?? pick('会话停止尚未确认', 'Session stop not confirmed yet') }
+    }
     const taskId = this.turn.taskId
     this.autoContinue.invalidate()
     if (this.loopGuard.blocking) {

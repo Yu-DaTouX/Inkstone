@@ -29,6 +29,8 @@ export interface QueueCoordinatorDeps {
   pushAfterScope(emit: () => void): void
   loopStopping(): boolean
   confirmAdmission(): boolean
+  /** pi 正在压缩或刚压完：开跑前的压缩做完才回执 */
+  compacting?(): boolean
 }
 
 type QueueKind = 'steering' | 'followUp'
@@ -70,9 +72,15 @@ export class QueueCoordinator {
   private removed: QueueItem[] = []
   private scope?: QueueOwner
   private busy = false
+  private prompting = 0
   private operations: Promise<void> = Promise.resolve()
 
   constructor(private readonly deps: QueueCoordinatorDeps) {}
+
+  /** 有一条 prompt 已交给 pi、还没回执 */
+  promptInFlight(): boolean {
+    return this.prompting > 0
+  }
 
   isEmpty(): boolean {
     return !this.state.steering.length && !this.state.followUp.length
@@ -255,12 +263,14 @@ export class QueueCoordinator {
     const rpc = this.requireRpc()
     this.state = { ...this.state, [kind]: [...this.state[kind], item] }
     let queued = false
+    if (command === 'prompt') this.prompting += 1
     try {
-      const res = await rpc.command<{ disposition?: string }>(command, payload)
+      const res = await rpc.command<{ disposition?: string }>(command, payload, { stillWorking: () => this.deps.compacting?.() === true })
       this.requireRpc()
       queued = res.success && (!res.data?.disposition || res.data.disposition === 'queued')
       return res
     } finally {
+      if (command === 'prompt') this.prompting -= 1
       const owner = this.deps.owner()
       if (!queued && this.scope?.rpc === owner.rpc && this.scope.sessionId === owner.sessionId) {
         this.state = { ...this.state, [kind]: this.state[kind].filter(value => value.id !== item.id) }
