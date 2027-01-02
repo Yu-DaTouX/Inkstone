@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { CapabilityCommandError } from './capability-server'
 import type { SessionListEntry, SessionMessageOrigin, SessionMessenger, SessionReadAroundAnswer, SessionSearchCommandAnswer, SessionSearchCommandInput, SessionSearchGroup, SessionSearchHitItem } from './agent-commands/session-message'
 import type { AgentController } from './agent'
@@ -5,6 +6,7 @@ import type { ApprovalAskInput } from './approval-broker'
 import { createSessionMailbox, type MailSendResult, type MailTarget, type SessionMailbox } from './session-mailbox'
 import type { MailboxStore } from './session-mailbox-store'
 import { readSessionAroundFiles } from './session-history-read'
+import { getSessionLayout } from './session-layout'
 import type { SessionMessageSearchOptions, SessionMessageSearchResult } from './session-index'
 import { normalizePermissionMode, type ApprovalAnswer, type PermissionMode, type SessionGrantInfo } from '../shared/approval'
 import type { RunnerStatus, SessionQuoteResult, SessionSummary, UIMessage } from '../shared/ipc'
@@ -137,7 +139,10 @@ export function createSessionMessages(deps: SessionMessagesDeps): SessionMessage
     },
     gone: async (ids) => {
       const list = new Map((await deps.sessions()).map((item) => [item.id, item]))
-      return new Set(ids.filter((id) => !statusOf(id) && (!list.has(id) || !!list.get(id)?.archivedAt)))
+      const files = new Map((await getSessionLayout()).entries.map((entry) => [entry.sessionId, entry.sessionFile]))
+      // 列表会跳过一时读不出的会话文件（杀毒软件占用等）；文件还在就不算删除，信留着下次再投
+      const deleted = (id: string): boolean => !existsSync(files.get(id) ?? '')
+      return new Set(ids.filter((id) => !statusOf(id) && (list.has(id) ? !!list.get(id)?.archivedAt : deleted(id))))
     },
     ...(deps.store ? { store: deps.store } : {}),
     ...(deps.now ? { now: deps.now } : {}),
