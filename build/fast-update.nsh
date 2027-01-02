@@ -2,11 +2,91 @@
 
 !include "getProcessInfo.nsh"
 Var pid
-
-!ifndef BUILD_UNINSTALLER
-Var yanStage
 Var yanMoveFailed
+
+; 把一个目录里的东西改名搬进另一个目录；目标里已有同名目录（比如有终端停在里面删不掉）就进去逐个搬
+!macro yanMoveFunction UN
+Function ${UN}yanMoveInto
+  Exch $R1
+  Exch
+  Exch $R0
+  Push $R2
+  Push $R3
+  FindFirst $R2 $R3 "$R0\*.*"
+  ${doUntil} $R3 == ""
+    ${if} $R3 != "."
+    ${andIf} $R3 != ".."
+      ClearErrors
+      Rename "$R0\$R3" "$R1\$R3"
+      ${if} ${Errors}
+        ${if} ${FileExists} "$R0\$R3\*.*"
+          CreateDirectory "$R1\$R3"
+          Push "$R0\$R3"
+          Push "$R1\$R3"
+          Call ${UN}yanMoveInto
+        ${else}
+          Delete "$R1\$R3"
+          ClearErrors
+          Rename "$R0\$R3" "$R1\$R3"
+          ${if} ${Errors}
+            StrCpy $yanMoveFailed 1
+          ${endIf}
+        ${endIf}
+      ${endIf}
+    ${endIf}
+    ClearErrors
+    FindNext $R2 $R3
+    ${if} ${Errors}
+      StrCpy $R3 ""
+    ${endIf}
+  ${loop}
+  FindClose $R2
+  ClearErrors
+  Pop $R3
+  Pop $R2
+  Pop $R0
+  Pop $R1
+FunctionEnd
+!macroend
+
+!ifdef BUILD_UNINSTALLER
+!insertmacro yanMoveFunction "un."
+
+; electron-builder 更新时把旧版整份搬到临时目录再删，装在别的盘就要在系统盘上腾出同样大的空间、真的复制一遍。
+; 改为在同一个盘上改名挪到旁边再删；有文件被占用时原样放回去，让安装器保留旧版
+!macro customRemoveFiles
+  ${if} ${isUpdated}
+    StrCpy $R9 "$INSTDIR.yan-old"
+    RMDir /r "$R9"
+    ${if} ${FileExists} "$R9\*.*"
+      StrCpy $R9 "$PLUGINSDIR\old-install"
+    ${endIf}
+    CreateDirectory "$R9"
+    StrCpy $yanMoveFailed 0
+    Push "$INSTDIR"
+    Push "$R9"
+    Call un.yanMoveInto
+    ${if} $yanMoveFailed == 1
+      StrCpy $yanMoveFailed 0
+      Push "$R9"
+      Push "$INSTDIR"
+      Call un.yanMoveInto
+      ${if} $yanMoveFailed == 0
+        RMDir /r "$R9"
+      ${endIf}
+      Abort `Can't move "$INSTDIR".`
+    ${endIf}
+    RMDir /r "$R9"
+  ${endIf}
+  SetOutPath $TEMP
+  RMDir /r $INSTDIR
+!macroend
+
+!else
+!insertmacro yanMoveFunction ""
+Var yanStage
 !define /math YAN_UNPACKED_MB ${APP_64_UNPACKED_SIZE} / 1024
+!define /math YAN_NEED_MB ${YAN_UNPACKED_MB} + 20
 !define /math YAN_SPACE_MB ${YAN_UNPACKED_MB} + 100
 
 ; 装不上新版就不动旧版。砚自己发起的更新要把旧版重新打开，不能让它就此消失，也不能弹一个没人会点的系统框卡在那里。
@@ -47,49 +127,6 @@ Var yanMoveFailed
     !insertmacro yanKeepOld busy
   ${endIf}
 !macroend
-
-; 把一个目录里的东西改名搬进另一个目录；目标里已有同名目录（比如有终端停在里面删不掉）就进去逐个搬
-Function yanMoveInto
-  Exch $R1
-  Exch
-  Exch $R0
-  Push $R2
-  Push $R3
-  FindFirst $R2 $R3 "$R0\*.*"
-  ${doUntil} $R3 == ""
-    ${if} $R3 != "."
-    ${andIf} $R3 != ".."
-      ClearErrors
-      Rename "$R0\$R3" "$R1\$R3"
-      ${if} ${Errors}
-        ${if} ${FileExists} "$R0\$R3\*.*"
-          CreateDirectory "$R1\$R3"
-          Push "$R0\$R3"
-          Push "$R1\$R3"
-          Call yanMoveInto
-        ${else}
-          Delete "$R1\$R3"
-          ClearErrors
-          Rename "$R0\$R3" "$R1\$R3"
-          ${if} ${Errors}
-            StrCpy $yanMoveFailed 1
-          ${endIf}
-        ${endIf}
-      ${endIf}
-    ${endIf}
-    ClearErrors
-    FindNext $R2 $R3
-    ${if} ${Errors}
-      StrCpy $R3 ""
-    ${endIf}
-  ${loop}
-  FindClose $R2
-  ClearErrors
-  Pop $R3
-  Pop $R2
-  Pop $R0
-  Pop $R1
-FunctionEnd
 !endif
 
 ; 正在运行的 exe 打不开写权限，比起四五次 PowerShell 查进程快得多；打不开（含没有权限）就算占用，交给原流程处理
