@@ -54,7 +54,8 @@ const [ZH, EN] = defineLabels({
   cancel: ['取消', 'Cancel'],
   agentActive: ['Agent 正在操作', 'Agent at work'],
   agentTab: ['Agent 用过的终端', 'Terminal used by the agent'],
-  backgroundRunning: [(n: number): string => (n > 1 ? `后台运行中 ${n}` : '后台运行中'), (n: number) => (n > 1 ? `${n} in background` : 'Running in background')],
+  agentJob: [(time: string): string => `Agent 的命令 · 已运行 ${time}`, (time: string) => `Agent command · running ${time}`],
+  agentJobHint: ['Agent 在后台跑的命令，结束后会自动通知它', 'Started by the agent in the background. It is told when this ends.'],
   needsConfirm: ['等你确认', 'Needs you']
 })
 

@@ -10,7 +10,7 @@ import {
   useState
 } from 'react'
 import { useOptionalT } from '@/i18n'
-import { Kbd, ScrollArea } from '../../../ui'
+import { Kbd, ScrollArea, StatusDot } from '../../../ui'
 import { Button as CossButton } from '../../../ui-coss/button'
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger } from '../../../ui-coss/menu'
 import { cx } from '@/ui/cx'
@@ -20,7 +20,7 @@ import {
 } from './Launcher'
 import { launcherSections } from './model'
 import { SurfaceIcon, TabChip, type TabSurface } from './TabChip'
-import { availableTabStripRoom, shouldEnterCompact, shouldExitCompact, type CompactTabState } from './tab-strip-compact'
+import { availableTabStripRoom, compactActiveRoom, shouldEnterCompact, shouldExitCompact, type CompactTabState } from './tab-strip-compact'
 import './TabStrip.css'
 
 const TAB_SCROLL_EDGE_TOLERANCE = 1
@@ -194,18 +194,31 @@ export function TabStrip(props: TabStripProps) {
         }
         setCompact(state.on)
       }
-      const hasOverflow = !expandedFits && viewport.scrollWidth - viewport.clientWidth > TAB_SCROLL_EDGE_TOLERANCE
+      const chips = [...viewport.querySelectorAll<HTMLElement>('[data-tab-id]')]
+      const activeIndex = chips.findIndex((chip) => chip.dataset.activeTab === 'true')
+      let roomFits = false
+      if (strip && state.on) {
+        const widths = chips.map((chip) => chip.getBoundingClientRect().width)
+        const gap = parseFloat(getComputedStyle(chips[0]?.parentElement ?? viewport).columnGap) || 0
+        const idle = widths.filter((_, index) => index !== activeIndex)
+        // 首尾标签滚到尽头时那一侧没有渐隐，少扣一份
+        const fadedSides = activeIndex < 0 ? 2 : (activeIndex === 0 ? 0 : 1) + (activeIndex === chips.length - 1 ? 0 : 1)
+        const active = compactActiveRoom({
+          availableRoom: measureAvailableRoom(strip, viewport),
+          idleWidth: idle.reduce((sum, width) => sum + width + gap, 0),
+          neighborWidth: (idle[0] ?? 0) + gap,
+          viewportWidth: viewport.clientWidth,
+          fadeWidth: fadedSides * fadeSizeOf(viewport)
+        })
+        strip.style.setProperty('--t3-tab-room', `${active.room}px`)
+        // 「全部标签」按钮还占着位置时量出来仍会溢出，按算出来的宽度收掉它
+        roomFits = active.fits && activeIndex >= 0
+      } else strip?.style.removeProperty('--t3-tab-room')
+      const hasOverflow = !expandedFits && !roomFits && viewport.scrollWidth - viewport.clientWidth > TAB_SCROLL_EDGE_TOLERANCE
       const canScrollLeft = hasOverflow && viewport.scrollLeft > TAB_SCROLL_EDGE_TOLERANCE
       const canScrollRight =
         hasOverflow &&
         viewport.scrollLeft + viewport.clientWidth < viewport.scrollWidth - TAB_SCROLL_EDGE_TOLERANCE
-      // 首尾标签滚到尽头时那一侧没有渐隐，少扣一份；窄右栏里当前标签否则会被压成一两个字。
-      const chips = [...viewport.querySelectorAll<HTMLElement>('[data-tab-id]')]
-      const activeIndex = chips.findIndex((chip) => chip.dataset.activeTab === 'true')
-      const fadedSides = activeIndex < 0 ? 2 : (activeIndex === 0 ? 0 : 1) + (activeIndex === chips.length - 1 ? 0 : 1)
-      const room = `${Math.max(0, Math.floor(viewport.clientWidth - fadedSides * fadeSizeOf(viewport)))}px`
-      if (hasOverflow) strip?.style.setProperty('--t3-tab-room', room)
-      else strip?.style.removeProperty('--t3-tab-room')
       setScroll((current) =>
         current.hasOverflow === hasOverflow &&
         current.canScrollLeft === canScrollLeft &&
@@ -461,7 +474,13 @@ export function TabStrip(props: TabStripProps) {
           <MenuPopup align="end" sideOffset={6} aria-label={t('panel.t3.allTabs', { count: props.tabs.length })}>
             <MenuRadioGroup value={props.activeId ?? null} onValueChange={(id: string) => props.onActivate(id)}>
               {props.tabs.map((surface) => (
-                <MenuRadioItem key={surface.id} id={surface.id} value={surface.id} icon={<SurfaceIcon surface={surface} />}>
+                <MenuRadioItem
+                  key={surface.id}
+                  id={surface.id}
+                  value={surface.id}
+                  icon={<SurfaceIcon surface={surface} />}
+                  trailingValue={surface.badge === 'pending' ? <StatusDot kind="running" /> : undefined}
+                >
                   {surface.label}
                 </MenuRadioItem>
               ))}

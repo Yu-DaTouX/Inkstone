@@ -74,12 +74,10 @@
   }
   .t3-tab-chip__pending {
     position: absolute;
-    right: calc(var(--s-2) * -1);
-    bottom: calc(var(--s-2) * -1);
+    right: 1px;
+    bottom: 1px;
     width: var(--s-6);
     height: var(--s-6);
-    border-radius: var(--r-full);
-    background: currentcolor;
   }
   .t3-tab-chip__tab {
     display: flex;

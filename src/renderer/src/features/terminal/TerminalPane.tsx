@@ -11,7 +11,7 @@ import { useTerminalJobs } from '../../state/terminal-jobs'
 import { panelKeyFor, terminalTabIds, terminalTabSurface, usePanelActions, usePanelPane, useRightPanel } from '../../state/right-panel'
 import { showPreview } from '../workbench/preview-bindings'
 import { isMacPlatform, resolveTerminalPath, terminalSelectionBlock, type TerminalFileLink, type TerminalLinkMatch } from './terminal-links'
-import { terminalText } from './terminal-text'
+import { terminalText, type TerminalText } from './terminal-text'
 import { selectOwnedTerminals } from './terminal-session'
 import type { TerminalAdopt, TerminalViewState } from './terminal-session'
 import {
@@ -29,6 +29,8 @@ import { TerminalTabStrip, type TerminalTabItem } from './TerminalTabStrip'
 import { TerminalFindBar } from './TerminalFindBar'
 import { TerminalViewMenu } from './TerminalViewMenu'
 import type { TerminalFindDirection } from './terminal-find'
+import { useTicker } from '../session/subagent-actions'
+import { formatDuration } from '../../../../shared/duration'
 import { onActivateTerminal } from './terminal-activate'
 import { onTerminalTabRequest } from './terminal-requests'
 import { useTerminalAgentActivity, useTerminalAgentSeen } from './terminal-agent-activity'
@@ -99,6 +101,15 @@ function processLabel(list: TerminalProcessList): string | null {
   const first = list.processes[0]
   if (!first) return (list.more ?? 0) > 0 ? '' : null
   return first.name.replace(/\.exe$/i, '')
+}
+
+function AgentJobBadge({ startedAt, text }: { startedAt: number; text: TerminalText }): JSX.Element {
+  const now = useTicker(true)
+  return (
+    <Badge tone="accent" className="term-pane-badge ui-num" title={text.agentJobHint} data-testid="terminal-agent-job">
+      {text.agentJob(formatDuration(Math.max(0, now - startedAt), { minSeconds: 1 }))}
+    </Badge>
+  )
 }
 
 function commandRunning(state: TerminalViewState | undefined): boolean {
@@ -695,6 +706,9 @@ export function TerminalPane({ owner, visible = true, only }: TerminalPaneProps)
   const activeTerminal = activeState?.terminalId ?? null
   const activeChild = activeTerminal && activeState?.phase === 'ready' && !activeState.status ? childProcs[activeTerminal] : undefined
   const badge = statusOf(activeState) ?? (typeof activeChild === 'string' ? { key: 'term.running' as const, tone: 'accent' as BadgeTone } : null)
+  const activeJob = activeTerminal ? paneJobs.get(activeTerminal) : undefined
+  // 有进度、在等人或已出错时，程序自己报的状态更有用
+  const plainRun = !badge || (badge.key === 'term.running' && badge.progress === undefined)
   const chrome = usePaneChrome()
   const paneChromeRef = useRef(chrome)
   paneChromeRef.current = chrome
@@ -707,17 +721,13 @@ export function TerminalPane({ owner, visible = true, only }: TerminalPaneProps)
           {text.needsConfirm}
         </Badge>
       ) : null}
-      {paneJobs.count > 0 ? (
-        <Badge tone="accent" className="term-pane-badge" data-testid="terminal-background-running">
-          {text.backgroundRunning(paneJobs.count)}
-        </Badge>
-      ) : null}
       {active && agentOn(active) ? (
         <Badge tone="accent" className="term-pane-badge" data-testid="terminal-agent-active">
           {text.agentActive}
         </Badge>
-      ) : null}
-      {badge ? (
+      ) : activeJob && plainRun ? (
+        <AgentJobBadge startedAt={activeJob.startedAt} text={text} />
+      ) : badge ? (
         <Badge tone={badge.tone} className="term-pane-badge">
           {t(badge.key)}
           {badge.progress === undefined ? '' : ` ${badge.progress}%`}
@@ -736,7 +746,7 @@ export function TerminalPane({ owner, visible = true, only }: TerminalPaneProps)
       const state = states[tab.key]
       const terminalId = state?.terminalId
       const child = terminalId && state?.phase === 'ready' && !state.status ? childProcs[terminalId] : null
-      return { command: (terminalId && paneJobs.commands.get(terminalId)) || child || (state?.status?.state === 'working' ? state.status.title ?? '' : ''), cwd: state?.cwd || '', title: state?.title || '' }
+      return { command: (terminalId && paneJobs.get(terminalId)?.command) || child || (state?.status?.state === 'working' ? state.status.title ?? '' : ''), cwd: state?.cwd || '', title: state?.title || '' }
     }),
     text.tabNumber,
     text.tabTitle
@@ -744,7 +754,7 @@ export function TerminalPane({ owner, visible = true, only }: TerminalPaneProps)
   const items: TerminalTabItem[] = tabs.map((tab, index) => {
     const state = states[tab.key]
     const terminalId = state?.terminalId
-    const command = terminalId ? paneJobs.commands.get(terminalId) : undefined
+    const command = terminalId ? paneJobs.get(terminalId)?.command : undefined
     const hasJob = command !== undefined
     const child = terminalId && state?.phase === 'ready' && !state.status ? childProcs[terminalId] : null
     return {
@@ -807,7 +817,7 @@ export function TerminalPane({ owner, visible = true, only }: TerminalPaneProps)
     <div className="term-pane" data-phase={activeState?.phase ?? (inactive ? 'inactive' : 'idle')} data-visible={visible ? '1' : '0'} data-testid="terminal-pane">
       {chrome ? (
         <>
-          {strip || badge || exited || awaitingConfirm || paneJobs.count > 0 ? (
+          {strip || badge || exited || awaitingConfirm || activeJob || (active && agentOn(active)) ? (
             <PaneTitle>
               <span className="term-pane-chrome-title">
                 {strip}
