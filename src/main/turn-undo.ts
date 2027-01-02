@@ -92,9 +92,9 @@ function withoutEchoes(edits: readonly FileEdit[]): FileEdit[] {
 
 function claimsByPath(edits: readonly FileEdit[], record: StoredRecord, until: number): Map<string, Claims> {
   const claims = new Map<string, Claims>()
-  for (const edit of withoutEchoes(edits.filter((item) => item.at >= record.at))) {
+  for (const edit of withoutEchoes(edits.filter((item) => item.at >= (record.since ?? record.at)))) {
     const mine = edit.session === record.sessionKey
-    if (mine && edit.restore) continue
+    if (mine && (edit.restore || edit.at < record.at)) continue
     const key = pathKey(edit.path)
     const entry = claims.get(key) ?? { path: edit.path, writes: [], commands: [], later: false, others: [] }
     if (!mine) entry.others.push(edit)
@@ -148,7 +148,7 @@ async function planTurn(cwd: string, dir: string, index: Index, record: StoredRe
     const { writes, commands, later: laterTurn, others } = claims.get(key) ?? NO_CLAIMS
     const listed = shown.has(key) || writes.length > 0
     const last = writes.at(-1)
-    const during = others.filter((edit) => edit.at <= (end?.at ?? last?.at ?? Infinity))
+    const during = others.filter((edit) => edit.at <= (end?.done ?? end?.at ?? last?.at ?? Infinity))
 
     const verdict = ((): CheckpointKept['reason'] | 'undo' | 'skip' => {
       if (target?.mode === NESTED_REPO || final?.get(key)?.mode === NESTED_REPO) return ownsAll || commands.length ? 'unsaved' : 'skip'

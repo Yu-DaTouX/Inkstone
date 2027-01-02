@@ -7,7 +7,7 @@ import { join } from 'node:path'
 // 从「本轮改动」卡片撤销：只撤这个会话这一轮改的，别的会话、后面几轮、用户自己改的都留着
 await runSuite(import.meta.url, async (ok, compile, { tempDir, withEnv, compileInline }) => {
   const cp = await compileInline([
-    'checkpoints', 'turn-undo', 'snapshots', 'workspace-activity', 'ipc/files-ipc'
+    'checkpoints', 'turn-undo', 'snapshots', 'workspace-activity', 'ipc/files-ipc', 'user-edits'
   ].map((name) => `export * from './src/main/${name}'`).join('\n'), {
     electron: true, packages: 'external',
     plugins: [testModulePlugin('no-clipboard', { namespace: 'no-clipboard', imports: [[/\/message-clipboard$/, 'clipboard']], load: () => ({ loader: 'js', contents: 'export const copyMessage = () => undefined' }) })]
@@ -396,6 +396,44 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir, withEnv, compileI
     ok(await text(join(cwd, 'src/a.ts')) === 'a1\n' && await text(join(cwd, 'kept/x.ts')) === 'x1\n', '别的照常恢复')
     const again = await cp.undoRestore(cwd, back.undoId, 's')
     ok(again.restored === 1 && !again.kept && await text(join(cwd, 'src/a.ts')) === 'a2\n', '放回来')
+  }
+
+  {
+    // 大项目存一份要几秒：刚读完文件、还没记下来时，别的会话写了一个文件就停了
+    const indexFile = async (cwd) => join((await indexes()).find((item) => item.cwd === cwd).file, '../repo.git/index')
+    const readDone = async (cwd) => {
+      const file = await indexFile(cwd)
+      const before = (await stat(file)).mtimeMs
+      return async () => { while ((await stat(file)).mtimeMs === before) await new Promise(setImmediate) }
+    }
+    const cwd = await project()
+    const mine = session(cwd, 's'), other = session(cwd, 'other')
+    await other.send('写文档')
+    await put(cwd, 'src/c.ts', 'c2\n')
+    const started = await readDone(cwd)
+    const sending = cp.captureCheckpoint(cwd, 's', '跑命令', 60_000)
+    await started()
+    await other.write('src/b.ts', '别的会话写的\n')
+    await other.stop()
+    const record = await sending
+    await sleep(5)
+    mine.start()
+    await mine.run(() => writeFile(join(cwd, 'src/a.ts'), 'a2\n'))
+    await mine.stop()
+    const seen = await preview(cwd, record, [])
+    ok(!listed(seen.changes).includes('src/b.ts'), '开头存档的那一会儿别的会话写完就停了：不算这一轮的', `${listed(seen.changes)} | ${listed(seen.kept)}`)
+
+    const next = await mine.send('再跑命令')
+    await mine.run(() => writeFile(join(cwd, 'src/a.ts'), 'a3\n'))
+    const ending = mine.stop()
+    await sleep(8)
+    await cp.saveAsUser(cwd, 'src/c.ts', async () => {
+      await writeFile(join(cwd, 'src/c.ts'), '刚停下就写的\n')
+      return { status: 'saved' }
+    })
+    await ending
+    const after = await preview(cwd, next, [])
+    ok(!listed(after.changes).includes('src/c.ts'), '结束存档的那一会儿用户在砚里保存的：也不算', `${listed(after.changes)} | ${listed(after.kept)}`)
   }
 
   {

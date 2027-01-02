@@ -46,6 +46,8 @@ const EXTRA_EXCLUDES = ['node_modules/', '.venv/', 'venv/', '__pycache__/', '.gr
 /** 一轮结束时的样子。和开头那份比，就知道这一轮动了哪些文件 */
 interface TurnEnd {
   at: number
+  /** 存完的时刻：从 at 到这时别的会话写的，也可能已经在里面 */
+  done?: number
   sha: string
   /** 这一轮期间别的会话也在同一个文件夹里跑过，差别不一定都是这一轮的 */
   shared?: true
@@ -55,6 +57,8 @@ interface TurnEnd {
 
 export interface StoredRecord extends CheckpointRecord {
   sha: string
+  /** 开始存的时刻：大项目要存几秒，从这时到 at 别的会话写的，可能没赶上 */
+  since?: number
   /** 存档时项目里有 .git：之后 .git 没了要告诉用户，存档里没有它 */
   gitDir?: boolean
   /** 存档时因为超过单文件上限没存进去的大文件（最多记 20 个） */
@@ -529,6 +533,7 @@ async function tryFastSnapshot(cwd: string, dir: string, index: Index, deadline?
 
 async function takeSnapshot(cwd: string, sessionKey: string, text: string, kind: CheckpointRecord['kind'], deadline?: GitDeadline, strict = false): Promise<CheckpointRecord | null> {
   const dir = projectDir(cwd)
+  const since = Date.now()
   if (deadline?.expired() || !(await ensureRepo(cwd, dir, deadline))) return null
   const index = await readIndex(dir, cwd)
   if (deadline?.expired()) return null
@@ -549,6 +554,7 @@ async function takeSnapshot(cwd: string, sessionKey: string, text: string, kind:
     id: randomUUID(),
     sessionKey,
     at: Date.now(),
+    since,
     textHash: textFingerprint(shown),
     preview: shown.replace(/\s+/g, ' ').trim().slice(0, 80),
     kind,
@@ -611,8 +617,9 @@ export function noteTurnEnd(cwd: string, sessionKey: string | undefined, budgetM
     if (since.wrote || since.commands) return false
     const sha = await commitOnce(cwd, dir, index, snapshot.tree, 'end', deadline)
     if (!sha) return false
-    const { shared, commands } = workSince(cwd, sessionKey, record.at)
-    record.ends = [...(record.ends ?? []), { at, sha, ...(shared ? { shared } : {}), ...(commands ? { commands } : {}) }].slice(-MAX_ENDS)
+    const { commands } = workSince(cwd, sessionKey, record.at)
+    const { shared } = workSince(cwd, sessionKey, record.since ?? record.at)
+    record.ends = [...(record.ends ?? []), { at, done: Date.now(), sha, ...(shared ? { shared } : {}), ...(commands ? { commands } : {}) }].slice(-MAX_ENDS)
     await rememberSnapshot(dir, index, snapshot, sha)
     await writeIndex(dir, index)
     return true
@@ -1095,7 +1102,7 @@ export async function pruneCheckpoints(now = Date.now()): Promise<void> {
         await rm(dir, { recursive: true, force: true })
         return
       }
-      await pruneFileEdits(dir, Math.min(...kept.map((r) => r.at))).catch(() => undefined)
+      await pruneFileEdits(dir, Math.min(...kept.map((r) => r.since ?? r.at))).catch(() => undefined)
       const alive = new Set(kept.flatMap(shasOf))
       const dropped = new Set(index.records.flatMap(shasOf).filter((sha) => !alive.has(sha)))
       const cwd = index.cwd
