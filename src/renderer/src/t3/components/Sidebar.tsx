@@ -336,8 +336,10 @@ export function SidebarThreadList(props: SidebarThreadListProps) {
     return Math.min(Math.max(pointerY - grabOffset, min), Math.max(min, max))
   }
 
-  const restrictBelowPins: Modifier = (args) =>
-    restrictBelowSidebarLabel(
+  // DndContext 每次渲染都会调用，没在拖时直接返回，别为用不上的位置强制排版
+  const restrictBelowPins: Modifier = (args) => !args.draggingNodeRect
+    ? args.transform
+    : restrictBelowSidebarLabel(
       { ...args, containerNodeRect: threadListRef.current?.getBoundingClientRect() ?? args.containerNodeRect },
       dragLabelOffsetRef.current
     )
