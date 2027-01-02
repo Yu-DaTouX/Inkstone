@@ -87,7 +87,7 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline, tempDir })
       }
       return {}
     } }
-    return { ...await S.waitForSessions(client, targets, { maxMs: 5000, ...options }, { pollMs: 1, confirmMs: 1, startMs: 40, offlineMs: 20, ...timing }), steps: n }
+    return { ...await S.waitForSessions(client, targets, { maxMs: 5000, ...options }, { pollMs: 1, confirmMs: 1, startMs: 1000, offlineMs: 20, ...timing }), steps: n }
   }
   const on = (id, extra = { running: true }) => ({ runId: 'r-' + id, sessionId: id, ...extra })
   const oldReply = { messages: [reply('旧', 50)] }
