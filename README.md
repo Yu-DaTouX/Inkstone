@@ -46,6 +46,7 @@
   1. 在 **设置 → 手机与远程** 生成配对码并复制链接，运行 `node inkstone-mcp.mjs pair` 粘贴链接。
   2. 接到客户端：Claude Code 运行 `claude mcp add --scope user inkstone -- node <完整路径>/inkstone-mcp.mjs`；其他客户端在 MCP 配置里加 `"inkstone": { "command": "node", "args": ["<完整路径>/inkstone-mcp.mjs"] }`。
   3. 几个 Agent 可以共用一份配对，也可以各配各的：`pair` 和 MCP 配置里都加 `--as codex` 这样的名字，设备列表里就分得清，能单独撤销。
+  4. 派活后不用反复查：`inkstone_send` 会带回一条 `wait_command`，能在后台跑命令的 Agent 把它放到后台，会话做完、出错、停下或等人时命令就退出，把 Agent 叫醒，等待期间不花模型额度。手动用法：`node inkstone-mcp.mjs wait <会话 id>… [--all] [--minutes 240]`。
 
 ## 核心设计
 
