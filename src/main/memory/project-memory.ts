@@ -201,6 +201,11 @@ function pushArchived(book: Book, item: StoredItem, reason: StoredArchived['reas
   return record
 }
 
+/** 版本号只增不减：对话里的旧按钮和模型手里的旧版本不能对上恢复出来的另一段内容 */
+function restoredVersion(book: Book, id: string): number {
+  return Math.max(0, ...[...book.items, ...(book.archived ?? []).map((entry) => entry.item)].filter((i) => i.id === id).map((i) => i.version)) + 1
+}
+
 export class ProjectMemory {
   private chain = Promise.resolve()
   /** One accept at a time: the candidate leaves its own file only after the habit is saved. */
@@ -406,12 +411,13 @@ export class ProjectMemory {
           if (!item) return
           if (action.version !== undefined) checkVersion(item, action.version)
           if (item.pinned || derived(item)) throw new Error('Protected memory')
+          const version = restoredVersion(book, item.id)
           book.items = book.items.filter((i) => i !== item)
           // 如果该条目刚刚替换过旧版本，优先把最近被替换的旧版本自动还原
           const replaced = (book.archived ?? []).find((a) => a.reason === 'replaced' && a.replacedBy === item.id && a.expiresAt > now)
           if (replaced) {
             book.archived = (book.archived ?? []).filter((a) => a.id !== replaced.id)
-            book.items.unshift({ ...replaced.item, version: replaced.item.version + 1, updatedAt: now })
+            book.items.unshift({ ...replaced.item, version, updatedAt: now })
           }
           book.snapshots = {}
           return
@@ -419,6 +425,7 @@ export class ProjectMemory {
         if (action.action === 'restore') {
           const archived = (book.archived ?? []).find((a) => a.id === action.archivedId && a.expiresAt > now)
           if (!archived) throw new Error('Archived memory expired or missing')
+          const version = restoredVersion(book, archived.item.id)
           book.archived = (book.archived ?? []).filter((a) => a.id !== archived.id)
           const existing = archived.replacedBy ? book.items.find((i) => i.id === archived.replacedBy) : book.items.find((i) => i.id === archived.item.id)
           if (existing) {
@@ -436,7 +443,7 @@ export class ProjectMemory {
               lastMentionedAt: now
             })
           } else {
-            book.items.unshift({ ...archived.item, version: archived.item.version + 1, updatedAt: now, lastMentionedAt: now })
+            book.items.unshift({ ...archived.item, version, updatedAt: now, lastMentionedAt: now })
           }
           book.snapshots = {}
           return
