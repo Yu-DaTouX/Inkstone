@@ -61,7 +61,7 @@ export const EXE = '砚.exe'
 // ---- 进程与窗口
 export const processes = (filter = () => true) => psJson('Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,ExecutablePath,CommandLine | ConvertTo-Json -Compress').filter(filter)
 export const appProcesses = (dir) => processes((p) => p.ExecutablePath && p.ExecutablePath.toLowerCase().startsWith(dir.toLowerCase() + '\\'))
-export const mainProcess = (list) => list.find((p) => p.Name === EXE && !/--type=/.test(p.CommandLine ?? '') && !/\.(m?js|cjs)\b/.test(p.CommandLine ?? ''))
+export const mainProcess = (list) => list.find((p) => p.Name === EXE && !/--type=/.test(p.CommandLine ?? '') && !/\.(m?js|cjs)\b|\s-e\s/.test(p.CommandLine ?? ''))
 export const piProcesses = (list) => list.filter((p) => /pi-runtime[\\/]/.test(p.CommandLine ?? ''))
 export const windows = () => psJson('Get-Process | Where-Object { $_.MainWindowTitle } | Select-Object Id,ProcessName,MainWindowTitle | ConvertTo-Json -Compress')
 let shots = 0
@@ -196,11 +196,11 @@ export async function fakeGithub() {
         const n = fd === null ? source.copy(chunk, 0, at, at + want) : readSync(fd, chunk, 0, want, at)
         const data = Buffer.from(chunk.subarray(0, n))
         if (gh.fault.tamper && /setup\.exe$/.test(req.url.split('?')[0]) && at <= gh.fault.tamper && gh.fault.tamper < at + n) data[gh.fault.tamper - at] ^= 0xff
-        const ok = res.write(data)
+        await new Promise((r) => { res.write(data, () => r()); res.once('close', r); if (res.destroyed || res.stream?.destroyed) r() })
+        res.removeAllListeners('close')
         at += n; gh.bytes += n
         if (gh.fault.cutAfter && gh.bytes >= gh.fault.cutAfter) { gh.fault.offline = true; gh.fault.cutAfter = 0; log(`断网：已发 ${gh.bytes}`); for (const s of gh.sockets) s.destroy() ; return }
-        if (gh.fault.mbps) await sleep(n / (gh.fault.mbps * 1024 * 1024) * 1000)
-        if (!ok) await Promise.race([new Promise((r) => res.once('drain', r)), new Promise((r) => res.once('close', r)), sleep(5000)])
+        if (gh.fault.mbps) { gh.clock = Math.max(Date.now(), gh.clock ?? 0) + n / (gh.fault.mbps * 1048576) * 1000; await sleep(gh.clock - Date.now()) }
         if (res.destroyed || res.stream?.destroyed) return
       }
       res.end()

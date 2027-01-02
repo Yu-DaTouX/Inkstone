@@ -132,6 +132,14 @@ try {
 
   await reset()
   {
+    const holder = await helper(tool, ['hold', join(dir, 'resources', 'app.asar')])
+    setTimeout(() => holder.kill(), 10_000)
+    await updated('文件被占用十秒')
+    await stop(holder)
+  }
+
+  await reset()
+  {
     // 挪到旁边的旧文件里有正在运行的小工具：换得成新版，只是那份旧文件当场删不掉
     const tool = await helper(join(dir, 'resources', 'tools', 'helper.exe'), ['stay'])
     await updated('有小工具还在运行', { aside: true })

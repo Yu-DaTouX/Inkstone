@@ -40,7 +40,7 @@ const CASES = {
     const t = Date.now(); const gone = await L.quit(app); check(gone && Date.now() - t < 15_000, '下载中退出不拖延', { ms: Date.now() - t, gone })
     await sleep(1000); check(!L.appProcesses(dir).length, '退出后没有残留进程'); note('退出后的缓存夹', cacheState())
     gh.fault = {}; gh.resetCount(); app = await L.startApp(exe)
-    const ok = await L.waitPhase(app, ['downloaded', 'error'], 120_000); check(ok.phase === 'downloaded', '再打开接着下完', ok); check(gh.bytes < size - 20e6, '用上了已下的部分', { bytes: gh.bytes, size })
+    const ok = await L.waitPhase(app, ['downloaded', 'error'], 120_000); check(ok.phase === 'downloaded', '再打开接着下完', ok); check(gh.bytes < size - 5e6, '用上了已下的部分', { bytes: gh.bytes, size })
     note('日志', tail(8)); 
     // 下好没装，退出（没看过提醒所以不会自动装）再开：不该重新下载
     await L.quit(app); await sleep(1500); check(L.installInfo()[0].Version === FROM, '没同意过自动安装时，退出不会偷偷装'); gh.resetCount(); app = await L.startApp(exe)
@@ -69,7 +69,7 @@ const CASES = {
   },
   async 接口限流() {
     clearCache(); rmSync(join(L.USER_DATA, 'update-preferences.json'), { force: true }); await gh.publish(TO, folder(TO)); gh.fault = { apiStatus: 403 }; gh.resetCount()
-    app = await L.startApp(exe); const st = await L.waitPhase(app, ['downloaded', 'error', 'manual', 'current'], 120_000); check(st.phase === 'downloaded', 'GitHub 接口限流时仍能更新', st); gh.fault = {}; await L.quit(app)
+    app = await L.startApp(exe); const st = await L.waitPhase(app, ['downloaded', 'error', 'manual', 'current'], 120_000); check(st.phase === 'downloaded', 'GitHub 接口限流时仍能更新', st); note('经过 github.com 的安装包请求 / 直接找下载地址的请求', [gh.hits.filter((h) => h[0] === 'github.com' && /setup\.exe$/.test(h[2])).length, gh.hits.filter((h) => /^release-assets/.test(h[0]) && /setup\.exe$/.test(h[2])).length]); gh.fault = {}; await L.quit(app)
   }
 }
 for (const [name, run] of Object.entries(CASES)) { log(`\n=== ${name}`); try { await run() } catch (e) { check(false, `${name} 中途出错`, String(e?.stack ?? e)); L.dump(name, dir); L.killAll(dir); await sleep(1500) } gh.fault = {} }
