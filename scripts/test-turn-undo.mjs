@@ -35,6 +35,16 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir, withEnv, compileI
     }))
   }
 
+  /** root 什么都读得了，换个身份跑 */
+  const unprivileged = async (cwd, run) => {
+    const root = process.geteuid() === 0
+    if (root) {
+      execFileSync('chown', ['-R', '65534', cwd, join(process.env.YAN_DATA_DIR, '..')])
+      process.seteuid(65534)
+    }
+    await withEnv({ GIT_CONFIG_GLOBAL: '/dev/null' }, run).finally(() => { if (root) process.seteuid(0) })
+  }
+
   let calls = 0
   /** 一个会话：发一句话、用工具改文件、跑命令、停下 */
   const session = (cwd, key) => {
@@ -359,12 +369,9 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir, withEnv, compileI
     await cp.captureCheckpoint(cwd, 's', '先存一份', 60_000)
     await put(cwd, 'busy.txt', '用户后来改的\n')
     await put(cwd, 'src/b.ts', 'b2\n')
-    // 读不了的文件代替 Windows 上被占用的；root 什么都读得了，换个身份跑
-    const root = process.geteuid() === 0
-    if (root) execFileSync('chown', ['-R', '65534', cwd, join(process.env.YAN_DATA_DIR, '..')])
-    await chmod(join(cwd, 'busy.txt'), 0)
-    if (root) process.seteuid(65534)
-    await withEnv({ GIT_CONFIG_GLOBAL: '/dev/null' }, async () => {
+    // 读不了的文件代替 Windows 上被占用的
+    await unprivileged(cwd, async () => {
+      await chmod(join(cwd, 'busy.txt'), 0)
       const mine = session(cwd, 's')
       const record = await mine.send('开头存档时有文件被占用')
       await chmod(join(cwd, 'busy.txt'), 0o644)
@@ -375,7 +382,19 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir, withEnv, compileI
       await mine.stop()
       const seen = await preview(cwd, record, ['busy.txt'])
       ok(listed(seen.changes) === 'M:src/b.ts*' && listed(seen.kept) === 'unsaved:busy.txt', '那一份里只有它更早的样子：不拿来当这一轮开头的内容', `${listed(seen.changes)} | ${listed(seen.kept)}`)
-    }).finally(() => { if (root) process.seteuid(0) })
+    })
+
+    const other = await project({ 'closed/keys.txt': '早就有的\n' })
+    await unprivileged(other, async () => {
+      await chmod(join(other, 'closed'), 0)
+      const mine = session(other, 's')
+      const record = await mine.send('开头有个文件夹打不开')
+      await mine.run(() => chmod(join(other, 'closed'), 0o755))
+      await mine.stop()
+      ok(record && (await preview(other, record, [])).total === 0, '命令打开了权限：里面的不当成这一轮新建的删掉', listed((await preview(other, record, [])).changes))
+      const back = await cp.restoreCheckpoint(other, record.id, 's')
+      ok(!back.ok && await text(join(other, 'closed/keys.txt')) === '早就有的\n', '回到这里也不删', JSON.stringify(back))
+    })
   }
 
   {

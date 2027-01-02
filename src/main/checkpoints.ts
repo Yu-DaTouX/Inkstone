@@ -367,6 +367,10 @@ async function unbornRepos(cwd: string, listed: readonly string[], deadline?: Gi
   return unborn
 }
 
+function unreadableFolders(stderr: string): string[] {
+  return [...stderr.matchAll(/could not open directory '(.+?)\/?': /g)].map((match) => `${match[1]}/`)
+}
+
 async function snapshotTree(cwd: string, dir: string, deadline?: GitDeadline, strict = false): Promise<SnapshotTree | null> {
   const estimate = await shadowGit(cwd, dir, ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], { allowFailure: true, deadline })
   if (!estimate.ok) return null
@@ -376,6 +380,8 @@ async function snapshotTree(cwd: string, dir: string, deadline?: GitDeadline, st
   if (!measured || measured.total > MAX_TOTAL_BYTES) return null
   const { oversized } = measured
   const unborn = await unbornRepos(cwd, listed, deadline)
+  // Git 读不了的文件夹只提醒一声就跳过，里面的不算没有
+  const closed = unreadableFolders(estimate.stderr)
   if (oversized.length) {
     const drop = await shadowGit(cwd, dir, ['update-index', '--force-remove', '-z', '--stdin'], { allowFailure: true, stdin: `${oversized.join('\0')}\0`, deadline })
     if (!drop.ok) return null
@@ -410,7 +416,7 @@ async function snapshotTree(cwd: string, dir: string, deadline?: GitDeadline, st
   const stagedCount = count.value.stdout.split('\0').filter(Boolean).length
   const ignoredRes = ignored.status === 'fulfilled' ? { ok: ignored.value.ok, stdout: ignored.value.stdout } : undefined
   return tree.ok && /^[0-9a-f]{40}$/.test(sha)
-    ? { tree: sha, oversized, missed: [...unborn, ...unreadable], partial: !add.ok, fileCount: stagedCount, totalBytes: measured.total, ignored: ignoredRes }
+    ? { tree: sha, oversized, missed: [...unborn, ...closed, ...unreadable], partial: !add.ok, fileCount: stagedCount, totalBytes: measured.total, ignored: ignoredRes }
     : null
 }
 
@@ -490,7 +496,7 @@ async function tryFastSnapshot(cwd: string, dir: string, index: Index, deadline?
     shadowGit(cwd, dir, ['ls-files', '--modified', '--deleted', '--others', '--exclude-standard', '-z'], { allowFailure: true, deadline }),
     shadowGit(cwd, dir, ['ls-files', '--others', '--ignored', '--directory', '--exclude-standard', '-z'], { allowFailure: true, deadline })
   ])
-  if (!diff.ok || deadline?.expired()) return null
+  if (!diff.ok || unreadableFolders(diff.stderr).length || deadline?.expired()) return null
   const changed = [...new Set(diff.stdout.split('\0').filter(Boolean))]
   if (changed.length === 0) {
     return {
