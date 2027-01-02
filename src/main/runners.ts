@@ -662,6 +662,11 @@ export class RunnerRegistry {
       await replacement.stop({ keepDescendants: true }).catch(() => undefined)
       return { ok: false, error: failure }
     }
+    // 启动替代进程的几秒里，原会话可能又收到消息跑了起来：不能把它关掉
+    if (agentAlive(previous) && (this.runnerHasPendingWork(idle) || this.hasAdmission(idle.id) || previous.hasSessionOperationInFlight?.())) {
+      await replacement.stop({ keepDescendants: true }).catch(() => undefined)
+      return { ok: false, deferred: true, deferredReason: 'pending-work', error: pick('原会话又开始工作，没有占用它的运行实例', 'The previous session started working again; its runtime was left alone') }
+    }
 
     idle.agent = replacement!
     idle.cwd = target.cwd
@@ -739,7 +744,8 @@ export class RunnerRegistry {
 
     if (idle) {
       if (canonicalCwd(idle.cwd) !== canonicalCwd(target.cwd) || !agentAlive(idle.agent) || this.launchedWithStaleResources(idle.agent)) {
-        return this.relaunch(idle, target)
+        const relaunched = await this.relaunch(idle, target)
+        return relaunched.deferred ? this.selectNow(target) : relaunched
       }
       return this.mutatingRunner(idle.id, () => this.reuseIdle(idle, target))
     }

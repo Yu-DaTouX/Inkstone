@@ -378,6 +378,32 @@ export async function runRunnerReclaimTests(ok) {
     ok(c.ok && c.via === 'reuse' && c.id === a.id && f.reg.size === 2, '跨目录切到第三个项目复用后台空闲热备，不无限堆积空闲进程')
     await f.reg.stopAll()
   }
+  for (const kind of ['run', 'operation', 'admission']) {
+    // 借后台空闲实例去开别的项目：新进程启动要几秒，这期间原会话可能刚好收到消息
+    const gate = deferred(), entered = deferred()
+    let hold = false
+    const f = make({ limit: 3 })
+    await f.reg.select({ cwd: 'C:/p0', sessionFile: 'C:/s0.jsonl' })
+    await f.reg.select({ cwd: 'C:/p1', sessionFile: 'C:/s1.jsonl' })
+    const first = f.agents[0]
+    const spawn = f.reg.opts.createAgent
+    f.reg.opts.createAgent = (...args) => {
+      const agent = spawn(...args)
+      if (!hold) { hold = true; agent.start = async () => { entered.resolve(); await gate.promise; return { ok: true } } }
+      return agent
+    }
+    const opening = f.reg.select({ cwd: 'C:/p2', sessionFile: 'C:/s2.jsonl' })
+    await entered.promise
+    if (kind === 'run') first.state.isAgentRunning = true
+    else if (kind === 'operation') first.hasSessionOperationInFlight = () => true
+    else ok(f.reg.admitExecute('r1').ok, '原会话占到了执行入场')
+    gate.resolve()
+    const opened = await opening
+    ok(first.stopped === 0 && f.reg.agentOf('r1') === first && first.state.sessionFile === 'C:/s0.jsonl', `换进程期间原会话又有了活（${kind}）：不关它`)
+    ok(f.agents[2].stopped === 1, '用不上的替代进程收掉')
+    ok(opened.ok && opened.via === 'new' && f.reg.active().state.sessionFile === 'C:/s2.jsonl', '要开的会话改用别的实例打开')
+    await f.reg.stopAll()
+  }
   {
     const f = await setup()
     f.at(T)
