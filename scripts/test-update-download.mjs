@@ -48,13 +48,14 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir }) => {
   }
 
   const state = {}
-  const reset = () => Object.assign(state, { requests: 0, bytes: 0, direct: 0, denySigned: 0, breakAfter: Infinity, ranges: true, body: after, newMap: gzipSync(JSON.stringify(newMap)), oldMap: gzipSync(JSON.stringify(oldMap)), refuse: null })
+  const reset = () => Object.assign(state, { requests: 0, hops: 0, bytes: 0, direct: 0, denySigned: 0, breakAfter: Infinity, ranges: true, body: after, newMap: gzipSync(JSON.stringify(newMap)), oldMap: gzipSync(JSON.stringify(oldMap)), refuse: null })
   reset()
   const server = createServer((request, response) => {
     const url = new URL(request.url, 'http://localhost')
     if (url.pathname.endsWith('/new.exe.blockmap')) return state.newMap ? response.end(state.newMap) : response.writeHead(404).end()
     if (url.pathname.endsWith('/old.exe.blockmap')) return state.oldMap ? response.end(state.oldMap) : response.writeHead(404).end()
     if (request.headers['x-connection'] === state.refuse) return request.socket.destroy()
+    if (url.pathname === '/release/new.exe') state.hops++
     if (url.pathname === '/release/new.exe') return response.writeHead(302, { location: '/signed/new.exe' }).end()
     const range = /^bytes=(\d+)-(\d+)$/.exec(request.headers.range ?? '')
     state.requests++
@@ -109,6 +110,24 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir }) => {
       const cacheDir = await seed({ installer: null })
       const result = await run(cacheDir)
       ok(result.ready && result.downloaded === after.length && (await pendingFile(cacheDir)).equals(after), '本机没有旧安装包时整包下载')
+    }
+    {
+      // Electron 的 net.fetch 不给跳转后的地址（response.url 是空的），要靠 resolveUrl 查
+      reset()
+      const cacheDir = await seed({ installer: null })
+      const blind = fetchers.map((fetcher) => async (url, init) => {
+        const { body, status, headers } = await fetcher(url, init)
+        return new Response(body, { status, headers })
+      })
+      const lookups = []
+      const resolveUrl = async (url) => { lookups.push(url); return `${origin}/signed/new.exe` }
+      const result = await run(cacheDir, { fetchers: blind, resolveUrl })
+      ok(result.ready && state.requests > 3 && state.hops === 0 && lookups.length === 1, '跳转后的地址只查一次，每一段都直接去下载源', JSON.stringify({ hops: state.hops, requests: state.requests, lookups }))
+      reset()
+      state.denySigned = 1
+      lookups.length = 0
+      const again = await run(await seed({ installer: null }), { fetchers: blind, resolveUrl })
+      ok(again.ready && state.hops === 0 && lookups.length === 2, '地址过期被拒后重新查一次再接着下', JSON.stringify({ hops: state.hops, lookups }))
     }
     {
       reset()
@@ -201,7 +220,7 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir }) => {
   const host = { name: 'update-download-host', setup(b) {
     b.onResolve({ filter: /^(electron|electron-updater)$/ }, ({ path }) => ({ path, namespace: 'flow-host' }))
     b.onLoad({ filter: /.*/, namespace: 'flow-host' }, ({ path }) => ({ loader: 'js', contents: path === 'electron'
-      ? `const m=globalThis.__updateDownloadFlow;export const app={getVersion:()=>'1.0.0',getPath:()=>m.directory,isPackaged:true};export const net={fetch:async()=>({ok:true,json:async()=>m.release})};export const session={fromPartition:(name)=>({fetch:async(u,i)=>m.respond(String(u),i)})};export class BrowserWindow{static getAllWindows(){return []}};export const dialog={showMessageBox:async()=>({response:2}),showErrorBox(){}}`
+      ? `const m=globalThis.__updateDownloadFlow;export const app={getVersion:()=>'1.0.0',getPath:()=>m.directory,isPackaged:true};export const net={fetch:async()=>({ok:true,json:async()=>m.release}),request:({url})=>{const on={};m.lookups.push(url);return {on:(name,run)=>{on[name]=run},abort(){},end(){setTimeout(()=>m.serve?on.redirect(302,'GET','https://release-assets.githubusercontent.com/signed/App-2.0.0.exe',{}):on.response({statusCode:404}),0)}}}};export const session={fromPartition:(name)=>({fetch:async(u,i)=>m.respond(String(u),i)})};export class BrowserWindow{static getAllWindows(){return []}};export const dialog={showMessageBox:async()=>({response:2}),showErrorBox(){}}`
       : `import {EventEmitter} from 'node:events';const m=globalThis.__updateDownloadFlow;export const autoUpdater=new EventEmitter();autoUpdater.setFeedURL=()=>autoUpdater.removeAllListeners();autoUpdater.checkForUpdates=async()=>({updateInfo:{version:'2.0.0',files:[m.file]}});autoUpdater.getOrCreateDownloadHelper=async()=>({cacheDir:m.cacheDir,clear:async()=>{}});autoUpdater.downloadUpdate=async()=>{m.downloads++;m.cachedAtDownload=m.hasCached();autoUpdater.emit('update-downloaded',{version:'2.0.0',downloadedFile:m.cacheDir+'/pending/App-2.0.0.exe',files:[m.file]})};` }))
   } }
   model.hasCached = () => existsSync(join(cacheDir, 'pending', 'App-2.0.0.exe'))
@@ -213,6 +232,7 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir }) => {
     await writeFile(join(directory, 'update-preferences.json'), JSON.stringify({ automatic: true, autoInstallShown: true }))
     model.downloads = 0
     model.fetched = []
+    model.lookups = []
     const verified = []
     const ipc = new Map()
     registerAppUpdate({ handle: (channel, fn) => ipc.set(channel, fn) }, () => false, async () => false, async () => null, { verifyDownload: async (update) => { verified.push(update); return null } })
@@ -226,7 +246,7 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir }) => {
   model.serve = true
   const fast = await flow()
   ok(fast.status.phase === 'downloaded' && model.downloads === 1 && model.cachedAtDownload && fast.verified.length === 1 && fast.verified[0].version === '2.0.0', '多连接下载完仍交给 electron-updater 核对，再做签名校验')
-  ok(model.fetched.some((url) => url.endsWith('/download/v1.0.0/App-1.0.0.exe.blockmap')) && model.fetched.every((url) => url.startsWith('https://github.com/Yu-DaTouX/Inkstone/releases/download/')), '只向自己的发布页取文件，旧版 blockmap 地址正确', model.fetched[0])
+  ok(model.fetched.some((url) => url.endsWith('/download/v1.0.0/App-1.0.0.exe.blockmap')) && model.lookups.join() === 'https://github.com/Yu-DaTouX/Inkstone/releases/download/v2.0.0/App-2.0.0.exe' && model.fetched.filter((url) => !url.endsWith('.blockmap')).every((url) => url === 'https://release-assets.githubusercontent.com/signed/App-2.0.0.exe') && model.fetched.filter((url) => url.endsWith('.blockmap')).every((url) => url.startsWith('https://github.com/Yu-DaTouX/Inkstone/releases/download/')), '只从自己的发布页出发，跳转只查一次，旧版 blockmap 地址正确', JSON.stringify({ lookups: model.lookups, fetched: model.fetched }))
   ok((await stat(join(cacheDir, 'pending', 'App-2.0.0.exe'))).size === after.length, '安装包放在 electron-updater 认得的位置')
   model.serve = false
   const slow = await flow()
