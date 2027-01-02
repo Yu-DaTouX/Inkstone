@@ -1132,7 +1132,7 @@ export class AgentController extends EventEmitter {
 
   private startingTask: Promise<{ ok: boolean; error?: string; openedSessionFile?: string }> | null = null
 
-  // queueFollows：调用方随后用 restoreQueueSnapshot 放回排队消息，载入会话时就不再把存盘的那份退回输入框
+  // queueFollows：调用方随后自己处理排队消息（restoreQueueSnapshot 或 reclaimSavedQueue），载入会话时不把存盘的那份退回输入框
   async start(opts?: { sessionFile?: string; queueFollows?: boolean }): Promise<{ ok: boolean; error?: string; openedSessionFile?: string }> {
     if (this.rpc?.running) return { ok: true }
     if (this.startingTask) return this.startingTask
@@ -3261,6 +3261,7 @@ export class AgentController extends EventEmitter {
   }
 
   async reclaimSavedQueue(): Promise<void> {
+    this.queueFollows = false
     await this.queue.reclaimSaved()
   }
 

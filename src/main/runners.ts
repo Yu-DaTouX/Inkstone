@@ -657,6 +657,7 @@ export class RunnerRegistry {
     let failure = await this.bootAgentSession(replacement, target.sessionFile, {
       createNew: true,
       prepareNew: true,
+      queueFollows: true,
       startError: pick('替代运行实例启动失败', 'Replacement runtime failed to start'),
       switchError: pick('替代运行实例准备会话失败', 'Replacement runtime failed to prepare the session')
     })
@@ -679,6 +680,8 @@ export class RunnerRegistry {
     idle.projectId = target.projectId
     idle.lastActiveAt = this.now()
     if (target.activate !== false) this.activateRunner(idle.id)
+    // 换上之前它的推送不会转给界面，存盘的排队消息这时才能退回输入框
+    void replacement.reclaimSavedQueue?.().catch(() => undefined)
     try {
       await previous.stop({ keepDescendants: true })
     } catch {

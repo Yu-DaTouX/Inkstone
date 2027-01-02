@@ -91,4 +91,27 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline, tempDir })
     ok(drafts.length === 1 && drafts[0].payload.followUp.join() === '排着队的' && fresh.active().queue.isEmpty(), '重开砚后退回输入框，只有这一份')
     await fresh.stopAll()
   }
+
+  {
+    // 换进程载入会话时，新进程要等启动完才登记；登记前的推送主进程不转发（index.ts 的 createAgent）
+    const delivered = []
+    const host = new RunnerRegistry({ createAgent: (id) => {
+      const agent = new AgentController({ cwd, piBin, push: (message) => { if (host.agentOf(id) === agent) delivered.push(message) } })
+      agent.maybeGenerateTitle = async () => null
+      return agent
+    } })
+    const opened = await host.select({ cwd, sessionFile })
+    const crashed = host.agentOf(opened.id)
+    await crashed.send('又一条')
+    ok((await crashed.send('崩溃前排着队的')).ok, '又排了一条')
+    await crashed.queue.written
+    crashed.rpc.child.kill('SIGKILL')
+    await waitFor(() => crashed.getConn().state === 'exited')
+    delivered.length = 0
+    const back = await host.select({ cwd, sessionFile })
+    ok(back.ok && back.via === 'reuse' && host.active() !== crashed, '再点开崩溃的会话，换新进程载入', back.error)
+    const drafts = delivered.filter((message) => message.ch === 'queue-reclaimed')
+    ok(drafts.length === 1 && drafts[0].payload.followUp.join() === '崩溃前排着队的', '排队消息退回输入框，没有丢', JSON.stringify(drafts))
+    await host.stopAll()
+  }
 })
