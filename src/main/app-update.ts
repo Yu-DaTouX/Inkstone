@@ -3,7 +3,7 @@ import type { AppUpdater } from 'electron-updater'
 import { createHash } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { compareAppVersions, friendlyUpdateError, installRestartRecord, installRestartsExhausted, normalizeInstallExe, signatureProblemKind, signatureProblemText, startupInstallDue, updateChangedText, type AppUpdateFailedStage, type AppUpdateInstallStage, type InstallRestartRecord, type AppUpdateStatus, type AppUpdateWhatsNew } from '../shared/app-update'
+import { compareAppVersions, friendlyUpdateError, installRestartRecord, installRestartsExhausted, normalizeInstallExe, signatureProblemKind, signatureProblemText, startupInstallDue, updateChangedText, updateKeptReason, updateKeptText, type AppUpdateFailedStage, type AppUpdateInstallStage, type InstallRestartRecord, type AppUpdateStatus, type AppUpdateWhatsNew, type UpdateKeptReason } from '../shared/app-update'
 import { displayVersion } from '../shared/app-version'
 import type { BackupSummary } from '../shared/data-backup'
 import type { IpcRegistrar } from './ipc/registrar'
@@ -445,7 +445,7 @@ export function registerAppUpdate(
     try {
       earlier = await commitPrefs((draft) => {
         const prev = readTriedFrom(draft, target)
-        const record: InstallRestartRecord = { version: target, from: state.current, count: (prev?.count ?? 0) + 1 }
+        const record: InstallRestartRecord = { version: target, from: state.current, count: (prev?.count ?? 0) + 1, ...(source === 'manual' ? { manual: true } : {}) }
         applyTried(draft, record)
         return { value: prev }
       })
@@ -478,9 +478,18 @@ export function registerAppUpdate(
       }
     }
   }
-  const notifyInstallStalled = (record: InstallRestartRecord): void => {
+  const notifyInstallStalled = (record: InstallRestartRecord, kept?: UpdateKeptReason): void => {
     setTimeout(() => {
-      const options = {
+      const options = kept ? {
+        type: 'warning' as const,
+        title: pick('新版没装上', 'The update was not installed'),
+        message: pick(`没能装上 ${displayVersion(record.version)}，现在打开的还是 ${displayVersion(record.from)}，程序和数据都没有改动。`, `Could not install ${displayVersion(record.version)}. Version ${displayVersion(record.from)} is still installed; the program and your data have not been changed.`),
+        detail: `${updateKeptText(kept)}\n\n${installRestartsExhausted(record)
+          ? pick('已停止自动安装。处理好后，在设置 → 关于里再点一次安装。', 'Automatic install is paused. Once this is sorted out, click Install again in Settings → About.')
+          : pick('处理好后，在设置 → 关于里再点一次安装。', 'Once this is sorted out, click Install again in Settings → About.')}\n\n${appLogNote()}`,
+        buttons: [pick('知道了', 'OK')],
+        noLink: true
+      } : {
         type: 'warning' as const,
         title: pick('更新没有生效', 'The update did not take effect'),
         message: pick(`已经重启安装 ${displayVersion(record.version)} ${record.count} 次，但打开的仍是 ${displayVersion(record.from)}，已停止自动安装。`, `Restarted to install ${displayVersion(record.version)} ${record.count} times, but version ${displayVersion(record.from)} still opens. Automatic install is paused.`),
@@ -1175,11 +1184,12 @@ export function registerAppUpdate(
     // 没有待装的版本（已经装上了，或从没下载过）：清掉 electron-updater 缓存里留下的安装包。
     // 要在启动检查之前做完，免得清到这次新下载的文件
     if ((loaded.kind === 'ok' || loaded.kind === 'missing') && !prefs.pending && !IS_PORTABLE) await clearInstallerCache()
-    if (process.argv.includes('--updated')) logUpdate(`relaunched-by-installer current=${state.current}`)
+    const kept = prefs.pending ? updateKeptReason(process.argv) : undefined
+    if (process.argv.includes('--updated')) logUpdate(`relaunched-by-installer current=${state.current}${kept ? ` kept=${kept}` : ''}`)
     if (prefs.pending) logUpdate(`launch current=${state.current} pending=${prefs.pending} restarts=${tried?.count ?? 0} stalled=${installStalled ? 'yes' : 'no'} exe=${process.execPath}`)
-    if (installStalled && tried && !tried.notified) {
+    if (tried && !tried.notified && (installStalled || (kept && tried.manual))) {
       void savePrefs((draft) => applyTried(draft, { ...tried, notified: true }), { sticky: true })
-      notifyInstallStalled(tried)
+      notifyInstallStalled(tried, kept)
     }
     void check()
     setInterval(() => { void check() }, BACKGROUND_CHECK_MS).unref()
