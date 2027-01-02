@@ -1,12 +1,16 @@
 import { runSuite, sleep, initGitRepo } from './lib/test-suite.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 import { access, chmod, mkdir, readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 // 从「本轮改动」卡片撤销：只撤这个会话这一轮改的，别的会话、后面几轮、用户自己改的都留着
 await runSuite(import.meta.url, async (ok, compile, { tempDir, compileInline }) => {
   const cp = await compileInline([
-    'checkpoints', 'turn-undo', 'snapshots', 'workspace-activity'
-  ].map((name) => `export * from './src/main/${name}'`).join('\n'))
+    'checkpoints', 'turn-undo', 'snapshots', 'workspace-activity', 'ipc/files-ipc'
+  ].map((name) => `export * from './src/main/${name}'`).join('\n'), {
+    electron: true, packages: 'external',
+    plugins: [testModulePlugin('no-clipboard', { namespace: 'no-clipboard', imports: [[/\/message-clipboard$/, 'clipboard']], load: () => ({ loader: 'js', contents: 'export const copyMessage = () => undefined' }) })]
+  })
   const exists = (path) => access(path).then(() => true, () => false)
   const text = (path) => readFile(path, 'utf8').catch(() => null)
   const listed = (items) => (items ?? []).map((item) => `${item.status ?? item.reason}:${item.path}${item.command ? '*' : ''}`).join(' ')
@@ -304,6 +308,29 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir, compileInline }) 
     const done = await undo(cwd, record, files)
     ok(done.restored === 4 && await text(join(cwd, 'lib/x.ts')) === 'x1，还没提交\n' && !(await exists(join(cwd, 'lib/new.ts'))) && await text(join(cwd, '.git/config')) === config, '改过的改回去，不删')
     ok(await text(join(cwd, 'cloned/z.ts')) === 'z1\n', '这一轮克隆下来的仓库只退改过的文件')
+  }
+
+  {
+    const cwd = await project()
+    const channels = new Map()
+    const handle = (name, run) => channels.set(name, run)
+    cp.registerFilesIpc({ handle, rawHandle: handle }, { resolveFileContext: async () => ({ ok: true, context: { cwd } }) })
+    const edit = async (path, content) => {
+      const view = await channels.get('yan:readEditableFile')(path, cwd)
+      const saved = await channels.get('yan:writeEditableFile')(path, content, view.hash, cwd)
+      ok(saved.status === 'saved', `用户在砚里保存 ${path}`)
+    }
+    const mine = session(cwd, 's')
+    const record = await mine.send('跑命令的时候用户也在改')
+    await mine.write('src/a.ts', 'a2\n')
+    await edit('src/a.ts', 'a2\n用户加的\n')
+    await edit('src/b.ts', '用户写的\n')
+    await mine.run(() => writeFile(join(cwd, 'src/c.ts'), 'c2\n'))
+    await mine.stop()
+    const seen = await preview(cwd, record, ['src/a.ts'])
+    ok(listed(seen.changes) === 'M:src/c.ts*' && listed(seen.kept) === 'changed:src/a.ts', '用户在砚的编辑器里保存的不算这一轮的', `${listed(seen.changes)} | ${listed(seen.kept)}`)
+    await undo(cwd, record, ['src/a.ts'])
+    ok(await text(join(cwd, 'src/a.ts')) === 'a2\n用户加的\n' && await text(join(cwd, 'src/b.ts')) === '用户写的\n', '用户写的都还在')
   }
 
   {

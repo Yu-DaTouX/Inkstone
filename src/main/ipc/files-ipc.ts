@@ -12,6 +12,7 @@ import { readEditableFile, writeEditableFile } from '../file-editor'
 import { grantFiles, readGrantedText, readPreview, readPreviewBytes, statPreview } from '../file-refs'
 import { filesWatcher } from '../files-watch'
 import { unsavedFiles } from '../unsaved-files'
+import { saveAsUser } from '../user-edits'
 import { searchFileNames } from '../file-name-search'
 import type { FileNameSearchRequest } from '../../shared/file-name-search'
 import { attachmentsUsage, listSessionFiles, pruneAttachments, referencedAttachmentNames } from '../attachments'
@@ -233,7 +234,8 @@ export function registerFilesIpc(ipc: IpcRegistrar, deps: FilesIpcDeps): void {
     const fallbackCwd = typeof requestedCwd === 'string' && requestedCwd.trim() ? requestedCwd : s.cwd
     const resolved = await resolveFileContext(s, s.cwd, { cwd: fallbackCwd })
     if (!resolved.ok) return { status: 'denied' as const }
-    return writeEditableFile(resolved.context.cwd, p, text, expectedHash as string | null)
+    const { cwd } = resolved.context
+    return saveAsUser(cwd, p, () => writeEditableFile(cwd, p, text, expectedHash as string | null))
   })
 
   rawHandle('yan:files:watch', async (event, rawId: unknown, rawDirs: unknown, rawContext: unknown) => {

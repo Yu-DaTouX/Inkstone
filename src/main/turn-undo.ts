@@ -6,7 +6,7 @@ import {
   readIndex, restoreCheckpoint, serialized, shaOf, unarchivedPaths, type Index, type StoredRecord
 } from './checkpoints'
 import {
-  UNKNOWN, applyFileEdits, gitOid, joinEdits, onDisk, pathKey, planFileEdits, readFileEdits, saveBlob, saveForUndo,
+  UNKNOWN, USER_SESSION, applyFileEdits, gitOid, joinEdits, onDisk, pathKey, planFileEdits, readFileEdits, saveBlob, saveForUndo,
   type DiskFile, type EditChange, type FileEdit
 } from './file-edits'
 import { gitReadLimited, gitRun } from './git-service'
@@ -105,6 +105,8 @@ function claimsByPath(edits: readonly FileEdit[], record: StoredRecord, until: n
   return claims
 }
 
+const byOthers = (edits: readonly FileEdit[]): 'other' | 'changed' => edits.some((edit) => edit.session !== USER_SESSION) ? 'other' : 'changed'
+
 const NO_CLAIMS: Omit<Claims, 'path'> = { writes: [], commands: [], later: false, others: [] }
 
 async function planTurn(cwd: string, dir: string, index: Index, record: StoredRecord, scope: TurnUndoScope): Promise<TurnPlan | null> {
@@ -149,7 +151,7 @@ async function planTurn(cwd: string, dir: string, index: Index, record: StoredRe
 
     const verdict = ((): CheckpointKept['reason'] | 'undo' | 'skip' => {
       if (now.link || (target && !isFile(target))) return listed ? 'link' : 'skip'
-      if (during.length) return listed || commands.length ? 'other' : 'skip'
+      if (during.length) return listed || commands.length ? byOthers(during) : 'skip'
       // 写之前就和开头那份不一样，或者几次写接不上：中间有别的改动，撤了会一起丢
       const gap = (writes[0]?.oid !== undefined && writes[0].oid !== (target?.oid ?? null)) || joinEdits(writes) === 'changed'
       if (gap && !ownsAll && !commands.length) return end?.shared ? 'other' : 'changed'
@@ -162,7 +164,7 @@ async function planTurn(cwd: string, dir: string, index: Index, record: StoredRe
       if (!final && unmeasured && !others.length && (!later || sameAs(now, later.get(key)))) return 'undo'
       if (!listed && !commands.length && !ownsAll) return 'skip'
       if (laterTurn) return 'later'
-      return others.length ? 'other' : 'changed'
+      return byOthers(others)
     })()
     if (verdict === 'skip') continue
     if (verdict !== 'undo') plan.kept.push({ path, reason: verdict })
@@ -184,7 +186,7 @@ async function planTurn(cwd: string, dir: string, index: Index, record: StoredRe
     edits: all.filter((edit) => edit.session === record.sessionKey && edit.at >= record.at && !edit.restore && edit.from === undefined && candidates.has(pathKey(edit.path))),
     archived: inArchive,
     shown: [...shown.values(), ...mentioned],
-    others: (path) => !!claims.get(pathKey(path))?.others.length
+    others: (path) => byOthers(claims.get(pathKey(path))?.others ?? []) === 'other'
   })
   const byName = (a: { path: string }, b: { path: string }): number => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)
   return { archived: plan.archived.sort(byName), ignored: ignored.changes, kept: [...plan.kept, ...ignored.kept].sort(byName) }

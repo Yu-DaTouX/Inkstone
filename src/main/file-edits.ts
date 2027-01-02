@@ -13,6 +13,9 @@ export const UNKNOWN = '?'
 /** 和检查点的单文件上限一致 */
 const MAX_BYTES = 20 * 1024 * 1024
 
+/** 用户自己在砚的编辑器里保存的，记账时当成一个单独的会话 */
+export const USER_SESSION = 'user:editor'
+
 export interface FileEdit {
   session: string
   at: number
