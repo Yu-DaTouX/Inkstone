@@ -4,7 +4,7 @@ import { outputTail, runLinuxOperation, type LinuxOperation } from './linux-host
 import { windowsSshExecutable } from './remote-control-ssh'
 import { REMOTE_SSH_CONFIG, remoteControlSshDir } from './remote-control-ssh-targets'
 import { projectFile, type RemoteProject } from './remote-project'
-import { linuxSshOptions } from './remote-targets'
+import { operationSshOptions, sshExitError, withSshConnectRetry } from './ssh-connect-retry'
 import { sftpEnvironment } from './remote-transfer'
 
 export type ProjectOperation =
@@ -31,9 +31,12 @@ export function projectOperation(project: RemoteProject, input: Record<string, u
   throw new Error('Invalid remote file operation')
 }
 
+const started = 'inkstone-started:'
 const windows = String.raw`
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+[Console]::Out.Write('${started}')
+[Console]::Out.Flush()
 $p = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($payload)) | ConvertFrom-Json
 if ($p.PSObject.Properties['body']) { $body = [Convert]::FromBase64String($p.body) }
 function Check-Item($item) {
@@ -89,8 +92,8 @@ try {
 } finally { if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) } }
 [Console]::WriteLine('OK')`
 
-export async function runProjectSsh(project: RemoteProject, op: ProjectOperation, signal?: AbortSignal): Promise<{ base64?: string; output?: string; exitCode?: number; omitted?: number; timedOut?: boolean }> {
-  if (project.alias.startsWith('ssh:')) return runLinuxOperation(project.alias.slice(4), project.root, op as LinuxOperation, signal)
+export async function runProjectSsh(project: RemoteProject, op: ProjectOperation, signal?: AbortSignal, beforeRetry?: () => Promise<void>): Promise<{ base64?: string; output?: string; exitCode?: number; omitted?: number; timedOut?: boolean }> {
+  if (project.alias.startsWith('ssh:')) return runLinuxOperation(project.alias.slice(4), project.root, op as LinuxOperation, signal, beforeRetry)
   const ssh = process.platform === 'win32' ? windowsSshExecutable() : '/usr/bin/ssh'
   const dir = remoteControlSshDir()
   if (!ssh || !dir) throw new Error('OpenSSH unavailable')
@@ -104,15 +107,14 @@ export async function runProjectSsh(project: RemoteProject, op: ProjectOperation
     : { root: project.root, ...op })
   const command = 'pwsh.exe -NoLogo -NoProfile -NonInteractive -Command -'
   const stdin = `& {\n$payload = '${Buffer.from(payload).toString('base64')}'\n${windows}\n}\n\n`
-  const options = [...linuxSshOptions, 'PermitLocalCommand=no', 'ServerAliveInterval=15', 'ServerAliveCountMax=3']
-  const args = ['-T', '-F', join(dir, REMOTE_SSH_CONFIG), ...options.flatMap(value => ['-o', value]), host, command]
+  const args = ['-T', '-F', join(dir, REMOTE_SSH_CONFIG), ...operationSshOptions.flatMap(value => ['-o', value]), host, command]
   const timeout = 'timeout' in op ? op.timeout * 1000 : 60_000
   const shell = 'command' in op
-  signal?.throwIfAborted()
-  return new Promise((resolve, reject) => {
-    const child = spawn(ssh, args, { windowsHide: true, env: sftpEnvironment(), timeout, signal })
+  const attempt = (remaining: number) => new Promise<Awaited<ReturnType<typeof runProjectSsh>>>((resolve, reject) => {
+    const child = spawn(ssh, args, { windowsHide: true, env: sftpEnvironment(), timeout: remaining, signal })
     const chunks: Buffer[] = []
     let error = ''
+    let stderrBytes = 0
     let bytes = 0
     const output = (chunk: Buffer) => {
       bytes += chunk.length
@@ -121,6 +123,7 @@ export async function runProjectSsh(project: RemoteProject, op: ProjectOperation
     }
     child.stdout.on('data', output)
     child.stderr.on('data', (chunk: Buffer) => {
+      stderrBytes += chunk.length
       error = (error + chunk.toString()).slice(-1000)
       if (shell) output(chunk)
     })
@@ -128,10 +131,11 @@ export async function runProjectSsh(project: RemoteProject, op: ProjectOperation
     child.stdin.on('error', () => {})
     child.on('close', code => {
       if (code === null || code === 255 || child.killed || bytes > 3 * 1024 * 1024) {
-        reject(new Error(`SSH failed, timed out or exceeded output limit. Check remote state before retrying. ${error}`))
+        const message = `SSH failed, timed out or exceeded output limit. Check remote state before retrying. ${error}`
+        reject(sshExitError(message, code, child.killed, bytes > 3 * 1024 * 1024, bytes - (shell ? stderrBytes : 0), stderrBytes <= 1000 ? error : undefined))
         return
       }
-      const text = Buffer.concat(chunks).toString('utf8')
+      const text = Buffer.concat(chunks).toString('utf8').replace(started, '')
       if (shell) resolve({ ...outputTail(text), exitCode: code })
       else if (code !== 0) reject(new Error(error || `Remote file operation failed (${code})`))
       else if (op.tool === 'read' && /^DATA:[a-zA-Z0-9+/=]*$/.test(text.trim())) resolve({ base64: text.trim().slice(5) })
@@ -140,4 +144,5 @@ export async function runProjectSsh(project: RemoteProject, op: ProjectOperation
     })
     child.stdin.end(stdin)
   })
+  return withSshConnectRetry(timeout, signal, attempt, beforeRetry)
 }
