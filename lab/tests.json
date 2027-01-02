@@ -1,5 +1,4 @@
 [
  {"name":"portable","script":"t-portable","env":{}},
- {"name":"portable-cn","script":"t-portable","env":{"LAB_DIR":"D:\\便携 砚"}},
- {"name":"update-A-B-cnpath","script":"t-update","env":{"LAB_FROM":"2027.102.105","LAB_TO":"2027.102.1340","LAB_DIR":"D:\\工具 软件\\砚 yan-desktop"}}
+ {"name":"portable-cn","script":"t-portable","env":{"LAB_DIR":"D:\\便携 砚","LAB_PASS":"lab-pass-123"}}
 ]

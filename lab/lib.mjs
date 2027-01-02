@@ -248,11 +248,11 @@ export async function fakeGithub() {
 }
 
 // ---- 开砚、连界面
-export async function connect(port, ms = 90_000) {
+export async function connect(port, ms = 90_000, match = (e) => e.url.startsWith('file:') && /index\.html/.test(e.url)) {
   const end = Date.now() + ms
   let target
   while (!target && Date.now() < end) {
-    try { target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((e) => e.type === 'page' && e.url.startsWith('file:') && /index\.html/.test(e.url)) } catch {}
+    try { target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((e) => e.type === 'page' && match(e)) } catch {}
     if (!target) await sleep(150)
   }
   if (!target) throw new Error('连不上界面')
@@ -273,7 +273,7 @@ export async function connect(port, ms = 90_000) {
   return { call, ev, shot, errors, close: () => ws.close() }
 }
 let nextPort = 9310
-export async function startApp(exe, { env = {}, args = [] } = {}) {
+export async function startApp(exe, { env = {}, args = [], unlock } = {}) {
   const port = nextPort++
   const clean = { ...process.env, ...env }
   for (const k of ['ELECTRON_RUN_AS_NODE', 'NODE_OPTIONS']) delete clean[k]
@@ -282,6 +282,12 @@ export async function startApp(exe, { env = {}, args = [] } = {}) {
   child.unref()
   const app = { exe, child, port, started, exit: null }
   child.on('exit', (code) => { app.exit = { code, ms: Date.now() - started } })
+  if (unlock) {
+    const gate = await connect(port, 60_000, (e) => e.url.startsWith('data:text/html'))
+    app.gateMs = Date.now() - started; await sleep(500); await gate.shot('便携版密码窗口')
+    await gate.ev(unlock === 'skip' ? `document.getElementById('skip').click()` : `(() => { const p = document.getElementById('password'), c = document.getElementById('confirm'); p.value = ${JSON.stringify(unlock)}; c.value = ${JSON.stringify(unlock)}; document.getElementById('submit').click() })()`)
+    gate.close()
+  }
   app.ui = await connect(port)
   app.pageMs = Date.now() - started
   app.composer = await waitFor('输入框', () => app.ui.ev(`!!document.querySelector('[data-testid="composer-input"]')`).catch(() => false), 60_000, 100)
