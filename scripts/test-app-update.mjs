@@ -333,11 +333,12 @@ export async function runAppUpdateTests(ok, compile) {
     const tagPage = 'https://github.com/Yu-DaTouX/Inkstone/releases/tag/v0.3.3'
     const fetched = []
     model.fetch = (url, init) => {
-      fetched.push(`${init?.method ?? 'GET'} ${url}`)
-      return url.startsWith('https://api.github.com/') ? { ok: false, status: 403 } : { ok: true, status: 200, url: tagPage }
+      fetched.push(`${init?.method ?? 'GET'} ${url} ${init?.headers?.Accept}`)
+      // 和 Electron 的 net.fetch 一样不给跳转后的地址
+      return url.startsWith('https://api.github.com/') ? { ok: false, status: 403 } : { ok: true, status: 200, url: '', json: async () => ({ tag_name: 'v0.3.3' }) }
     }
     const limited = await run('check')
-    ok(limited.phase === 'available' && limited.latest === '0.3.3' && limited.releaseUrl === tagPage && fetched.at(-1) === 'HEAD https://github.com/Yu-DaTouX/Inkstone/releases/latest', 'GitHub API 限流 403 时改从网页跳转读取最新版本', JSON.stringify({ limited, fetched }))
+    ok(limited.phase === 'available' && limited.latest === '0.3.3' && limited.releaseUrl === tagPage && fetched.at(-1) === 'GET https://github.com/Yu-DaTouX/Inkstone/releases/latest application/json', 'GitHub API 限流 403 时改从网页读取最新版本', JSON.stringify({ limited, fetched }))
     model.feedFails = true
     ok((await run('check')).phase === 'manual', '限流回退时更新元数据取不到就提供手动安装')
     model.feedFails = false
