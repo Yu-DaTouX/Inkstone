@@ -23,6 +23,7 @@ build/*
 !build/installer.nsh
 !build/fast-update.nsh
 !build/fast-extract.nsh
+!build/find-running.nsh
 !build/installer-anim/
 !build/installer-anim/*.bmp
 release/

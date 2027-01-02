@@ -66,6 +66,7 @@
     "dist:dir": "npm run build && electron-builder --dir --publish never",
     "dist": "npm run build && electron-builder --win --publish never",
     "test:packaged": "node scripts/test-packaged.mjs",
+    "test:installer": "node scripts/test-installer-update.mjs",
     "test:upgrade": "node scripts/test-upgrade-read.mjs",
     "dist:check": "npm run dist:dir && npm run test:packaged",
     "icon": "electron scripts/build-icon.mjs",

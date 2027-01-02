@@ -156,8 +156,17 @@ FunctionEnd
 
 !endif
 
+; YanSwap 告诉下一版安装器：这一版的卸载程序不占临时目录的空间
+!macro customInstall
+  WriteRegStr SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" YanSwap 1
+  RMDir /r "$INSTDIR.yan-old"
+!macroend
+
 !macro customUnInstall
   ${ifNot} ${isUpdated}
+    ; 更新中途断电或被杀时留下的暂存夹
+    RMDir /r "$INSTDIR.yan-new"
+    RMDir /r "$INSTDIR.yan-old"
     ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APP_ID}"
     ${if} $0 == '$\"$INSTDIR\${APP_EXECUTABLE_FILENAME}$\"'
     ${orIf} $0 == "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
