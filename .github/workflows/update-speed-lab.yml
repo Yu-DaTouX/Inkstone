@@ -1,0 +1,44 @@
+name: Update speed lab
+on:
+  push:
+    branches: [perf/update-speed-lab]
+permissions:
+  contents: read
+jobs:
+  lab:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [release, base, fast]
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm, cache-dependency-path: package-lock.json }
+      - run: npm ci --ignore-scripts
+        if: matrix.variant != 'release'
+      - name: Get release
+        run: |
+          curl -sSL -o setup.exe https://github.com/Yu-DaTouX/Inkstone/releases/download/v2027.102.105/Inkstone-2027.102.105-win-1-setup.exe
+          mkdir x && 7z x -y -ox setup.exe > /dev/null && mkdir app && 7z x -y -oapp "$(find x -name app-64.7z)" > /dev/null
+      - name: Build variant
+        if: matrix.variant != 'release'
+        run: |
+          if [ "${{ matrix.variant }}" = base ]; then git show HEAD~1:build/installer.nsh > build/installer.nsh; fi
+          npx electron-builder --win nsis --prepackaged app --publish never
+          ls -la release; cp release/*-setup.exe setup.exe
+      - name: Measure, Defender as is
+        run: |
+          powershell -c "(Get-MpComputerStatus).RealTimeProtectionEnabled; (Get-CimInstance Win32_Processor).Name" || true
+          node lab/install-lab.mjs "$(cygpath -w $PWD/setup.exe)" ${{ matrix.variant }}
+      - name: Measure, Defender real-time on
+        run: |
+          powershell -c "Remove-MpPreference -ExclusionPath C:\\,D:\\ -ErrorAction SilentlyContinue; Set-MpPreference -DisableRealtimeMonitoring \$false -ErrorAction SilentlyContinue; Start-Sleep 5; (Get-MpComputerStatus).RealTimeProtectionEnabled; (Get-MpPreference).ExclusionPath" || true
+          node lab/install-lab.mjs "$(cygpath -w $PWD/setup.exe)" ${{ matrix.variant }}-defender
