@@ -18,21 +18,24 @@ const MESSAGE_CHARS = 6000
 // 客户端会截掉太长的工具结果，后面的内容就看不到了；一次结果的正文控制在这个量级
 const RESULT_CHARS = 30_000
 const MODELS_DETAILED = 30
+const BUSY = new Set(['running', 'retrying', 'compacting'])
 const INLINE_IMAGE_BYTES = 3 * 1024 * 1024
 
-interface Runner { runId: string; taskId?: string; sessionId?: string; running?: boolean; waiting?: boolean; compacting?: boolean; failed?: boolean; retry?: { attempt: number; maxAttempts: number; error?: string }; conn?: string; model?: RemoteModel; thinkingLevel?: string }
+export interface Runner { runId: string; taskId?: string; sessionId?: string; running?: boolean; waiting?: boolean; compacting?: boolean; failed?: boolean; retry?: { attempt: number; maxAttempts: number; error?: string }; conn?: string; model?: RemoteModel; thinkingLevel?: string }
 interface Session { id: string; title?: string; pinned?: boolean; createdAt?: number; messageCount?: number; lastReply?: string; projectId?: string; cwdName?: string; updatedAt?: number; lastActivityAt?: number; model?: string; archivedAt?: number }
 interface Project { id: string; name: string; cwd?: string }
-interface Snapshot { generatedAt?: number; projects?: Project[]; currentProjectId?: string | null; agent?: { runners?: Runner[] }; sessions?: Session[] }
+export interface Snapshot { generatedAt?: number; projects?: Project[]; currentProjectId?: string | null; agent?: { runners?: Runner[] }; sessions?: Session[] }
 interface Message { id: string; role: string; agent?: string; text?: string; error?: string; timestamp?: number; hostNotice?: boolean; toolCalls?: Array<{ name: string; status?: string; output?: string; denied?: boolean; cancelled?: boolean }>; qa?: Array<{ question: string; answer?: string }>; turnTiming?: { terminalReason: string }; artifacts?: Array<{ id: string; filename: string; mediaType: string; bytes: number; unavailable?: boolean }> }
-interface History { speed?: RemoteSpeed['value'] | null; session?: Session; messages: Message[]; state?: { model?: RemoteModel; thinkingLevel?: string; pendingModelChange?: boolean } | null; plan?: { todos: Array<{ text: string; done: boolean; status?: string }>; stale: boolean }; queue?: RemoteQueue; hasMore?: boolean; nextBefore?: string; truncated?: boolean; truncatedBytes?: number }
+export interface History { speed?: RemoteSpeed['value'] | null; session?: Session; messages: Message[]; state?: { model?: RemoteModel; thinkingLevel?: string; pendingModelChange?: boolean } | null; plan?: { todos: Array<{ text: string; done: boolean; status?: string }>; stale: boolean }; queue?: RemoteQueue; hasMore?: boolean; nextBefore?: string; truncated?: boolean; truncatedBytes?: number }
 interface Models { speed?: RemoteSpeed | null; models: RemoteModel[]; current: RemoteModel | null; pending?: boolean; favorites?: Array<{ provider: string; id: string }>; providerOrder?: string[]; thinking?: { level: string; levels: string[] } | null }
 interface SubagentRun { id: string; title?: string; status: string; latestActivity?: string; summary?: string; error?: string }
 
 type Args = Record<string, unknown>
 
 export const SERVER_INSTRUCTIONS = `Controls 砚 (Inkstone), the user's own desktop agent app, on their computer.
-- Typical flow: inkstone_overview to find the project or session, inkstone_send to hand over a task, then inkstone_progress with wait_seconds, again and again, until the state is no longer running. Inkstone cannot notify you: a card that appears while you are not calling stays unseen until you call again. A waiting call returns as soon as something needs a person.
+- Typical flow: inkstone_overview to find the project or session, inkstone_send to hand over a task, then wait for it, then inkstone_progress to read the result.
+- Waiting, if you can run a shell command in the background on this computer and are told when it exits: run wait_command from the inkstone_send result exactly as given, in the background, and end your turn. It uses no model quota and exits as soon as the session finishes, fails, is stopped or needs someone. Do not poll or set timers meanwhile. For several sessions put their id@number parts in one command; it exits at the first one to finish (add --all to wait for every one; a question always ends it). Its output lists what is still running and the command to keep waiting. After answering a question, or if your client ends the command at its own time limit, run it again. Raise that limit if you can; --minutes sets the command's own (default 240).
+- Waiting otherwise: call inkstone_progress with wait_seconds, again and again, until the state is no longer running. Inkstone cannot notify you: a card that appears while neither is running stays unseen. A waiting call returns as soon as something needs a person.
 - Pass on to the user whatever Inkstone reports: questions, approval cards, errors, denied operations, a stopped or failed run, and what is under also_waiting (other sessions). For an approval card say what Inkstone wants to do, the exact command or content, why it was flagged, until when it waits, and what happens if nobody answers.
 - state: running, retrying, compacting, asking (a question you may answer), needs_user (only the user can), done, stopped, failed, idle (nothing has run yet).
 - Use inkstone_models to check speed options. Set speed only when requested; faster modes may cost more. A speed change requires an idle session and never changes the default.
@@ -74,7 +77,7 @@ export const TOOLS: Tool[] = [
     pinned: { type: 'boolean' }, archived: { type: 'boolean', description: 'A running session cannot be archived.' }
   }, ['session_ids'], WRITE),
   tool('inkstone_models', 'List the models Inkstone offers, the current one, its speed options and (for an open session) its thinking levels. A long list comes back as ids grouped by provider; give query for the details of matching models.', { session_id: sessionId, query: { type: 'string', maxLength: 200, description: 'Words to look for in provider, id or name.' } }, [], READ),
-  tool('inkstone_send', `Send a task or message to Inkstone. Without session_id it starts a new session in project_id (or Inkstone's current folder). Can set model, thinking level and speed first. An explicit speed must take effect before sending. If the session is already working, delivery decides: "queue" waits until the current turn ends, "steer" is read during the turn. files are absolute paths on the computer this tool runs on. Success means accepted, not finished.`, {
+  tool('inkstone_send', `Send a task or message to Inkstone. Without session_id it starts a new session in project_id (or Inkstone's current folder). Can set model, thinking level and speed first. An explicit speed must take effect before sending. If the session is already working, delivery decides: "queue" waits until the current turn ends, "steer" is read during the turn. files are absolute paths on the computer this tool runs on. Success means accepted, not finished: run the returned wait_command in the background to be woken when it ends, or use wait_seconds if you cannot.`, {
     text: { type: 'string', maxLength: MAX_TEXT },
     session_id: { ...sessionId, description: 'Continue this session. Leave out to start a new one.' },
     project_id: { type: 'string', description: 'For a new session: project id from inkstone_overview.' },
@@ -154,7 +157,7 @@ function oneOf<T extends string>(args: Args, name: string, options: readonly T[]
   return value as T
 }
 
-function clip(value: string, max: number): string {
+export function clip(value: string, max: number): string {
   if (value.length <= max) return value
   const head = value.slice(0, max).replace(/[\uD800-\uDBFF]$/, '')
   return `${head}… [${value.length - head.length} more characters]`
@@ -170,7 +173,7 @@ function sessionView(session: Session): object {
   }
 }
 
-function runState(runner: Runner | undefined, questions: RemotePendingQuestion[]): string {
+export function runState(runner: Runner | undefined, questions: RemotePendingQuestion[]): string {
   if (questions.some((question) => question.sensitive)) return 'needs_user'
   if (questions.length) return 'asking'
   if (!runner) return 'idle'
@@ -181,13 +184,19 @@ function runState(runner: Runner | undefined, questions: RemotePendingQuestion[]
 }
 
 /** 没在跑的会话按最后一条回复说清是怎么停的 */
-function endedAs(messages: Message[]): 'done' | 'stopped' | 'failed' | 'idle' {
+export function endedAs(messages: Message[]): 'done' | 'stopped' | 'failed' | 'idle' {
   const last = messages.at(-1)
   if (!last) return 'idle'
   const reason = last.turnTiming?.terminalReason
   if (reason === 'stopped' || reason === 'interrupted') return 'stopped'
   if (reason === 'failed' || last.error) return 'failed'
   return last.role === 'user' ? 'idle' : 'done'
+}
+
+/** 这一轮完了但还有排队的消息：下一轮马上开始，不算做完 */
+export function betweenTurns(history: History, ended: string): boolean {
+  const items = history.queue?.items
+  return ended === 'done' && !history.session?.archivedAt && ((items?.steering?.length ?? 0) + (items?.followUp?.length ?? 0)) > 0
 }
 
 interface ApprovalDetail { kind?: string; tool?: string; detail?: string; reasons?: string[]; cwd?: string; subagentId?: string }
@@ -305,9 +314,10 @@ export function chooseModel(models: RemoteModel[], wanted: string): RemoteModel 
 
 export interface Caller { agent: string; signal?: AbortSignal }
 
-export function createTools(client: InkstoneClient, timing: { pollMs?: number; graceMs?: number } = {}): (name: string, args: Args, from: Caller) => Promise<CallToolResult> {
-  const pollMs = timing.pollMs ?? POLL_MS
-  const graceMs = timing.graceMs ?? START_GRACE_MS
+export function createTools(client: InkstoneClient, options: { pollMs?: number; graceMs?: number; waitCommand?: (targets: Array<{ id: string; since?: number }>) => object } = {}): (name: string, args: Args, from: Caller) => Promise<CallToolResult> {
+  const pollMs = options.pollMs ?? POLL_MS
+  const graceMs = options.graceMs ?? START_GRACE_MS
+  const waitCommand = options.waitCommand ?? (() => ({}))
   const extended = async <T extends object>(action: RemoteAction, args: RemoteActionArgs[RemoteAction]): Promise<T> => {
     try {
       return await client.call<T>(action, args, { timeoutMs: 60_000 })
@@ -332,7 +342,7 @@ export function createTools(client: InkstoneClient, timing: { pollMs?: number; g
       const runner = runnerOf(snap, id)
       const questions = all.filter((question) => question.sessionId === id)
       const state = runState(runner, questions)
-      const busy = state === 'running' || state === 'retrying' || state === 'compacting'
+      const busy = BUSY.has(state)
       if (state !== 'idle' && pending && starting.get(id) === pending) starting.delete(id)
       const waited = Date.now() - from
       const done = !busy && (state !== 'idle' || !starting.has(id) || !pending || Date.now() - pending.at >= graceMs)
@@ -364,14 +374,14 @@ export function createTools(client: InkstoneClient, timing: { pollMs?: number; g
     const queued = (items: RemoteQueueItem[] | undefined, delivery: string): object[] => (items ?? []).map((item) => ({ item_id: item.id, delivery, text: clip(item.text, 500) }))
     const queue = [...queued(history.queue?.items?.steering, 'steer'), ...queued(history.queue?.items?.followUp, 'queue')]
     const ended = endedAs(messages)
-    const betweenTurns = ended === 'done' && queue.length > 0 && !history.session?.archivedAt
+    const shown = state !== 'idle' ? state : starting.has(id) || betweenTurns(history, ended) ? 'running' : ended
     const current = runner?.model ?? history.state?.model
     const changes = insight?.changes
     // 只报这一轮的审批结果，旧的翻历史看
     const since = history.messages.findLast((message) => message.role === 'user' && !message.hostNotice)?.timestamp ?? 0
     const decided = approvals?.receipts.filter((receipt) => receipt.at >= since).slice(-10) ?? []
     const report = {
-      session_id: id, title: history.session?.title, state: state !== 'idle' ? state : starting.has(id) || betweenTurns ? 'running' : ended,
+      session_id: id, title: history.session?.title, state: shown,
       ...(history.session?.archivedAt ? { archived: true } : {}),
       ...(state === 'failed' ? { error: pick('这个会话的运行进程已经退出，再发一条消息会重新启动它', 'The process running this session exited; sending another message restarts it') } : {}),
       ...(runner?.retry ? { retry: runner.retry } : {}),
@@ -385,6 +395,7 @@ export function createTools(client: InkstoneClient, timing: { pollMs?: number; g
       ...(decided.length ? { approvals_decided: decided.map(receiptView) } : {}),
       ...(others.length ? { also_waiting: others.map((question) => ({ question_id: question.id, session_id: question.sessionId, title: question.title, ...(question.sensitive ? { needs_user: true } : {}) })) } : {}),
       ...(queue.length ? { queue } : {}),
+      ...(BUSY.has(shown) ? waitCommand([{ id }]) : {}),
       messages: [] as object[],
       ...(subagents?.runs?.length ? { subagents: subagents.runs.slice(-10).map((run) => ({ subagent_id: run.id, title: run.title, status: run.status, latest: run.latestActivity, summary: run.summary, error: run.error })) } : {}),
       ...(jobs?.jobs?.some((job) => job.live) ? { background_jobs: jobs.jobs.filter((job) => job.live).map((job) => ({ job_id: job.id, command: job.command, state: job.state, output: job.output ? job.output.slice(-1000).replace(/^[\uDC00-\uDFFF]/, '') : undefined })) } : {}),
@@ -492,7 +503,11 @@ export function createTools(client: InkstoneClient, timing: { pollMs?: number; g
         starting.set(id, { at: Date.now(), since: prior?.generatedAt })
         if (starting.size > 128) starting.delete(starting.keys().next().value!)
       }
-      const result = { accepted: true, session_id: id, ...(given ? {} : { new_session: true }), delivered, ...applied, ...(outgoing.sent.length ? { files: outgoing.sent } : {}) }
+      const result = {
+        accepted: true, session_id: id, ...(given ? {} : { new_session: true }), delivered, ...applied, ...(outgoing.sent.length ? { files: outgoing.sent } : {}),
+        // 等待命令是另一个进程，不知道刚发过；带上发送前电脑端的时间，它才不会把上一轮的回复当成结果
+        ...(seconds ? {} : waitCommand([{ id, ...(retry ? {} : { since: prior?.generatedAt ?? 0 }) }]))
+      }
       return seconds ? { ...result, progress: await progress(id, { messages: 4, seconds, signal }).catch((error: unknown) => ({ error: error instanceof Error ? error.message : String(error) })) } : result
     } catch (error) {
       const failure = error instanceof InkstoneError ? error : new InkstoneError(error instanceof Error ? error.message : String(error), 'failed')

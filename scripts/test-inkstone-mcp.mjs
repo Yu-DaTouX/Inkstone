@@ -1,6 +1,6 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
-import { execFile } from 'node:child_process'
+import { exec, execFile } from 'node:child_process'
 import { createServer } from 'node:net'
 import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import { hostname } from 'node:os'
@@ -411,6 +411,47 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline }) => {
         heldSend?.release.resolve()
         heldSend = null
         changed.close()
+      }
+
+      // 后台等待：照抄返回的命令，在真的壳里跑，做完或要人时进程退出
+      runner = null
+      queue = undefined
+      messages.push({ id: 'old', role: 'assistant', text: '上一轮的旧回复', timestamp: Date.now() - 60_000, turnTiming: { terminalReason: 'completed' } })
+      const spaced = join(dir, '张 三', 'inkstone-mcp.mjs')
+      await mkdir(join(dir, '张 三'))
+      await buildMcp(spaced)
+      const spacedClient = new Client({ name: 'test', version: '1' })
+      await spacedClient.connect(new StdioClientTransport({ command: process.execPath, args: [spaced], env, stderr: 'pipe' }))
+      const shellEnv = { ...process.env }
+      delete shellEnv.INKSTONE_MCP_CONNECTION
+      delete shellEnv.INKSTONE_MCP_HOME
+      const inShell = (command, shell) => new Promise((resolve) => exec(command, { env: shellEnv, windowsHide: true, ...(shell ? { shell } : {}) }, (error, stdout, stderr) => resolve({ code: error?.code ?? 0, stdout, stderr })))
+      const assign = async (text) => JSON.parse((await spacedClient.callTool({ name: 'inkstone_send', arguments: { session_id: 's-1', text } })).content[0].text)
+      try {
+        const given = await assign('后台跑')
+        assert.match(given.wait_command, /^\S+ .*张 三.* wait s-1@\d+$/)
+        const waited = inShell(given.wait_command)
+        setTimeout(() => messages.push({ id: 'new', role: 'assistant', text: '新的结果', timestamp: Date.now(), turnTiming: { terminalReason: 'completed' } }), 500)
+        const woke = await waited
+        const report = JSON.parse(woke.stdout)
+        ok(woke.code === 0 && report.reason === 'finished' && report.sessions[0].state === 'done' && report.sessions[0].last_reply === '新的结果' && !woke.stdout.includes(token), '返回的等待命令照抄就能跑（带空格和中文的路径），做完时退出并带回新回复', JSON.stringify([given, woke]))
+        if (process.platform === 'win32') {
+          const power = await inShell(given.wait_command_powershell ?? given.wait_command, 'powershell.exe')
+          ok(power.code === 0 && JSON.parse(power.stdout).reason === 'finished', '同一条命令在 PowerShell 里也能跑', JSON.stringify(power))
+        }
+        runner = { runId: 'r1', taskId: 't-1', sessionId: 's-1', running: true }
+        running = 1000
+        const asking = inShell((await assign('会问人')).wait_command)
+        setTimeout(() => { questions = [approval] }, 500)
+        const asked = JSON.parse((await asking).stdout)
+        ok(asked.reason === 'needs_someone' && asked.sessions[0].state === 'needs_user' && asked.sessions[0].questions[0].needs_user && !JSON.stringify(asked).includes('rm -rf'), '等人处理时马上退出，只说有什么在等，不带命令正文', JSON.stringify(asked))
+        const missing = await cli('wait', 'no-such', 's-1')
+        ok((await cli('wait')).code === 1 && (await cli('wait', 's-1;x')).code === 1 && missing.code === 0, '等待命令的参数写错时说明并退出')
+      } finally {
+        questions = []
+        runner = null
+        messages.splice(3)
+        await spacedClient.close().catch(() => undefined)
       }
 
       // 断线重连、撤销

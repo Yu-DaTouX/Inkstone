@@ -12,6 +12,7 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline, tempDir })
     export { AGENT_ACTIONS, remoteAction } from './src/main/remote-actions'
     export { createTools, chooseModel, TOOLS } from './src/main/inkstone-mcp/tools'
     export { InkstoneError } from './src/main/inkstone-mcp/connection'
+    export { parseWaitArgs, waitCommand, waitForSessions } from './src/main/inkstone-mcp/wait'
     export { RemoteSendReceipts } from './src/main/remote-send-receipts'
   `)
   const dir = await tempDir()
@@ -70,6 +71,72 @@ await runSuite(import.meta.url, async (ok, _compile, { compileInline, tempDir })
   await assert.rejects(S.prepareFiles('看', [big], false), { code: 'bad_file' })
   assert.equal((await S.prepareFiles('看', [big], true)).sent[0].as, 'path')
   ok(true, '程序配对目录不转发，大文件只在本机给路径')
+
+  // 后台等待：按步推进的假砚，每次 status 走一步
+  const reply = (text, timestamp, terminalReason = 'completed') => ({ id: text, role: 'assistant', text, timestamp, turnTiming: { terminalReason } })
+  const waitFor = async (targets, step, options = {}, timing = {}) => {
+    let n = 0
+    let now = {}
+    const client = { call: async (name, args) => {
+      if (name === 'status') { now = step(n++) ?? now; if (now.fail) throw new S.InkstoneError('断线', now.fail, now.status ?? 0); return { agent: { runners: now.runners ?? [] }, sessions: [] } }
+      if (name === 'questions') return { questions: now.questions ?? [] }
+      if (name === 'session.history') {
+        const found = now.sessions?.[args.sessionId]
+        if (!found) throw new S.InkstoneError('找不到目标会话', 'request_failed', 404)
+        return { session: { title: '名 ' + args.sessionId }, ...found }
+      }
+      return {}
+    } }
+    return { ...await S.waitForSessions(client, targets, { maxMs: 5000, ...options }, { pollMs: 1, confirmMs: 1, startMs: 40, offlineMs: 20, ...timing }), steps: n }
+  }
+  const on = (id, extra = { running: true }) => ({ runId: 'r-' + id, sessionId: id, ...extra })
+  const oldReply = { messages: [reply('旧', 50)] }
+  const late = await waitFor([{ id: 'a', since: 100 }], n => n < 3 ? { sessions: { a: oldReply } } : n < 5 ? { runners: [on('a')] } : { sessions: { a: { messages: [reply('新', 150)] } } })
+  assert.ok(late.report.sessions[0].last_reply === '新' && late.steps >= 6, '还没开始时的旧回复不算完成')
+  const instant = await waitFor([{ id: 'a', since: 100 }], () => ({ sessions: { a: { messages: [reply('新', 150)] } } }))
+  assert.ok(instant.reason === 'finished' && instant.steps === 2, '等待开始前就做完了也不漏')
+  const fresh = await waitFor([{ id: 'a', since: 0 }], n => n < 3 ? { sessions: { a: { messages: [] } } } : { sessions: { a: { messages: [reply('首答', 5)] } } })
+  assert.equal(fresh.report.sessions[0].state, 'done', '新会话还没有消息时接着等')
+  const never = await waitFor([{ id: 'a', since: 100 }], () => ({ sessions: { a: oldReply } }))
+  assert.ok(never.report.sessions[0].state === 'not_started' && !JSON.stringify(never.report).includes('旧'), '一直没开始时说没开始，不拿旧回复充数')
+  const between = await waitFor([{ id: 'a' }], n => n < 4 ? { sessions: { a: { ...oldReply, queue: { items: { followUp: [{ id: 'q', text: 'x' }] } } } } } : n === 4 ? { sessions: { a: oldReply } } : n < 7 ? { runners: [on('a')] } : { sessions: { a: { messages: [reply('排队那条', 60)] } } })
+  assert.equal(between.report.sessions[0].last_reply, '排队那条', '还有排队，或排队的刚取走那一瞬间，都不算完成')
+  const held = await waitFor([{ id: 'a' }], () => ({ sessions: { a: { ...oldReply, queue: { items: { steering: [{ id: 'q', text: 'x' }] } } } } }))
+  assert.equal(held.report.sessions[0].state, 'not_started', '排队一直没人取时不会永远等下去')
+  ok(true, '后台等待不把旧回复、回合间隙当成完成，也不漏掉刚好结束的')
+
+  const two = n => ({ runners: [...(n < 2 ? [on('a')] : []), ...(n < 6 ? [on('b', { running: true })] : [])], sessions: { a: { messages: [reply('甲', 1)] }, b: { messages: [reply('乙', 1, 'stopped')] } } })
+  const any = await waitFor([{ id: 'a' }, { id: 'b', since: 9 }], two)
+  assert.deepEqual([any.report.sessions.map(s => s.session_id), any.report.still_running.map(s => s.session_id), any.running], [['a'], ['b'], [{ id: 'b', since: 9 }]])
+  const both = await waitFor([{ id: 'a' }, { id: 'b' }], two, { all: true })
+  assert.deepEqual(both.report.sessions.map(s => s.state), ['done', 'stopped'])
+  const asks = await waitFor([{ id: 'a' }, { id: 'b' }], n => ({ runners: [on('a'), on('b')], questions: n < 2 ? [] : [{ id: 'q', sessionId: 'b', title: '选哪个', sensitive: true }] }), { all: true })
+  assert.ok(asks.reason === 'needs_someone' && asks.report.sessions[0].state === 'needs_user' && asks.report.still_running[0].session_id === 'a', '等全部时有人要回答也马上回来')
+  const untitled = await waitFor([{ id: 'a' }], () => ({ questions: [{ id: 'q', sessionId: 'a', title: '', message: '用哪个库？' }, { id: 'p', sessionId: 'a', title: '', message: 'rm -rf x', sensitive: true }] }))
+  assert.deepEqual(untitled.report.sessions[0].questions.map(q => q.title), ['用哪个库？', ''], '普通提问没有标题时带问题，审批不带正文')
+  const crashed = await waitFor([{ id: 'a', since: 100 }], n => ({ runners: [on('a', n < 2 ? { running: true } : { failed: true })], sessions: { a: oldReply } }))
+  assert.equal(crashed.report.sessions[0].state, 'failed')
+  const gone = await waitFor([{ id: 'x' }], () => ({}))
+  assert.equal(gone.report.sessions[0].state, 'not_found')
+  const back = await waitFor([{ id: 'a' }], n => n < 4 ? { fail: n % 2 ? 'timed_out' : 'offline' } : { sessions: { a: { messages: [reply('重启后', 1, 'interrupted')] } } })
+  assert.equal(back.report.sessions[0].state, 'stopped', '断线后接着等，砚重启打断的算停下')
+  const lost = await waitFor([{ id: 'a' }], () => ({ fail: 'offline' }))
+  assert.deepEqual([lost.code, lost.reason, lost.report.unknown.length], [1, 'offline', 1])
+  await assert.rejects(waitFor([{ id: 'a' }], () => ({ fail: 'unauthorized', status: 401 })), { code: 'unauthorized' })
+  const limit = await waitFor([{ id: 'a' }], () => ({ runners: [on('a')] }), { maxMs: 20 })
+  assert.deepEqual([limit.code, limit.reason, limit.report.still_running.length], [2, 'time_limit', 1])
+  ok(true, '同时等多个、等全部、要人、崩溃、不存在、断线、配对失效和超时都会退出并说清楚')
+
+  assert.deepEqual(S.parseWaitArgs(['a@5', 'b', '--all', '--minutes', '30']), { targets: [{ id: 'a', since: 5 }, { id: 'b' }], options: { all: true, maxMs: 1800000 } })
+  for (const bad of [[], ['a;b'], ['--minutes', '0', 'a'], ['--nope'], ['$(x)']]) assert.throws(() => S.parseWaitArgs(bad), { code: 'bad_arguments' })
+  const win = { execPath: 'C:\\Program Files\\nodejs\\node.exe', script: 'C:\\Users\\张 三\\.inkstone-mcp\\inkstone-mcp.mjs', platform: 'win32', args: ['--as', 'codex'] }
+  const full = S.waitCommand(win, [{ id: 'a', since: 5 }, { id: 'b' }])
+  assert.equal(full.wait_command, '"C:/Program Files/nodejs/node.exe" "C:/Users/张 三/.inkstone-mcp/inkstone-mcp.mjs" --as codex wait a@5 b')
+  assert.equal(full.wait_command_powershell, '& ' + full.wait_command)
+  assert.deepEqual(S.waitCommand({ ...win, electron: true }, [{ id: 'a' }]), {}, '砚自带的运行时不能在壳里直接调')
+  assert.deepEqual(S.waitCommand(win, [{ id: 'a; rm -rf x' }]), {}, '不像会话 id 的不拼进命令')
+  assert.ok(S.waitCommand({ ...win, script: 'C:\\a$b\\x.mjs' }, [{ id: 'a' }]).wait_command.includes("'C:/a$b/x.mjs'"))
+  ok(true, '等待命令的参数和路径引号')
 
   const session = { session_id: 's' }
   const useClient = (handlers, timing) => {
