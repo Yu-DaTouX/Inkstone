@@ -1,4 +1,4 @@
-// 真装真卸一个迷你程序，核对安装器在更新时的行为。只在 Windows 上、设了 YAN_INSTALLER_TEST=1 或在 CI 里才跑：
+// npm run test:installer：真装真卸一个迷你程序，核对安装器在更新时的行为，约一分半，只能在 Windows 上跑。
 // 用的是单独的应用标识、目录和缓存名，不碰已装的砚，也不建快捷方式。
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
@@ -8,8 +8,8 @@ import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { reportSkip } from './lib/test-skip.mjs'
 
-if (process.platform !== 'win32' || !(process.env.YAN_INSTALLER_TEST === '1' || process.env.CI)) {
-  reportSkip('安装器实测只在 Windows 上、设了 YAN_INSTALLER_TEST=1 或在 CI 里运行')
+if (process.platform !== 'win32') {
+  reportSkip('安装器实测只能在 Windows 上跑')
   process.exit(0)
 }
 
