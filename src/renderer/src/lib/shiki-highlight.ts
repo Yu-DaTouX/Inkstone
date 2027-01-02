@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { DiffsHighlighter, ThemedToken } from '@pierre/diffs'
 import type { ElementContent, Root } from 'hast'
 import { exceedsHighlightLimits, MESSAGE_HIGHLIGHT_LIMITS } from './code-highlight'
 import { registerMemoryTrimmer } from './memory-trim'
+import { finishInSlices, SlicedDocument, type GrowingDocument } from './shiki-slices'
 
 type DiffsModule = typeof import('@pierre/diffs')
 
@@ -49,6 +50,8 @@ let highlighter: DiffsHighlighter | null = null
 const loaded = new Set<string>()
 const failed = new Set<string>()
 const loading = new Map<string, Promise<void>>()
+// 已经完整分词过一段的语言：正则都编译好了，再遇到可以当场做完
+const warm = new Set<string>()
 const listeners = new Set<() => void>()
 
 function loadModule(): Promise<DiffsModule> {
@@ -117,6 +120,7 @@ registerMemoryTrimmer((reason) => {
   highlighter = null
   loaded.clear()
   failed.clear()
+  warm.clear()
   try {
     if (resolvedModule && 'disposeHighlighter' in resolvedModule && typeof resolvedModule.disposeHighlighter === 'function') {
       ;(resolvedModule.disposeHighlighter as () => void)()
@@ -152,9 +156,8 @@ export function fullDocument(mod: DiffsModule, instance: DiffsHighlighter, code:
   return documentOf(mod.renderTokenLines(result.tokens, {}))
 }
 
-export interface IncrementalDocument {
+export interface IncrementalDocument extends GrowingDocument {
   (code: string): Root
-  dispose(): void
 }
 
 // 流式代码块只给新增部分分词：已完成的行保持节点身份，只有最后一行随增量替换。
@@ -163,18 +166,20 @@ export function createIncrementalDocument(mod: DiffsModule, instance: DiffsHighl
   let tokenizer: ReturnType<DiffsHighlighter['createStreamTokenizer']> | undefined
   let previous = ''
   let line: ThemedToken[] = []
+  let unstable: ThemedToken[] = []
   const completed: Line[] = []
   const dispose = (): void => {
     tokenizer?.dispose()
     tokenizer = undefined
     previous = ''
     line = []
+    unstable = []
     completed.length = 0
   }
-  const run = (code: string): Root => {
-    if (code.includes('\r')) {
+  const feed = (code: string): boolean => {
+    if (code.includes('\r', code.startsWith(previous) ? previous.length : 0)) {
       dispose()
-      return fullDocument(mod, instance, code, lang)
+      return false
     }
     if (!code.startsWith(previous)) dispose()
     tokenizer ??= instance.createStreamTokenizer(options)
@@ -182,7 +187,7 @@ export function createIncrementalDocument(mod: DiffsModule, instance: DiffsHighl
     if (update instanceof Promise) {
       dispose()
       void update.catch(() => {})
-      return fullDocument(mod, instance, code, lang)
+      return false
     }
     previous = code
     for (const token of update.stable) {
@@ -191,12 +196,15 @@ export function createIncrementalDocument(mod: DiffsModule, instance: DiffsHighl
         line = []
       } else line.push(token)
     }
-    return documentOf([...completed, ...mod.renderTokenLines([[...line, ...update.unstable]], {})])
+    unstable = update.unstable
+    return true
   }
-  return Object.assign(run, { dispose })
+  const root = (): Root => documentOf([...completed, ...mod.renderTokenLines([[...line, ...unstable]], {})])
+  const run = (code: string): Root => feed(code) ? root() : fullDocument(mod, instance, code, lang)
+  return Object.assign(run, { feed, root, dispose })
 }
 
-/** Shiki 结果；语言未就绪、超出限制或分词失败时返回 null，调用方显示 highlight.js 回退。 */
+/** Shiki 结果；语言未就绪、还在后台分词、超出限制或分词失败时返回 null，调用方显示 highlight.js 回退。 */
 export function useShikiTree(source: string, lang: string | null | undefined, streaming = false): Root | null {
   // 末尾换行会多出一个空行节点；去掉后流式增量仍满足前缀关系。
   const code = source.endsWith('\n') ? source.slice(0, -1) : source
@@ -210,18 +218,37 @@ export function useShikiTree(source: string, lang: string | null | undefined, st
     [streaming, instance, name]
   )
   useEffect(() => () => incremental?.dispose(), [incremental])
-  return useMemo(() => {
-    if (!instance || !name || !resolvedModule || exceedsHighlightLimits(code, MESSAGE_HIGHLIGHT_LIMITS)) return null
+  const settled = useMemo<{ tree: Root | null; rest: SlicedDocument | null }>(() => {
+    if (!instance || !name || !resolvedModule || exceedsHighlightLimits(code, MESSAGE_HIGHLIGHT_LIMITS)) return { tree: null, rest: null }
     try {
-      if (incremental) return incremental(code)
+      if (incremental) {
+        const tree = incremental(code)
+        warm.add(name)
+        return { tree, rest: null }
+      }
       const key = `${name}\u0000${code}`
       const hit = cacheGet(key)
-      if (hit) return hit
+      if (hit) return { tree: hit, rest: null }
+      // 语言刚加载好，头一段要现编译几百条正则，几百毫秒压在一次渲染里会卡住界面：回退样式先留着，到后台一行行做
+      const text = code.replaceAll('\r\n', '\n')
+      if (!warm.has(name) && !text.includes('\r')) return { tree: null, rest: new SlicedDocument(createIncrementalDocument(resolvedModule, instance, name), text) }
       const tree = fullDocument(resolvedModule, instance, code, name)
       cacheSet(key, tree)
-      return tree
+      return { tree, rest: null }
     } catch {
-      return null
+      return { tree: null, rest: null }
     }
   }, [code, name, instance, incremental])
+  const [late, setLate] = useState<{ of: SlicedDocument; tree: Root } | null>(null)
+  const rest = settled.rest
+  useEffect(() => {
+    if (!rest || !name) return
+    return finishInSlices(rest, (tree) => {
+      if (!tree) return
+      warm.add(name)
+      cacheSet(`${name}\u0000${code}`, tree)
+      setLate({ of: rest, tree })
+    })
+  }, [rest, name, code])
+  return settled.tree ?? (rest && late?.of === rest ? late.tree : null)
 }
