@@ -115,6 +115,7 @@ electronLanguages: [zh-CN, zh-TW, en-US, en-GB]
 
 asar: true
 beforePack: scripts/pi-runtime-before-pack.cjs
+afterPack: scripts/package-size-after-pack.cjs
 compression: normal
 
 npmRebuild: false
