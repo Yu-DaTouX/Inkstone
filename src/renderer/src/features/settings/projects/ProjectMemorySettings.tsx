@@ -4,6 +4,7 @@ import type { MemoryCandidate, MemoryCategory, ProjectMemoryAction, ProjectMemor
 import type { ModelInfo } from '../../../../../shared/ipc'
 import { openSessionCitation } from '../../session/open-session'
 import { useI18n } from '../../../i18n'
+import { singularizeOne } from '../../../../../shared/ui-lang'
 import { useStore } from '../../../state/store'
 import { ArrowUpRight, BookOpen, ChevronRight, Lock, Plus, RefreshCw, RotateCcw, Search } from '../../../ui/icons'
 import { Checkbox } from '../../../ui/Checkbox'
@@ -139,7 +140,7 @@ export function MemorySettings({ onPending }: { onPending?: (count: number) => v
                   onClick={() => setShowExcludePicker((prev) => !prev)}
                 >
                   {excludedIds.length > 0
-                    ? text.excludeProjectsSelected.replace('{count}', String(excludedIds.length))
+                    ? singularizeOne(text.excludeProjectsSelected.replace('{count}', String(excludedIds.length)))
                     : text.excludeProjectsPick}
                 </button>
               </span>
@@ -330,6 +331,7 @@ function CandidateRow({
   disabled: boolean
   change: Change
 }): ReactElement {
+  const { lang } = useI18n()
   const [showQuotes, setShowQuotes] = useState(false)
   const [editing, setEditing] = useState(false)
   const [draftText, setDraftText] = useState(candidate.text)
@@ -338,7 +340,7 @@ function CandidateRow({
   const firstQuote = candidate.evidence[0]?.quote
   const subline = candidate.reason === 'tainted_explicit'
     ? text.fromExternalTurn
-    : text.fromSessions.replace('{count}', String(candidate.sessionCount))
+    : singularizeOne(text.fromSessions.replace('{count}', String(candidate.sessionCount)))
 
   return (
     <div className="flex flex-col gap-2 px-4 py-3" data-testid="memory-candidate-item">
@@ -447,7 +449,7 @@ function CandidateRow({
             <div key={`${ev.sessionId}:${ev.entryId}`} className="flex flex-col gap-0.5">
               <div className="flex items-center gap-2 text-muted-foreground">
                 <span className="truncate text-foreground">{ev.sessionTitle || text.untitled}</span>
-                {ev.at > 0 && <span>· {new Date(ev.at).toLocaleDateString()}</span>}
+                {ev.at > 0 && <span>· {new Date(ev.at).toLocaleDateString(lang)}</span>}
                 <Button
                   size="xs"
                   variant="ghost"
@@ -576,6 +578,7 @@ function HabitLibrary({ view, text, disabled, change }: {
   disabled: boolean
   change: Change
 }): ReactElement {
+  const { lang } = useI18n()
   const sessions = useStore((s) => s.sessions)
   const names = useMemo(() => new Map(sessions.map((s) => [s.id, s.title])), [sessions])
   const projects = useStore((s) => s.settings?.projects)
@@ -761,10 +764,10 @@ function HabitLibrary({ view, text, disabled, change }: {
             {view.archived.map((entry) => (
               <div key={entry.id} className="flex items-center justify-between gap-2 rounded-md bg-muted/30 px-3 py-2">
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-foreground">{entry.text}</div>
+                  <div className="truncate text-foreground" title={entry.text}>{entry.text}</div>
                   <div className="text-[11px] text-muted-foreground">
                     {entry.reason === 'replaced' ? text.reasonReplaced : entry.reason === 'deleted_session' ? text.reasonDeletedSession : text.reasonForgotten}
-                    {' · '}{new Date(entry.archivedAt).toLocaleDateString()}
+                    {' · '}{new Date(entry.archivedAt).toLocaleDateString(lang)}
                   </div>
                 </div>
                 <Button

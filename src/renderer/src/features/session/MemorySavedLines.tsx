@@ -151,7 +151,7 @@ function MemorySavedLine({ item, sessionId, cwd, readOnly }: {
         data-testid="v3-memory-queued-line"
       >
         <BookOpen size={14} className="shrink-0" aria-hidden />
-        <span className="min-w-0 flex-1 truncate">
+        <span className="min-w-0 flex-1 truncate" title={item.text}>
           {pick('已放入待确认：', 'Pending confirmation: ')}{item.text}
         </span>
         {!readOnly && (
@@ -173,7 +173,7 @@ function MemorySavedLine({ item, sessionId, cwd, readOnly }: {
       data-testid="v3-memory-saved-line"
     >
       <BookOpen size={14} className="shrink-0" aria-hidden />
-      <span className={`min-w-0 flex-1 truncate ${state === 'undone' ? 'line-through opacity-70' : 'text-foreground'}`}>
+      <span className={`min-w-0 flex-1 truncate ${state === 'undone' ? 'line-through opacity-70' : 'text-foreground'}`} title={item.text}>
         {pick('已记住：', 'Remembered: ')}{item.text}
       </span>
       {state === 'undone' ? (
