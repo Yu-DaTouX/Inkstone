@@ -54,8 +54,10 @@ try {
   controller.retiring = new Set()
   controller.staleOwners = new Set()
   let record
+  let unreadable = false
   controller.history = {
     get: () => record,
+    assertReadable: async () => { if (unreadable) throw new Error('fixture unreadable') },
     save: async (run) => { record = { ...record, run: { ...run } } }
   }
   const workspace = { isolation: 'worktree', rootCwd: root, cwd: worktreePath, repoRoot: root, worktreePath }
@@ -66,6 +68,12 @@ try {
     resume: { workspace },
     run: { id: 'sub-hist', task: '改点东西', status: 'done', isolation: 'worktree', review: 'pending', diff, workspace }
   }
+
+  unreadable = true
+  const refused = await controller.merge('sub-hist')
+  unreadable = false
+  ok(refused.ok === false && /fixture unreadable/.test(refused.error ?? '') && record.run.review === 'pending', '记录读不到时合并如实报错', JSON.stringify(refused))
+  ok(globalThis.applyCalls === 0 && globalThis.cleanupCalls === 0, '记录读不到时不应用补丁、不清理工作树', `${globalThis.applyCalls}/${globalThis.cleanupCalls}`)
 
   globalThis.cleanupQueue.push({ ok: false, errors: ['fixture worktree locked'] })
   const first = await controller.merge('sub-hist')
