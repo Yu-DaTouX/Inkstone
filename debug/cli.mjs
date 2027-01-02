@@ -220,7 +220,7 @@ async function runScenarioOnce(name, flags) {
   const samples = need ? samplePaths('all').slice(0, need) : []
   if (samples.length < need) throw new Error(`场景 ${name} 需要 ${need} 个大会话样本：先 npm run debug -- samples pick`)
   const userUi = !!flags['user-ui'] || !!mod.meta?.userUi
-  const instance = await startInstance({ label: name, flags: { ...flags, 'no-fake': false, demo: !!flags.demo || !!mod.meta?.demo, anthropic: !!mod.meta?.anthropic, 'user-data': !!flags['user-data'] || !!mod.meta?.userData }, samples })
+  const instance = await startInstance({ label: name, flags: { ...flags, 'no-fake': false, demo: !!flags.demo || !!mod.meta?.demo, quota: !!flags.quota || !!mod.meta?.quota, anthropic: !!mod.meta?.anthropic, 'user-data': !!flags['user-data'] || !!mod.meta?.userData }, samples })
   const observation = mod.meta?.observation === true
   const report = { scenario: name, observation, startedAt: new Date().toISOString(), checks: [], timings: {}, log: [] }
   let cdp

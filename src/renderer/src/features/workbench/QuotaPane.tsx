@@ -312,19 +312,15 @@ export function QuotaCard({
             </span>
           )
           : null
-  const sessionNames = useStore((s) => card.sessionIds?.map(id =>
-    s.manualTitles?.[id] || s.titles?.[id] || s.sessions?.find(item => item.id === id)?.title || id.slice(0, 8)
-  ).join(' · '))
   const nameLine = (
     <span className="wb-quota-name" title={tip || undefined}>
       {card.instance && <AccountBadge instance={card.instance} />}
       {email ? (
-        <QuotaEmail key={visible ? email : ''} email={email} alias={alias} />
+        <span className="wb-quota-name-email"><QuotaEmail key={visible ? email : ''} email={email} alias={alias} /></span>
       ) : (
         <span className="wb-quota-name-main">{publicName}</span>
       )}
-      {sessionNames ? <span className="wb-quota-name-plan truncate" title={sessionNames}>{sessionNames}</span> : null}
-      {plan ? <span className="wb-quota-name-plan" data-testid="v3-wb-quota-plan">{plan}</span> : null}
+      {plan ? <span className="wb-quota-name-plan" title={plan} data-testid="v3-wb-quota-plan">{plan}</span> : null}
     </span>
   )
   const recover = recoverAt !== undefined ? (
