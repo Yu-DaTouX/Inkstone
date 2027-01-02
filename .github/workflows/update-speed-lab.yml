@@ -19,7 +19,7 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7
-        with: { persist-credentials: false }
+        with: { persist-credentials: false, fetch-depth: 0 }
       - uses: actions/setup-node@v7
         with: { node-version: 24, cache: npm, cache-dependency-path: package-lock.json }
       - run: npm ci --ignore-scripts
@@ -31,7 +31,7 @@ jobs:
       - name: Build variant
         if: matrix.variant != 'release'
         run: |
-          if [ "${{ matrix.variant }}" = base ]; then git show HEAD~1:build/installer.nsh > build/installer.nsh; fi
+          if [ "${{ matrix.variant }}" = base ]; then git show 46b5ea199:build/installer.nsh > build/installer.nsh; fi
           npx electron-builder --win nsis --prepackaged app --publish never
           ls -la release; cp release/*-setup.exe setup.exe
       - name: Measure, Defender as is
