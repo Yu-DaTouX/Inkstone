@@ -83,20 +83,4 @@ note('主进程日志里的报错', L.appLogs().split('\n').filter((l) => /error
   check(!existsSync(join(dir, L.EXE)) && !L.installInfo().length, '卸载干净', { left: existsSync(dir) ? readdirSync(dir) : [], info: L.installInfo() })
   check(L.sessionFiles().length > 0, '卸载后会话还在')
 }
-if (!custom) {
-  const home = 'D:\\便携 砚'; mkdirSync(home, { recursive: true }); const exe = join(home, 'Inkstone-portable.exe'); copyFileSync(portable, exe)
-  rmSync(L.USER_DATA, { recursive: true, force: true }); rmSync(L.INK, { recursive: true, force: true })
-  const first = await L.startApp(exe)
-  check(first.composer && first.ready, '便携版能打开，pi 就绪', { page: first.pageMs, ready: first.readyMs })
-  await first.ui.shot('便携版')
-  const st = await L.status(first); check(st.portable === true && st.automatic === false, '便携版不走自动更新', st)
-  note('便携版 pi', await first.ui.ev('window.yan.piInfo()'))
-  await sleep(12_000); await first.ui.ev('void window.yan.win.requestExit(); true').catch(() => {})
-  await L.waitFor('便携版退出', () => first.exit, 60_000)
-  note('便携版数据夹', readdirSync(home)); 
-  check(!existsSync(L.USER_DATA) || readdirSync(L.USER_DATA).length === 0, '便携版没在系统目录留编译缓存或数据', existsSync(L.USER_DATA) ? readdirSync(L.USER_DATA) : [])
-  const again = await L.startApp(exe); check(again.ready, '便携版第二次打开', { page: again.pageMs, ready: again.readyMs }); await again.ui.ev('void window.yan.win.requestExit(); true').catch(() => {}); await L.waitFor('便携版退出', () => again.exit, 60_000)
-  await sleep(2000)
-  note('临时目录残留', readdirSync(process.env.TEMP).filter((n) => /^ns.*tmp$|yan|砚/i.test(n)))
-}
 L.finish()

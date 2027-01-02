@@ -25,9 +25,21 @@ export const note = (name, value) => { results.push({ note: name, value }); log(
 export const finish = () => {
   writeFileSync(join(OUT, 'results.json'), JSON.stringify(results, null, 2))
   const bad = results.filter((r) => r.ok === false)
+  printImages()
   console.log(`\n==== ${results.filter((r) => r.ok).length} 过，${bad.length} 不过 ====`)
   for (const r of results) console.log(r.ok === undefined ? `  · ${r.note}: ${JSON.stringify(r.value)}` : `  ${r.ok ? '✓' : '✗'} ${r.name}${r.ok ? '' : ' ' + JSON.stringify(r.detail ?? '')}`)
   process.exit(bad.length ? 1 : 0)
+}
+
+// 产物下载的域名云端看不到，截图缩小后直接打进日志
+const printImages = () => {
+  const list = readdirSync(OUT).filter((n) => n.endsWith('.png')).slice(0, 24)
+  if (!list.length || process.env.LAB_NO_IMG) return
+  ps(`Add-Type -AssemblyName System.Drawing
+$codec=[System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | ? { $_.MimeType -eq 'image/jpeg' }
+$q=New-Object System.Drawing.Imaging.EncoderParameters 1; $q.Param[0]=New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality),55L
+Get-ChildItem '${OUT.replaceAll("'", "''")}' -Filter *.png | % { $i=[System.Drawing.Image]::FromFile($_.FullName); $w=[Math]::Min(1000,$i.Width); $b=New-Object System.Drawing.Bitmap $i,$w,([int]($i.Height*$w/$i.Width)); $b.Save(($_.FullName -replace 'png$','jpg'),$codec,$q); $b.Dispose(); $i.Dispose() }`, 120_000)
+  for (const n of list) { const f = join(OUT, n.replace(/png$/, 'jpg')); if (existsSync(f)) console.log(`IMG ${n.replace(/png$/, 'jpg')} ${readFileSync(f).toString('base64')}`) }
 }
 
 export const ps = (script, timeout = 60_000) => {

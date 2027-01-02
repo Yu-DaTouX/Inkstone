@@ -1,11 +1,5 @@
 [
- {"name":"install","script":"t-install","env":{}},
- {"name":"install-path","script":"t-install","env":{"LAB_DIR":"D:\\工具 软件\\砚 yan-desktop"}},
- {"name":"update-A-B-button","script":"t-update","env":{"LAB_FROM":"2027.102.105","LAB_TO":"2027.102.1340"}},
- {"name":"update-B-C-button","script":"t-update","env":{"LAB_FROM":"2027.102.1340","LAB_TO":"2027.102.1341"}},
- {"name":"update-A-B-quit","script":"t-update","env":{"LAB_FROM":"2027.102.105","LAB_TO":"2027.102.1340","LAB_MODE":"quit"}},
- {"name":"update-B-C-idle-path","script":"t-update","env":{"LAB_FROM":"2027.102.1340","LAB_TO":"2027.102.1341","LAB_MODE":"idle","LAB_DIR":"D:\\工具 软件\\砚 yan-desktop"}},
- {"name":"update-A-B-allusers","script":"t-update","env":{"LAB_FROM":"2027.102.105","LAB_TO":"2027.102.1340","LAB_ALLUSERS":"1"}},
- {"name":"download-faults","script":"t-download-faults","env":{"LAB_FROM":"2027.102.1340","LAB_TO":"2027.102.1341"}},
- {"name":"install-faults","script":"t-install-faults","env":{"LAB_FROM":"2027.102.1340","LAB_TO":"2027.102.1341"}}
+ {"name":"portable","script":"t-portable","env":{}},
+ {"name":"portable-cn","script":"t-portable","env":{"LAB_DIR":"D:\\便携 砚"}},
+ {"name":"update-A-B-cnpath","script":"t-update","env":{"LAB_FROM":"2027.102.105","LAB_TO":"2027.102.1340","LAB_DIR":"D:\\工具 软件\\砚 yan-desktop"}}
 ]
