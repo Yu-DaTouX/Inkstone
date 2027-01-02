@@ -44,6 +44,37 @@ export async function runSessionArchiveTests(ok) {
     ok((await run({ archive: async () => { throw new Error('disk full') } })).length === 0, '归档失败只放弃，不把错误抛给调用方')
   })
 
+  await withTestDir('yan-auto-archive-snooze-', async (root) => {
+    const sessions = join(root, 'sessions'), file = join(sessions, '--p--', 'later.jsonl'), id = 'session-later'
+    await mkdir(dirname(file), { recursive: true })
+    const last = Date.now() - 6 * DAY
+    await writeFile(file, [{ type: 'session', id, cwd: root, timestamp: new Date(last).toISOString() },
+      { type: 'message', id: 'm1', parentId: null, timestamp: new Date(last).toISOString(), message: { role: 'user', content: '周一再看' } }].map((line) => JSON.stringify(line)).join('\n') + '\n')
+    const saved = { YAN_SESSIONS_DIR: process.env.YAN_SESSIONS_DIR, YAN_DATA_DIR: process.env.YAN_DATA_DIR }
+    Object.assign(process.env, { YAN_SESSIONS_DIR: sessions, YAN_DATA_DIR: join(root, 'yan') })
+    try {
+      await build({
+        stdin: { contents: `
+          export { listSessionArchiveCandidates } from './src/main/sessions'
+          export { archiveSessionsBatch, isSessionArchived, setSessionFlags } from './src/main/session-layout'
+          export { runAutoArchiveSweep } from './src/main/session-auto-archive'`, resolveDir: process.cwd() },
+        outfile: join(root, 'snooze.mjs'), bundle: true, format: 'esm', platform: 'node', logLevel: 'silent'
+      })
+      const M = await import(pathToFileURL(join(root, 'snooze.mjs')).href)
+      const sweep = async (at) => M.runAutoArchiveSweep({ sessions: await M.listSessionArchiveCandidates([]), days: 7, busyFiles: [], archive: M.archiveSessionsBatch, now: at })
+      const wake = Date.now() + 3 * DAY
+      await M.setSessionFlags({ sessionId: id, sessionFile: file, cwd: root }, { snoozedUntil: wake })
+      await sweep(Date.now() + 2 * DAY)
+      ok(!await M.isSessionArchived(id), '设了「稍后」的会话在醒来前不会被自动归档')
+      await sweep(wake + DAY)
+      ok(!await M.isSessionArchived(id), '刚醒来的会话要露面，不会马上被自动归档')
+      await sweep(wake + 8 * DAY)
+      ok(await M.isSessionArchived(id), '醒来后仍闲置满天数才自动归档')
+    } finally {
+      for (const [key, value] of Object.entries(saved)) value === undefined ? delete process.env[key] : process.env[key] = value
+    }
+  })
+
   await build({ entryPoints: ['src/shared/session-compress.ts'], outfile: 'out/test/session-compress.mjs', bundle: true, format: 'esm', platform: 'neutral', logLevel: 'silent' })
   const { selectCompressible, COMPRESS_MIN_BYTES } = await import(pathToFileURL('out/test/session-compress.mjs').href)
   const big = COMPRESS_MIN_BYTES * 4

@@ -7,6 +7,7 @@ export interface ArchiveCandidate {
   lastActivityAt?: number
   archivedAt?: number
   pinned?: boolean
+  snoozedUntil?: number
 }
 
 const DAY = 86_400_000
@@ -30,7 +31,9 @@ export function selectAutoArchive(
   if (!days) return []
   const cutoff = options.now - days * DAY
   const busy = new Set(options.busyFiles.filter((f): f is string => !!f).map(normalizeLayoutPath))
+  // 「稍后」到点才算重新露面，从那时起计闲置；否则还没醒来就被收走，提醒再也看不到
+  const idleSince = (s: ArchiveCandidate): number => Math.max(s.lastActivityAt ?? s.updatedAt, s.snoozedUntil ?? 0)
   return items
-    .filter((s) => !s.archivedAt && !s.pinned && (s.lastActivityAt ?? s.updatedAt) < cutoff && !busy.has(normalizeLayoutPath(s.path)))
+    .filter((s) => !s.archivedAt && !s.pinned && idleSince(s) < cutoff && !busy.has(normalizeLayoutPath(s.path)))
     .map((s) => s.id)
 }
