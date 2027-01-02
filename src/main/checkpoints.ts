@@ -70,8 +70,8 @@ export interface StoredRecord extends CheckpointRecord {
 interface SnapshotTree {
   tree: string
   oversized: string[]
-  /** 还没有任何提交的嵌套仓库，Git 存不了 */
-  unborn?: string[]
+  /** 大文件以外没存进去的：还没有任何提交的嵌套仓库、当时读不了的文件 */
+  missed?: string[]
   partial: boolean
   fileCount: number
   totalBytes: number
@@ -382,6 +382,14 @@ async function snapshotTree(cwd: string, dir: string, deadline?: GitDeadline, st
       })
     : await shadowGit(cwd, dir, addFlags, { allowFailure: true, deadline })
   if (deadline?.expired() || (!add.ok && (strict || !/permission denied|unable to index|Invalid argument|short read|failed to insert/i.test(add.stderr)))) return null
+  // 读不了的文件（多半被占用），索引里留着的是它更早的样子，不能当成现在的存下
+  const stale = add.ok ? null : await shadowGit(cwd, dir, ['diff-files', '--name-only', '--ignore-submodules=all', '-z'], { allowFailure: true, deadline })
+  const unreadable = stale?.stdout.split('\0').filter(Boolean) ?? []
+  if (stale && !stale.ok) return null
+  if (unreadable.length) {
+    const drop = await shadowGit(cwd, dir, ['update-index', '--force-remove', '-z', '--stdin'], { allowFailure: true, stdin: `${unreadable.join('\0')}\0`, deadline })
+    if (!drop.ok) return null
+  }
   // All three inspect the staged entries / working tree without mutating entries.
   const [count, written, ignored] = await Promise.allSettled([
     shadowGit(cwd, dir, ['ls-files', '--cached', '-z'], { allowFailure: true, deadline }),
@@ -395,7 +403,7 @@ async function snapshotTree(cwd: string, dir: string, deadline?: GitDeadline, st
   const stagedCount = count.value.stdout.split('\0').filter(Boolean).length
   const ignoredRes = ignored.status === 'fulfilled' ? { ok: ignored.value.ok, stdout: ignored.value.stdout } : undefined
   return tree.ok && /^[0-9a-f]{40}$/.test(sha)
-    ? { tree: sha, oversized, unborn, partial: !add.ok, fileCount: stagedCount, totalBytes: measured.total, ignored: ignoredRes }
+    ? { tree: sha, oversized, missed: [...unborn, ...unreadable], partial: !add.ok, fileCount: stagedCount, totalBytes: measured.total, ignored: ignoredRes }
     : null
 }
 
@@ -535,7 +543,7 @@ async function takeSnapshot(cwd: string, sessionKey: string, text: string, kind:
     ...(gitDir ? { gitDir: true } : {}),
     ...(snapshot.oversized.length ? { oversized: snapshot.oversized.slice(0, 20) } : {}),
     ...(snapshot.partial ? { partial: true } : {}),
-    ...(complete ? { unarchived: [...snapshot.oversized, ...(snapshot.unborn ?? []), ...excluded] } : {})
+    ...(complete ? { unarchived: [...snapshot.oversized, ...(snapshot.missed ?? []), ...excluded] } : {})
   }
   if (deadline?.expired()) return null
   await rememberSnapshot(dir, index, snapshot, sha)

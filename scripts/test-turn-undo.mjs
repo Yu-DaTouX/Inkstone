@@ -1,10 +1,11 @@
 import { runSuite, sleep, initGitRepo } from './lib/test-suite.mjs'
 import { testModulePlugin } from './lib/test-module-stubs.mjs'
+import { execFileSync } from 'node:child_process'
 import { access, chmod, mkdir, readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 // 从「本轮改动」卡片撤销：只撤这个会话这一轮改的，别的会话、后面几轮、用户自己改的都留着
-await runSuite(import.meta.url, async (ok, compile, { tempDir, compileInline }) => {
+await runSuite(import.meta.url, async (ok, compile, { tempDir, withEnv, compileInline }) => {
   const cp = await compileInline([
     'checkpoints', 'turn-undo', 'snapshots', 'workspace-activity', 'ipc/files-ipc'
   ].map((name) => `export * from './src/main/${name}'`).join('\n'), {
@@ -351,6 +352,30 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir, compileInline }) 
     ok(done.restored === 5 && await text(join(cwd, 'conf')) === 'conf1\n' && await text(join(cwd, 'dir/a.ts')) === 'a\n' && await text(join(cwd, 'lib/mine.ts')) === '用户后来放进去的\n', '换回原来的文件，不会两头都没了', JSON.stringify(done))
     const back = await cp.undoRestore(cwd, done.undoId, 's')
     ok(back.restored === 5 && !back.kept && await text(join(cwd, 'conf/deep/x.ts')) === 'x\n' && await text(join(cwd, 'dir')) === '现在是文件\n', '放回来也一样', JSON.stringify(back))
+  }
+
+  if (process.platform !== 'win32') {
+    const cwd = await project({ 'busy.txt': '很早以前的\n' })
+    await cp.captureCheckpoint(cwd, 's', '先存一份', 60_000)
+    await put(cwd, 'busy.txt', '用户后来改的\n')
+    await put(cwd, 'src/b.ts', 'b2\n')
+    // 读不了的文件代替 Windows 上被占用的；root 什么都读得了，换个身份跑
+    const root = process.geteuid() === 0
+    if (root) execFileSync('chown', ['-R', '65534', cwd, join(process.env.YAN_DATA_DIR, '..')])
+    await chmod(join(cwd, 'busy.txt'), 0)
+    if (root) process.seteuid(65534)
+    await withEnv({ GIT_CONFIG_GLOBAL: '/dev/null' }, async () => {
+      const mine = session(cwd, 's')
+      const record = await mine.send('开头存档时有文件被占用')
+      await chmod(join(cwd, 'busy.txt'), 0o644)
+      await mine.run(async () => {
+        await writeFile(join(cwd, 'busy.txt'), '命令改的\n')
+        await writeFile(join(cwd, 'src/b.ts'), 'b3\n')
+      })
+      await mine.stop()
+      const seen = await preview(cwd, record, ['busy.txt'])
+      ok(listed(seen.changes) === 'M:src/b.ts*' && listed(seen.kept) === 'unsaved:busy.txt', '那一份里只有它更早的样子：不拿来当这一轮开头的内容', `${listed(seen.changes)} | ${listed(seen.kept)}`)
+    }).finally(() => { if (root) process.seteuid(0) })
   }
 
   {
