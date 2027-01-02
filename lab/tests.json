@@ -1,4 +1,8 @@
 [
- {"name":"portable","script":"t-portable","env":{}},
- {"name":"portable-cn","script":"t-portable","env":{"LAB_DIR":"D:\\便携 砚","LAB_PASS":"lab-pass-123"}}
+ {"name":"download-faults-fixed","script":"t-download-faults","env":{"LAB_FROM":"2027.102.1350","LAB_TO":"2027.102.1351"}},
+ {"name":"update-A-fixed-button","script":"t-update","env":{"LAB_FROM":"2027.102.105","LAB_TO":"2027.102.1350","LAB_MODE":"button"}},
+ {"name":"stuck-D-before","script":"t-install-faults","env":{"LAB_FROM":"2027.102.1340","LAB_TO":"2027.102.1341","LAB_DIR":"D:\\工具 软件\\砚 yan-desktop","LAB_ONLY":"砚的子进程赖着不退"}},
+ {"name":"stuck-D-fixed","script":"t-install-faults","env":{"LAB_FROM":"2027.102.1340","LAB_TO":"2027.102.1350","LAB_DIR":"D:\\工具 软件\\砚 yan-desktop","LAB_ONLY":"砚的子进程赖着不退"}},
+ {"name":"tight-before","script":"t-install-faults","env":{"LAB_FROM":"2027.102.1340","LAB_TO":"2027.102.1341","LAB_ONLY":"安装盘空间紧张"}},
+ {"name":"tight-fixed","script":"t-install-faults","env":{"LAB_FROM":"2027.102.1340","LAB_TO":"2027.102.1350","LAB_ONLY":"安装盘空间紧张"}}
 ]
