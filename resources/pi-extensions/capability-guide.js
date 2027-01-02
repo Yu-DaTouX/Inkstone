@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { callHostTool, hostToolsAvailable, toolText } from './host-tool-call.js'
+import { createTimerTool } from './timer-tool.js'
 import { createWebTools } from './web-tools.js'
 import { hasPwsh } from './windows-powershell.js'
 import { reserveInkstoneSections } from './prompt-sections.js'
@@ -25,6 +26,7 @@ export function capabilityGuide(tools = false, { codemode = true, phoneTools = f
     '- browser: built-in (`browser run --code -`). User Chrome/Edge/Firefox: `browser connect-user` only after approval.',
     !modelSeesImages(model) && 'This model cannot view images. Use `observe` and `text`, not `screenshot`.',
     '- terminal: visible, interactive or long jobs',
+    tools ? '- To continue later (wait, poll, quota reset), set `timer` and end the turn; never sleep in a command.' : '- timer: to continue later (wait, poll, quota reset), `yan timer set` and end the turn; never sleep in a command.',
     '- remote: For `@inkstone-…` / `@ssh:…`, inspect paths (including drive letters) remotely, not locally. Bound remote project: use native read/write/edit/shell. Else match alias (no `@`) in `yan remote ssh` (`ssh -F` for paired hosts); use `yan remote transfer` for files and `yan remote desktop` for remote Windows UI, never local computer tools. Use `yan remote run` for one approved batch across aliases. Report missing or unready targets; keep local destinations local.',
     tools && phoneTools ? '- phone: Android phone (`tool_search` "phone")' : '- phone: Android phone over adb',
     tools ? '- search: library docs (`yan search docs --library <name> --query-text "..."`)' : '- search: web search, page text, library docs',
@@ -269,6 +271,7 @@ export default function capabilityGuideExtension(pi) {
   const tools = hostToolsAvailable() && typeof pi.registerTool === 'function'
   if (tools) {
     pi.registerTool(createTodosTool())
+    pi.registerTool(createTimerTool())
     for (const tool of createWebTools()) if (!CLI_ONLY_WEB_TOOLS.includes(tool.name)) pi.registerTool(tool)
   }
   if (tools) {

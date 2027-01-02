@@ -25,6 +25,8 @@ import { runFileTrashCommand } from './agent-commands/file-trash'
 import { runSessionMoveCommand } from './agent-commands/session-move'
 import { runSessionSuggestCommand } from './agent-commands/session-suggest'
 import { runSessionMessageCommand, type SessionMessenger } from './agent-commands/session-message'
+import { runTimerCommand } from './agent-commands/timer-command'
+import { sessionTimers } from './session-timers-link'
 import { runQuotaCommand, type QuotaCommandDeps } from './agent-commands/quota-command'
 import { runArtifactExportImageCommand, runArtifactExportVideoCommand } from './agent-commands/artifact-export'
 import { PiRpc, resolvePi } from './protocol'
@@ -1062,7 +1064,7 @@ export class AgentController extends EventEmitter {
     return {
       ...(this.shellFallbackExtension && this.hostToolTokenExtension ? { 'remote.project': 'Use the native project tools.' } : {}),
       ...(this.memory ? { 'memory.use': 'Use the memory tool.' } : {}),
-      ...(this.capabilityGuideExtension ? { 'tasks.apply': 'This session has the todos tool: call it to update the to-do list instead of yan tasks.' } : {}),
+      ...(this.capabilityGuideExtension ? { 'tasks.apply': 'This session has the todos tool: call it to update the to-do list instead of yan tasks.', ...Object.fromEntries(['timer.set', 'timer.list', 'timer.cancel'].map((name) => [name, 'This session has the timer tool: call it instead of yan timer.'])) } : {}),
       ...(this.questionExtension ? { 'question.ask': 'This session has the question tool: call it to ask the user instead of yan question.' } : {})
     }
   }
@@ -1752,6 +1754,7 @@ export class AgentController extends EventEmitter {
       if (!this.capabilityOpts?.quota) throw new CapabilityCommandError('quota_unavailable', '当前运行环境未提供额度查询能力')
       return runQuotaCommand(this.capabilityOpts.quota, params)
     }
+    if (command.startsWith('timer.')) return runTimerCommand(sessionTimers, this.state?.sessionId, command, params)
     switch (command) {
       case 'tasks.apply':
         return this.applyTaskPlan(params)
@@ -2067,7 +2070,7 @@ export class AgentController extends EventEmitter {
     const sessionId = this.state?.sessionId
     const closing = this.messages.findLast((message) => message.role === 'assistant')?.text ?? ''
     if (!sessionId || !isSafeSessionId(sessionId) || !closing.trim() || endsWithQuestion(closing)) return
-    if (this.hasRunningBash() || this.hasPendingTerminalWork() || this.capabilityOpts?.hasRunningSubagents?.()) return
+    if (this.hasRunningBash() || this.hasPendingTerminalWork() || this.capabilityOpts?.hasRunningSubagents?.() || sessionTimers?.waiting(sessionId)) return
     const { state, record } = await currentTaskPlan(sessionId)
     if (!record || closingTask(state.todos) < 0 || record.round !== (await this.currentUserRound())) return
     const outcome = await applyTaskPlanOperation({ sessionId, round: record.round, request: { action: 'finish', revision: state.revision, operationId: randomUUID() } })

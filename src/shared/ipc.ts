@@ -1226,6 +1226,7 @@ export type MainPushBody =
   | { ch: 'notify'; payload: ExtensionUiRequest }
   | { ch: 'agent-error'; payload: { message: string; text: string; source: 'auto-retry' | 'stop-reason' } }
   | { ch: 'quota-resumes'; payload: import('./quota-resume').QuotaResumeWait[] }
+  | { ch: 'session-timers'; payload: import('./session-timer').SessionTimer[] }
   | { ch: 'quota-wait'; payload: { provider?: string; cancel?: boolean; ifWindowFull?: boolean } }
   | { ch: 'turn-settled'; payload: { sessionId?: string; taskId?: string; outcome: TurnOutcome } }
   | { ch: 'attention-sound'; payload: { event: SoundEvent } }
@@ -1901,6 +1902,7 @@ export interface YanBridge {
   reportUnsavedFiles(paths: string[]): Promise<number>
   searchFileNames(request: FileNameSearchRequest): Promise<FileNameSearchResult>
   quotaResume(action: 'sync' | 'arm' | 'cancel', sessionId?: string, armedAt?: number): Promise<boolean>
+  sessionTimer(action: 'sync' | 'now' | 'cancel', id?: string): Promise<boolean>
   providerQuota(provider: string, monthlyBudget?: number): Promise<ProviderQuota>
 
   attachments: {

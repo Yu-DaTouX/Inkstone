@@ -42,6 +42,7 @@ const USAGE = `yan — 砚宿主能力 CLI
   yan session suggest --title <标题> --task <说明>   与当前任务无关的事，建议用户开新会话去做
   yan session list|search|read|send …   搜历史会话、分段/全量读取别的会话，或给它发消息（见 yan session --help）
   yan quota show [--provider <供应商>]   查看已登录账号的额度用量与重置时间（如 --provider openai-codex）
+  yan timer set --after 4h5m | --at 14:30 --note <到时要做什么>   设好就结束本轮，到点自动唤醒本会话（yan timer --help）
   yan consent request --capability <能力> --action <操作> [--resource <资源>] [--purpose <用途>]
   yan subagent start|list|get|send|stop …   派子代理与续接（先读 subagent 技能，选项见 yan subagent --help）
   yan workflow run --file <脚本.js> [--args <JSON>]   后台运行编排脚本，每个 agent() 是一个子代理（yan workflow --help）
@@ -245,6 +246,19 @@ pi 插件（pi-package：扩展、技能、提示词模板的合集）。
           yan quota show --provider openai-codex     只看某个供应商（也可写 anthropic、opencode 等）
           派大量子代理或长任务前用它估算还能用多少，额度快满时据此安排续派时间。
           不会使用重置卡；用不用重置卡由用户决定。
+
+`,
+  timer: `yan timer <动作> [选项]
+
+到点自动唤醒本会话接着做。等待期间不占额度也不占终端，关掉砚再打开也还在；不要用 sleep 干等。
+会话提供 timer 工具时直接用工具。砚自己的后台终端和子代理结束时会自动通知，不用另设。
+
+动作：
+  set     yan timer set --after 30m --note "看发布好了没有，好了就继续部署"
+          yan timer set --at 14:30 --note "…"     今天过了就是明天；也可写 "2027-01-02 14:30"
+          最短 1 分钟，最长 30 天，每个会话最多 5 个。设好后结束本轮。
+  list    列出本会话的计时器
+  cancel  yan timer cancel --id <编号>
 
 `,
   file: `yan file <动作> [选项]
@@ -781,6 +795,10 @@ const GROUP_SPECS = {
     actions: ['show'],
     required: {}
   },
+  timer: {
+    actions: ['set', 'list', 'cancel'],
+    required: { set: ['note'], cancel: ['id'] }
+  },
   session: {
     actions: ['move', 'suggest', 'list', 'search', 'read', 'send'],
     required: { move: ['dir'], suggest: ['title', 'task'], search: ['query'], read: ['id'], send: ['id', 'text'] }
@@ -905,13 +923,13 @@ function readJsonFile(path, label) {
   }
 }
 
-const TOOL_BACKED = { tasks: 'todos', question: 'question' }
+const TOOL_BACKED = { tasks: 'todos', question: 'question', timer: 'timer' }
 const toolBacked = new Set((process.env.YAN_TOOL_BACKED ?? '').split(',').filter((name) => TOOL_BACKED[name]))
-const TOOL_BACKED_LINES = /^(  yan (tasks apply|question ask) |  「tasks apply」|  （同一个 operationId)/
+const TOOL_BACKED_LINES = /^(  yan (tasks apply|question ask|timer set) |  「tasks apply」|  （同一个 operationId)/
 
 function usageText() {
   if (!toolBacked.size) return USAGE
-  return USAGE.split('\n').filter((line) => !(TOOL_BACKED_LINES.test(line) && (line.includes('question ask') ? toolBacked.has('question') : toolBacked.has('tasks')))).join('\n')
+  return USAGE.split('\n').filter((line) => !(TOOL_BACKED_LINES.test(line) && toolBacked.has(/^  yan (question|timer) /.exec(line)?.[1] ?? 'tasks'))).join('\n')
 }
 
 function groupUsage(group) {

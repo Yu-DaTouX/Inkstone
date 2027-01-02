@@ -1,0 +1,90 @@
+@layer features {
+  .v3-timers {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-6);
+    margin-top: var(--s-8);
+  }
+
+  .v3-timer {
+    display: flex;
+    align-items: center;
+    gap: var(--s-12);
+    min-width: 0;
+    padding: var(--s-8) var(--s-8) var(--s-8) var(--s-12);
+    border: var(--hair, 1px) solid var(--line);
+    border-radius: var(--r-md);
+    background: var(--alpha-1);
+  }
+
+  .v3-timer__ring {
+    position: relative;
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    color: var(--run-t);
+  }
+
+  .v3-timer[data-held] .v3-timer__ring {
+    color: var(--ask-t);
+  }
+
+  .v3-timer__ring > .v3-timer__arc {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    transform: rotate(-90deg);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+  }
+
+  .v3-timer__track {
+    opacity: .2;
+  }
+
+  .v3-timer__left {
+    transition: stroke-dashoffset var(--dur-3) var(--ease-linear);
+  }
+
+  .v3-timer__text {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .v3-timer__title,
+  .v3-timer__note {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .v3-timer__title {
+    color: var(--fg);
+    font-size: var(--t-body);
+    line-height: var(--t-body-lh);
+    font-weight: var(--w-medium);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .v3-timer__note {
+    color: var(--fg3);
+    font-size: var(--t-footnote);
+    line-height: var(--t-footnote-lh);
+  }
+
+  .v3-timer__actions {
+    display: flex;
+    flex: none;
+    gap: var(--s-4);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .v3-timer__left {
+      transition: none;
+    }
+  }
+}
