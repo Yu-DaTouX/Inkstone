@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { runSuite } from './lib/test-suite.mjs'
 
 const PROJECT = 'C:/vaultproj'
-const NAMES = ['api-keys.json', 'codex-accounts.json', 'image-config.json', 'oauth-accounts.json', 'relay-bridge.json', 'search-config.json']
+const NAMES = ['api-keys.json', 'codex-accounts.json', 'image-config.json', 'oauth-accounts.json', 'relay-bridge.json', 'remote-computers.json', 'search-config.json']
 
 await runSuite(import.meta.url, async (ok) => {
   const saved = { agent: process.env.PI_CODING_AGENT_DIR, data: process.env.YAN_DATA_DIR }
@@ -32,6 +32,8 @@ await runSuite(import.meta.url, async (ok) => {
       asks('read', { path: join(dataDir, 'api-keys.json.plaintext-20261116T000000Z-abc123.bak').toUpperCase() }, `${label} 大小写不同的备份路径`)
       asks('read', { path: 'api-keys.json' }, `${label} 会话目录就是数据目录时读相对路径`, dataDir)
       asks('bash', { command: `cat "${dataDir.replace(/\\/g, '/')}/relay-bridge.json"` }, `${label} bash 写全路径`)
+      asks('bash', { command: `cat "${dataDir.replace(/\\/g, '/')}/remote-computers.json"` }, `${label} bash 读远程电脑令牌`)
+      asks('powershell', { command: `Get-Content "${dataDir}\\remote-computers.json"` }, `${label} PowerShell 读远程电脑令牌`)
       asks('bash', { command: `cat ${dataDir.replace(/\\/g, '/')}/api-keys.json.plaintext-*.bak` }, `${label} bash 读备份通配`)
       asks('powershell', { command: `Get-Content "${dataDir}\\search-config.json"` }, `${label} PowerShell 反斜杠路径`)
       const backup = `${dataDir.replace(/\\/g, '/')}/api-keys.json.plaintext-20261116T000000Z-abc123.bak`
@@ -67,6 +69,7 @@ await runSuite(import.meta.url, async (ok) => {
     quiet('grep', { pattern: 'key', path: '~/.pi/agent/yan/tmp' }, 'grep 搜数据目录里不含凭据的子目录')
 
     quiet('read', { path: `${PROJECT}/api-keys.json` }, '项目里的同名 api-keys.json')
+    quiet('read', { path: `${PROJECT}/remote-computers.json` }, '项目里的同名 remote-computers.json')
     quiet('read', { path: 'config/search-config.json' }, '项目里相对路径的同名文件')
     quiet('bash', { command: 'cat api-keys.json' }, '项目里 bash 读同名文件')
     quiet('bash', { command: 'node scripts/build.js --out relay-bridge.json' }, '项目命令里出现同名文件')
