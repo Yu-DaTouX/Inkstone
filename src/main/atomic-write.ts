@@ -51,7 +51,7 @@ async function writeTemp(temp: string, content: string | AsyncIterable<string>, 
   }
 }
 
-async function renameWithRetry(from: string, to: string): Promise<void> {
+export async function renameWithRetry(from: string, to: string): Promise<void> {
   for (let attempt = 0; ; attempt += 1) {
     try {
       await rename(from, to)

@@ -5,7 +5,7 @@ import { basename, dirname, join } from 'node:path'
 import { escapeRegExp } from '../shared/escape'
 import { pick } from '../shared/ui-lang'
 import { CREDENTIAL_VAULT_ERROR, type PortablePasswordState } from '../shared/credential-vault'
-import { atomicWriteFile } from './atomic-write'
+import { atomicWriteFile, renameWithRetry } from './atomic-write'
 import { PORTABLE_DATA_DIR, YAN_DIR } from './paths'
 import { CredentialLock } from './portable-credential-lock'
 
@@ -472,7 +472,7 @@ export function createCredentialVault(deps: CredentialVaultDeps): CredentialVaul
         if (stored !== content || !(await verifies(file, stored, text))) return await refuseDowngrade(file)
         if (migrating && !portable && !(await backup(file))) return await refuseDowngrade(file)
         if (await readRaw(file) !== current) throw new Error('Pairing file changed during migration')
-        await rename(staged, file)
+        await renameWithRetry(staged, file)
       } finally {
         await rm(staged, { force: true }).catch(() => undefined)
       }

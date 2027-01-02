@@ -60,6 +60,50 @@ try {
   assert.equal(notified, 1, '再次启动不再重复升级')
   console.log('✓ 旧版 P-256 存储自动升级为 X25519：保留房间、清空配对、只提示一次')
 
+  // Windows 上杀毒或索引软件会短暂占住文件，改名要等一等再试
+  {
+    const { createCredentialVault } = await importTestOutput({
+      stdin: { contents: "export { createCredentialVault } from './src/main/credential-vault'", resolveDir: process.cwd(), loader: 'ts' },
+      outfile: join(root, 'vault.mjs'), external: ['electron'], logLevel: 'error'
+    })
+    const vault = createCredentialVault({
+      cipher: { available: async () => true, encrypt: async (text) => Buffer.from(text).reverse(), decrypt: async (data) => ({ text: Buffer.from(data).reverse().toString(), stale: false }) },
+      plaintext: () => false, log: () => undefined
+    })
+    const sealed = join(root, 'relay-bridge.json')
+    await vault.write(sealed, '{"v":1}')
+    const fs = (await import('node:fs/promises')).default
+    const { syncBuiltinESMExports } = await import('node:module')
+    const rename = fs.rename
+    let busy = 2
+    fs.rename = async (from, to) => {
+      if (to === sealed && busy-- > 0) throw Object.assign(new Error('locked'), { code: 'EPERM' })
+      return rename(from, to)
+    }
+    syncBuiltinESMExports()
+    try { await vault.write(sealed, '{"v":2}') } finally { fs.rename = rename; syncBuiltinESMExports() }
+    assert.equal(await vault.read(sealed), '{"v":2}')
+    console.log('✓ 远程配对文件被短暂占用时会重试，不丢这次保存')
+  }
+
+  // 换身份没写成：旧身份还有效，直连和中继都要接回来
+  {
+    const hosts = new Set()
+    class Socket { constructor() { hosts.add(this) } addEventListener() {} close() { hosts.delete(this) } }
+    const live = new RelayBridge(join(root, 'reset'), { WebSocket: Socket, target: () => null, startYanPairing: () => ({ code: 'x', expiresAt: 0 }) })
+    try {
+      await live.prepare()
+      await live.apply({ enabled: true, url: 'http://127.0.0.1' })
+      const identity = await live.identity()
+      live.store.save = async () => { throw new Error('EBUSY') }
+      await assert.rejects(live.resetIdentity(), /EBUSY/)
+      assert.equal(await live.identity(), identity)
+      assert.ok(live.key, '直连仍可接入')
+      assert.equal(hosts.size, 1, '中继重新连上')
+      console.log('✓ 更换主机身份失败时，远程连接照旧可用')
+    } finally { live.stop() }
+  }
+
   let closed = 0
   const bridge = {
     store: { revoke: async () => { throw new Error('EBUSY') } },
