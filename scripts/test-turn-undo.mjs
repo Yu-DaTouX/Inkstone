@@ -380,6 +380,26 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir, withEnv, compileI
 
   {
     const cwd = await project()
+    for (const name of ['lib', 'kept']) await initGitRepo(join(cwd, name), { 'x.ts': 'x1\n' })
+    const mine = session(cwd, 's')
+    const record = await mine.send('删掉嵌套仓库')
+    await mine.run(async () => {
+      await rm(join(cwd, 'lib'), { recursive: true })
+      await writeFile(join(cwd, 'src/a.ts'), 'a2\n')
+    })
+    await mine.stop()
+    const turn = await preview(cwd, record, [])
+    ok(listed(turn.changes) === 'M:src/a.ts*' && listed(turn.kept) === 'unsaved:lib', '删掉的嵌套仓库没有存过：撤销时写明找不回', `${listed(turn.changes)} | ${listed(turn.kept)}`)
+    const seen = await cp.previewCheckpoint(cwd, record.id)
+    const back = await cp.restoreCheckpoint(cwd, record.id, 's')
+    ok(listed(seen.changes) === 'M:src/a.ts' && listed(seen.kept) === 'unsaved:lib' && back.restored === 1 && listed(back.kept) === 'unsaved:lib', '回到这里也写明，不说成恢复了', `${listed(seen.changes)} | ${JSON.stringify(back)}`)
+    ok(await text(join(cwd, 'src/a.ts')) === 'a1\n' && await text(join(cwd, 'kept/x.ts')) === 'x1\n', '别的照常恢复')
+    const again = await cp.undoRestore(cwd, back.undoId, 's')
+    ok(again.restored === 1 && !again.kept && await text(join(cwd, 'src/a.ts')) === 'a2\n', '放回来')
+  }
+
+  {
+    const cwd = await project()
     const mine = session(cwd, 's')
     const record = await mine.send('建一个子项目')
     await mine.write('src/a.ts', 'a2\n')

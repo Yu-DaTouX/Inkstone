@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  addRecord, checkpointGone, editsUnreadable, holdsOwnData, isCheckpointableDir, previewCheckpoint, previewLosses, projectDir, projectPath,
+  NESTED_REPO, addRecord, checkpointGone, editsUnreadable, holdsOwnData, isCheckpointableDir, previewCheckpoint, previewLosses, projectDir, projectPath,
   readIndex, restoreCheckpoint, serialized, shaOf, unarchivedPaths, type Index, type StoredRecord
 } from './checkpoints'
 import {
@@ -65,7 +65,7 @@ function outsideArchive(path: string, ...trees: (Tree | null)[]): boolean {
   if (/(^|\/)\.git(\/|$)/i.test(path)) return true
   const key = pathKey(path)
   for (let end = key.indexOf('/'); end >= 0; end = key.indexOf('/', end + 1)) {
-    if (trees.some((tree) => tree?.get(key.slice(0, end))?.mode === '160000')) return true
+    if (trees.some((tree) => tree?.get(key.slice(0, end))?.mode === NESTED_REPO)) return true
   }
   return false
 }
@@ -151,6 +151,7 @@ async function planTurn(cwd: string, dir: string, index: Index, record: StoredRe
     const during = others.filter((edit) => edit.at <= (end?.at ?? last?.at ?? Infinity))
 
     const verdict = ((): CheckpointKept['reason'] | 'undo' | 'skip' => {
+      if (target?.mode === NESTED_REPO || final?.get(key)?.mode === NESTED_REPO) return ownsAll || commands.length ? 'unsaved' : 'skip'
       if (now.link || (target && !isFile(target))) return listed ? 'link' : 'skip'
       if (during.length) return listed || commands.length ? byOthers(during) : 'skip'
       // 写之前就和开头那份不一样，或者几次写接不上：中间有别的改动，撤了会一起丢

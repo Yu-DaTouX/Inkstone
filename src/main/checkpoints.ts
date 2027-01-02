@@ -13,6 +13,7 @@ import type { FileSides } from './snapshots'
 import {
   textFingerprint,
   type CheckpointChange,
+  type CheckpointKept,
   type CheckpointPreview,
   type CheckpointRecord,
   type CheckpointRestoreResult,
@@ -36,6 +37,8 @@ const STALE_TEMP_MS = 10 * 60 * 1000
 const LOCK_EVIDENCE_SLACK_MS = 1_000
 const ATTRIBUTE_OVERRIDES = '* -text -filter -ident -working-tree-encoding\n'
 const STAT_BATCH = 64
+/** 嵌套的 Git 仓库在存档里只有一个提交号 */
+export const NESTED_REPO = '160000'
 const MAX_ENDS = 4
 const ASSESS_TIMEOUT_MS = 8_000
 const EXTRA_EXCLUDES = ['node_modules/', '.venv/', 'venv/', '__pycache__/', '.gradle/', '.next/', '.cache/', '.turbo/']
@@ -678,21 +681,27 @@ export function unarchivedPaths(record: StoredRecord): (path: string) => boolean
   }
 }
 
-async function restorePlan(cwd: string, dir: string, record: StoredRecord): Promise<{ error: string } | { changes: CheckpointChange[]; oversized: string[] }> {
+async function restorePlan(cwd: string, dir: string, record: StoredRecord): Promise<{ error: string } | { changes: CheckpointChange[]; oversized: string[]; nested: CheckpointKept[] }> {
   const failed = { error: pick('没能核对将被覆盖的文件，已取消，文件没有改动', 'Could not verify files to replace; canceled, files unchanged') }
   if (record.partial) return failed
   const unarchived = unarchivedPaths(record)
-  const diff = await shadowGit(cwd, dir, ['diff-index', '--cached', '--name-status', '--no-renames', '-z', record.sha, '--'], { allowFailure: true })
+  const diff = await shadowGit(cwd, dir, ['diff-index', '--cached', '--raw', '--no-renames', '-z', record.sha, '--'], { allowFailure: true })
   if (!diff.ok || diff.stdout.includes('\uFFFD')) return failed
   const parts = diff.stdout.split('\0')
   if (parts.pop() !== '' || parts.length % 2) return failed
   const changes: CheckpointChange[] = []
+  // 嵌套仓库里的内容从来没存过，Git 只会建个空文件夹：不能说成恢复了
+  const nested: CheckpointKept[] = []
   const saved = new Set<string>()
   const missing: string[] = []
   for (let i = 0; i < parts.length; i += 2) {
-    const status = parts[i], path = parts[i + 1]
-    if (!path || !/^[MADT]$/.test(status)) return failed
-    changes.push({ path, status: status === 'T' ? 'M' : status as CheckpointChange['status'] })
+    const path = parts[i + 1]
+    const [, then, now, status] = /^:(\d{6}) (\d{6}) \S+ \S+ ([MADT])$/.exec(parts[i]) ?? []
+    if (!path || !status) return failed
+    if (status !== 'T' && (then === NESTED_REPO || now === NESTED_REPO)) {
+      // 上次恢复时建的空文件夹不算
+      if (status !== 'A' || existsSync(join(cwd, path, '.git'))) nested.push({ path, reason: 'unsaved' })
+    } else changes.push({ path, status: status === 'T' ? 'M' : status as CheckpointChange['status'] })
     // With renames disabled any saved ancestor/descendant of D must be A.
     if (status === 'A') {
       if (unarchived(path)) return { error: pick(
@@ -717,7 +726,7 @@ async function restorePlan(cwd: string, dir: string, record: StoredRecord): Prom
       if (skip) oversized.add(skip)
     }
   }
-  return { changes: changes.filter(change => !oversized.has(change.path)), oversized: [...oversized] }
+  return { changes: changes.filter(change => !oversized.has(change.path)), oversized: [...oversized], nested }
 }
 
 async function savedPaths(dir: string, sha: string): Promise<string[] | null> {
@@ -792,7 +801,8 @@ export function previewCheckpoint(cwd: string, recordId: string, sessionKey?: st
     const edits = await editPlan(cwd, dir, record, plan)
     if (!edits) return { ok: false, error: editsUnreadable(), changes: [], total: 0 }
     const changes = [...edits.changes.map(({ path, status }) => ({ path, status })), ...plan.changes]
-    return { ok: true, ...losses, changes: changes.slice(0, MAX_LISTED_CHANGES), total: changes.length, ...(edits.kept.length ? { kept: edits.kept } : {}) }
+    const kept = [...plan.nested, ...edits.kept]
+    return { ok: true, ...losses, changes: changes.slice(0, MAX_LISTED_CHANGES), total: changes.length, ...(kept.length ? { kept } : {}) }
   })
 }
 
@@ -867,7 +877,7 @@ export function restoreCheckpoint(cwd: string, recordId: string, sessionKey: str
     // 项目已经退回去了，这一步再失败也要把「放回来」交出去
     const undone = await applyFileEdits(dir, cwd, edits.changes, { session: before.sessionKey, restore: before.id })
       .catch(() => ({ applied: 0, kept: edits.changes.map(({ path }) => ({ path, reason: 'failed' as const })) }))
-    const left = [...edits.kept, ...undone.kept]
+    const left = [...plan.nested, ...edits.kept, ...undone.kept]
     return { ok: true, undoId: before.id, restored: plan.changes.length + undone.applied, ...(left.length ? { kept: left } : {}) }
   })
 }
