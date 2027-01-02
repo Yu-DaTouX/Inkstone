@@ -1,6 +1,7 @@
 import { buildTest, runSuite, sleep, initGitRepo } from './lib/test-suite.mjs'
 import { spawnSync } from 'node:child_process'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { readFileSync } from 'node:fs'
+import { appendFile, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -26,7 +27,7 @@ await runSuite(import.meta.url, async (ok, _compile, { tempDir }) => {
     }
     const text = (path) => readFile(path, 'utf8').catch(() => null)
     const turn = async (before, after) => {
-      const { dir: cwd } = await initGitRepo(await tempDir('yan-undo-full-'), { 'a.txt': before, 'b.txt': 'b1\n' })
+      const { dir: cwd } = await initGitRepo(await tempDir('yan-undo-full-'), { '.gitignore': '.env\n', 'a.txt': before, 'b.txt': 'b1\n' })
       const record = await cp.captureCheckpoint(cwd, 's', '改文件', 60_000)
       await sleep(5)
       const work = cp.beginWork('s', cwd)
@@ -64,6 +65,21 @@ await runSuite(import.meta.url, async (ok, _compile, { tempDir }) => {
       const back = await cp.undoRestore(cwd, half.undoId, 's')
       ok(back.restored === 1 && !back.kept && await text(path) === now && await text(join(cwd, 'b.txt')) === 'b2\n', '放回来：撤成的那个放回去，没撤成的不用动', JSON.stringify(back.kept))
       ok((await cp.undoTurn(...undo)).restored === 2 && await text(path) === before, '腾出地方后能整轮撤掉')
+    }
+
+    {
+      const { file: path, undo, cwd } = await turn('原来的\n', '这一轮写的\n')
+      const secret = join(cwd, '.env')
+      cp.snapshotBefore('env', '.env', secret)
+      await writeFile(secret, 'KEY=1\n')
+      let noted
+      cp.snapshotAfter('env', (sides) => { noted = cp.noteFileWritten(cwd, 's', sides) })
+      await noted
+      const [name] = (await readdir(join(process.env.YAN_DATA_DIR, 'checkpoints'), { recursive: true })).filter((item) => item.endsWith('edits.jsonl') && readFileSync(join(process.env.YAN_DATA_DIR, 'checkpoints', item), 'utf8').includes('.env'))
+      await appendFile(join(process.env.YAN_DATA_DIR, 'checkpoints', name), '\n'.repeat(110 * 1024))
+      const back = full('restoreCheckpoint', cwd, undo[1], 's')
+      ok(back.ok && back.undoId && back.kept?.[0]?.path === '.env' && back.kept[0].reason === 'failed' && await text(path) === '原来的\n', '回到这里：项目已经退回去了，被忽略的文件记不下账就留着，照样给出「放回来」', JSON.stringify(back))
+      ok((await cp.undoRestore(cwd, back.undoId, 's')).ok && await text(path) === '这一轮写的\n', '能放回来')
     }
   } finally {
     await rm(build, { recursive: true, force: true })

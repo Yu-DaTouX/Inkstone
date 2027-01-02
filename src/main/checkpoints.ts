@@ -841,7 +841,9 @@ export function restoreCheckpoint(cwd: string, recordId: string, sessionKey: str
       undoId: before.id,
       restored: 0
     }
+    // 项目已经退回去了，这一步再失败也要把「放回来」交出去
     const undone = await applyFileEdits(dir, cwd, edits.changes, { session: before.sessionKey, restore: before.id })
+      .catch(() => ({ applied: 0, kept: edits.changes.map(({ path }) => ({ path, reason: 'failed' as const })) }))
     const left = [...edits.kept, ...undone.kept]
     return { ok: true, undoId: before.id, restored: plan.changes.length + undone.applied, ...(left.length ? { kept: left } : {}) }
   })
