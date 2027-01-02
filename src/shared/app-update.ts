@@ -99,6 +99,22 @@ export interface InstallRestartRecord {
   count: number
   exe?: string
   notified?: boolean
+  // 用户自己点的安装：没装上要马上告诉他，自动安装的先不打扰
+  manual?: boolean
+}
+
+// 安装器装不上新版、把旧版重新打开时带上的原因，由 build/fast-update.nsh 的 yanKeepOld 传来
+export type UpdateKeptReason = 'space' | 'busy' | 'unpack'
+
+export function updateKeptReason(argv: readonly string[]): UpdateKeptReason | undefined {
+  const value = argv.find((arg) => arg.startsWith('--update-kept='))?.slice('--update-kept='.length)
+  return value === 'space' || value === 'busy' || value === 'unpack' ? value : undefined
+}
+
+export function updateKeptText(reason: UpdateKeptReason): string {
+  if (reason === 'space') return pick('磁盘空间不够。请在系统盘和装砚的磁盘各腾出约 700 MB 再试。', 'There is not enough free disk space. Free up about 700 MB on the system drive and on the drive Inkstone is installed on, then try again.')
+  if (reason === 'busy') return pick('有别的程序正占用砚安装目录里的文件，比如停在里面的终端，或正在扫描的安全软件。关掉后再试；找不到是谁占用时，重启电脑再试。', 'Another program is using files in the Inkstone install folder, such as a terminal opened there or a security scan. Close it and try again. If you cannot find it, restart the computer first.')
+  return pick('新版文件没能完整解压，可能是磁盘满了，或被安全软件拦住。', 'The new version could not be unpacked completely. The disk may be full, or security software may have blocked it.')
 }
 
 // The installer may land in a different directory than the exe it relaunches (e.g. two copies installed),
@@ -115,7 +131,8 @@ export function installRestartRecord(record: unknown, pending: string | undefine
     from: box.from,
     count: Math.floor(box.count),
     ...(recordExe ? { exe: recordExe } : {}),
-    ...(box.notified ? { notified: true } : {})
+    ...(box.notified ? { notified: true } : {}),
+    ...(box.manual ? { manual: true } : {})
   }
 }
 

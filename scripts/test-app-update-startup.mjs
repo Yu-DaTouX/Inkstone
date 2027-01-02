@@ -12,7 +12,7 @@ const host = {
     b.onLoad({ filter: /.*/, namespace: 'startup-host' }, ({ path }) => ({
       loader: 'js',
       contents: path === 'electron'
-        ? `const m=globalThis.__startupUpdate;export const app={getVersion:()=>m.current,getPath:()=>m.directory,get isPackaged(){return true}};export const net={fetch:async()=>({ok:true,json:async()=>m.release})};export class BrowserWindow{static getAllWindows(){return []}};export const dialog={showMessageBox:async()=>({response:m.dialogResponses?.shift() ?? 1}),showErrorBox(){}}`
+        ? `const m=globalThis.__startupUpdate;export const app={getVersion:()=>m.current,getPath:()=>m.directory,get isPackaged(){return true}};export const net={fetch:async()=>({ok:true,json:async()=>m.release})};export class BrowserWindow{static getAllWindows(){return []}};export const dialog={showMessageBox:async(...args)=>(m.dialogs?.push(args.at(-1)),{response:m.dialogResponses?.shift() ?? 1}),showErrorBox(){}}`
         : `import {EventEmitter} from 'node:events';const m=globalThis.__startupUpdate;export const autoUpdater=new EventEmitter();autoUpdater.setFeedURL=()=>autoUpdater.removeAllListeners();autoUpdater.checkForUpdates=async()=>({updateInfo:{version:m.release.tag_name.slice(1)}});autoUpdater.downloadUpdate=async()=>{autoUpdater.emit('update-downloaded',{version:m.release.tag_name.slice(1)})};autoUpdater.quitAndInstall=(...args)=>m.installs.push(args);autoUpdater.getOrCreateDownloadHelper=async()=>({clear:async()=>{m.cacheClears=(m.cacheClears??0)+1}});`
     }))
   }
@@ -43,6 +43,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(!shared.installRestartRecord(tried, '0.3.4', '0.3.2') && !shared.installRestartRecord(tried, '0.3.3', '0.3.1') && !shared.installRestartRecord({ ...tried, count: 'x' }, '0.3.3', '0.3.2'), '待装版本或当前版本变了、记录损坏时作废')
   ok(!shared.installRestartsExhausted(tried) && shared.installRestartsExhausted({ ...tried, count: shared.MAX_INSTALL_RESTARTS }), '重启安装达到上限才停')
   ok(shared.compareAppVersions('0.19.3-rc.1', '0.19.3') < 0 && shared.compareAppVersions('0.19.3-rc.2', '0.19.3-rc.1') > 0 && shared.compareAppVersions('0.19.10', '0.19.9') > 0 && shared.compareAppVersions('v0.19.3', '0.19.3') === 0, 'compareAppVersions 正确比较 semver 与 prerelease')
+  ok(shared.updateKeptReason(['--updated', '--update-kept=busy']) === 'busy' && shared.updateKeptReason(['--update-kept=x']) === undefined && shared.updateKeptReason(['--updated']) === undefined, '只认安装器传来的三种没装上的原因')
   const exeTried = { version: '0.3.3', from: '0.3.2', count: 2, exe: 'C:\\CopyA\\Inkstone.exe' }
   ok(shared.installRestartRecord(exeTried, '0.3.3', '0.3.2', 'c:/copya/inkstone.exe')?.count === 2, '同一程序路径（大小写/斜杠规范化后）命中熔断记录')
   ok(!shared.installRestartRecord(exeTried, '0.3.3', '0.3.2', 'D:\\CopyB\\Inkstone.exe'), '另一份程序路径不误命中其他安装副本的记录')
@@ -172,6 +173,24 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(!quitPrepared.install, '停止后普通退出也不再自动运行安装器')
     const stalledStatus = await stalled.call('status')
     ok(stalledStatus.phase === 'downloaded' && !stalledStatus.scheduled && stalledStatus.installStalled, '停止后不显示预约，仍可在设置里手动点安装')
+
+    // 安装器没换成新版、把旧版重新打开：用户自己点的马上说明原因，自动装的先不打扰
+    const argv = process.argv
+    // 提示晚 3 秒才弹，先等上面那次停止自动安装的弹完
+    await wait(3100)
+    const reopened = async (tried) => {
+      model.dialogs = []
+      await patchPrefs({ installTriedByExe: undefined, installTried: { version: '0.3.3', from: '0.3.2', count: 1, ...tried } })
+      process.argv = [...argv, '--updated', '--update-kept=busy']
+      try { await launch() } finally { process.argv = argv }
+      await wait(3100)
+      return model.dialogs
+    }
+    const asked = await reopened({ manual: true })
+    ok(asked.length === 1 && asked[0].title === '新版没装上' && /占用/.test(asked[0].detail) && !/不止一份/.test(asked[0].detail), '自己点的安装没装上时说明原因', JSON.stringify(asked))
+    ok((await reopened({})).length === 0, '自动安装第一次没装上先不弹窗，留着再试')
+    model.dialogs = undefined
+    await patchPrefs({ installTriedByExe: undefined, installTried: undefined })
 
     exits.splice(0, exits.length, 'startup')
     model.installs = []

@@ -31,6 +31,8 @@ export interface UpdateDownloadInput {
   cacheDir: string
   // 每个元素一条独立连接
   fetchers: readonly RangeFetch[]
+  // 查出跳转后的真实地址；net.fetch 的 response.url 不可靠，没提供时才用它
+  resolveUrl?: (url: string, signal: AbortSignal) => Promise<string>
   onProgress?: (percent: number) => void
   log?: (text: string) => void
   signal?: AbortSignal
@@ -259,6 +261,9 @@ export async function downloadUpdateFile(input: UpdateDownloadInput): Promise<Up
     }
   }
 
+  const locate = async (): Promise<string> =>
+    input.resolveUrl ? await input.resolveUrl(input.url, AbortSignal.any([signal, AbortSignal.timeout(stallMs)])) : input.url
+
   const withRetry = async <T>(run: (attempt: number) => Promise<T>): Promise<T> => {
     for (let attempt = 0; ; attempt++) {
       try {
@@ -336,7 +341,7 @@ export async function downloadUpdateFile(input: UpdateDownloadInput): Promise<Up
             const before = received
             try {
               // 跳转后的地址带时效：失败过就从发布页地址重新跳转
-              const url = attempt === 0 ? resolved : input.url
+              const url = attempt === 0 ? resolved : await locate()
               const landed = await request(fetcher, url, current, async (chunk, at) => {
                 await writeAll(file, chunk, at)
                 received += chunk.length
@@ -380,7 +385,7 @@ export async function downloadUpdateFile(input: UpdateDownloadInput): Promise<Up
   }
 
   const resolveTarget = (fetcher: RangeFetch, range: ByteRange): Promise<void> => withRetry(async () => {
-    resolved = await request(fetcher, input.url, { start: range.start, end: range.start + 1 }, async () => undefined)
+    resolved = input.resolveUrl ? await locate() : await request(fetcher, input.url, { start: range.start, end: range.start + 1 }, async () => undefined)
   })
 
   const clearPartial = async (): Promise<void> => {
