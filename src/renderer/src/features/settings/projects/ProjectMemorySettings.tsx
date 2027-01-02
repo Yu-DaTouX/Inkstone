@@ -15,7 +15,7 @@ import { MemoryDetails, MemoryEditor } from './MemoryDetails'
 
 type Change = (action?: Exclude<ProjectMemoryAction, { action: 'inspect' }>, report?: (error: keyof MemoryText) => void) => Promise<boolean>
 
-export function MemorySettings(): ReactElement {
+export function MemorySettings({ onPending }: { onPending?: (count: number) => void }): ReactElement {
   const { lang } = useI18n()
   const text = memoryText(lang)
   const settings = useStore((s) => s.settings)
@@ -58,6 +58,9 @@ export function MemorySettings(): ReactElement {
     void window.yan?.listModels?.().then((list) => setModels(Array.isArray(list) ? list : [])).catch(() => undefined)
     return () => { serial.current++ }
   }, [change])
+
+  const pending = view?.pending
+  useEffect(() => { if (pending !== undefined) onPending?.(pending) }, [pending, onPending])
 
   const disabled = busy || !!view?.readOnly
   const historyEnabled = settings?.historySearchEnabled !== false

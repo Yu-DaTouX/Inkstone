@@ -278,11 +278,12 @@ function LegacyNotice({
   )
 }
 
-const SettingsSectionContent = memo(function SettingsSectionContent({ section, capsTab, setCapsTab, onShowOnboarding }: {
+const SettingsSectionContent = memo(function SettingsSectionContent({ section, capsTab, setCapsTab, onShowOnboarding, onMemoryPending }: {
   section: SettingsSectionId
   capsTab: CapabilitiesTabId
   setCapsTab: (tab: CapabilitiesTabId) => void
   onShowOnboarding?: () => void
+  onMemoryPending: (count: number) => void
 }): ReactElement | null {
   switch (section) {
     case 'general': return <GeneralSettings />
@@ -294,7 +295,7 @@ const SettingsSectionContent = memo(function SettingsSectionContent({ section, c
     case 'capabilities': return <SubmoduleHost component={CapabilitiesSettings} props={{ tab: capsTab, onTabChange: setCapsTab }} />
     case 'code': return <SubmoduleHost component={CodeSettings} props={{}} />
     case 'projects': return <ProjectsSettings />
-    case 'memory': return <MemorySettings />
+    case 'memory': return <MemorySettings onPending={onMemoryPending} />
     case 'shortcuts': return <ShortcutsSettings />
     case 'browser': return <BrowserSettings />
     case 'security': return <SecuritySettings />
@@ -639,7 +640,7 @@ export function SettingsPage({ isOpen = true, onClose, onShowOnboarding }: Setti
           {legacy ? (
             <LegacyNotice view={legacy.view} onDismiss={openAppearance} onBack={onClose} />
           ) : (
-            <SettingsSectionContent section={section} capsTab={capsTab} setCapsTab={setCapsTab} onShowOnboarding={onShowOnboarding} />
+            <SettingsSectionContent section={section} capsTab={capsTab} setCapsTab={setCapsTab} onShowOnboarding={onShowOnboarding} onMemoryPending={setMemoryPending} />
           )}
         </div>
       )}
