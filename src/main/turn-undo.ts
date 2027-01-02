@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  addRecord, checkpointGone, editsUnreadable, isCheckpointableDir, previewCheckpoint, previewLosses, projectDir, projectPath,
+  addRecord, checkpointGone, editsUnreadable, holdsOwnData, isCheckpointableDir, previewCheckpoint, previewLosses, projectDir, projectPath,
   readIndex, restoreCheckpoint, serialized, shaOf, unarchivedPaths, type Index, type StoredRecord
 } from './checkpoints'
 import {
@@ -98,6 +98,7 @@ function claimsByPath(edits: readonly FileEdit[], record: StoredRecord, until: n
 const NO_CLAIMS: Omit<Claims, 'path'> = { writes: [], commands: [], later: false, others: [] }
 
 async function planTurn(cwd: string, dir: string, index: Index, record: StoredRecord, scope: TurnUndoScope): Promise<TurnPlan | null> {
+  if (await holdsOwnData(cwd, dir)) return null
   const all = await readFileEdits(dir).catch(() => null)
   const start = await readTree(dir, record.sha)
   if (!all || !start) return null

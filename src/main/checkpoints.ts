@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { copyFile, lstat, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
-import { YAN_DIR } from './paths'
+import { PI_AGENT_DIR, YAN_DIR } from './paths'
 import { atomicWriteFile } from './atomic-write'
 import { gitRun } from './git-service'
 import { createGitDeadline, type GitDeadline } from './git-run-policy'
@@ -230,7 +230,21 @@ async function removeStaleTemp(dir: string, now = Date.now(), deadline?: GitDead
   }
 }
 
+/** 项目文件夹里放着砚自己的存档和会话：回退会连它们一起退掉，再也找不回。被忽略的不进存档，不受影响 */
+export async function holdsOwnData(cwd: string, dir: string): Promise<boolean> {
+  for (const path of [YAN_DIR, PI_AGENT_DIR]) {
+    const inside = relative(resolve(cwd), path)
+    if (isAbsolute(inside) || inside.split(sep)[0] === '..') continue
+    if (!inside || !(await shadowGit(cwd, dir, ['check-ignore', '--quiet', '--', inside], { allowFailure: true, timeout: 10_000 })).ok) return true
+  }
+  return false
+}
+
 async function ensureRepo(cwd: string, dir: string, deadline?: GitDeadline): Promise<boolean> {
+  return (await prepareRepo(cwd, dir, deadline)) && !(await holdsOwnData(cwd, dir))
+}
+
+async function prepareRepo(cwd: string, dir: string, deadline?: GitDeadline): Promise<boolean> {
   if (deadline?.expired()) return false
   const repo = join(dir, 'repo.git')
   if (
