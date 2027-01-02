@@ -100,6 +100,11 @@ export async function returnConversationTo(plan: ConversationRewind): Promise<{ 
 
 const SESSION_READY_MS = 15_000
 
+/** 切过去的会话可能只换了画面，主进程激活的还是上一个：不先激活，存档会去错会话里找 */
+export function needsActivation(owner: string | null): boolean {
+  return !owner || !!useStore.getState().pendingActivation
+}
+
 /** 刚打开的旧会话只是看记录，后台还没启动；先启动并刷新存档，弹窗才不会自己关掉，也不会漏掉可回退的文件 */
 export async function activateForRewind(): Promise<string | null> {
   const view = sessionViewIdentity(useStore.getState())
@@ -122,9 +127,11 @@ export async function activateForRewind(): Promise<string | null> {
     useStore.getState().notify('error', uiText('state.error.sessionNotActivated'))
     return null
   }
-  await useStore.getState().refreshCheckpoints()
   const session = useStore.getState().session
-  return moved() || !session ? null : session.conversationId ?? session.sessionId ?? null
+  const owner = session?.conversationId ?? session?.sessionId
+  if (!session || !owner) return null
+  await useStore.getState().refreshCheckpoints({ sessionId: owner, sessionFile: session.conversationFile ?? session.sessionFile })
+  return moved() ? null : owner
 }
 
 /** 把这句放回输入框；撤销后又回来一次时输入框里已经有了，不再重复放 */

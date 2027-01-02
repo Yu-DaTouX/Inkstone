@@ -167,11 +167,13 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
 
   const refreshCheckpoints = useStore((s) => s.refreshCheckpoints)
   const checkpointMessages = messages.length
+  const checkpointOwner = readOnly ? null : rewindOwner ?? view.sessionId
+  const checkpointFile = view.sessionFile ?? undefined
   useEffect(() => {
-    if (!viewActive) return undefined
-    const timer = window.setTimeout(() => void refreshCheckpoints(), 400)
+    if (!checkpointOwner) return undefined
+    const timer = window.setTimeout(() => void refreshCheckpoints({ sessionId: checkpointOwner, sessionFile: checkpointFile }), 400)
     return () => window.clearTimeout(timer)
-  }, [viewActive, refreshCheckpoints, rewindOwner, checkpointMessages])
+  }, [refreshCheckpoints, checkpointOwner, checkpointFile, checkpointMessages])
 
   const pagerSessionId = viewActive ? (session?.sessionId ?? null) : null
   const pagerBusy = viewActive && !!(session?.isAgentRunning || session?.isStreaming || session?.isCompacting)

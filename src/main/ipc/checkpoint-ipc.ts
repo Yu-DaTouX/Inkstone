@@ -8,6 +8,8 @@ import type { IpcChannel } from '../../shared/ipc-channels'
 import type { SessionHost } from '../session-host'
 import { assessCheckpointFit, listCheckpoints, listSessionChanges, previewCheckpoint, restoreCheckpoint, revertSessionFile, sessionFileDiff } from '../checkpoints'
 import { previewTurnUndo, undoRestore, undoTurn } from '../turn-undo'
+import { resolveSessionOpenTarget } from '../session-open-target'
+import { isSessionFileInSessionsDir } from '../sessions'
 import { beginWork } from '../workspace-activity'
 import type { CheckpointPreview, CheckpointRecord, CheckpointRestoreResult, SessionChanges, SessionFileDiff, SessionFileRevert, TurnUndoScope, WorkspaceFit } from '../../shared/checkpoints'
 
@@ -77,9 +79,26 @@ export function registerCheckpointIpc(
       return await run(t.cwd, id, t.key).finally(() => work.end())
     } finally { release() }
   }
-  handle('yan:checkpoints:list', async (): Promise<CheckpointRecord[]> => {
+  // 正在看的不一定是激活的那个，按它自己的文件找项目
+  const viewedCwd = async (sessionId: string, sessionFile: string): Promise<string | null> => {
+    if (!(await isSessionFileInSessionsDir(sessionFile).catch(() => false))) return null
+    const opened = await resolveSessionOpenTarget({
+      sessionId, sessionFile, fallbackCwd: '', projectIdForCwd: () => undefined,
+      usable: async (cwd) => {
+        const checked = await host.validateCwd(cwd)
+        return checked.ok ? checked : { ok: true, cwd }
+      }
+    })
+    return opened.fromSession ? opened.cwd : null
+  }
+  handle('yan:checkpoints:list', async (view?: unknown): Promise<CheckpointRecord[]> => {
     const t = target()
-    return t ? listCheckpoints(t.cwd, t.key) : []
+    if (view === undefined || view === null) return t ? listCheckpoints(t.cwd, t.key) : []
+    const { sessionId, sessionFile } = typeof view === 'object' ? view as Record<string, unknown> : {}
+    if (typeof sessionId !== 'string' || !sessionId) return []
+    if (t?.key === sessionId) return listCheckpoints(t.cwd, t.key)
+    const cwd = typeof sessionFile === 'string' && sessionFile ? await viewedCwd(sessionId, sessionFile) : null
+    return cwd ? listCheckpoints(cwd, sessionId) : []
   })
   handle('yan:checkpoints:preview', async (recordId: unknown, turn?: unknown): Promise<CheckpointPreview> => {
     const t = target()

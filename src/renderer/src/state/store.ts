@@ -33,7 +33,7 @@ import type {
   GitInstallProgress,
   ZoomState
 } from '../../../shared/ipc'
-import type { CheckpointRecord, TurnUndoScope } from '../../../shared/checkpoints'
+import type { CheckpointRecord, CheckpointView, TurnUndoScope } from '../../../shared/checkpoints'
 import { attentionForOutcome } from '../../../shared/turn-outcome'
 import { playSound } from '../lib/sound'
 import type { BrowserOpenTarget } from '../features/browser/browser-open'
@@ -175,7 +175,7 @@ export interface Store {
   checkpoints: CheckpointRecord[]
   /** 回到某句话之前：recordId 是文件存档（没有就只能回退对话），entryId 是会话树里那条用户消息（没有就只能恢复文件） */
   rewind: RewindTarget | null
-  refreshCheckpoints: () => Promise<void>
+  refreshCheckpoints: (view: CheckpointView) => Promise<void>
   openRewind: (target: RewindTarget) => void
   closeRewind: () => void
   titles: Record<string, string>

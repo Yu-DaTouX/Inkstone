@@ -39,7 +39,7 @@ import type {
   LocalModelServer,
   ModelsShrink
 } from './custom-provider'
-import type { CheckpointPreview, CheckpointRecord, CheckpointRestoreResult, SessionChanges, SessionFileDiff, SessionFileRevert, TurnUndoScope, WorkspaceFit } from './checkpoints'
+import type { CheckpointPreview, CheckpointRecord, CheckpointRestoreResult, CheckpointView, SessionChanges, SessionFileDiff, SessionFileRevert, TurnUndoScope, WorkspaceFit } from './checkpoints'
 import type { GitChangesOptions, GitChangesResult, GitDiffRequest, GitDiffResult, GitPathScreen, GitRefOption, GitRemoteIdentity, GitRepoState } from './git'
 import type { GithubBridge } from './github'
 export type {
@@ -1734,7 +1734,8 @@ export interface YanBridge {
   /** 不受侧栏 200 条上限限制的全量会话，仅含删除项目所需字段 */
   listAllSessionRefs(): Promise<Array<Pick<SessionSummary, 'id' | 'path' | 'cwd' | 'projectId' | 'archivedAt'>>>
   checkpoints: {
-    list(): Promise<CheckpointRecord[]>
+    /** 不给 view 就列主进程激活的那个会话的 */
+    list(view?: CheckpointView): Promise<CheckpointRecord[]>
     /** 给了 turn 就只撤那一轮，不动别的文件 */
     preview(recordId: string, turn?: TurnUndoScope): Promise<CheckpointPreview>
     restore(recordId: string, turn?: TurnUndoScope): Promise<CheckpointRestoreResult>

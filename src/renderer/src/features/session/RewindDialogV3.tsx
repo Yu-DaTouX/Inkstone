@@ -196,6 +196,7 @@ export function RewindDialogV3({ ownerKey, active }: { ownerKey: string; active:
       setOutcome({ undoId: outcome.undoId })
     }
     let left: CheckpointKept[] = []
+    let putBack = 0
     if (outcome.undoId) {
       const result: CheckpointRestoreResult = await window.yan.checkpoints.undo(outcome.undoId).catch((error: unknown) => ({ ok: false, error: failure(error), restored: 0 }))
       if (generation.current !== gen) return
@@ -205,10 +206,14 @@ export function RewindDialogV3({ ownerKey, active }: { ownerKey: string; active:
         return
       }
       left = result.kept ?? []
+      putBack = result.restored
     }
     setKept(left)
     setOutcome(filesOnly ? { conversation: outcome.conversation } : {})
-    setMessage(filesOnly || outcome.navigationFailed ? labels.filesRecovered : t(rewind.turn ? 'rewind.turnUndone' : 'rewind.undone'))
+    // 有文件没放回去时不能说「和之前一样」
+    const partly = rewind.turn ? (putBack ? 'rewind.turnUndonePart' : 'rewind.turnUndoneNone') : 'rewind.undonePart'
+    if (filesOnly || outcome.navigationFailed) setMessage(filesOnly && left.length ? `${labels.filesRecovered} ${t('rewind.wasKept', { n: left.length })}` : labels.filesRecovered)
+    else setMessage(t(left.length ? partly : rewind.turn ? 'rewind.turnUndone' : 'rewind.undone', { n: putBack }))
     setPhase(filesOnly ? 'failed' : 'undone')
   }
 

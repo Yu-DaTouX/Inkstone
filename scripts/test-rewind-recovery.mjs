@@ -23,8 +23,8 @@ await runSuite(import.meta.url, async (ok, compile) => {
   const listeners = new Set()
   globalThis.__rewindSubscribe = fn => { listeners.add(fn); return () => listeners.delete(fn) }
   const store = globalThis.__rewindStore = { peekedSessionId: 'old', peekedPath: 'C:/old.jsonl', session: null, checkpoints: [], calls: [],
-    ensureActivated: async () => true, notify: (_type, text) => store.calls.push(text), refreshCheckpoints: async () => { store.calls.push('checkpoints') } }
-  const { activateForRewind } = await compile('src/renderer/src/features/session/rewind-actions.ts', {
+    ensureActivated: async () => true, notify: (_type, text) => store.calls.push(text), refreshCheckpoints: async (view) => { store.calls.push(`${view.sessionId}@${view.sessionFile}`) } }
+  const { activateForRewind, needsActivation } = await compile('src/renderer/src/features/session/rewind-actions.ts', {
     plugins: [{ name: 'rewind-store', setup(build) {
       const map = { ...stubs, '../../state/store': 'export const useStore = { getState: () => globalThis.__rewindStore, subscribe: globalThis.__rewindSubscribe }' }
       build.onResolve({ filter: /.*/ }, args => args.path in map ? { path: args.path, namespace: 'stub' } : null)
@@ -34,11 +34,15 @@ await runSuite(import.meta.url, async (ok, compile) => {
   const change = patch => { Object.assign(store, patch); for (const fn of [...listeners]) fn() }
   const activating = async patch => { const result = activateForRewind(); await new Promise(setImmediate); change(patch); return result }
   globalThis.window = globalThis
-  ok(await activating({ peekedSessionId: null, peekedPath: null, session: { sessionId: 'old', conversationId: 'chat' } }) === 'chat' && store.calls.join() === 'checkpoints' && !listeners.size, '没激活的旧会话等后台就绪并读到存档后才放行')
+  ok(await activating({ peekedSessionId: null, peekedPath: null, session: { sessionId: 'old', conversationId: 'chat', sessionFile: 'C:/old.jsonl' } }) === 'chat' && store.calls.join() === 'chat@C:/old.jsonl' && !listeners.size, '没激活的旧会话等后台就绪并读到它自己的存档后才放行')
   Object.assign(store, { peekedSessionId: 'old', peekedPath: 'C:/old.jsonl', session: null, calls: [] })
   ok(await activating({ peekedSessionId: 'other', peekedPath: 'C:/other.jsonl', session: { sessionId: 'other' } }) === null && !store.calls.length && !listeners.size, '等待时切到别的会话就作罢')
   store.ensureActivated = async () => false
   ok(await activateForRewind() === null, '激活失败不打开弹窗')
+  ok(needsActivation(null) && !needsActivation('old'), '已经激活的会话不用再激活')
+  store.pendingActivation = { sessionId: 'old' }
+  ok(needsActivation('old'), '切过去只换了画面的会话要先激活，不然会去上一个会话里找存档')
+  store.pendingActivation = null
   const { window } = parseHTML('<html><body><div id="root"></div></body></html>')
   Object.assign(globalThis, { window, document: window.document, IS_REACT_ACT_ENVIRONMENT: true })
   const root = createRoot(document.getElementById('root'))
@@ -120,12 +124,14 @@ await runSuite(import.meta.url, async (ok, compile) => {
 
     const kept = [{ path: 'out/later.txt', reason: 'later' }, { path: 'out/none.txt', reason: 'unsaved' }]
     const asked = []
+    const told = () => document.querySelector('[role="status"]')?.textContent
+    let back = { restored: 1, kept: [{ path: 'out/again.txt', reason: 'changed' }] }
     const openCard = async (preview, result) => {
       window.fixture = { rewind: { recordId: 'card', entryId: null, preview: 'fixture', turn: { files: ['out/a.txt'] } }, closeRewind() {} }
       window.yan = { checkpoints: {
         preview: async (...args) => { asked.push(args); return { ok: true, changes: [], ...preview } },
         restore: async (...args) => { asked.push(args); return { ok: true, undoId: 'back', ...result } },
-        undo: async () => ({ ok: true, restored: 1, kept: [{ path: 'out/again.txt', reason: 'changed' }] })
+        undo: async () => ({ ok: true, ...back })
       } }
       await render()
     }
@@ -140,7 +146,21 @@ await runSuite(import.meta.url, async (ok, compile) => {
     await click('confirm')
     ok(shown('rewind.turnDone') && shown('rewind.turnWasKept') && shown('out/none.txt') && button('undo').textContent === 'rewind.turnUndo' && JSON.stringify(asked.at(-1)) === '["card",{"files":["out/a.txt"]}]', '恢复完仍写明哪些没有恢复，并只撤卡片那一轮')
     await click('undo')
-    ok(shown('rewind.turnUndone') && shown('out/again.txt') && !shown('out/none.txt'), '撤回来时没能变回去的也写明')
+    ok(told() === 'rewind.turnUndonePart' && shown('out/again.txt') && !shown('out/none.txt'), '有文件没放回来：写明是哪些，不说和之前一样')
+    for (const [result, key, why] of [
+      [{ restored: 0, kept: [{ path: 'out/a.txt', reason: 'changed' }] }, 'rewind.turnUndoneNone', '一个都没放回来时直说'],
+      [{ restored: 2 }, 'rewind.turnUndone', '全放回来了才说和之前一样']
+    ]) {
+      back = result
+      await openCard({ total: 1, changes: [{ path: 'out/a.txt', status: 'A' }] }, { restored: 1 })
+      await click('confirm')
+      await click('undo')
+      ok(told() === key, why, told())
+    }
+    await restore('whole', { ok: true, undoId: 'saved' })
+    window.yan.checkpoints.undo = async () => ({ ok: true, restored: 1, kept: [{ path: 'out/a.txt', reason: 'changed' }] })
+    await click('undo')
+    ok(told() === 'rewind.undonePart' && shown('out/a.txt'), '从消息回去再撤销，有文件没恢复时也不说和之前一样')
 
     for (const preview of [async () => ({ ok: false, error: 'unreadable' }), async () => { throw new Error('unreadable') }]) {
       const calls = await openChat({ preview })

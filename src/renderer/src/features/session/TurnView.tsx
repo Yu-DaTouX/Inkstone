@@ -24,7 +24,7 @@ import { PROMPT_SUGGESTION_STATUS_KEY, replyPair } from '../composer/prompt-sugg
 import { useTranscriptView } from '../../state/transcript-view'
 import { approvalCallIds } from './tool-run-model'
 import { MessageImage } from './Image'
-import { activateForRewind } from './rewind-actions'
+import { activateForRewind, needsActivation } from './rewind-actions'
 import { UserText } from './UserText'
 import { MessageFiles } from './MessageFiles'
 import { splitFileReferences } from '../composer/file-refs'
@@ -125,7 +125,7 @@ function UserTurnView({ turn, readOnly, rewindOwner, branchPager }: { turn: User
   const imageGallery = imageItems.filter((image) => image !== null)
   const openHere = async (): Promise<void> => {
     let recordId = checkpointId
-    if (!rewindOwner) {
+    if (needsActivation(rewindOwner)) {
       setOpening(true)
       const owner = await activateForRewind().finally(() => setOpening(false))
       if (!owner) return

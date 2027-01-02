@@ -44,6 +44,12 @@ export interface CheckpointPreview {
   kept?: CheckpointKept[]
 }
 
+/** 正在看的会话。切过去只换了画面，主进程激活的可能还是上一个 */
+export interface CheckpointView {
+  sessionId: string
+  sessionFile?: string
+}
+
 export interface CheckpointRestoreResult {
   ok: boolean
   error?: string

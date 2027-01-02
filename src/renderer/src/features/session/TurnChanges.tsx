@@ -14,6 +14,7 @@ import type { AssistantTurn } from '../../../../shared/turns'
 import { CHANGE_ROWS_MAX, changeRows, type TurnChangeRow, type TurnChanges as TurnChangeSet, type TurnFileStatus } from './turn-changes'
 import type { ReplyFileLink } from './turn-outcome'
 import { turnFileEdits } from './turn-process'
+import { activateForRewind, needsActivation } from './rewind-actions'
 import { useTurnScope } from './turn-scope'
 import './turn-changes.css'
 
@@ -110,12 +111,14 @@ export function TurnChanges({ turn, sessionId, changes, deliverables = NO_DELIVE
   const viewKey = `${sessionId ?? scope?.view?.key ?? ''}:${turn.id}`
   const shown = useTurnChangesShown(viewKey)
   const openRewind = useStore((s) => s.openRewind)
+  const [opening, setOpening] = useState(false)
   const previewFile = useStore((s) => s.previewFile)
-  const wantsCheckpoint = !!changes && !readOnly && !!rewindOwner
+  // 只是打开看的旧会话还没有 rewindOwner，先认会话编号；点了再激活它
+  const owner = readOnly || !changes ? null : rewindOwner ?? sessionId
   const checkpoints = useStore((s) => s.checkpoints)
   const owned = useMemo(
-    () => (wantsCheckpoint ? checkpoints.filter((record) => record.sessionKey === rewindOwner) : []),
-    [checkpoints, rewindOwner, wantsCheckpoint]
+    () => (owner ? checkpoints.filter((record) => record.sessionKey === owner) : []),
+    [checkpoints, owner]
   )
   const anchor = useStore(useShallow((s) => (owned.length ? promptBefore(s.messages, turn.sourceIds) : null)))
   const checkpointId = useMemo(() => {
@@ -165,12 +168,19 @@ export function TurnChanges({ turn, sessionId, changes, deliverables = NO_DELIVE
       </span>
     </>
   )
-  const undoTurn = (recordId: string, preview: string): void => openRewind({
-    recordId, entryId: null, preview, composerText: '',
-    turn: { files: changedPaths, mentioned: deliverables.map((file) => file.path), until: nextPromptAt(scope?.messages ?? useStore.getState().messages, turn.sourceIds) }
-  })
+  const undoTurn = async (recordId: string, preview: string): Promise<void> => {
+    const until = nextPromptAt(scope?.messages ?? useStore.getState().messages, turn.sourceIds)
+    if (needsActivation(rewindOwner)) {
+      setOpening(true)
+      if (!(await activateForRewind().finally(() => setOpening(false)))) return
+    }
+    openRewind({
+      recordId, entryId: null, preview, composerText: '',
+      turn: { files: changedPaths, mentioned: deliverables.map((file) => file.path), until }
+    })
+  }
   const undo = checkpoint && prompt ? (
-    <Button size="sm" variant="ghost" className="v3-chg-undo" aria-label={text.undo} title={text.undo} icon={<Undo2 size={13} />} onPress={() => undoTurn(checkpoint.id, prompt.text)} data-testid="v3-turn-changes-undo">
+    <Button size="sm" variant="ghost" className="v3-chg-undo" aria-label={text.undo} title={text.undo} icon={<Undo2 size={13} />} isDisabled={opening} onPress={() => void undoTurn(checkpoint.id, prompt.text)} data-testid="v3-turn-changes-undo">
       {text.undo}
     </Button>
   ) : null
