@@ -2,6 +2,7 @@ import { resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
+import { build as esbuild } from 'esbuild'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { normalizeRepositoryUrl } from './src/shared/build-info'
@@ -92,6 +93,23 @@ export default defineConfig({
         name: 'artifact-three',
         async generateBundle() {
           this.emitFile({ type: 'asset', fileName: 'artifact-libs/three.min.js', source: await buildArtifactThree() })
+        }
+      },
+      {
+        // 单独打包：入口有顶层等待，和主程序一起打会让主程序被拆进 chunks/，按 import.meta.url 找内置 pi 和 worker 的路径就全错了
+        name: 'main-launch',
+        async generateBundle() {
+          const { outputFiles } = await esbuild({
+            entryPoints: [resolve('src/main/launch.ts')],
+            bundle: true,
+            format: 'esm',
+            platform: 'node',
+            charset: 'utf8',
+            external: ['electron', './index.js'],
+            define,
+            write: false
+          })
+          this.emitFile({ type: 'asset', fileName: 'launch.js', source: outputFiles[0].text })
         }
       },
       externalizeDepsPlugin({

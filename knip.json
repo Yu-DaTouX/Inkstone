@@ -1,6 +1,7 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": [
+    "src/main/launch.ts!",
     "src/main/index.ts!",
     "src/main/protocol.ts!",
     "src/main/sessions.ts!",
