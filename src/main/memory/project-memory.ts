@@ -415,6 +415,8 @@ export class ProjectMemory {
           book.items = book.items.filter((i) => i !== item)
           // 如果该条目刚刚替换过旧版本，优先把最近被替换的旧版本自动还原
           const replaced = (book.archived ?? []).find((a) => a.reason === 'replaced' && a.replacedBy === item.id && a.expiresAt > now)
+          // 改写过的条目，旧说法已过期清掉：撤了就新旧两条都没了
+          if (!replaced && action.version !== undefined && item.version > 1) throw new Error('Archived memory expired or missing')
           if (replaced) {
             book.archived = (book.archived ?? []).filter((a) => a.id !== replaced.id)
             book.items.unshift({ ...replaced.item, version, updatedAt: now })
