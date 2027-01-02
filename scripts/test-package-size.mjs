@@ -1,3 +1,4 @@
+import './lib/test-isolate.mjs'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { withTestDir } from './lib/test-env.mjs'
