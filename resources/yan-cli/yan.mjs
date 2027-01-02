@@ -390,7 +390,7 @@ image() 会保存临时文件；要自动挂到助手消息上用 yan image gene
   subagent: `yan subagent <动作> [选项]
 
 动作（结果落成 JSON 文件，stdout 只回摘要）：
-  start --task <任务> [--title <短标题>] [--model <模型>] [--thinking <档位>] [--fast|--no-fast] [--read-only] [--isolation worktree|none] [--fork] [--mcp] [--confirm-memory]
+  start --task <任务> [--title <短标题>] [--model <模型>] [--thinking <档位>] [--fast|--no-fast] [--read-only] [--isolation worktree|none] [--images <图1,图3|路径>] [--fork] [--mcp] [--confirm-memory]
        或 --request-file subagent.json，例：
        {"task":"对比两个模块的错误处理","title":"对比错误处理","readOnly":true,
         "brief":{"goal":"错误处理是否一致","deliverables":["结论","不一致的位置"],"sources":["src/a.ts","src/b.ts"],"boundary":"不改代码","timeoutMinutes":10}}
@@ -398,7 +398,7 @@ image() 会保存临时文件；要自动挂到助手消息上用 yan image gene
   list [--transcript]            每个子代理一行 id / 状态 / 最新活动，摘要含 memory.room
   get --id <ID> [--final] [--transcript]
                                状态、结论（摘要只取前 400 字，--final 输出全文）、改动文件、审阅状态、能否续接
-  send --id <ID> --message <信息> [--mode steer|follow-up] [--fast|--no-fast] [--mcp] [--writable [--isolation worktree|none]]
+  send --id <ID> --message <信息> [--mode steer|follow-up] [--images <图1,图3|路径>] [--fast|--no-fast] [--mcp] [--writable [--isolation worktree|none]]
                                运行中：steer（默认）当前工具结束后送达，follow-up 等原任务做完；等额度时先排队
                                已结束：在原会话续接，保留上下文，不用重讲背景；没启动成功或工作树已放弃/归档的不能续接
                                worktree 子代理：未合并时在原工作树继续；已合并的从项目当前状态新建工作树，再 merge 只应用新增改动
@@ -418,6 +418,9 @@ image() 会保存临时文件；要自动挂到助手消息上用 yan image gene
     --isolation none 强制同目录。--read-only 只给读文件、git 查看和联网搜索工具（搜索可能用付费来源）
   · --fork：继承当前对话上下文、模型和思考档，只在当前目录运行；不能与 --read-only、--isolation worktree、--thinking、其他 --model、--fast 同用；
     上下文已用超过 60% 时被拒绝。任务依赖对话里的讨论或已读文件时用，几句话讲得清时用普通子代理
+  · --images（请求文件 "images": ["图1","docs/mock.png"]）：子代理看不到用户发给你的图，任务要看图时必须附上。图1、图2 指用户最近一条带图消息里的图，
+    更早一条写 prev:图1；也可写 PNG/JPEG/GIF/WebP 路径。最多 10 张，每张都占它的上下文和额度，只附用得到的；回执 imagesFrom 是取图的那条消息，核对一下。
+    模型看不了图时会报 subagent_model_no_images，不会派出；--fork 已带着对话里的图，只能再附文件
   · --mcp（请求文件 "mcp"）：默认不启动 MCP 服务，要用 MCP 工具时加；续接沿用上次设置
   · brief：goal 定做什么，deliverables / sources / boundary 定交回什么、看哪些、不碰什么；任务要窄（一个文件或一个问题）
   · timeoutMinutes（1–60）：到点只提醒你、不停止子代理；写在 task 正文里不算。另外连续 10 分钟没有输出（有工具在跑时 60 分钟）宿主会让它收尾，75 秒后仍未结束则停止
@@ -989,6 +992,22 @@ if ((command === 'subagent.start' || command === 'subagent.send') && (params.fas
   params.fastMode = enabled
   delete params.fast
   delete params['no-fast']
+}
+
+if (command === 'subagent.start' || command === 'subagent.send') {
+  // --image 是常见的写错；不认的参数会被悄悄忽略，图就丢了
+  if (params.images === undefined && params.image !== undefined) params.images = params.image
+  delete params.image
+  if (params.images === true) fail(EXIT.usage, '--images 后面要写图1、图2 或图片路径', { detail: '例：--images 图1,图3' })
+  const items = typeof params.images === 'string' ? params.images.split(/[,，]/) : params.images
+  if (Array.isArray(items)) {
+    params.images = items.map((item) => {
+      let ref = typeof item === 'string' ? item.trim() : item
+      if (typeof ref !== 'string' || !ref || /^@?(?:prev\d{0,2}[:：]\s*)?(?:图|img)?\s*\d{1,2}$/i.test(ref)) return ref
+      if (process.platform === 'win32') ref = ref.replace(/^\/([a-zA-Z])(?=\/|$)/, '$1:')
+      return /^[\\/]{2}/.test(ref) ? ref : resolvePath(process.cwd(), ref)
+    }).filter((item) => item !== '')
+  }
 }
 
 if (params.readOnly === undefined && params['read-only'] !== undefined) {

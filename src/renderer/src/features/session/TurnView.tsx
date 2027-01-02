@@ -24,6 +24,7 @@ import { PROMPT_SUGGESTION_STATUS_KEY, replyPair } from '../composer/prompt-sugg
 import { useTranscriptView } from '../../state/transcript-view'
 import { approvalCallIds } from './tool-run-model'
 import { MessageImage } from './Image'
+import { UserImages } from './UserImages'
 import { activateForRewind, needsActivation } from './rewind-actions'
 import { UserText } from './UserText'
 import { MessageFiles } from './MessageFiles'
@@ -32,6 +33,7 @@ import { Icon } from './Icon'
 import { Badge, IconButton, Notice } from '../../ui'
 import { motionAllowed, useArrival } from '../../ui/motion-hooks'
 import { imageRefLabel, imageRefPrefix, referencedImageNumbers, stripImageLegend, usedImageRefPrefix } from '../composer/image-refs'
+import { splitSubagentImageLegend } from '../../../../shared/subagent-images'
 import { formatDuration } from '../../../../shared/duration'
 import { matchCheckpoint, type CheckpointRecord } from '../../../../shared/checkpoints'
 import { ANTIGRAVITY_PROVIDER } from '../../../../shared/antigravity'
@@ -115,15 +117,13 @@ function UserTurnView({ turn, readOnly, rewindOwner, branchPager }: { turn: User
   const tt = useSessionText()
   const [copyState, setCopyState] = useCopyState()
   const pagerModel = msg.entryId ? branchPager?.models.get(msg.entryId) ?? null : null
-  const fileContent = splitFileReferences(stripImageLegend(stripImageNotice(msg.text ?? '')))
+  const sent = splitSubagentImageLegend(stripImageLegend(stripImageNotice(msg.text ?? '')), msg.images?.length ?? 0)
+  const fileContent = splitFileReferences(sent.text)
   const displayText = fileContent.text
   const refPrefix = usedImageRefPrefix(displayText) ?? imageRefPrefix(lang)
-  const showImageRefs = (msg.images?.length ?? 0) > 1 || referencedImageNumbers(displayText).length > 0
-  const imageItems = msg.images?.map((image, i) => {
-    const src = image.data ? `data:${image.mimeType};base64,${image.data}` : image.url
-    return src ? { src, alt: imageRefLabel(refPrefix, i + 1) } : null
-  }) ?? []
-  const imageGallery = imageItems.filter((image) => image !== null)
+  const showImageRefs = (msg.images?.length ?? 0) > 1 || sent.labels.length > 0 || referencedImageNumbers(displayText).length > 0
+  const imageLabels = msg.images?.map((_, i) => sent.labels[i] ?? imageRefLabel(refPrefix, i + 1)) ?? []
+  const hasImage = !!msg.images?.some((image) => image.data || image.url)
   const openHere = async (): Promise<void> => {
     let recordId = checkpointId
     if (needsActivation(rewindOwner)) {
@@ -151,15 +151,7 @@ function UserTurnView({ turn, readOnly, rewindOwner, branchPager }: { turn: User
         ) : null}
 
         {msg.images?.length ? (
-          <div className="v3-user-images">
-            {imageItems.map((image, i) => (
-              <div key={i} className="v3-user-image">
-                {image ? <MessageImage {...image} gallery={imageGallery} className="v3-img-thumb" /> :
-                  <div className="v3-img-missing"><Icon name="image" size={12} /><span>{t('chat.imageMissing')}</span></div>}
-                {showImageRefs ? <Badge tone="accent" className="v3-user-image-ref">{imageRefLabel(refPrefix, i + 1)}</Badge> : null}
-              </div>
-            ))}
-          </div>
+          <UserImages images={msg.images} labels={imageLabels} showLabels={showImageRefs} />
         ) : null}
 
         {fileContent.files.length ? <MessageFiles files={fileContent.files} sourceCwd={msg.sourceCwd} /> : null}
@@ -189,7 +181,7 @@ function UserTurnView({ turn, readOnly, rewindOwner, branchPager }: { turn: User
               onNavigate={branchPager.onNavigate}
             />
           ) : null}
-          {displayText || imageGallery.length ? (
+          {displayText || hasImage ? (
             <MessageIconButton
               label={copyState === 'copied' ? tt('msgCopied') : copyState === 'failed' ? tt('msgCopyFailed') : tt('msgCopy')}
               data-testid="v3-msg-copy"

@@ -5,7 +5,8 @@ import { AntigravitySubagentRpc } from './antigravity-subagent-rpc'
 import { randomBytes } from 'node:crypto'
 import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { readFile, readdir, rm, stat } from 'node:fs/promises'
-import { SubagentHistory, type SubagentHistoryRecord } from './subagent-history'
+import { localizeSubagentImage, SubagentHistory, type SubagentHistoryRecord } from './subagent-history'
+import { NO_IMAGE_INPUT_CODE, noImageInputError, type SubagentImage } from './subagent-images'
 import { launchDigest, persistableForkLaunch, readSessionHeader, resolveResumeLaunch, restoreForkSource, sessionNeedsRelocation, subagentResumability, type ResumeLaunch, type ResumeMeta } from './subagent-resume'
 import { isRestoredReadonly } from './restored-readonly'
 import { pruneSubagentArchive, pruneSubagentOutputs } from './subagent-prune'
@@ -15,6 +16,7 @@ import { PI_AGENT_DIR, YAN_DIR } from './paths'
 import { checkSubagentMemory, subagentMemoryEstimate, subagentMemoryRoom, SUBAGENT_MEMORY_ERROR_CODE } from './subagent-memory'
 import { reserveWorkspaceMutation, workspaceMutationInProgress } from './workspace-mutation'
 import type { ClearedSubagentUsage, QuotaWindow, SubagentEndReason, SubagentPatch, SubagentRecovery, SubagentRun as SharedSubagentRun, SubagentStopResult, UIMessage } from '../shared/ipc'
+import type { UIMessageImage } from '../shared/ui-message'
 import { blockedQuotaWindows, decideQuotaResume, isQuotaWaitError, isRateLimitError, QUOTA_RESUME_POLL_MS } from '../shared/quota-resume'
 import { subagentActiveMs, subagentQuotaProvider } from '../shared/subagent-run'
 import { continuationPrompt, SUBAGENT_QUOTA_RESUME_PROMPT } from '../shared/continuation-prompt'
@@ -106,6 +108,17 @@ function wrapUpMessage(text: string): string {
   return `【宿主提示】${text}。不要再调用任何工具，立刻用已有的资料交出结论：先说已确认的结论，再说明哪些部分没来得及核实。`
 }
 const MAX_TRANSCRIPT = 200
+// pi 收下消息前要先压缩、切分图片
+const IMAGE_PROMPT_TIMEOUT_MS = 60_000
+const promptTimeout = (images: readonly SubagentImage[] | undefined): number => images?.length ? IMAGE_PROMPT_TIMEOUT_MS : 10_000
+const imagePayload = (images: readonly SubagentImage[] | undefined): Record<string, unknown> =>
+  images?.length ? { images: images.map(({ data, mimeType }) => ({ type: 'image', data, mimeType })) } : {}
+
+function shownImages(images: readonly SubagentImage[]): UIMessageImage[] {
+  return images.map(({ data, mimeType }) => {
+    try { return { mimeType, data: '', url: localizeSubagentImage(mimeType, data) } } catch { return { mimeType, data: '' } }
+  })
+}
 const MAX_FINISHED_IN_MEMORY = 200
 const MIN_FINISHED_IN_MEMORY = 8
 const MAX_FINISHED_TRANSCRIPT_CHARS = 4 * 1024 * 1024
@@ -318,6 +331,7 @@ export interface SubagentContext {
   extensionSkip?: SubagentExtensionSkip
   memoryConfirmed?: boolean
   mcp?: boolean
+  images?: readonly SubagentImage[]
 }
 
 export interface SubagentExtensionSkip {
@@ -327,8 +341,8 @@ export interface SubagentExtensionSkip {
 
 export type SubagentSendMode = 'steer' | 'followUp'
 export type SubagentSendFrom = 'parent' | 'user'
-interface QueuedMessage { text: string; mode: SubagentSendMode; from: SubagentSendFrom }
-export interface SubagentSendOptions { fastMode?: boolean; parentSessionId?: string; from?: SubagentSendFrom; model?: string; thinkingLevel?: string; memoryConfirmed?: boolean; mcp?: boolean; isolation?: 'worktree' | 'shared-cwd' }
+interface QueuedMessage { text: string; images?: readonly SubagentImage[]; mode: SubagentSendMode; from: SubagentSendFrom }
+export interface SubagentSendOptions { images?: readonly SubagentImage[]; fastMode?: boolean; parentSessionId?: string; from?: SubagentSendFrom; model?: string; thinkingLevel?: string; memoryConfirmed?: boolean; mcp?: boolean; isolation?: 'worktree' | 'shared-cwd' }
 export interface SubagentSendResult { ok: boolean; error?: string; code?: string; run?: SubagentRun; delivery?: 'queued' | 'started' | 'resumed' }
 export interface SubagentModelResult { ok: boolean; error?: string; run?: SubagentRun; applied?: 'live' | 'next-resume' }
 
@@ -747,6 +761,7 @@ export class SubagentController {
     return {
       id: run.id,
       task: run.task,
+      ...(run.images?.length ? { images: run.images } : {}),
       ...(run.followUp ? { followUp: run.followUp } : {}),
       ...(run.userMessages.length ? { userMessages: [...run.userMessages] } : {}),
       ...(run.pendingMessages.length && (run.status === 'starting' || run.status === 'running') ? { pendingMessages: [...run.pendingMessages] } : {}),
@@ -1149,7 +1164,9 @@ export class SubagentController {
     if (!fromWorkflow && this.manualRunningCount >= MAX_CONCURRENT) {
       return { ok: false, error: pick(`同时最多运行 ${MAX_CONCURRENT} 个子 Agent（当前 ${this.manualRunningCount} 个），先等一个结束或停掉它`, `At most ${MAX_CONCURRENT} subagents can run at once (${this.manualRunningCount} running); wait for one to finish or stop it`) }
     }
-    const ctx: SubagentOptions = context ? { ...this.opts, ...context } : { ...this.opts }
+    // 原图只用来发第一条消息；留在 ctx 里会被派发闭包引用到子代理结束
+    const { images, ...from } = context ?? {}
+    const ctx: SubagentOptions = { ...this.opts, ...from }
     if (fork && ctx.fastMode !== undefined) return { ok: false, error: forkFastModeError() }
     if (ctx.fastMode && model?.includes('/') && !supportsFastMode(model)) return { ok: false, error: fastModeError(model) }
     const mcp = !!(fork || ctx.mcp)
@@ -1164,7 +1181,7 @@ export class SubagentController {
     const pendingLaunch = new Promise<void>((resolve) => { settleLaunch = () => resolve() })
     this.pendingLaunches.add(pendingLaunch)
     try {
-      return await this.launch(ctx, text, fork?.model ?? model, isolation, parsed.brief, releasePreparing, generation, fork)
+      return await this.launch(ctx, text, fork?.model ?? model, isolation, parsed.brief, releasePreparing, generation, fork, images)
     } finally {
       releasePreparing()
       this.pendingLaunches.delete(pendingLaunch)
@@ -1180,8 +1197,9 @@ export class SubagentController {
     brief: SubagentBrief,
     releasePreparing: () => void,
     generation: number,
-    fork?: SubagentForkSource
-  ): Promise<{ ok: boolean; error?: string; run?: SubagentRun }> {
+    fork?: SubagentForkSource,
+    images?: readonly SubagentImage[]
+  ): Promise<{ ok: boolean; error?: string; code?: string; run?: SubagentRun }> {
     const id = `sub-${randomBytes(4).toString('hex')}`
     const invalidated = (): boolean => generation !== this.launchGeneration || ctx.launchSignal?.aborted === true
     let workspace: PreparedWorkspace
@@ -1214,6 +1232,7 @@ export class SubagentController {
     const run: Run = {
       id,
       task: text,
+      ...(images?.length ? { images: shownImages(images) } : {}),
       cwd: workspace.cwd,
       parentSessionId: ctx.parentSessionId,
       parentRunId: ctx.parentRunId,
@@ -1288,6 +1307,11 @@ export class SubagentController {
         }
       }
       if (ready.model) run.model = ready.model
+      if (images?.length && ready.blind) {
+        const error = noImageInputError(run.model)
+        await this.fail(id, error, 'startup')
+        return { ok: false, error, code: NO_IMAGE_INPUT_CODE }
+      }
       if (ctx.fastMode && !supportsFastMode(run.model)) {
         const error = fastModeError(run.model)
         await this.fail(id, error, 'startup')
@@ -1302,7 +1326,7 @@ export class SubagentController {
       this.emit(run)
 
       this.noteQuotaAccount(run)
-      const res = await rpc.command('prompt', { message: fork?.sideQuestion ? sideQuestionPrompt(text) : fork ? forkPrompt(briefPrompt(brief, text)) : briefPrompt(brief, text) })
+      const res = await rpc.command('prompt', { message: fork?.sideQuestion ? sideQuestionPrompt(text) : fork ? forkPrompt(briefPrompt(brief, text)) : briefPrompt(brief, text), ...imagePayload(images) }, images?.length ? { timeoutMs: IMAGE_PROMPT_TIMEOUT_MS } : undefined)
       if (!current() || this.runs.get(id)?.status === 'cancelled') return this.startupAbort(run)
       if (!res.success) {
         await this.fail(id, res.error ?? pick('启动任务失败', 'Could not start the task'))
@@ -1652,7 +1676,7 @@ export class SubagentController {
         if (!current() || live.quotaRecovery !== recovery) return changed()
       }
       const queued = live.queued ?? (live.queued = [])
-      queued.push({ text, mode, from })
+      queued.push({ text, mode, from, ...(origin.images?.length ? { images: origin.images } : {}) })
       live.pendingMessages.push(text)
       if (mode === 'followUp') live.followUp = text
       live.latestActivity = pick(`额度等待中：已收下这条追加信息（共 ${queued.length} 条），额度恢复后一起处理`, `Waiting for quota: message queued (${queued.length} in total); handled together once quota is restored`)
@@ -1672,7 +1696,7 @@ export class SubagentController {
       }
       if (!current() || live.quotaRecovery) return changed()
       const beforeSeq = live.msgSeq
-      const res = await live.rpc.command('prompt', { message: forwardedMessage(text, mode, from), streamingBehavior: mode }, { timeoutMs: 10_000 })
+      const res = await live.rpc.command('prompt', { message: forwardedMessage(text, mode, from), ...imagePayload(origin.images), streamingBehavior: mode }, { timeoutMs: promptTimeout(origin.images) })
       if (!res.success) return { ok: false, error: res.error ?? pick('追加信息没有送达', 'Message was not delivered') }
       if (!current()) return { ok: false, error: pick('子 Agent在发送期间已结束，这条信息可能没有被处理；请再发一次以续接', 'Subagent ended while sending; the message may not have been handled. Send again to resume') }
       const disposition = (res.data as { disposition?: unknown } | undefined)?.disposition
@@ -1903,6 +1927,11 @@ export class SubagentController {
           }
           run.model = ready.model
         }
+        if (overrides.images?.length && ready.blind) {
+          const error = noImageInputError(run.model)
+          await this.fail(id, error, 'startup')
+          return { ok: false, error, code: NO_IMAGE_INPUT_CODE }
+        }
         if (ready.thinkingLevel) run.thinkingLevel = ready.thinkingLevel
         run.status = 'running'
         run.resumed = false
@@ -1916,7 +1945,7 @@ export class SubagentController {
         const writableNote = rebasedNote || (!switched ? '' : workspace.isolation === 'worktree'
           ? toModelText(pick(`宿主已把你从只读切换为可写，工作目录换成独立的 worktree：${workspace.cwd}（从 HEAD 开始，不含未提交的改动）；现在可以修改文件，修改范围以下面的消息为准。\n\n`, `The host switched you from read-only to writable in a separate worktree: ${workspace.cwd} (starts from HEAD, without uncommitted changes). You can now modify files; the message below sets the scope.\n\n`))
           : toModelText(pick(`宿主已把你从只读切换为可写，工作目录不变：${workspace.cwd}；现在可以修改文件，修改范围以下面的消息为准。\n\n`, `The host switched you from read-only to writable in the same folder: ${workspace.cwd}. You can now modify files; the message below sets the scope.\n\n`)))
-        const res = await rpc.command('prompt', { message: forwardedMessage(writableNote + text, snapshot.endReason === 'interrupted' ? 'interrupted' : subagentEndedAbnormally(snapshot) ? 'incomplete' : 'resume', from) }, { timeoutMs: 10_000 })
+        const res = await rpc.command('prompt', { message: forwardedMessage(writableNote + text, snapshot.endReason === 'interrupted' ? 'interrupted' : subagentEndedAbnormally(snapshot) ? 'incomplete' : 'resume', from), ...imagePayload(overrides.images) }, { timeoutMs: promptTimeout(overrides.images) })
         if (!current('running')) return stoppedError()
         if (!res.success) {
           await this.fail(id, res.error ?? pick('续接后发送信息失败', 'Could not send the message after resuming'))
@@ -2533,7 +2562,7 @@ export class SubagentController {
   private async waitReady(
     rpc: SubagentRpc,
     timeoutMs: number
-  ): Promise<{ ok: boolean; model?: string; thinkingLevel?: string }> {
+  ): Promise<{ ok: boolean; model?: string; thinkingLevel?: string; blind?: boolean }> {
     const started = Date.now()
     while (Date.now() - started < timeoutMs) {
       if (!rpc.running) return { ok: false }
@@ -2544,6 +2573,7 @@ export class SubagentController {
           return {
             ok: true,
             model: modelLabel(data?.model),
+            blind: isBlind(data?.model),
             thinkingLevel: typeof data?.thinkingLevel === 'string' && data.thinkingLevel ? data.thinkingLevel : undefined
           }
         }
@@ -2667,7 +2697,7 @@ export class SubagentController {
         run.streamProjector = new SessionItemProjector()
         run.streamProjector.liveMessageStart({ ...raw, model: undefined }, Date.now())
       }
-      const msg = normalizeMessage(raw, run.msgSeq)
+      const msg = normalizeMessage(raw, run.msgSeq, raw.role === 'user' ? localizeSubagentImage : undefined)
       if (!msg) return
 
       const idx = run.transcript.findIndex((m: UIMessage) => m.id === msg.id)
@@ -2964,7 +2994,7 @@ export class SubagentController {
       while (run.queued?.length) {
         if (run.status !== 'running' || run.settled) return
         const item = run.queued[0]
-        const sent = await run.rpc.command('prompt', { message: forwardedMessage(item.text, item.mode, item.from), streamingBehavior: item.mode }, { timeoutMs: 10_000 })
+        const sent = await run.rpc.command('prompt', { message: forwardedMessage(item.text, item.mode, item.from), ...imagePayload(item.images), streamingBehavior: item.mode }, { timeoutMs: promptTimeout(item.images) })
         if (!current() || run.quotaRecovery) return
         if (!sent.success) {
           await this.fail(run.id, sent.error ?? pick('额度恢复后送出排队的追加信息失败', 'Could not deliver a queued message after quota recovery'))
@@ -3148,6 +3178,12 @@ function modelLabel(raw: unknown): string | undefined {
   const { provider, id } = raw as { provider?: unknown; id?: unknown }
   if (typeof id !== 'string' || !id) return undefined
   return typeof provider === 'string' && provider ? `${provider}/${id}` : id
+}
+
+// pi 遇到看不了图的模型只把图换成一句占位文字，子代理和主会话都不知道图没了
+function isBlind(raw: unknown): boolean {
+  const input = (raw as { input?: unknown } | undefined)?.input
+  return Array.isArray(input) && !input.includes('image')
 }
 
 function modelWithoutThinking(requested: string): string {

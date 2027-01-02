@@ -46,7 +46,7 @@ return claims.filter((c, i) => (verdicts[i] ?? []).filter((v) => v && v.refuted 
 
 | 全局 | 签名与要点 |
 | --- | --- |
-| `agent(prompt, opts)` | 派子 Agent；合法选项：`label`、`model`、`thinking`、`readOnly`、`mcp`、`isolation`（`'worktree'\|'none'`，只有 `'worktree'` 与 `readOnly: true` 互斥）、`timeoutMinutes`（1–60，到点仅提醒主会话，不停止子代理）、`goal`/`deliverables`/`sources`/`boundary`、`schema`（无 `stallMs`）。 |
+| `agent(prompt, opts)` | 派子 Agent；合法选项：`label`、`model`、`thinking`、`readOnly`、`mcp`、`isolation`（`'worktree'\|'none'`，只有 `'worktree'` 与 `readOnly: true` 互斥）、`timeoutMinutes`（1–60，到点仅提醒主会话，不停止子代理）、`goal`/`deliverables`/`sources`/`boundary`、`images`（写法同 `yan subagent` 的 `--images`，图1 按运行启动时算）、`schema`（无 `stallMs`）。 |
 | `model(prompt, opts)` | 无工具直调一次模型（批量翻译/摘要/分类）；合法选项：`model`、`system`、`thinking`（默认 off）、`schema`、`label`、`timeoutMinutes`（1–30，默认 5）、`retries`（0–5，默认 1，仅重试超时/限流/5xx）。 |
 | `readText` / `writeText` / `listFiles` | 读写列项目目录内文件（单文件 ≤ 4MB，禁止 `..`/项目外路径/`.git`/符号链接逃逸）。 |
 | `parallel(tasks)` / `pipeline(items, fn)` | 单次上限 1000 项；失败或被停返回 `null`，消费前先 `.filter(Boolean)`。直接 `await agent()`/`model()` 失败会抛错中止运行。 |

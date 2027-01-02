@@ -1,6 +1,6 @@
 import type { FastMode } from './fast-mode'
 import type { SubagentBrief, SubagentResult } from './subagent-brief'
-import type { SessionContextUsage, UIMessage } from './ui-message'
+import type { SessionContextUsage, UIMessage, UIMessageImage } from './ui-message'
 
 export type SubagentReviewState = 'none' | 'pending' | 'conflict' | 'merged' | 'discarded' | 'archived'
 
@@ -45,6 +45,7 @@ export interface SubagentStopResult {
 export interface SubagentRun {
   id: string
   task: string
+  images?: UIMessageImage[]
   followUp?: string
   userMessages?: string[]
   pendingMessages?: string[]

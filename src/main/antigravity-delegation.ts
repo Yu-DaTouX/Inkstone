@@ -70,9 +70,9 @@ export async function openAntigravityDelegation(script: string, active: () => De
         : [
         ...(options.browser ? BROWSER_TOOLS : []),
         ...(options.delegate ? [
-        { name: 'start_pi_subagent', description: 'Delegate an independent task (up to 16000 characters) to a Pi subagent in this project. Plan mode requires readOnly: true. Returns its id; use get_pi_subagent to read the result, send_pi_subagent to continue or resume with context, and switch_pi_subagent_model to change model/thinking.', inputSchema: { type: 'object', properties: { task: { type: 'string' }, title: { type: 'string', description: 'Short 2-8 word card title, distinct per parallel subagent' }, model: { type: 'string', description: 'Optional exact Pi provider/model' }, thinkingLevel: { type: 'string', enum: [...THINKING_LEVELS], description: 'Optional Pi thinking level' }, readOnly: { type: 'boolean' } }, required: ['task', 'title'], additionalProperties: false } },
+        { name: 'start_pi_subagent', description: 'Delegate an independent task (up to 16000 characters) to a Pi subagent in this project. Plan mode requires readOnly: true. Returns its id; use get_pi_subagent to read the result, send_pi_subagent to continue or resume with context, and switch_pi_subagent_model to change model/thinking.', inputSchema: { type: 'object', properties: { task: { type: 'string' }, title: { type: 'string', description: 'Short 2-8 word card title, distinct per parallel subagent' }, model: { type: 'string', description: 'Optional exact Pi provider/model' }, thinkingLevel: { type: 'string', enum: [...THINKING_LEVELS], description: 'Optional Pi thinking level' }, readOnly: { type: 'boolean' }, images: { type: 'array', items: { type: 'string' }, maxItems: 10, description: 'Images to attach: img1, img2 for images in the latest user message that has any, prev:img1 for the message before that, or image file paths. Attach only what the task needs.' } }, required: ['task', 'title'], additionalProperties: false } },
         { name: 'get_pi_subagent', description: 'Read a Pi subagent started by this session. Check status before treating finalMessage as a finished report.', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false } },
-        { name: 'send_pi_subagent', description: 'Send a follow-up or steering message to an existing Pi subagent started by this Antigravity session. A finished, stopped or failed subagent can resume with prior context if resumable. Plan mode permits only read-only subagents.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, message: { type: 'string', description: 'Follow-up instruction or continuation prompt for the subagent' }, mode: { type: 'string', enum: ['steer', 'follow-up'], description: 'Delivery mode while running (default: steer). Ignored when resuming a stopped/finished subagent.' }, model: { type: 'string', description: 'Optional exact Pi provider/model to switch to' }, thinkingLevel: { type: 'string', enum: [...THINKING_LEVELS], description: 'Optional Pi thinking level' } }, required: ['id', 'message'], additionalProperties: false } },
+        { name: 'send_pi_subagent', description: 'Send a follow-up or steering message to an existing Pi subagent started by this Antigravity session. A finished, stopped or failed subagent can resume with prior context if resumable. Plan mode permits only read-only subagents.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, message: { type: 'string', description: 'Follow-up instruction or continuation prompt for the subagent' }, mode: { type: 'string', enum: ['steer', 'follow-up'], description: 'Delivery mode while running (default: steer). Ignored when resuming a stopped/finished subagent.' }, model: { type: 'string', description: 'Optional exact Pi provider/model to switch to' }, thinkingLevel: { type: 'string', enum: [...THINKING_LEVELS], description: 'Optional Pi thinking level' }, images: { type: 'array', items: { type: 'string' }, maxItems: 10, description: 'Images to attach: img1, img2 for images in the latest user message that has any, prev:img1 for the message before that, or image file paths. Attach only what the task needs.' } }, required: ['id', 'message'], additionalProperties: false } },
         { name: 'switch_pi_subagent_model', description: 'Switch the Pi model and/or thinking level of an existing Pi subagent started by this Antigravity session. Applies immediately while running, or updates the model used on the next resume via send_pi_subagent.', inputSchema: { type: 'object', properties: { id: { type: 'string' }, model: { type: 'string', description: 'Optional exact Pi provider/model' }, thinkingLevel: { type: 'string', enum: [...THINKING_LEVELS], description: 'Optional Pi thinking level' } }, required: ['id'], additionalProperties: false } },
         ] satisfies Tool[] : []),
       ]
@@ -148,7 +148,8 @@ export async function openAntigravityDelegation(script: string, active: () => De
               ...(title ? { title } : {}),
               model: args.model,
               ...(thinkingLevel ? { thinkingLevel } : {}),
-              readOnly: args.readOnly
+              readOnly: args.readOnly,
+              ...(args.images !== undefined ? { images: args.images } : {})
             })
             if (typeof summary.id === 'string') {
               owned.add(summary.id)
@@ -198,6 +199,7 @@ export async function openAntigravityDelegation(script: string, active: () => De
             id: args.id,
             message: args.message,
             ...(rawMode ? { mode: rawMode } : {}),
+            ...(args.images !== undefined ? { images: args.images } : {}),
             ...(typeof args.model === 'string' ? { model: args.model.trim() } : {}),
             ...(thinkingLevel ? { thinkingLevel } : {})
           })

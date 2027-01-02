@@ -34,7 +34,7 @@ export const BUILTIN_CAPABILITIES: readonly Capability[] = [
     '委派子代理',
     '用户要求委派、任务可独立并行、需隔离上下文或使用其他模型时派发，优先续派。启动返回 ID，模型可选。普通写入型子代理默认在当前目录；已有写入型子代理时自动进 worktree，也可显式指定隔离。',
     'external-action',
-    'yan subagent start --task <text> [--model <provider/model>] [--thinking off|minimal|low|medium|high|xhigh|max]'
+    'yan subagent start --task <text> [--model <provider/model>] [--thinking off|minimal|low|medium|high|xhigh|max] [--images <img1,img3|path>]'
   ),
   builtin(
     'subagent.models',
@@ -62,7 +62,7 @@ export const BUILTIN_CAPABILITIES: readonly Capability[] = [
     '向子代理追加信息',
     '向本会话派出的子代理发信息：运行中用于补充或纠偏（默认当前工具结束后送达，follow-up 等它做完原任务）；已结束且可续派的按原会话续接，先查 get 的 resumable。',
     'external-action',
-    'yan subagent send --id <id> --message <text> [--mode steer|follow-up]'
+    'yan subagent send --id <id> --message <text> [--mode steer|follow-up] [--images <img1,img3|path>]'
   ),
   builtin(
     'subagent.merge',
