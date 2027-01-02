@@ -32,6 +32,7 @@
     "dev:watch": "electron-vite dev --watch",
     "build:remote-web": "vite build --config vite.remote-web.config.ts",
     "prebuild": "node scripts/build-icon.mjs --tray-only",
+    "deploy:web": "node scripts/deploy-remote-web.mjs",
     "build:mcp": "node scripts/build-mcp.mjs",
     "build": "electron-vite build && npm run build:remote-web && npm run build:mcp",
     "tokens:v3": "node scripts/design/build-tokens.mjs",
