@@ -17,6 +17,7 @@ import {
 import { REMOTE_PROTOCOL_VERSION, REMOTE_VERSION_HEADER } from '../shared/remote-protocol'
 import { newClientKeyWith, RelayError, RelayTunnel } from '../shared/remote-tunnel-client'
 import type { UIMessage } from '../shared/ui-message'
+import { hybridPins } from './relay-bridge/hybrid-pins'
 import { nodeRelayPrimitives } from './relay-bridge/crypto'
 import { openNodeTunnelSocket } from './remote-control-socket'
 
@@ -49,6 +50,7 @@ interface WatchEntry {
 class WatchEnded extends Error {}
 
 export interface WatchClientOptions {
+  pinDir?: string
   push(update: WatchPush): void
   deviceName?: () => string
   log?: (text: string) => void
@@ -64,6 +66,7 @@ function parseJson(text: string): Record<string, unknown> {
 }
 
 export function createWatchTunnel(opts: {
+  pinDir?: string
   direct: string[]
   hostKey: string
   deviceName: string
@@ -75,6 +78,7 @@ export function createWatchTunnel(opts: {
     opts.deviceName,
     {
       primitives: nodeRelayPrimitives,
+      hybridPins: opts.pinDir ? hybridPins(opts.pinDir) : undefined,
       randomBytes,
       openSocket: (url) => openNodeTunnelSocket(url, { log: opts.log }),
       secureOnly: () => false
@@ -155,6 +159,7 @@ export class WatchClient {
     entry.pendingSeq = 0
     entry.lastSeq = 0
     const tunnel = createWatchTunnel({
+      pinDir: this.opts.pinDir,
       direct: entry.invite.direct,
       hostKey: entry.invite.hostKey,
       deviceName: (this.opts.deviceName ?? hostname)().slice(0, 60),

@@ -45,6 +45,7 @@ await runSuite(import.meta.url, async (ok, _, { compileInline, tempDir }) => {
   const options = { target: () => null }
   const first = new RelayBridge(dir, options), second = new RelayBridge(dir, options)
   const settings = { enabled: true, url }
+  mock.method(Math, 'random', () => 0.5)
   const clock = mock.timers
   const until = async (condition, reason) => {
     const deadline = performance.now() + 3000
@@ -57,28 +58,28 @@ await runSuite(import.meta.url, async (ok, _, { compileInline, tempDir }) => {
     await first.prepare()
     clock.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: Date.now() })
     await first.apply(settings)
-    await until(() => first.link.connected, '首个 host 上线')
+    await until(() => first.links.get(url).link.connected, '首个 host 上线')
     await second.apply(settings)
-    await until(() => hosts.length === 2 && !first.link.connected, '重启后旧 host 被替换')
-    await until(() => second.link.retry, '新 host 从 join 的 4004 发现登记丢失')
+    await until(() => hosts.length === 2 && !first.links.get(url).link.connected, '重启后旧 host 被替换')
+    await until(() => second.links.get(url).link.retry, '新 host 从 join 的 4004 发现登记丢失')
     ok(!(await second.status()).connected && /顶替|replaced/.test((await first.status()).detail), '立即重启后不报假在线，旧 host 保留 4001 说明')
     clock.tick(2000)
-    await until(() => second.link.connected, '自动恢复登记')
+    await until(() => second.links.get(url).link.connected, '自动恢复登记')
     ok(hosts.length === 3 && registered === hosts[2] && joins.every(path => path === '/v1/join/' + room), '仅新 host 重登，房间与配对协议一致')
-    await until(() => relay.clients.size === 1 && !second.link.pipes.size, '探测连接清理')
+    await until(() => relay.clients.size === 1 && !second.links.get(url).link.pipes.size, '探测连接清理')
     ok((await second.status()).clients.length === 0, '探测没有配对、登记设备或留下管道')
     // 先让服务端丢掉登记，再推进主机时钟。WebSocket 的 I/O 和测试看门狗继续走真实事件循环。
     registered = undefined
     for (let i = 0; i < 3; i++) {
       clock.tick(25000)
-      await until(() => pongs > i || !second.link.connected, '等待心跳')
-      if (!second.link.connected) break
+      await until(() => pongs > i || !second.links.get(url).link.connected, '等待心跳')
+      if (!second.links.get(url).link.connected) break
     }
-    await until(() => !second.link.connected, '持续有 pong 也要复查 join')
+    await until(() => !second.links.get(url).link.connected, '持续有 pong 也要复查 join')
     ok(pongs > 0 && !(await second.status()).connected, '有 pong 但登记消失，设置不再显示已连接')
     clock.tick(2000)
-    await until(() => second.link.connected, '运行中丢失登记后自动重建')
-    ok(hosts.length === 4 && registered === hosts[3] && !first.link.connected, '原 host 不反抢，只有当前 host 恢复')
+    await until(() => second.links.get(url).link.connected, '运行中丢失登记后自动重建')
+    ok(hosts.length === 4 && registered === hosts[3] && !first.links.get(url).link.connected, '原 host 不反抢，只有当前 host 恢复')
   } finally {
     clock.reset()
     first.stop(); second.stop()

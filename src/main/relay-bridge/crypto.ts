@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, createPrivateKey, createPublicKey, diffieHellman, hkdfSync, randomBytes, type JsonWebKey, type KeyObject } from 'node:crypto'
 import { decodeBase64Url as fromB64u, encodeBase64Url as toB64u } from '../../shared/base64url'
+import type { RelayKem } from '../../shared/relay-kem'
 import { RELAY_KEY_BYTES, RELAY_PROTOCOL_VERSION, RelayChannel, checkRelayPublicKey, pairingReplacedProof, relayClientKeys, relayFrameCodec, relayServerKeys, type RelayPrimitives } from '../../shared/relay-crypto'
 
 export { RELAY_PROTOCOL_VERSION, fromB64u, toB64u }
@@ -131,7 +132,7 @@ export async function clientSession(input: { clientStatic: KeyPair; clientEph: K
   return new SecureChannel(new RelayChannel(keys, codec))
 }
 
-export async function serverSession(input: { serverStatic: KeyPair; serverEph: KeyPair; clientStaticRaw: Uint8Array; clientEphRaw: Uint8Array }): Promise<SecureChannel> {
-  const keys = relayServerKeys(nodeRelayPrimitives, { hostSecret: input.serverStatic.secret, ephSecret: input.serverEph.secret, clientRaw: input.clientStaticRaw, clientEphRaw: input.clientEphRaw })
+export async function serverSession(input: { serverStatic: KeyPair; serverEph: KeyPair; clientStaticRaw: Uint8Array; clientEphRaw: Uint8Array; kem?: RelayKem }): Promise<SecureChannel> {
+  const keys = relayServerKeys(nodeRelayPrimitives, { hostSecret: input.serverStatic.secret, ephSecret: input.serverEph.secret, clientRaw: input.clientStaticRaw, clientEphRaw: input.clientEphRaw, kem: input.kem })
   return new SecureChannel(new RelayChannel(keys, codec))
 }

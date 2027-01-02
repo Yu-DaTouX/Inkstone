@@ -225,6 +225,11 @@ const api: YanBridge = {
     if (!rendererReadySent) {
       rendererReadySent = true
       ipcRenderer.send('yan:renderer-ready')
+      const networkChanged = (): void => ipcRenderer.send('yan:remote-network-change')
+      const page = globalThis as typeof globalThis & Partial<EventTarget>
+      page.addEventListener?.('online', networkChanged)
+      const connection = (page.navigator as (Navigator & { connection?: EventTarget }) | undefined)?.connection
+      connection?.addEventListener('change', networkChanged)
     }
     return off
   },

@@ -16,6 +16,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     send() {}
   }
   const link = new RelayLink({ url: 'http://127.0.0.1', secret: 'test', WebSocket: Socket, onPipe: p => pipes.push(p) })
+  mock.method(Math, 'random', () => 0.5)
   const clock = mock.timers
   clock.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: 100000 })
   try {

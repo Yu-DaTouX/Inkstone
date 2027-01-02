@@ -700,7 +700,7 @@ let remotePreferences: ReturnType<typeof registerSettingsIpc>
 let remoteComputers: RemoteComputers | null = null
 let remoteControl: RemoteControlPanel | null = null
 let watchClient: WatchClient | null = null
-const watches = (): WatchClient => (watchClient ??= new WatchClient({ push: (update) => push({ ch: 'watch', payload: update }) }))
+const watches = (): WatchClient => (watchClient ??= new WatchClient({ pinDir: YAN_DIR, push: (update) => push({ ch: 'watch', payload: update }) }))
 
 async function applyToAllAgents(
   apply: (agent: AgentController) => Promise<{ ok: boolean; error?: string }>
@@ -2698,6 +2698,7 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
     browser: () => browser,
     attention: () => attention,
     isQuitting: () => isQuitting,
+    networkChanged: () => remoteComputers?.probe('network-change'),
     setHotkeyGuardPaused: (paused) => { hotkeyGuardPaused = paused },
     setTrayMotionAllowed: (allowed) => { trayMotionAllowed = allowed },
     refreshTaskbar,
@@ -2839,7 +2840,8 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
     if (win && !win.isDestroyed()) win.webContents.send('yan:push', { ch: 'remote-computers', payload } satisfies MainPush)
   }
   remoteComputers ??= createRemoteComputers({
-    file: join(remoteControlDir, 'computers.json'),
+    file: join(YAN_DIR, 'remote-computers.json'),
+    legacyFile: join(remoteControlDir, 'computers.json'),
     sshDir: remoteSshDir,
     log: remoteLog,
     onChange: () => pushComputers({})
@@ -3305,7 +3307,10 @@ app.once('will-quit', () => mainStallMonitor.stop())
 app.whenReady().then(async () => {
   mainStallMonitor.setPhase('whenReady')
   powerMonitor.on('suspend', () => mainStallMonitor.suspend())
-  powerMonitor.on('resume', () => mainStallMonitor.resume())
+  powerMonitor.on('resume', () => {
+    mainStallMonitor.resume()
+    remoteComputers?.probe('wake')
+  })
   void warmSystemOemCodePage()
   identifyAppRequests(app, session.defaultSession)
   if (process.platform === 'win32') configurePiSystemProxy(yanThinResourcePath('system-proxy.js'), systemRoute)

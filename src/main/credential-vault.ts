@@ -19,7 +19,7 @@ const STATE_FILE = 'credential-vault-state.json'
 const STABLE_STARTS = 5
 const DAY_MS = 24 * 60 * 60 * 1000
 const BACKUP_MIN_AGE_MS = 7 * DAY_MS
-const CREDENTIAL_FILES = ['api-keys.json', 'codex-accounts.json', 'image-config.json', 'oauth-accounts.json', 'relay-bridge.json', 'search-config.json']
+const CREDENTIAL_FILES = ['api-keys.json', 'codex-accounts.json', 'image-config.json', 'oauth-accounts.json', 'relay-bridge.json', 'remote-computers.json', 'search-config.json']
 
 export interface CredentialCipher {
   available(): Promise<boolean>
@@ -29,6 +29,10 @@ export interface CredentialCipher {
 }
 
 type AsyncSafeStorage = Pick<Electron.SafeStorage, 'isAsyncEncryptionAvailable' | 'encryptStringAsync' | 'decryptStringAsync'>
+
+function remoteCredential(file: string): boolean {
+  return ['relay-bridge.json', 'remote-computers.json', 'computers.json'].includes(basename(file))
+}
 
 export interface CredentialVault {
   read(file: string): Promise<string | null>
@@ -359,6 +363,12 @@ export function createCredentialVault(deps: CredentialVaultDeps): CredentialVaul
     await deps.log(file, `read-failed ${reason} ${file}${detail ? ` (${detail})` : ''}`)
     if (reason !== 'unavailable') await countStart(file, false).catch(() => undefined)
     const message = pick(`凭据文件已加密，但无法读取（${why}）：${file}。文件保持原样，没有被清空或覆盖。${restore}也可以把这个文件移走后重新登录或重新填写这些凭据。`, `The credentials file is encrypted but cannot be read (${why}): ${file}. The file was left untouched. ${restore} Or move this file away, then sign in or enter these credentials again.`)
+    if (remoteCredential(file)) {
+      return new CredentialVaultError(pick(
+        `远程配对无法读取（${why}）：${file}。原文件未改动。请用原 Windows 用户和原数据目录（便携版用原口令）启动；换机请在原机导出含凭据的口令备份后恢复。${restore}`,
+        `Cannot read remote pairing data (${why}): ${file}. Original preserved. Start with the original Windows account and data directory or portable password. To move computers, export a password-protected backup including credentials on the original machine and restore it. ${restore}`
+      ), file, backups)
+    }
     return new CredentialVaultError(message, file, backups)
   }
 
@@ -453,6 +463,22 @@ export function createCredentialVault(deps: CredentialVaultDeps): CredentialVaul
     let content = target.seal ? await encode(file, text, target.keyId) : null
     if (content === null && current !== null && isSealed(current) && !plaintext) await refuseDowngrade(file)
     const migrating = content !== null && current !== null && !isSealed(current)
+    if (remoteCredential(file) && target.seal) {
+      if (!content) return refuseDowngrade(file)
+      const staged = file + '.' + randomBytes(12).toString('hex') + '.verify'
+      try {
+        await io.atomicWrite(staged, content)
+        const stored = await readRaw(staged)
+        if (stored !== content || !(await verifies(file, stored, text))) return await refuseDowngrade(file)
+        if (migrating && !portable && !(await backup(file))) return await refuseDowngrade(file)
+        if (await readRaw(file) !== current) throw new Error('Pairing file changed during migration')
+        await rename(staged, file)
+      } finally {
+        await rm(staged, { force: true }).catch(() => undefined)
+      }
+      return
+    }
+    if (remoteCredential(file) && current === text && !target.seal && !portable) return
     if (migrating && content !== null && !(portable ? await verifies(file, content, text) : await backup(file))) content = null
     // 首启时 plan 可能等到用户选择「先不设密码」才返回，须按此刻的选择决定能否写明文。
     if (portable && content === null && !deps.plaintext()) {
@@ -522,6 +548,13 @@ export function createCredentialVault(deps: CredentialVaultDeps): CredentialVaul
         const latest = await readRaw(file)
         if (latest === null) return null
         return isSealed(latest) ? (await open(file, latest)).text : latest
+      }
+      if (remoteCredential(file) && !isSealed(raw) && !deps.plaintext()) {
+        // 不把损坏的明文当成待迁移文件，也不覆盖并发完成的保存。
+        try { JSON.parse(raw) } catch { return raw }
+        await locked(file, async () => {
+          if (await readRaw(file) === raw) await put(file, raw, false)
+        })
       }
       if (stale) {
         await locked(file, async () => {

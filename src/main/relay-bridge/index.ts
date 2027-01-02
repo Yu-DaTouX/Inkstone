@@ -1,4 +1,6 @@
 import { pick } from '../../shared/ui-lang'
+import { createHmac } from 'node:crypto'
+import { relayAddressKey, relayBackups } from '../../shared/relay-addresses'
 import { hostname } from 'node:os'
 import { formatHostFingerprint } from '../../shared/host-identity'
 import { sha256, toB64u, type KeyPair } from './crypto'
@@ -9,6 +11,16 @@ import { TunnelSession, type Pipe, type TunnelTarget } from './tunnel'
 export interface RelayBridgeSettings {
   enabled: boolean
   url: string
+  backups?: string[]
+}
+
+async function roomsFor(settings: RelayBridgeSettings, primary: string) {
+  return Promise.all([settings.url, ...(settings.backups ?? [])].map(async (url, index) => {
+    const secret = index === 0 ? primary : createHmac('sha256', primary)
+      .update('inkstone/backup-room/v1:' + relayAddressKey(url)).digest('base64url').slice(0, 32)
+    const roomId = await roomIdFor(secret)
+    return { url, secret, roomId, join: `${relayWsBase(url)}/v1/join/${roomId}` }
+  }))
 }
 
 export type RelayClientView = Omit<RelayClient, 'key' | 'kind'> & { kind: 'phone'; online: boolean; via?: 'direct' | 'relay' }
@@ -18,6 +30,7 @@ export interface RelayBridgeStatus {
   url: string
   connected: boolean
   detail: string | null
+  routes: { url: string; connected: boolean; detail: string | null }[]
   clients: RelayClientView[]
 }
 
@@ -32,7 +45,7 @@ export interface RelayBridgeOptions {
 
 export class RelayBridge {
   readonly store: RelayBridgeStore
-  private link: RelayLink | null = null
+  private readonly links = new Map<string, { link: RelayLink; detail: string | null }>()
   private linkVersion = 0
   private rotating?: Promise<void>
   private settings: RelayBridgeSettings = { enabled: false, url: '' }
@@ -79,8 +92,10 @@ export class RelayBridge {
   }
 
   async apply(settings: RelayBridgeSettings | undefined): Promise<void> {
-    const next = { enabled: !!settings?.enabled, url: (settings?.url ?? '').trim() }
-    const same = this.link && next.enabled && next.url === this.settings.url
+    const url = (settings?.url ?? '').trim()
+    const next = { enabled: !!settings?.enabled, url, backups: relayBackups(url, settings?.backups) }
+    const same = this.links.size && next.enabled && next.url === this.settings.url &&
+      JSON.stringify(next.backups) === JSON.stringify(this.settings.backups)
     this.settings = next
     if (same) return
     this.stopLink()
@@ -92,22 +107,26 @@ export class RelayBridge {
     const version = this.linkVersion
     if (this.rotating) await this.rotating
     const hostKey = await this.store.hostKey()
-    const secret = await this.store.secret()
-    const roomId = await roomIdFor(secret)
+    const rooms = await roomsFor(next, await this.store.secret())
     if (version !== this.linkVersion) return
-    this.detail = pick('正在连接中继…', 'Connecting to the relay…')
-    this.link = new RelayLink({
-      url: next.url,
-      secret,
-      roomId,
-      WebSocket: this.opts.WebSocket,
-      log: (text) => this.opts.log?.(text),
-      onState: (connected, detail) => {
-        this.detail = connected ? null : (detail ?? pick('中继连接断开，正在重连', 'Relay connection lost; reconnecting'))
-      },
-      onPipe: (pipe) => this.open(pipe, hostKey, true)
-    })
-    this.link.start()
+    for (const { url, secret, roomId } of rooms) {
+      const link = new RelayLink({
+        url, secret, roomId,
+        WebSocket: this.opts.WebSocket,
+        log: (text) => this.opts.log?.(text),
+        onState: (connected, detail) => {
+          const route = this.links.get(url)
+          if (route?.link !== link) return
+          route.detail = connected ? null : (detail ?? pick('中继连接断开，正在重连', 'Relay connection lost; reconnecting'))
+        },
+        onPipe: (pipe) => {
+          if (version !== this.linkVersion) return pipe.close(1001, 'stopped')
+          this.open(pipe, hostKey, true)
+        }
+      })
+      this.links.set(url, { link, detail: pick('正在连接中继…', 'Connecting to the relay…') })
+      link.start()
+    }
   }
 
   private open(pipe: Pipe, hostKey: KeyPair, viaRelay: boolean): void {
@@ -127,7 +146,10 @@ export class RelayBridge {
   }
 
   async prepare(): Promise<void> {
-    this.key ??= await this.store.hostKey()
+    if (this.rotating) await this.rotating
+    if (this.key) return
+    const key = await this.store.hostKey()
+    if (!this.rotating) this.key = key
   }
 
   acceptPipe(pipe: Pipe): void {
@@ -176,23 +198,23 @@ export class RelayBridge {
     const version = this.linkVersion
     for (const s of [...this.sessions]) s.close()
     this.sessions.clear()
+    this.key = null
     const rotating = this.rotating = this.store.resetIdentity()
     try {
       await rotating
     } finally {
       if (this.rotating === rotating) this.rotating = undefined
     }
-    this.key = null
+    await this.prepare()
     if (wasEnabled && version === this.linkVersion) await this.apply(this.settings)
-    else await this.prepare()
     this.opts.log?.(pick('已更换主机身份，旧连接与旧配对全部失效', 'Host identity replaced; old connections and pairings no longer work'))
     return this.identity()
   }
 
   private stopLink(): void {
     this.linkVersion++
-    this.link?.stop()
-    this.link = null
+    for (const { link } of this.links.values()) link.stop()
+    this.links.clear()
     for (const s of [...this.sessions]) {
       if (!this.relaySessions.has(s)) continue
       s.close()
@@ -207,12 +229,15 @@ export class RelayBridge {
   }
 
   async status(): Promise<RelayBridgeStatus> {
+    const routes = Array.from(this.links, ([url, { link, detail }]) => ({ url, connected: link.connected, detail }))
+    const connected = routes.some(route => route.connected)
     const online = new Set([...this.sessions].filter((s) => s.isOpen).map((s) => s.client?.id))
     return {
       enabled: this.settings.enabled,
       url: this.settings.url,
-      connected: !!this.link?.connected,
-      detail: this.detail,
+      connected,
+      routes,
+      detail: connected ? null : routes[0]?.detail ?? this.detail,
       clients: (await this.store.list()).flatMap(({ key: _key, ...c }) => {
         if (c.kind === 'viewer') return []
         const via = this.lastVia.get(c.id)
@@ -225,7 +250,7 @@ export class RelayBridge {
     const viaRelay = this.settings.enabled && !!this.settings.url
     if (!viaRelay && !direct.length) throw new Error(pick('先打开手机接入或自建中继', 'Turn on phone access or the self-hosted relay first'))
     const hostKey = await this.store.hostKey()
-    const room = viaRelay ? await roomIdFor(await this.store.secret()) : ''
+    const [primary, ...backups] = viaRelay ? await roomsFor(this.settings, await this.store.secret()) : []
     const relay = this.store.startPairing(kind)
     const yan = this.opts.startYanPairing()
     const payload = {
@@ -235,7 +260,8 @@ export class RelayBridge {
       s: toB64u(hostKey.raw),
       n: hostname().slice(0, 60),
       c: relay.code,
-      ...(viaRelay ? { r: `${relayWsBase(this.settings.url)}/v1/join/${room}` } : {}),
+      ...(primary ? { r: primary.join } : {}),
+      ...(backups.length ? { b: backups.map(room => room.join) } : {}),
       ...(direct.length ? { d: direct } : {}),
       y: yan.code,
       f: await this.identity()

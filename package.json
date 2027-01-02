@@ -132,6 +132,7 @@
     "@noble/ciphers": "^2.5.0",
     "@noble/curves": "^2.5.0",
     "@noble/hashes": "^2.5.0",
+    "@noble/post-quantum": "0.8.2",
     "@paper-design/shaders": "^0.0.82",
     "@paper-design/shaders-react": "^0.0.82",
     "@pierre/diffs": "^1.7.3",

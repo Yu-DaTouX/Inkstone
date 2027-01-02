@@ -203,6 +203,24 @@ class CoreTest {
 
     private val v = AppJson.parseToJsonElement(javaClass.getResource("/relay-vector.json")!!.readText()).jsonObject
     private fun frames(key: String) = (v[key] as JsonArray).map { (it as JsonPrimitive).content }
+    @Test fun hybridVector() {
+        RelayOffer(v.str("kemSeed")!!.fromB64u()).use { offer ->
+            assertEquals(v.str("kemPublic"), offer.publicKey.b64u())
+            val cipher = v.str("kemCipher")!!
+            val kem = offer.receive(cipher)
+            fun derive(k: RelayKem) = Crypto.clientKeys(v.str("clientSecret")!!.fromB64u(), v.str("ephSecret")!!.fromB64u(),
+                v.str("host")!!.fromB64u(), v.str("hostEph")!!.fromB64u(), k)
+            val keys = derive(kem)
+            assertEquals(v.str("hybridSend"), keys.send.b64u())
+            assertEquals(v.str("hybridRecv"), keys.recv.b64u())
+            assertThrows(Exception::class.java) { offer.receive(cipher.dropLast(1)) }
+            assertThrows(Exception::class.java) { offer.receive(cipher + "=") }
+            val changed = cipher.fromB64u().also { it[0] = (it[0].toInt() xor 1).toByte() }
+            assertNotEquals(keys.send.b64u(), derive(offer.receive(changed.b64u())).send.b64u())
+        }
+        assertNotEquals(RelayOffer().use { it.publicKey.b64u() }, RelayOffer().use { it.publicKey.b64u() })
+    }
+
     private fun channel() = SealedChannel(Crypto.clientKeys(v.str("clientSecret")!!.fromB64u(), v.str("ephSecret")!!.fromB64u(), v.str("host")!!.fromB64u(), v.str("hostEph")!!.fromB64u()))
 
     // 向量由 scripts/test-android-relay-vector.mjs 用电脑端实现生成

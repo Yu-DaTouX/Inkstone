@@ -61,6 +61,8 @@
 
 ## 其它运行时依赖
 
+- `@noble/post-quantum` 0.8.2（桌面、网页和 MCP 的 ML-KEM-1024），MIT，Copyright (c) 2024 Paul Miller (https://paulmillr.com)。
+
 | 组件 | 许可 |
 | --- | --- |
 | 内置 pi 运行时（`resources/pi-runtime/`，基于 [pi-mono](https://github.com/badlogic/pi-mono) / [`Yu-DaTouX/pi`](https://github.com/Yu-DaTouX/pi)） | MIT |

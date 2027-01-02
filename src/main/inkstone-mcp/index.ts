@@ -54,7 +54,7 @@ async function pair(): Promise<void> {
     link = await input.question(pick('粘贴砚的配对链接：', 'Paste the Inkstone pairing link: '))
     input.close()
   }
-  const connection = await pairWithLink(link, { name })
+  const connection = await pairWithLink(link, { name, file })
   await saveConnection(file, connection)
   console.log(pick(`已和「${connection.computerName}」配对。`, `Paired with "${connection.computerName}".`))
   if (connection.fingerprint) console.log(pick(`主机指纹 ${connection.fingerprint}，应与砚设置页里显示的一致。`, `Host fingerprint ${connection.fingerprint}; it should match the one in Inkstone settings.`))
