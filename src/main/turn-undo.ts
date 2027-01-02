@@ -60,6 +60,16 @@ function sameAs(now: DiskFile, entry: TreeFile | undefined): boolean {
   return !!now.bytes && isFile(entry) && gitOid(now.bytes) === entry.oid
 }
 
+/** 存档不进嵌套的 Git 仓库，也不存 .git 里的东西：那里面没有，不等于当时没有 */
+function outsideArchive(path: string, ...trees: (Tree | null)[]): boolean {
+  if (/(^|\/)\.git(\/|$)/i.test(path)) return true
+  const key = pathKey(path)
+  for (let end = key.indexOf('/'); end >= 0; end = key.indexOf('/', end + 1)) {
+    if (trees.some((tree) => tree?.get(key.slice(0, end))?.mode === '160000')) return true
+  }
+  return false
+}
+
 interface Claims {
   path: string
   writes: FileEdit[]
@@ -125,7 +135,7 @@ async function planTurn(cwd: string, dir: string, index: Index, record: StoredRe
 
   const later = next && !end ? await readTree(dir, next.sha) : null
   // 开头那份没存全时，里面没有不等于当时没有：不能当成新建的去删
-  const inArchive = (path: string): boolean => start.has(pathKey(path)) || (!record.partial && !unarchived(path))
+  const inArchive = (path: string): boolean => start.has(pathKey(path)) || (!record.partial && !unarchived(path) && !outsideArchive(path, start, final))
   const plan: TurnPlan = { archived: [], ignored: [], kept: [] }
   for (const [key, path] of candidates) {
     if (!inArchive(path)) continue

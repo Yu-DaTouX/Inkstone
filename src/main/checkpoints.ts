@@ -719,9 +719,12 @@ export async function noteFileWritten(cwd: string, sessionKey: string | undefine
   const path = isCheckpointablePath(cwd) ? projectPath(cwd, written) : null
   const dir = projectDir(cwd)
   if (!path || !sessionKey || !existsSync(join(dir, 'index.json'))) return
-  await appendFileEdit(dir, { session: sessionKey, at: Date.now(), path, group }, before, after, async () =>
-    (await shadowGit(cwd, dir, ['check-ignore', '--quiet', '--', path], { allowFailure: true, timeout: 10_000 })).ok
-  )
+  await appendFileEdit(dir, { session: sessionKey, at: Date.now(), path, group }, before, after, async () => {
+    if (/(^|\/)\.git(\/|$)/i.test(path)) return true
+    const ignored = await shadowGit(cwd, dir, ['check-ignore', '--quiet', '--', path], { allowFailure: true, timeout: 10_000 })
+    // 没忽略时不出声；有报错的是嵌套仓库里的文件，也不进存档
+    return ignored.ok || !!ignored.timedOut || !!ignored.stderr.trim()
+  })
 }
 
 /** 跑命令期间变了的文件。只在分不清是谁改的时候用来佐证，所以拿不准的一律不记 */

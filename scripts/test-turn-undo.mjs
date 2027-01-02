@@ -283,6 +283,31 @@ await runSuite(import.meta.url, async (ok, compile, { tempDir, compileInline }) 
 
   {
     const cwd = await project()
+    await initGitRepo(join(cwd, 'lib'), { 'x.ts': 'x1\n', 'y.ts': 'y1\n' })
+    const config = await text(join(cwd, '.git/config'))
+    await put(cwd, 'lib/x.ts', 'x1，还没提交\n')
+    await put(cwd, '.git/config', config)
+    const mine = session(cwd, 's')
+    const record = await mine.send('改嵌套仓库里的文件')
+    await mine.write('lib/x.ts', 'x2\n')
+    await mine.write('lib/new.ts', '新建\n')
+    await mine.write('.git/config', `${config}[user]\n\tname = x\n`)
+    await mine.run(async () => {
+      await initGitRepo(join(cwd, 'cloned'), { 'z.ts': 'z1\n' })
+      await put(cwd, 'cloned/z.ts', 'z1\n')
+    })
+    await mine.write('cloned/z.ts', 'z2\n')
+    await mine.stop()
+    const files = ['lib/x.ts', 'lib/new.ts', '.git/config', 'cloned/z.ts']
+    const seen = await preview(cwd, record, files)
+    ok(listed(seen.changes) === 'M:.git/config A:lib/new.ts M:lib/x.ts' && listed(seen.kept).includes('unsaved:cloned/z.ts'), '嵌套仓库和 .git 里的文件不进存档：按写文件的记录撤，不当成新建的', `${listed(seen.changes)} | ${listed(seen.kept)}`)
+    const done = await undo(cwd, record, files)
+    ok(done.restored === 3 && await text(join(cwd, 'lib/x.ts')) === 'x1，还没提交\n' && !(await exists(join(cwd, 'lib/new.ts'))) && await text(join(cwd, '.git/config')) === config, '改过的改回去，不删')
+    ok(await text(join(cwd, 'cloned/z.ts')) === 'z2\n', '这一轮克隆下来的仓库不动')
+  }
+
+  {
+    const cwd = await project()
     const mine = session(cwd, 's')
     const record = await mine.send('存档会过期')
     await mine.write('src/a.ts', 'a2\n')
