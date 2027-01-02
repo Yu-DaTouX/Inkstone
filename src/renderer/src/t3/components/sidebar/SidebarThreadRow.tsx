@@ -180,13 +180,9 @@ const DROP_VERB_PRESENTATION: Record<
 
 function TopStatusIcon({ icon, className }: { icon: TopStatusIconName; className: string }) {
   const Icon = TOP_STATUS_ICONS[icon];
-  return (
-    <Icon
-      aria-hidden
-      data-status-icon={icon}
-      className={cx("t3-icon", icon === "working" && "t3-thread-row__spin", className)}
-    />
-  );
+  const mark = <Icon aria-hidden data-status-icon={icon} className={cx("t3-icon", className)} />;
+  // 动画直接放在 svg 上不走合成器，任务跑多久界面就逐帧重算多久；转外层就不用
+  return icon === "working" ? <span className="t3-thread-row__spin">{mark}</span> : mark;
 }
 
 function formatElapsed(ms: number): string {

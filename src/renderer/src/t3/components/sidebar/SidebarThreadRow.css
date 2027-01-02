@@ -160,6 +160,8 @@
   }
 
   .t3-thread-row__spin {
+    display: inline-flex;
+    flex-shrink: 0;
     animation: ui-spin var(--dur-spin) linear infinite;
   }
   .t3-thread-row__draft-mark {

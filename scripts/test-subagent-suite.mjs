@@ -89,7 +89,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
   {
     const { SubagentController } = await compile('src/main/subagents.ts')
     const controller = Object.create(SubagentController.prototype)
-    const finished = (index, extra = {}) => ({ id: `run-${index}`, status: 'done', notified: true, reviewDecided: true, worktreeDone: true, review: 'none', startedAt: index, endedAt: index, ...extra })
+    const finished = (index, extra = {}) => ({ id: `run-${index}`, status: 'done', notified: true, reviewDecided: true, worktreeDone: true, archived: true, transcript: [], review: 'none', startedAt: index, endedAt: index, ...extra })
     const runs = []
     for (let index = 0; index < 210; index++) runs.push(finished(index))
     runs.push(finished(-1, { id: 'pending-review', review: 'pending' }))
@@ -99,10 +99,14 @@ await runSuite(import.meta.url, async (ok, compile) => {
     controller.pushedTranscript = new Map()
     controller.resuming = new Map()
     controller.reviewing = new Set()
-    controller.history = { get: (id) => (id === 'no-history' ? undefined : { run: { id } }) }
+    controller.watched = new Set()
+    const pushed = []
+    controller.opts = { onChange: (run) => pushed.push(run.id) }
+    controller.history = { get: (id) => (id === 'no-history' ? undefined : { run: { id, status: 'done', isolation: 'shared-cwd' } }) }
     controller.trimFinished()
     ok(!controller.runs.has('run-0') && !controller.runs.has('run-9'), '超出 200 条时先移出最早结束的子代理')
     ok(controller.runs.has('run-10') && controller.runs.has('run-209'), '最近 200 条已结束子代理留在内存')
+    ok(pushed.length === 10 && pushed.includes('run-0'), '移出的逐条告诉界面')
     ok(controller.runs.has('pending-review') && controller.runs.has('running') && controller.runs.has('no-history'), '待审、运行中、没有历史记录的子代理不移出')
   }
 })

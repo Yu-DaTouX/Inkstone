@@ -55,5 +55,5 @@ export function subagentOutputText(run: Pick<SubagentRun, 'transcript' | 'result
     const message = run.transcript[index]
     if (message.role === 'assistant' && message.text?.trim()) return message.text
   }
-  return run.result?.summary?.trim() || run.latestActivity?.trim() || ''
+  return run.result?.fullText?.trim() || run.result?.summary?.trim() || run.latestActivity?.trim() || ''
 }
