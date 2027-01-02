@@ -188,6 +188,7 @@ async function removeRecord(dir: string, id: string, record: StoredRecord | unde
   await Promise.all([
     rm(join(dir, `${id}.patch`), { force: true }),
     rm(outputs, { recursive: true, force: true }),
+    ...entries.filter((entry) => entry.isFile() && entry.name.startsWith(`${id}.json.`) && entry.name.endsWith('.bak')).map((entry) => rm(join(dir, entry.name), { force: true })),
     ...entries.filter((entry) => entry.isFile() && (entry.name.startsWith(`${id}-idle-`) || entry.name.startsWith(`${id}-recovered-`)) && entry.name.endsWith('.patch')).map((entry) => rm(join(dir, entry.name), { force: true })),
     rm(join(dir, 'sessions', id), { recursive: true, force: true }),
     rm(join(dir, 'approvals', id), { recursive: true, force: true })

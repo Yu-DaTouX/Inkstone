@@ -1,5 +1,5 @@
 import { pick } from '../shared/ui-lang'
-import { readFile, readdir, stat } from 'node:fs/promises'
+import { constants, copyFile, open, readFile, readdir, stat } from 'node:fs/promises'
 import { readUsageLedger } from './subagent-ledger'
 import { atomicWriteFile } from './atomic-write'
 import { trackPendingWrite } from './shutdown'
@@ -20,6 +20,8 @@ export interface SubagentHistoryRecord {
   rootCwd: string
   resume?: ResumeMeta
 }
+
+type StoredRead = SubagentHistoryRecord | { cleared: ClearedSubagentUsage } | null
 
 const validId = (id: unknown): id is string => normalizeSubagentId(id) !== null
 
@@ -75,6 +77,19 @@ function withoutTranscript(run: SubagentRun): SubagentRun {
 
 const MAX_HISTORY_BYTES = 64 * 1024 * 1024
 const MAX_TRANSCRIPT = 200
+const READ_RETRY_MS = [25, 75, 150, 300, 450]
+
+const errorCode = (error: unknown): string | undefined => (error as NodeJS.ErrnoException | undefined)?.code
+
+async function readNativeSession(path: string): ReturnType<typeof readSessionMessages> {
+  const read = (): ReturnType<typeof readSessionMessages> => readSessionMessages(path, { localizeImage: localizeSubagentImage })
+  const history = await read()
+  if (history) return history
+  // 读取器把「打不开」和「不是会话」都报成 null；打不开时这里会抛出来
+  await (await open(path, 'r')).close()
+  return read()
+}
+
 // 记录被自动清理后只剩这里还记着花费
 
 export class SubagentHistory {
@@ -121,8 +136,23 @@ export class SubagentHistory {
     await this.writes.get(id)?.catch(() => {})
     const lite = this.get(id)
     if (!lite || !lite.run.transcriptOmitted) return lite
-    const parsed = await this.readRecord(`${id}.json`).catch(() => null)
+    const parsed = await this.readRetrying(id).catch(() => null)
     return parsed && !('cleared' in parsed) ? parsed : lite
+  }
+
+  /** 续接会接着旧过程往下写，读不到时抛错，不能从空的开始 */
+  async forResume(id: string): Promise<SubagentHistoryRecord | undefined> {
+    const record = await this.full(id)
+    if (!record?.run.transcriptOmitted) return record
+    const run = { ...record.run, transcript: await this.storedTranscript(id) }
+    delete run.transcriptOmitted
+    return { ...record, run }
+  }
+
+  /** 合并、清理工作树这类退不回去的步骤之前先确认记录存得回去 */
+  async assertReadable(id: string): Promise<void> {
+    await this.writes.get(id)?.catch(() => {})
+    if (this.get(id)?.run.transcriptOmitted) await this.storedTranscript(id)
   }
 
   private async readHistory(): Promise<void> {
@@ -139,7 +169,7 @@ export class SubagentHistory {
     }
   }
 
-  private async readRecord(name: string, includeHidden = false): Promise<SubagentHistoryRecord | { cleared: ClearedSubagentUsage } | null> {
+  private async readRecord(name: string, includeHidden = false, strict = false): Promise<StoredRead> {
     const path = join(this.dir, name)
     if ((await stat(path)).size > MAX_HISTORY_BYTES) return null
     const data = JSON.parse(await readFile(path, 'utf8'))
@@ -151,19 +181,28 @@ export class SubagentHistory {
       ? data.transcript.filter((m: UIMessage) => m && typeof m.id === 'string' && typeof m.text === 'string' && ['user', 'assistant', 'tool'].includes(m.role)).slice(-MAX_TRANSCRIPT)
       : []
     let sourceCwd: string | undefined
+    let unread = false
     const interrupted = data.status === 'starting' || data.status === 'running'
     if (!Array.isArray(data.transcript) || interrupted) {
       let nativeTranscript: UIMessage[] = []
       const sessionDir = join(this.dir, 'sessions', data.id)
-      const sessions = await readdir(sessionDir, { withFileTypes: true }).catch(() => [])
-      for (const session of sessions.filter(f => f.isFile() && f.name.endsWith('.jsonl')).sort((a, b) => a.name.localeCompare(b.name))) {
-        const sessionPath = join(sessionDir, session.name)
-        if ((await stat(sessionPath)).size > MAX_HISTORY_BYTES) continue
-        const history = await readSessionMessages(sessionPath, { localizeImage: localizeSubagentImage })
-        if (history) {
-          nativeTranscript = [...nativeTranscript, ...history.messages].slice(-MAX_TRANSCRIPT)
-          sourceCwd = history.sourceCwd ?? sourceCwd
+      try {
+        const sessions = await readdir(sessionDir, { withFileTypes: true }).catch((error: unknown) => {
+          if (errorCode(error) === 'ENOENT') return []
+          throw error
+        })
+        for (const session of sessions.filter(f => f.isFile() && f.name.endsWith('.jsonl')).sort((a, b) => a.name.localeCompare(b.name))) {
+          const sessionPath = join(sessionDir, session.name)
+          if ((await stat(sessionPath)).size > MAX_HISTORY_BYTES) continue
+          const history = await readNativeSession(sessionPath)
+          if (history) {
+            nativeTranscript = [...nativeTranscript, ...history.messages].slice(-MAX_TRANSCRIPT)
+            sourceCwd = history.sourceCwd ?? sourceCwd
+          }
         }
+      } catch (error) {
+        if (strict) throw error
+        unread = true
       }
       if (nativeTranscript.length) transcript = nativeTranscript
     }
@@ -176,7 +215,8 @@ export class SubagentHistory {
       isolation: ['controlled-cwd', 'shared-cwd', 'worktree'].includes(data.isolation) ? data.isolation : 'shared-cwd',
       status: data.status,
       startedAt: data.startedAt,
-      transcript,
+      transcript: unread ? [] : transcript,
+      ...(unread ? { transcriptOmitted: true } : {}),
       toolCalls: !interrupted && Number.isFinite(data.toolCalls) ? data.toolCalls : transcript.reduce((n, m) => n + (m.toolCalls?.length ?? 0), 0),
       review: data.review ?? 'none',
       ...(interrupted ? { status: 'cancelled', endReason: 'interrupted', endedAt: data.endedAt ?? (await stat(path)).mtimeMs,
@@ -185,9 +225,42 @@ export class SubagentHistory {
     return { run, rootCwd: data.rootCwd, resume: data.resume && typeof data.resume === 'object' ? data.resume as ResumeMeta : undefined }
   }
 
+  private async readRetrying(id: string, includeHidden = false): Promise<StoredRead> {
+    const name = `${id}.json`
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.readRecord(name, includeHidden, true)
+      } catch (error) {
+        if (error instanceof SyntaxError || attempt >= READ_RETRY_MS.length) throw error
+        if (errorCode(error) === 'ENOENT' && await this.recordGone(name)) throw error
+        await new Promise((done) => setTimeout(done, READ_RETRY_MS[attempt]))
+      }
+    }
+  }
+
+  private recordGone(name: string): Promise<boolean> {
+    return stat(join(this.dir, name)).then(() => false, (error: unknown) => errorCode(error) === 'ENOENT')
+  }
+
+  /** 读不到不等于没有：当成空的写回去，原来的过程就丢了 */
   private async storedTranscript(id: string): Promise<UIMessage[]> {
-    const record = await this.readRecord(`${id}.json`, true).catch(() => null)
-    return record && !('cleared' in record) ? record.run.transcript : []
+    const name = `${id}.json`
+    try {
+      const record = await this.readRetrying(id, true)
+      if (record && !('cleared' in record)) return record.run.transcript
+    } catch (error) {
+      if (errorCode(error) === 'ENOENT' && await this.recordGone(name)) return []
+      if (!(error instanceof SyntaxError)) {
+        const reason = error instanceof Error ? error.message : String(error)
+        throw new Error(pick(`子 Agent的对话记录暂时读不到，为免丢失没有改写，请稍后再试：${reason}`, `The subagent transcript could not be read, so it was left unchanged to avoid losing it; try again shortly: ${reason}`), { cause: error })
+      }
+    }
+    // 内容坏了或超出上限，重试也没用：原件另存一份再写；按修改时间命名，同一份坏文件不重复存
+    const file = join(this.dir, name)
+    await copyFile(file, `${file}.${Math.round((await stat(file)).mtimeMs)}.bak`, constants.COPYFILE_EXCL).catch((error: unknown) => {
+      if (errorCode(error) !== 'EEXIST') throw error
+    })
+    return []
   }
 
   async save(run: SubagentRun, rootCwd: string, extra: Record<string, unknown> = {}, hide = false): Promise<void> {

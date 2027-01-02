@@ -567,6 +567,7 @@ export class SubagentController {
     const merged = record.run.review === 'merged'
     const untrusted = await verifyKeptWorktree(id, workspace)
     if (untrusted) return this.keepIdleWorktree(record, idleKeptNote(untrusted))
+    await this.history.assertReadable(id)
     const archiveDir = this.opts.archiveDir ?? join(YAN_DIR, 'subagents')
     const previous = record.run.diff
     const exitPatch = previous?.patchPath
@@ -1722,7 +1723,12 @@ export class SubagentController {
       if (previous?.settling) await previous.settling.catch(() => undefined)
       if (previous?.finalizing) await previous.finalizing.catch(() => undefined)
       if (abandoned()) return abandonedError()
-      const record = previous ? this.history.get(id) : await this.history.full(id)
+      let record: SubagentHistoryRecord | undefined
+      try {
+        record = previous ? this.history.get(id) : await this.history.forResume(id)
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) }
+      }
       if (abandoned()) return abandonedError()
       const snapshot: SubagentRun | undefined = previous ? this.snapshot(previous) : record?.run
       if (!snapshot) return { ok: false, error: pick('找不到这个子 Agent', 'Subagent not found') }
@@ -2393,6 +2399,11 @@ export class SubagentController {
     if (run.review === review && !cleanupRetry) return { ok: true }
     const untrusted = kept && run.isolation === 'worktree' ? await verifyKeptWorktree(run.id, kept) : null
     if (untrusted) return { ok: false, error: pick(`保留的工作树没通过核对，没有合并或清理：${untrusted}`, `The kept worktree failed verification; nothing was merged or cleaned up: ${untrusted}`) }
+    try {
+      await this.history.assertReadable(id)
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    }
     if (review === 'merged' && run.review !== 'merged') {
       if (!['pending', 'conflict', 'archived'].includes(run.review ?? '') || !run.diff?.files || !run.diff.patchPath) {
         return { ok: false, error: pick('历史任务没有可合并的补丁', 'This past task has no patch to merge') }
