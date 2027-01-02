@@ -1,3 +1,4 @@
+import { joinList } from '../../../../shared/ui-lang'
 import { hourCycleOption } from '../../lib/time-format'
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import { ChevronDown, RefreshCw, Settings, Ticket } from '../../ui/icons'
@@ -291,7 +292,7 @@ export function QuotaCard({
   const plan = accountPlanLabel(card.plan)
   const tip = [
     card.source !== 'yan' ? t(sourceKey(card.source)) : '',
-    card.alsoIn?.length ? t('acct.alsoIn', { list: card.alsoIn.map((source) => t(sourceKey(source))).join('、') }) : ''
+    card.alsoIn?.length ? t('acct.alsoIn', { list: joinList(card.alsoIn.map((source) => t(sourceKey(source)))) }) : ''
   ]
     .filter(Boolean)
     .join(' · ')
@@ -332,7 +333,7 @@ export function QuotaCard({
   const creditGroups = credits?.groups ?? (credits ? [credits] : [])
   const creditName = (group: ResetCreditGroup): string => t(`quota.credit.kind.${group.kind ?? 'default'}` as MessageKey)
   const confirmedGroup = creditGroups.find((group) => group.nextId && group.nextId === confirming?.nextId)
-  const confirmLimits = confirming?.clears?.map((id) => claudeCreditLimitName(t, id)).join('、') || t('quota.credit.limits')
+  const confirmLimits = joinList([...new Set(confirming?.clears?.map((id) => claudeCreditLimitName(t, id)))]) || t('quota.credit.limits')
 
   return (
     <Card as="section" padding="none" className="wb-quota-card" data-active={card.active ? '1' : undefined} data-limited={limited ? '1' : undefined} data-folded={folded ? '1' : undefined} data-testid={`v3-wb-quota-card-${card.source}-${card.provider}`}>

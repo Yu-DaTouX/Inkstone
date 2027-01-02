@@ -1,3 +1,4 @@
+import { joinList } from '../../../../shared/ui-lang'
 import { useEffect, useRef, useState, type JSX } from 'react'
 import type { CheckpointKept, CheckpointPreview, CheckpointRestoreResult, TurnUndoScope } from '../../../../shared/checkpoints'
 import { useI18n } from '../../i18n'
@@ -276,7 +277,7 @@ export function RewindDialogV3({ ownerKey, active }: { ownerKey: string; active:
           <div className="rewind-files-block">
             {preview.folderMissing ? <Notice tone="info" compact>{t('rewind.folderMissing')}</Notice> : null}
             {preview.gitDirLost ? <Notice tone="stall" compact data-testid="rewind-git-lost">{t('rewind.gitLost')}</Notice> : null}
-            {preview.unsavedLost?.length ? <Notice tone="stall" compact data-testid="rewind-large-lost">{t('rewind.largeLost', { files: preview.unsavedLost.join('、') })}</Notice> : null}
+            {preview.unsavedLost?.length ? <Notice tone="stall" compact data-testid="rewind-large-lost">{t('rewind.largeLost', { files: joinList(preview.unsavedLost) })}</Notice> : null}
             {preview.total === 0 ? kept.length ? null : <div className="rewind-dim">{t(onlyTurn ? 'rewind.turnNothing' : 'rewind.nothing')}</div> : counts ? (
               <>
                 <div className="rewind-counts">{t('rewind.counts', { m: counts.m, a: counts.a, d: counts.d })}</div>

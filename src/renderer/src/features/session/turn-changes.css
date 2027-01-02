@@ -34,10 +34,8 @@
   }
 
   .v3-chg-summary {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    flex: none;
+    color: var(--fg2);
   }
 
   .v3-chg-notes {

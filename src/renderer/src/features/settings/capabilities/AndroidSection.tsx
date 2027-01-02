@@ -1,3 +1,4 @@
+import { joinList } from '../../../../../shared/ui-lang'
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import { useT } from '../../../i18n'
 import { SettingsProgress } from '../coss/kit'
@@ -144,7 +145,7 @@ export function AndroidSection(): ReactElement {
               full
               name={t('android.sdkRoot')}
               badge={<StatusBadge tone="neutral">{t(`android.source.${status.sdkSource}` as 'android.source.managed')}</StatusBadge>}
-              meta={[status.sdkRoot, status.avds.length ? t('android.avds', { list: status.avds.join('、') }) : t('android.noAvds')]}
+              meta={[status.sdkRoot, status.avds.length ? t('android.avds', { list: joinList(status.avds) }) : t('android.noAvds')]}
             />
           ) : null}
           {error ? <Item><Warn>{error}</Warn></Item> : null}

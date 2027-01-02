@@ -1,3 +1,4 @@
+import { joinList } from '../../../../../shared/ui-lang'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactElement } from 'react'
 import { Brain, ChevronRight, CircleCheck, CircleX, Gauge, KeyRound, Pencil, Plus, RefreshCw, Search, Trash2 } from '../../../ui/icons'
 import type {
@@ -282,7 +283,7 @@ export function CustomEndpointSettings(): ReactElement {
     }
   }
 
-  const foldSummary = list?.length ? list.map((item) => (item.hasApiKey ? item.id : t('customApi.foldKeyMissing', { id: item.id }))).join('、') : undefined
+  const foldSummary = list?.length ? joinList(list.map((item) => (item.hasApiKey ? item.id : t('customApi.foldKeyMissing', { id: item.id })))) : undefined
   const apiOptions: ChoiceOption<string>[] = CUSTOM_API_CHOICES.map((choice) => ({ value: choice.id, label: choice.label }))
   const shownModels = modelsOpen || (draft?.models.length ?? 0) <= MODELS_FOLD_AFTER ? draft?.models ?? [] : []
 

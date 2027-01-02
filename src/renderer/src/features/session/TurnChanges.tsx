@@ -160,8 +160,8 @@ export function TurnChanges({ turn, sessionId, changes, deliverables = NO_DELIVE
   const facts = (
     <>
       <span className="v3-result-label" data-testid="v3-turn-changes-label">{text.title}</span>
-      <span className="v3-chg-summary" data-testid="v3-turn-changes-summary">{lead}</span>
       <span className="v3-chg-notes">
+        <span className="v3-chg-summary" data-testid="v3-turn-changes-summary">{lead}</span>
         {totals ? <DiffStat className="v3-chg-stats" hideZero added={totals.added} removed={totals.removed} /> : null}
         {notes.map((note) => <span key={note}>{note}</span>)}
         {allIgnored ? <span title={strip ? undefined : text.ignoredAllHint} data-testid="v3-turn-changes-ignored">{text.ignoredAll}</span> : null}

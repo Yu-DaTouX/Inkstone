@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactElement } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
 import { ArrowRight, BarChart3, Check, FileText, FolderOpen, Globe, Play } from '../../ui/icons'
 import { useI18n, useT } from '../../i18n'
 import { isLang } from '../../i18n/lang'
@@ -70,6 +70,9 @@ export function OnboardingWizard({ onClose, initialStep }: OnboardingWizardProps
   const progress = stepProgress(index)
   const authStep = step.id === 'auth'
   const popupRef = useRef<HTMLDivElement>(null)
+  const bodyRef = useRef<HTMLDivElement>(null)
+  // 四步共用一个滚动框：换一步要从头看起
+  useLayoutEffect(() => { if (bodyRef.current) bodyRef.current.scrollTop = 0 }, [index])
 
   const renderStage = (id: OnboardingStepId): ReactElement | null => {
     if (id === 'auth') {
@@ -182,7 +185,7 @@ export function OnboardingWizard({ onClose, initialStep }: OnboardingWizardProps
               <div className="v3-ob-top">
                 <CloseButton size="sm" aria-label={text.close} tooltip={text.close} data-testid="v3-ob-skip" onPress={() => onClose('skip')} />
               </div>
-              <div className="v3-ob-body">
+              <div ref={bodyRef} className="v3-ob-body">
                 {ONBOARDING_STEPS.map((entry, i) => (
                   <div
                     key={entry.id}
@@ -241,6 +244,20 @@ function StepHead({ title, desc }: { title: string; desc: string }): ReactElemen
 
 const THEMES: readonly OnboardingTheme[] = ['light', 'dark', 'oled']
 
+const RADIO_STEP: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }
+
+/** 单选组照系统习惯：Tab 只停在选中的一项，方向键换一项并选上 */
+function onRadioKeys(event: KeyboardEvent<HTMLElement>): void {
+  const step = RADIO_STEP[event.key]
+  if (!step) return
+  const items = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')]
+  const next = items[(items.indexOf(document.activeElement as HTMLElement) + step + items.length) % items.length]
+  if (!next) return
+  event.preventDefault()
+  next.focus()
+  next.click()
+}
+
 function WelcomeStep({ text, settings, patchSettings }: { text: OnboardingText; settings: AppSettings; patchSettings: PatchSettings }): ReactElement {
   const { lang, setLang } = useI18n()
   const theme = themeChoiceOf(settings)
@@ -253,13 +270,14 @@ function WelcomeStep({ text, settings, patchSettings }: { text: OnboardingText; 
         <span className="v3-ob-label" id="v3-ob-lang-label">
           {text.langLabel}
         </span>
-        <div className="v3-ob-seg" role="radiogroup" aria-labelledby="v3-ob-lang-label">
+        <div className="v3-ob-seg" role="radiogroup" aria-labelledby="v3-ob-lang-label" onKeyDown={onRadioKeys}>
           {(['zh-CN', 'en-US'] as const).map((value) => (
             <button
               key={value}
               type="button"
               role="radio"
               aria-checked={lang === value}
+              tabIndex={lang === value ? 0 : -1}
               className="v3-ob-seg__item"
               data-testid={value === 'zh-CN' ? 'v3-ob-lang-zh' : 'v3-ob-lang-en'}
               onClick={() => {
@@ -277,13 +295,14 @@ function WelcomeStep({ text, settings, patchSettings }: { text: OnboardingText; 
         <span className="v3-ob-label" id="v3-ob-theme-label">
           {text.themeLabel}
         </span>
-        <div className="v3-ob-themes" role="radiogroup" aria-labelledby="v3-ob-theme-label">
+        <div className="v3-ob-themes" role="radiogroup" aria-labelledby="v3-ob-theme-label" onKeyDown={onRadioKeys}>
           {THEMES.map((choice) => (
             <button
               key={choice}
               type="button"
               role="radio"
               aria-checked={theme === choice}
+              tabIndex={theme === choice ? 0 : -1}
               className="v3-ob-theme"
               data-testid={`v3-ob-theme-${choice}`}
               onClick={() => {
@@ -333,7 +352,7 @@ function AuthStep({ text, onOpenSettings }: { text: OnboardingText; onOpenSettin
       ) : null}
       <QuickConnect text={text} />
       <p className="v3-ob-hint">
-        {text.authPrivacy} {names.length === 0 ? text.authSkipHint : null}{' '}
+        {[text.authPrivacy, names.length === 0 ? text.authSkipHint : ''].filter(Boolean).join(lang === 'en-US' ? ' ' : '')}{' '}
         <Button variant="plain" size="sm" className="v3-ob-link" data-testid="v3-ob-open-models" onPress={onOpenSettings}>
           {text.authAllSettings}
         </Button>

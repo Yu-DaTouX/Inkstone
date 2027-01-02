@@ -178,6 +178,9 @@
   }
 
   .v3-ob-stage[data-active='0'] {
+    height: 0;
+    padding-bottom: 0;
+    overflow: hidden;
     visibility: hidden;
   }
 
@@ -318,6 +321,10 @@
     font-weight: 500;
   }
 
+  .v3-ob-seg__item[aria-checked='true']:focus-visible {
+    box-shadow: var(--ring-focus);
+  }
+
   .v3-ob-themes {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -440,6 +447,11 @@
 
   .v3-ob-theme[aria-checked='true'] .v3-ob-theme__preview {
     box-shadow: 0 0 0 2px var(--accent);
+  }
+
+  /* 选中已经有一圈强调色，键盘停在它上面时再加一圈，看得出焦点在哪 */
+  .v3-ob-theme[aria-checked='true']:focus-visible .v3-ob-theme__preview {
+    box-shadow: 0 0 0 2px var(--accent), 0 0 0 4px var(--surface), 0 0 0 6px var(--accent);
   }
 
   .v3-ob-theme[aria-checked='true'] {
@@ -754,7 +766,7 @@
     gap: var(--s-6);
     margin: 0;
     font: var(--t-footnote) / var(--t-footnote-lh) var(--font-ui);
-    color: var(--ask);
+    color: var(--ask-t);
   }
 
   /* Illustration */

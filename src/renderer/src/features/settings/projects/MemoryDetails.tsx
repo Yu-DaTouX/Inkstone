@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react'
 import type { MemoryCategory, MemoryEvidenceQuote, MemoryItem, MemoryOrigin, ProjectMemoryAction, ProjectMemoryView } from '../../../../../shared/project-memory'
 import { openSessionCitation } from '../../session/open-session'
+import { shortProject } from '../../sidebar/sidebar-model'
+import { useI18n } from '../../../i18n'
 import { useStore } from '../../../state/store'
 import { ArrowUpRight } from '../../../ui/icons'
 import { Checkbox } from '../../../ui/Checkbox'
@@ -19,6 +21,7 @@ export function MemoryDetails({ item, text, sourceCwd, sessionTitle }: ItemProps
   sourceCwd: string
   sessionTitle?: string
 }): ReactElement {
+  const { lang } = useI18n()
   const [quotes, setQuotes] = useState<MemoryEvidenceQuote[]>([])
   const [legacyQuotes, setLegacyQuotes] = useState<string[]>([])
   const [origin, setOrigin] = useState<MemoryOrigin | null>()
@@ -51,7 +54,7 @@ export function MemoryDetails({ item, text, sourceCwd, sessionTitle }: ItemProps
             <div key={`${ev.sessionId}:${ev.entryId}`} className="flex flex-col gap-1">
               <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
                 <span className="min-w-0 truncate text-foreground">{ev.sessionTitle || title || text.untitled}</span>
-                {ev.at > 0 && <span>· {new Date(ev.at).toLocaleDateString()}</span>}
+                {ev.at > 0 && <span>· {new Date(ev.at).toLocaleDateString(lang)}</span>}
                 <Button size="xs" variant="ghost" className="ms-auto" data-testid="memory-origin"
                   onClick={() => void openSessionCitation(ev.sessionId, ev.entryId)}>
                   <ArrowUpRight size={12} aria-hidden />{text.goTo}
@@ -101,6 +104,7 @@ export function MemoryEditor({ item, projectLabel, text, disabled, onCancel, onS
 }): ReactElement {
   const editor = useRef<HTMLDivElement>(null)
   const projects = useStore((s) => s.settings?.projects ?? []).filter((p) => !p.archived)
+  const aliases = useStore((s) => s.settings?.projectNames)
   const [error, setError] = useState<keyof MemoryText>()
   useEffect(() => { editor.current?.scrollIntoView({ block: 'nearest' }) }, [])
 
@@ -146,7 +150,7 @@ export function MemoryEditor({ item, projectLabel, text, disabled, onCancel, onS
               onChange={setProjectId}
               options={[
                 ...(item.category === 'project' ? [{ value: KEEP_PROJECT, label: projectLabel }] : []),
-                ...others.map((p) => ({ value: p.id, label: p.name || p.cwd }))
+                ...others.map((p) => ({ value: p.id, label: p.name || aliases?.[p.cwd] || shortProject(p.cwd) || p.cwd }))
               ]}
             />
           </div>
