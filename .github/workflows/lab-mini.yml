@@ -1,0 +1,20 @@
+name: Lab mini
+on:
+  push:
+    branches: [lab/installer-e2e]
+    paths: ['lab/mini']
+permissions:
+  contents: read
+jobs:
+  mini:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env: { ELECTRON_SKIP_BINARY_DOWNLOAD: '1' }
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm, cache-dependency-path: package-lock.json }
+      - run: npm ci --ignore-scripts
+      - run: node scripts/test-installer-update.mjs
