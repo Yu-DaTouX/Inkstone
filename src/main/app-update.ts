@@ -140,6 +140,27 @@ async function downloadFetchers(): Promise<RangeFetch[]> {
   })
 }
 
+// 发布页地址会跳到带时效签名的真实地址。记住它，后面每一段就不用都绕一趟 github.com；
+// net.fetch 不给跳转后的地址，只有 request 能接住跳转
+async function redirectTarget(url: string, signal: AbortSignal): Promise<string> {
+  const { session } = await import('electron')
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(signal.reason)
+    const request = net.request({ url, redirect: 'manual', session: session.fromPartition('electron-updater', { cache: false }) })
+    const stop = (): void => { request.abort(); reject(signal.reason) }
+    signal.addEventListener('abort', stop, { once: true })
+    const done = (target: string): void => {
+      signal.removeEventListener('abort', stop)
+      request.abort()
+      resolve(target)
+    }
+    request.on('redirect', (_status, _method, target) => done(target.startsWith('https://') ? target : url))
+    request.on('response', () => done(url))
+    request.on('error', (error) => { signal.removeEventListener('abort', stop); reject(error) })
+    request.end()
+  })
+}
+
 export function registerReadonlyAppUpdate(ipc: IpcRegistrar): void {
   const status = (): AppUpdateStatus => ({
     phase: 'idle',
@@ -788,6 +809,7 @@ export function registerAppUpdate(
         ...(name.includes(version) ? { oldBlockMapUrl: `${assetUrl(state.current)}.blockmap` } : {}),
         version, name, size, sha512, admin: file.isAdminRightsRequired === true, cacheDir,
         fetchers: await downloadFetchers(),
+        resolveUrl: redirectTarget,
         // 满格留给校验完成那一刻
         onProgress: (percent) => { if (downloadVersion === version) state.percent = Math.min(99, percent) },
         log: logUpdate
