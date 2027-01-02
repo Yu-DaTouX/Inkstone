@@ -1,0 +1,54 @@
+name: Lab test
+on:
+  push:
+    branches: [lab/installer-e2e]
+    paths: ['lab/tests.json']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs: { tests: '${{ steps.p.outputs.tests }}' }
+    steps:
+      - uses: actions/checkout@v7
+      - id: p
+        run: echo "tests=$(jq -c . lab/tests.json)" >> "$GITHUB_OUTPUT"
+  test:
+    needs: plan
+    name: ${{ matrix.t.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        t: ${{ fromJSON(needs.plan.outputs.tests) }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - name: Get installers
+        env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
+        run: |
+          mkdir -p /d/pkg && cd /d/pkg
+          for run in $(cat $GITHUB_WORKSPACE/lab/build-runs); do gh run download $run -n lab-installers -D .; done
+          P=2027.102.105; mkdir -p $P && cd $P
+          for f in Inkstone-$P-win-1-setup.exe Inkstone-$P-win-1-setup.exe.blockmap latest.yml; do curl -fsSL -O https://github.com/Yu-DaTouX/Inkstone/releases/download/v$P/$f; done
+          ls -la /d/pkg /d/pkg/*
+      - name: Env
+        env: { T: '${{ toJSON(matrix.t.env) }}' }
+        run: node -e 'require("fs").appendFileSync(process.env.GITHUB_ENV, Object.entries(JSON.parse(process.env.T) ?? {}).map(([k, v]) => k + "=" + v + "\n").join(""))'
+      - name: Run
+        env:
+          LAB_PKG: 'D:\pkg'
+          LAB_A: 2027.102.105
+          LAB_B: 2027.102.1340
+          LAB_C: 2027.102.1341
+          LAB_OUT: 'D:\lab-out'
+        run: |
+          node lab/${{ matrix.t.script }}.mjs
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: 'out-${{ matrix.t.name }}', path: 'D:\lab-out', retention-days: 3 }
