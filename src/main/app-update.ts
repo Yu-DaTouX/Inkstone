@@ -839,10 +839,11 @@ export function registerAppUpdate(
     const response = await updateFetch(`${RELEASES_API}/latest`, { headers: { Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(20_000) })
     if (response.ok) return await response.json() as LatestRelease
     if (response.status !== 403 && response.status !== 429) throw new Error(`GitHub HTTP ${response.status}`)
-    const page = await updateFetch(`${RELEASES}/latest`, { method: 'HEAD', signal: AbortSignal.timeout(20_000) })
-    const tag = /\/releases\/tag\/([^/?#]+)$/.exec(page.url)?.[1]
-    if (!page.ok || !tag) throw new Error(`GitHub HTTP ${response.status}`)
-    return { tag_name: decodeURIComponent(tag), html_url: page.url }
+    // 网页地址不占接口额度。要 JSON 时它直接给出标签；不能靠跳转后的地址取，net.fetch 的 response.url 不可靠
+    const page = await updateFetch(`${RELEASES}/latest`, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(20_000) })
+    const tag = page.ok ? (await page.json().catch(() => null) as { tag_name?: unknown } | null)?.tag_name : undefined
+    if (typeof tag !== 'string' || !tag) throw new Error(`GitHub HTTP ${response.status}`)
+    return { tag_name: tag, html_url: `${RELEASES}/tag/${encodeURIComponent(tag)}` }
   }
   let prefsLoaded: Promise<void> = Promise.resolve()
   let checking: Promise<AppUpdateStatus> | null = null
