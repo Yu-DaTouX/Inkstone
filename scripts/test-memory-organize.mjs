@@ -74,6 +74,14 @@ await runSuite(import.meta.url, async (ok, compile) => {
     )
     ok(corpus.hasNewSinceLastRun === true && corpus.sessionCount === 3, '滑动窗口检测到新增会话并完整纳入近 30 天跨天会话')
 
+    // 最近一个会话很长时，别的会话仍要有位置：建议至少要三个会话作依据
+    const meta = (id) => ({ sessionId: id, path: `/${id}.jsonl`, relFile: `${id}.jsonl`, cwd: '/p' })
+    const long = Array.from({ length: 300 }, (_, i) => ({ path: '/long.jsonl', entryId: `l${i}`, at: day('2026-12-20T00:00:00.000Z') + i, text: `第 ${i} 句：${'请把这一段逻辑解释清楚。'.repeat(10)}` }))
+    const short = ['x', 'y', 'z'].map((id, i) => ({ path: `/${id}.jsonl`, entryId: `${id}1`, at: day('2026-12-19T00:00:00.000Z') - i, text: '改代码前先出方案让我确认' }))
+    const crowded = buildOrganizeCorpus([...long].reverse().concat(short), ['long', 'x', 'y', 'z'].map(meta))
+    ok(crowded.sessionCount === 4 && crowded.charCount <= 20_000, '一个很长的会话不会挤掉别的会话', JSON.stringify([crowded.sessionCount, crowded.charCount]))
+    ok(crowded.prompt.includes('[l299|') && !crowded.prompt.includes('[l0|') && crowded.prompt.indexOf('[l298|') < crowded.prompt.indexOf('[l299|'), '长会话放不下时留最近的，仍按时间排')
+
     // 2. 额度校验口径
     ok(checkQuotaEligible({ provider: 'anthropic', supported: true, windows: [{ id: 'w', label: '5h', used: 85, total: 100 }] }).ok === false, '剩余额度低于 20% 跳过')
     ok(checkQuotaEligible({ provider: 'anthropic', supported: true, windows: [{ id: 'w', label: '5h', used: 50, total: 100 }] }).ok === true, '剩余额度充足放行')

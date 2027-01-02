@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { copyFile, lstat, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { copyFile, lstat, mkdir, open, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
 import { PI_AGENT_DIR, YAN_DIR } from './paths'
@@ -35,6 +35,7 @@ const MAX_FILE_BYTES = 20 * 1024 * 1024
 const MAX_TOTAL_BYTES = 2 * 1024 * 1024 * 1024
 const STALE_TEMP_MS = 10 * 60 * 1000
 const LOCK_EVIDENCE_SLACK_MS = 1_000
+const LAST_WRITES_MS = 10 * 60_000
 const ATTRIBUTE_OVERRIDES = '* -text -filter -ident -working-tree-encoding\n'
 const STAT_BATCH = 64
 /** 嵌套的 Git 仓库在存档里只有一个提交号 */
@@ -288,9 +289,51 @@ async function prepareRepo(cwd: string, dir: string, deadline?: GitDeadline): Pr
   } catch {
   }
   if (!(await keepAttributeOverrides(dir))) return false
+  if (!ensuredRepos.has(dir)) await dropBrokenObjects(cwd, dir).catch(() => undefined)
   if (deadline?.expired()) return false
   ensuredRepos.add(dir)
   return true
+}
+
+/**
+ * 断电时刚写的对象可能只剩文件名（空的或一片零）。Git 见名字在就不重写，之后同样的内容一直存不进去，
+ * 所以每次启动先扔掉坏的。只看最后一批写入，不用把几万个对象都读一遍。
+ */
+async function dropBrokenObjects(cwd: string, dir: string): Promise<void> {
+  const repo = join(dir, 'repo.git')
+  const root = join(repo, 'objects')
+  const folders = (await Promise.all((await readdir(root)).filter((name) => /^[0-9a-f]{2}$/.test(name)).map(async (name) => {
+    const info = await stat(join(root, name)).catch(() => null)
+    return info?.isDirectory() ? [{ path: join(root, name), at: info.mtimeMs }] : []
+  }))).flat()
+  const since = Math.max(0, ...folders.map(({ at }) => at)) - LAST_WRITES_MS
+  let dropped = false
+  for (const { path } of folders.filter(({ at }) => at >= since)) {
+    for (const name of await readdir(path)) {
+      const file = join(path, name)
+      const info = await stat(file).catch(() => null)
+      if (!/^[0-9a-f]{38}$/.test(name) || !info?.isFile() || (info.size > 0 && info.mtimeMs < since)) continue
+      if (info.size > 0 && await startsLikeZlib(file)) continue
+      await rm(file, { force: true })
+      dropped = true
+    }
+  }
+  if (!dropped) return
+  console.warn('[checkpoints] dropped archive objects damaged by an unclean shutdown')
+  // 索引和上一份存档还当它们存好了，扔掉、不再沿用，才会重新存一遍
+  await rm(join(repo, 'index'), { force: true })
+  const index = await readIndex(dir, cwd)
+  if (index.lastSha) await writeIndex(dir, { ...index, lastTree: undefined, lastSha: undefined })
+}
+
+async function startsLikeZlib(file: string): Promise<boolean> {
+  const handle = await open(file, 'r')
+  try {
+    const head = Buffer.alloc(1)
+    return (await handle.read(head, 0, 1, 0)).bytesRead === 1 && head[0] === 0x78
+  } finally {
+    await handle.close()
+  }
 }
 
 async function keepAttributeOverrides(dir: string): Promise<boolean> {

@@ -318,14 +318,28 @@ export function summarizeGitDiff(nameStatus: string, numstat: string): SubagentD
   }
 }
 
-async function linkRootsOf(tree: string, paths: Iterable<string>, known = new Map<string, boolean>()): Promise<string[]> {
+/** 几个名字都在这批改动里的硬链接：内容是子代理自己写的，不是从外面连进来的 */
+async function ownHardlinks(tree: string, paths: readonly string[]): Promise<Set<string>> {
+  const groups = new Map<string, { nlink: number; paths: string[] }>()
+  for (const path of new Set(paths)) {
+    const info = path ? await lstat(join(tree, ...path.split('/')), { bigint: true }).catch(() => null) : null
+    if (!info?.isFile() || info.nlink < 2n || info.ino === 0n) continue
+    const group = groups.get(`${info.dev}:${info.ino}`) ?? { nlink: Number(info.nlink), paths: [] }
+    group.paths.push(path)
+    groups.set(`${info.dev}:${info.ino}`, group)
+  }
+  return new Set([...groups.values()].filter((group) => group.paths.length === group.nlink).flatMap((group) => group.paths))
+}
+
+async function linkRootsOf(tree: string, paths: readonly string[], known = new Map<string, boolean>()): Promise<string[]> {
   const roots = new Set<string>()
+  const own = await ownHardlinks(tree, paths)
   const linkAt = async (rel: string, leaf: boolean): Promise<boolean> => {
     const key = `${leaf ? 'f' : 'd'}:${rel}`
     const cached = known.get(key)
     if (cached !== undefined) return cached
     const info = await lstat(join(tree, ...rel.split('/'))).catch(() => null)
-    const link = !!info && (info.isSymbolicLink() || (leaf && info.isFile() && info.nlink > 1))
+    const link = !!info && (info.isSymbolicLink() || (leaf && info.isFile() && info.nlink > 1 && !own.has(rel)))
     known.set(key, link)
     return link
   }

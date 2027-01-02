@@ -85,21 +85,24 @@ export function buildOrganizeCorpus(
   const lines: string[] = []
   let chars = 0
   let includedSessions = 0
+  // 建议至少要三个会话作依据：一个很长的会话不能把别的全挤掉
+  const sessionLimit = Math.floor(maxChars / 3)
   for (const [sessionId, items] of grouped) {
     const meta = bySession.get(sessionId)!
     const header = `## session=${sessionId}${meta.projectId ? ` project=${meta.projectId}` : ''}`
     if (chars + header.length + 2 > maxChars) break
     const sessionLines = [header]
     let sessionChars = header.length + 1
-    // 按时间顺序排列该会话内的发言
-    const ordered = [...items].sort((a, b) => a.at - b.at)
-    for (const item of ordered) {
+    // 放不下时留最近的；排出来仍按时间顺序
+    const recent: string[] = []
+    for (const item of [...items].sort((a, b) => b.at - a.at)) {
       const day = item.at > 0 ? localDayKey(item.at) : 'unknown'
       const line = `[${item.entryId}|${day}] ${item.text}`
-      if (chars + sessionChars + line.length + 1 > maxChars) break
-      sessionLines.push(line)
+      if (chars + sessionChars + line.length + 1 > maxChars || sessionChars + line.length + 1 > sessionLimit) break
+      recent.unshift(line)
       sessionChars += line.length + 1
     }
+    sessionLines.push(...recent)
     if (sessionLines.length > 1) {
       lines.push(...sessionLines, '')
       chars += sessionChars + 1
