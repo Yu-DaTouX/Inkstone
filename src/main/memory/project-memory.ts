@@ -438,6 +438,11 @@ export class ProjectMemory {
               scope: archived.scope,
               home: archived.scope === 'project' ? homeKey(archived.item) : undefined,
               source: archived.item.source,
+              sessionId: archived.item.sessionId,
+              entryId: archived.item.entryId,
+              provenance: archived.item.provenance,
+              evidence: archived.item.evidence,
+              refs: archived.item.refs,
               version: existing.version + 1,
               updatedAt: now,
               lastMentionedAt: now
